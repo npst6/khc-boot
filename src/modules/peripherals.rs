@@ -1,4 +1,4 @@
-use eframe::egui::Color32;
+use eframe::egui::{Color32, Pos2};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeSet, VecDeque};
 use std::fs;
@@ -36,6 +36,7 @@ pub struct PeripheralTester {
     pub double_click_faults: u32,
     pub current_polling_hz: u32,
     pub peak_polling_hz: u32,
+    pub mouse_trail: VecDeque<Pos2>,
     pub audio_status: String,
     last_left_click: Option<Instant>,
     move_timestamps: VecDeque<Instant>,
@@ -55,6 +56,7 @@ impl Default for PeripheralTester {
             double_click_faults: 0,
             current_polling_hz: 0,
             peak_polling_hz: 0,
+            mouse_trail: VecDeque::with_capacity(256),
             audio_status: "Bấm từng kênh để phát âm 440Hz (100% offline).".to_string(),
             last_left_click: None,
             move_timestamps: VecDeque::with_capacity(2048),
@@ -95,6 +97,13 @@ impl PeripheralTester {
         }
     }
 
+    pub fn record_trail_point(&mut self, pos: Pos2) {
+        if self.mouse_trail.len() >= 240 {
+            self.mouse_trail.pop_front();
+        }
+        self.mouse_trail.push_back(pos);
+    }
+
     pub fn next_screen_color(&mut self) {
         self.screen_color_idx = (self.screen_color_idx + 1) % SCREEN_COLORS.len();
     }
@@ -114,6 +123,7 @@ impl PeripheralTester {
         self.peak_polling_hz = 0;
         self.last_left_click = None;
         self.move_timestamps.clear();
+        self.mouse_trail.clear();
     }
 
     /// Generates a 440Hz stereo PCM WAV in memory (pan: -1 = Left, 0 = Both, 1 = Right) and plays it offline.

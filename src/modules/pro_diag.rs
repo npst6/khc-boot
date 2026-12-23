@@ -1,0 +1,526 @@
+use serde::{Deserialize, Serialize};
+use std::process::Command;
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::Instant;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CpuRamBenchResult {
+    pub single_core_score: u64,
+    pub multi_core_score: u64,
+    pub ram_bandwidth_gb_s: f64,
+    pub threads_used: usize,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ThermalSample {
+    pub current_c: Option<f32>,
+    pub peak_c: f32,
+    pub note: String,
+}
+
+#[derive(Default)]
+struct SharedProDiag {
+    scanning_main: bool,
+    main_report: String,
+    scanning_smart: bool,
+    smart_report: String,
+    scanning_net: bool,
+    net_report: String,
+    benching_cpu_ram: bool,
+    bench_result: Option<CpuRamBenchResult>,
+    bench_status: String,
+    thermal: ThermalSample,
+}
+
+pub struct ProDiagState {
+    // GPU Stress & Artifact test
+    pub gpu_stress_active: bool,
+    pub gpu_extreme_mode: bool,
+    pub gpu_phase: f32,
+    pub gpu_fps: f32,
+    pub gpu_frame_ms: f32,
+    pub gpu_start: Option<Instant>,
+    last_frame: Instant,
+
+    // PSU + Cooler Combined Load
+    pub psu_combo_active: bool,
+    pub psu_combo_start: Option<Instant>,
+    last_thermal_poll: Instant,
+
+    shared: Arc<Mutex<SharedProDiag>>,
+}
+
+impl Default for ProDiagState {
+    fn default() -> Self {
+        Self {
+            gpu_stress_active: false,
+            gpu_extreme_mode: false,
+            gpu_phase: 0.0,
+            gpu_fps: 0.0,
+            gpu_frame_ms: 0.0,
+            gpu_start: None,
+            last_frame: Instant::now(),
+            psu_combo_active: false,
+            psu_combo_start: None,
+            last_thermal_poll: Instant::now(),
+            shared: Arc::new(Mutex::new(SharedProDiag {
+                main_report: "Bấm 'Quét MAIN · Driver lỗi · TPM · USB · Camera/Mic' để kiểm tra toàn diện."
+                    .to_string(),
+                smart_report: "Bấm 'Quét SMART SSD/HDD' để đọc nhiệt độ, % độ mòn và lỗi sector."
+                    .to_string(),
+                net_report: "Bấm 'Kiểm tra Mạng LAN/Wi-Fi' để đo tốc độ link, Ping, Jitter và mất gói."
+                    .to_string(),
+                bench_status: "Bấm 'Chấm điểm CPU & Băng thông RAM' (mất ~2 giây).".to_string(),
+                thermal: ThermalSample {
+                    current_c: None,
+                    peak_c: 0.0,
+                    note: "Chưa đọc cảm biến nhiệt độ.".to_string(),
+                },
+                ..Default::default()
+            })),
+        }
+    }
+}
+
+impl ProDiagState {
+    pub fn tick_gpu_frame(&mut self) {
+        let now = Instant::now();
+        let dt = now.duration_since(self.last_frame).as_secs_f32().max(0.0001);
+        self.last_frame = now;
+        let inst_fps = 1.0 / dt;
+        self.gpu_fps = if self.gpu_fps == 0.0 {
+            inst_fps
+        } else {
+            self.gpu_fps * 0.85 + inst_fps * 0.15
+        };
+        self.gpu_frame_ms = dt * 1000.0;
+        self.gpu_phase = (self.gpu_phase + dt * 2.2) % (std::f32::consts::TAU * 100.0);
+    }
+
+    pub fn toggle_gpu_stress(&mut self) {
+        self.gpu_stress_active = !self.gpu_stress_active;
+        if self.gpu_stress_active {
+            self.gpu_start = Some(Instant::now());
+            self.last_frame = Instant::now();
+        } else {
+            self.gpu_start = None;
+        }
+    }
+
+    pub fn gpu_elapsed_secs(&self) -> u64 {
+        self.gpu_start
+            .map(|t| t.elapsed().as_secs())
+            .unwrap_or(0)
+    }
+
+    pub fn psu_elapsed_secs(&self) -> u64 {
+        self.psu_combo_start
+            .map(|t| t.elapsed().as_secs())
+            .unwrap_or(0)
+    }
+
+    pub fn poll_thermal_if_due(&mut self) {
+        if self.last_thermal_poll.elapsed().as_secs() < 3 {
+            return;
+        }
+        self.last_thermal_poll = Instant::now();
+        let shared = Arc::clone(&self.shared);
+        thread::spawn(move || {
+            let reading = read_system_temp_celsius();
+            if let Ok(mut g) = shared.lock() {
+                if let Some(c) = reading {
+                    g.thermal.current_c = Some(c);
+                    if c > g.thermal.peak_c {
+                        g.thermal.peak_c = c;
+                    }
+                    g.thermal.note = if c >= 90.0 {
+                        format!("CẢNH BÁO NÓNG: {:.1}°C (Đỉnh {:.1}°C) – kiểm tra tản nhiệt / keo!", c, g.thermal.peak_c)
+                    } else if c >= 80.0 {
+                        format!("Nhiệt độ cao: {:.1}°C (Đỉnh {:.1}°C) – theo dõi thêm", c, g.thermal.peak_c)
+                    } else {
+                        format!("Ổn định: {:.1}°C (Đỉnh {:.1}°C)", c, g.thermal.peak_c)
+                    };
+                } else {
+                    g.thermal.note = "Cảm biến ACPI không trả số liệu (bình thường trên một số mainboard desktop).".to_string();
+                }
+            }
+        });
+    }
+
+    pub fn thermal_snapshot(&self) -> ThermalSample {
+        self.shared
+            .lock()
+            .map(|g| g.thermal.clone())
+            .unwrap_or_default()
+    }
+
+    pub fn is_scanning_main(&self) -> bool {
+        self.shared.lock().map(|g| g.scanning_main).unwrap_or(false)
+    }
+    pub fn main_report(&self) -> String {
+        self.shared
+            .lock()
+            .map(|g| g.main_report.clone())
+            .unwrap_or_default()
+    }
+
+    pub fn is_scanning_smart(&self) -> bool {
+        self.shared.lock().map(|g| g.scanning_smart).unwrap_or(false)
+    }
+    pub fn smart_report(&self) -> String {
+        self.shared
+            .lock()
+            .map(|g| g.smart_report.clone())
+            .unwrap_or_default()
+    }
+
+    pub fn is_scanning_net(&self) -> bool {
+        self.shared.lock().map(|g| g.scanning_net).unwrap_or(false)
+    }
+    pub fn net_report(&self) -> String {
+        self.shared
+            .lock()
+            .map(|g| g.net_report.clone())
+            .unwrap_or_default()
+    }
+
+    pub fn is_benching_cpu_ram(&self) -> bool {
+        self.shared
+            .lock()
+            .map(|g| g.benching_cpu_ram)
+            .unwrap_or(false)
+    }
+    pub fn bench_status(&self) -> String {
+        self.shared
+            .lock()
+            .map(|g| g.bench_status.clone())
+            .unwrap_or_default()
+    }
+    pub fn bench_result(&self) -> Option<CpuRamBenchResult> {
+        self.shared
+            .lock()
+            .ok()
+            .and_then(|g| g.bench_result.clone())
+    }
+
+    pub fn start_main_driver_scan(&self) {
+        {
+            let Ok(mut g) = self.shared.lock() else { return };
+            if g.scanning_main {
+                return;
+            }
+            g.scanning_main = true;
+            g.main_report = "Đang quét Mainboard · TPM · Secure Boot · Lỗi Driver (Code 43/28) · USB · Camera/Mic...".to_string();
+        }
+        let shared = Arc::clone(&self.shared);
+        thread::spawn(move || {
+            let txt = query_main_and_drivers();
+            if let Ok(mut g) = shared.lock() {
+                g.scanning_main = false;
+                g.main_report = txt;
+            }
+        });
+    }
+
+    pub fn start_smart_scan(&self) {
+        {
+            let Ok(mut g) = self.shared.lock() else { return };
+            if g.scanning_smart {
+                return;
+            }
+            g.scanning_smart = true;
+            g.smart_report = "Đang đọc bộ đếm SMART (Nhiệt độ · % Độ mòn · Giờ chạy · Lỗi đọc/ghi)...".to_string();
+        }
+        let shared = Arc::clone(&self.shared);
+        thread::spawn(move || {
+            let txt = query_ssd_smart();
+            if let Ok(mut g) = shared.lock() {
+                g.scanning_smart = false;
+                g.smart_report = txt;
+            }
+        });
+    }
+
+    pub fn start_network_test(&self) {
+        {
+            let Ok(mut g) = self.shared.lock() else { return };
+            if g.scanning_net {
+                return;
+            }
+            g.scanning_net = true;
+            g.net_report = "Đang kiểm tra Card mạng (LAN/Wi-Fi Link Speed) & Ping 5 gói tới 1.1.1.1...".to_string();
+        }
+        let shared = Arc::clone(&self.shared);
+        thread::spawn(move || {
+            let txt = query_network_diag();
+            if let Ok(mut g) = shared.lock() {
+                g.scanning_net = false;
+                g.net_report = txt;
+            }
+        });
+    }
+
+    pub fn start_cpu_ram_bench(&self, threads: usize) {
+        {
+            let Ok(mut g) = self.shared.lock() else { return };
+            if g.benching_cpu_ram {
+                return;
+            }
+            g.benching_cpu_ram = true;
+            g.bench_status = "Đang chấm điểm CPU (Đơn nhân + Đa nhân) & đo băng thông RAM...".to_string();
+        }
+        let shared = Arc::clone(&self.shared);
+        let n_threads = threads.max(1);
+        thread::spawn(move || {
+            let res = run_cpu_ram_benchmark(n_threads);
+            if let Ok(mut g) = shared.lock() {
+                g.benching_cpu_ram = false;
+                g.bench_status = format!(
+                    "HOÀN TẤT — CPU Đơn nhân: {} điểm · Đa nhân ({} luồng): {} điểm · Băng thông RAM: {:.1} GB/s",
+                    res.single_core_score,
+                    res.threads_used,
+                    res.multi_core_score,
+                    res.ram_bandwidth_gb_s
+                );
+                g.bench_result = Some(res);
+            }
+        });
+    }
+}
+
+fn cpu_math_kernel(iters: u64) -> u64 {
+    let mut x: u64 = 0x9E37_79B9_7F4A_7C15;
+    let mut acc: u64 = 0;
+    for i in 0..iters {
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        acc = acc.wrapping_add(x.wrapping_mul(i | 1));
+    }
+    acc
+}
+
+pub fn run_cpu_ram_benchmark(threads: usize) -> CpuRamBenchResult {
+    let t_count = threads.max(1);
+    let single_iters: u64 = 30_000_000;
+
+    // 1) Single-core score
+    let t0 = Instant::now();
+    let s_chk = cpu_math_kernel(single_iters);
+    let s_sec = t0.elapsed().as_secs_f64().max(0.001);
+    std::hint::black_box(s_chk);
+    let single_score = ((single_iters as f64 / s_sec) / 100_000.0).round() as u64;
+
+    // 2) Multi-core score
+    let t1 = Instant::now();
+    let mut handles = Vec::with_capacity(t_count);
+    for _ in 0..t_count {
+        handles.push(thread::spawn(move || cpu_math_kernel(single_iters)));
+    }
+    let mut total_chk = 0u64;
+    for h in handles {
+        total_chk = total_chk.wrapping_add(h.join().unwrap_or(0));
+    }
+    std::hint::black_box(total_chk);
+    let m_sec = t1.elapsed().as_secs_f64().max(0.001);
+    let multi_score = (((single_iters as f64 * t_count as f64) / m_sec) / 100_000.0).round() as u64;
+
+    // 3) RAM sequential copy bandwidth (64 MB buffer x 6 passes = 384 MB copied)
+    let buf_bytes = 64 * 1024 * 1024;
+    let src = vec![0xA5u8; buf_bytes];
+    let mut dst = vec![0x00u8; buf_bytes];
+    let t2 = Instant::now();
+    for _ in 0..6 {
+        dst.copy_from_slice(&src);
+        std::hint::black_box(dst[0]);
+    }
+    let ram_sec = t2.elapsed().as_secs_f64().max(0.001);
+    // Read + Write = 2x buffer size per pass
+    let total_gb = (buf_bytes as f64 * 2.0 * 6.0) / (1024.0 * 1024.0 * 1024.0);
+    let ram_bw = total_gb / ram_sec;
+
+    CpuRamBenchResult {
+        single_core_score: single_score,
+        multi_core_score: multi_score,
+        ram_bandwidth_gb_s: ram_bw,
+        threads_used: t_count,
+    }
+}
+
+fn read_system_temp_celsius() -> Option<f32> {
+    #[cfg(target_os = "windows")]
+    {
+        let script = r#"
+$t = Get-CimInstance -Namespace root\wmi -ClassName MSAcpi_ThermalZoneTemperature -ErrorAction SilentlyContinue | Select-Object -First 1
+if ($t -and $t.CurrentTemperature -gt 2732) {
+  [math]::Round(($t.CurrentTemperature - 2732) / 10.0, 1)
+}
+"#;
+        if let Ok(out) = Command::new("powershell")
+            .args(["-NoProfile", "-Command", script])
+            .output()
+        {
+            let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
+            if let Ok(val) = s.parse::<f32>() {
+                if val > 5.0 && val < 130.0 {
+                    return Some(val);
+                }
+            }
+        }
+    }
+    #[cfg(target_os = "linux")]
+    {
+        if let Ok(raw) = std::fs::read_to_string("/sys/class/thermal/thermal_zone0/temp") {
+            if let Ok(milli) = raw.trim().parse::<f32>() {
+                return Some(milli / 1000.0);
+            }
+        }
+    }
+    None
+}
+
+fn query_main_and_drivers() -> String {
+    #[cfg(target_os = "windows")]
+    {
+        let script = r#"
+$ErrorActionPreference='SilentlyContinue'
+$mb = Get-CimInstance Win32_BaseBoard | Select-Object -First 1
+$bios = Get-CimInstance Win32_BIOS | Select-Object -First 1
+$tpm = Get-Tpm
+$sb = try { Confirm-SecureBootUEFI } catch { 'Khong ro / Legacy' }
+$badDevs = Get-CimInstance Win32_PnPEntity | Where-Object { $_.ConfigManagerErrorCode -ne 0 }
+$cams = Get-CimInstance Win32_PnPEntity | Where-Object { $_.PNPClass -in @('Camera','Image') -and $_.Status -eq 'OK' } | Select-Object -ExpandProperty Name
+$mics = Get-CimInstance Win32_SoundDevice | Where-Object { $_.Status -eq 'OK' } | Select-Object -ExpandProperty Name
+$usbs = (Get-CimInstance Win32_USBHub).Count
+$lic = Get-CimInstance SoftwareLicensingProduct | Where-Object { $_.PartialProductKey -and $_.Name -like 'Windows*' } | Select-Object -First 1
+Write-Output ("Mainboard   : $($mb.Manufacturer) $($mb.Product) (Ver: $($mb.Version))")
+Write-Output ("BIOS        : $($bios.SMBIOSBIOSVersion) | Ngay: $($bios.ReleaseDate)")
+Write-Output ("Secure Boot : $sb | TPM 2.0: $(if ($tpm.TpmReady) { 'San sang (OK)' } else { 'Tat / Khong co' })")
+Write-Output ("Ban quyen   : $(if ($lic.LicenseStatus -eq 1) { 'Da kich hoat (Licensed)' } else { 'Chua kich hoat / Khong ro' })")
+Write-Output ("Cong USB    : $usbs USB Hub/Controller dang hoat dong")
+Write-Output ("Webcam      : " + $(if ($cams) { $cams -join ' ; ' } else { 'Khong phat hien Camera' }))
+Write-Output ("Am thanh    : " + $(if ($mics) { $mics -join ' ; ' } else { 'Khong phat hien Audio' }))
+if ($badDevs) {
+  Write-Output "=== CANH BAO LOI DRIVER / PHAN CUNG (CHAM THAN VANG) ==="
+  $badDevs | ForEach-Object { Write-Output "  [LOI Code $($_.ConfigManagerErrorCode)] $($_.Name)" }
+} else {
+  Write-Output "Driver/PnP  : SACH 100% (0 thiet bi loi, khong co Code 43/28)"
+}
+"#;
+        match Command::new("powershell")
+            .args(["-NoProfile", "-Command", script])
+            .output()
+        {
+            Ok(out) => String::from_utf8_lossy(&out.stdout).trim().to_string(),
+            Err(e) => format!("Lỗi quét Mainboard/Driver: {e}"),
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        "Quét sâu Mainboard/Driver PnP chi tiết hiện tối ưu cho Windows/WinPE.".to_string()
+    }
+}
+
+fn query_ssd_smart() -> String {
+    #[cfg(target_os = "windows")]
+    {
+        let script = r#"
+$ErrorActionPreference='SilentlyContinue'
+$disks = Get-PhysicalDisk
+if (-not $disks) { Write-Output "Khong doc duoc danh sach PhysicalDisk."; exit }
+foreach ($d in $disks) {
+  $rel = $d | Get-StorageReliabilityCounter
+  $temp = if ($rel.Temperature -gt 0) { "$($rel.Temperature) C" } else { "N/A" }
+  $wear = if ($null -ne $rel.Wear) { "$($rel.Wear)% da mon" } else { "N/A" }
+  $hrs  = if ($null -ne $rel.PowerOnHours) { "$($rel.PowerOnHours) gio" } else { "N/A" }
+  $err  = if ($null -ne $rel.ReadErrorsTotal -or $null -ne $rel.WriteErrorsTotal) { "Doc=$($rel.ReadErrorsTotal) / Ghi=$($rel.WriteErrorsTotal)" } else { "0" }
+  Write-Output ("$($d.FriendlyName) [$([math]::Round($d.Size/1GB,0)) GB · $($d.MediaType) · $($d.BusType)]")
+  Write-Output ("   Suc khoe: $($d.HealthStatus) | Nhiet do: $temp | Do mon: $wear | Gio chay: $hrs | Loi: $err")
+}
+"#;
+        match Command::new("powershell")
+            .args(["-NoProfile", "-Command", script])
+            .output()
+        {
+            Ok(out) => {
+                let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
+                if s.is_empty() {
+                    "Không đọc được SMART (cần quyền Administrator hoặc chạy trên ổ hỗ trợ StorageWMI).".to_string()
+                } else {
+                    s
+                }
+            }
+            Err(e) => format!("Lỗi đọc SMART: {e}"),
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        "Đọc SMART StorageWMI hiện tối ưu cho Windows/WinPE.".to_string()
+    }
+}
+
+fn query_network_diag() -> String {
+    #[cfg(target_os = "windows")]
+    {
+        let script = r#"
+$ErrorActionPreference='SilentlyContinue'
+$nics = Get-NetAdapter | Where-Object { $_.Status -eq 'Up' } | ForEach-Object {
+  "$($_.Name) ($($_.InterfaceDescription)) | Link: $($_.LinkSpeed) | MAC: $($_.MacAddress)"
+}
+Write-Output ("Card mang UP : " + $(if ($nics) { $nics -join "`n               " } else { "Khong co card mang nao ket noi!" }))
+$pings = Test-Connection -ComputerName 1.1.1.1 -Count 5 -ErrorAction SilentlyContinue
+if ($pings) {
+  $times = $pings | ForEach-Object { $_.ResponseTime }
+  $avg = [math]::Round(($times | Measure-Object -Average).Average, 1)
+  $min = ($times | Measure-Object -Minimum).Minimum
+  $max = ($times | Measure-Object -Maximum).Maximum
+  $loss = [math]::Round((5 - $times.Count) / 5 * 100, 0)
+  $jitter = [math]::Round($max - $min, 1)
+  Write-Output ("Ping 1.1.1.1 : TB ${avg}ms (Min ${min}ms / Max ${max}ms) | Jitter: ${jitter}ms | Mat goi: ${loss}%")
+} else {
+  Write-Output "Ping 1.1.1.1 : THAT BAI (Mat mang hoac bi chan ICMP)"
+}
+"#;
+        match Command::new("powershell")
+            .args(["-NoProfile", "-Command", script])
+            .output()
+        {
+            Ok(out) => String::from_utf8_lossy(&out.stdout).trim().to_string(),
+            Err(e) => format!("Lỗi kiểm tra mạng: {e}"),
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        match Command::new("ping").args(["-c", "4", "1.1.1.1"]).output() {
+            Ok(out) => String::from_utf8_lossy(&out.stdout).trim().to_string(),
+            Err(e) => format!("Lỗi chạy ping: {e}"),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cpu_ram_benchmark_returns_positive_scores_and_bandwidth() {
+        let res = run_cpu_ram_benchmark(2);
+        assert!(res.single_core_score > 0);
+        assert!(res.multi_core_score > 0);
+        assert!(res.ram_bandwidth_gb_s > 0.1);
+        assert_eq!(res.threads_used, 2);
+    }
+
+    #[test]
+    fn gpu_stress_toggle_tracks_state_cleanly() {
+        let mut st = ProDiagState::default();
+        assert!(!st.gpu_stress_active);
+        st.toggle_gpu_stress();
+        assert!(st.gpu_stress_active);
+        st.tick_gpu_frame();
+        assert!(st.gpu_fps > 0.0);
+        st.toggle_gpu_stress();
+        assert!(!st.gpu_stress_active);
+    }
+}

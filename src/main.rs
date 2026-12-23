@@ -9,6 +9,7 @@ use modules::downloader::{DownloadKind, DownloaderState};
 use modules::launcher::ToolLauncher;
 use modules::net_deploy::NetDeployState;
 use modules::peripherals::{PeripheralTester, SCREEN_COLORS};
+use modules::pro_diag::ProDiagState;
 use modules::report::{export_report, InspectionReport};
 use modules::rescue::RescueState;
 use modules::stress::StressController;
@@ -22,6 +23,7 @@ enum Tab {
     Downloader,
     UsbBoot,
     NetDeploy,
+    ProDiag,
     Hardware,
     Stress,
     Disk,
@@ -44,6 +46,7 @@ struct KhcTechKitApp {
     downloader: DownloaderState,
     usb_boot: UsbBootState,
     net_deploy: NetDeployState,
+    pro_diag: ProDiagState,
     probe: HardwareProbe,
     last_refresh: Instant,
     stress: StressController,
@@ -142,6 +145,7 @@ impl KhcTechKitApp {
             downloader: DownloaderState::default(),
             usb_boot: UsbBootState::default(),
             net_deploy: NetDeployState::default(),
+            pro_diag: ProDiagState::default(),
             probe,
             last_refresh: Instant::now(),
             stress: StressController::new(threads),
@@ -248,9 +252,16 @@ impl eframe::App for KhcTechKitApp {
             self.stress.push_cpu_sample(self.probe.snapshot.cpu_usage_pct);
             self.stress.tick_auto_stop();
             self.tick_quick_pass();
+            if self.pro_diag.psu_combo_active || self.active_tab == Tab::ProDiag {
+                self.pro_diag.poll_thermal_if_due();
+            }
             self.last_refresh = Instant::now();
         }
-        ctx.request_repaint_after(Duration::from_millis(200));
+        if self.pro_diag.gpu_stress_active || self.pro_diag.psu_combo_active {
+            ctx.request_repaint();
+        } else {
+            ctx.request_repaint_after(Duration::from_millis(200));
+        }
 
         // Left Sidebar (KHC TechKit Control Center layout)
         egui::SidePanel::left("khc_sidebar")
@@ -265,7 +276,7 @@ impl eframe::App for KhcTechKitApp {
                         .color(egui::Color32::from_rgb(59, 130, 246)),
                 );
                 ui.label(
-                    egui::RichText::new("v0.6 · Cross-Platform Rust Suite")
+                    egui::RichText::new("v0.7 · Full Hardware Lab Suite")
                         .small()
                         .weak(),
                 );
@@ -298,14 +309,15 @@ impl eframe::App for KhcTechKitApp {
 
                 let nav_items = [
                     (Tab::Launcher, "Trung tâm KHC"),
-                    (Tab::Downloader, "Tải Hệ điều hành"),
-                    (Tab::UsbBoot, "Quản lý USB Boot"),
-                    (Tab::NetDeploy, "Cài Win Online & LAN"),
+                    (Tab::ProDiag, "MAIN · VGA · PSU · Tản"),
                     (Tab::Hardware, "Thông số Phần cứng"),
                     (Tab::Stress, "Stress CPU & RAM 3 vòng"),
                     (Tab::Disk, "Đo tốc độ SSD (Thật)"),
                     (Tab::Peripherals, "Màn · Phím · Chuột · Loa"),
                     (Tab::Report, "Xuất Biên bản KHC"),
+                    (Tab::NetDeploy, "Cài Win Online & LAN"),
+                    (Tab::Downloader, "Tải Hệ điều hành"),
+                    (Tab::UsbBoot, "Quản lý USB Boot"),
                     (Tab::Rescue, "Cứu hộ & Sao lưu"),
                 ];
 
@@ -357,6 +369,7 @@ impl eframe::App for KhcTechKitApp {
         egui::CentralPanel::default().show(ctx, |ui| {
             egui::ScrollArea::vertical().show(ui, |ui| match self.active_tab {
                 Tab::Launcher => self.ui_launcher(ui),
+                Tab::ProDiag => self.ui_pro_diag(ctx, ui),
                 Tab::Downloader => self.ui_downloader(ui),
                 Tab::UsbBoot => self.ui_usb_boot(ui),
                 Tab::NetDeploy => self.ui_net_deploy(ui),
@@ -849,29 +862,93 @@ impl KhcTechKitApp {
             });
             let list: Vec<String> = self.peripherals.pressed_keys.iter().cloned().collect();
             ui.label(list.join("  "));
+            ui.add_space(4.0);
+            // Visual QWERTY Keyboard Matrix (tested keys turn green)
+            let rows: [&[(&str, &str)]; 4] = [
+                &[
+                    ("Esc", "Escape"), ("1", "Num1"), ("2", "Num2"), ("3", "Num3"), ("4", "Num4"),
+                    ("5", "Num5"), ("6", "Num6"), ("7", "Num7"), ("8", "Num8"), ("9", "Num9"),
+                    ("0", "Num0"), ("Bksp", "Backspace"),
+                ],
+                &[
+                    ("Tab", "Tab"), ("Q", "Q"), ("W", "W"), ("E", "E"), ("R", "R"),
+                    ("T", "T"), ("Y", "Y"), ("U", "U"), ("I", "I"), ("O", "O"),
+                    ("P", "P"), ("Enter", "Enter"),
+                ],
+                &[
+                    ("A", "A"), ("S", "S"), ("D", "D"), ("F", "F"), ("G", "G"),
+                    ("H", "H"), ("J", "J"), ("K", "K"), ("L", "L"), ("Space", "Space"),
+                ],
+                &[
+                    ("Z", "Z"), ("X", "X"), ("C", "C"), ("V", "V"), ("B", "B"),
+                    ("N", "N"), ("M", "M"), ("←", "ArrowLeft"), ("↑", "ArrowUp"),
+                    ("↓", "ArrowDown"), ("→", "ArrowRight"),
+                ],
+            ];
+            for row in rows {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 4.0;
+                    for &(label, key_id) in row {
+                        let tested = self.peripherals.pressed_keys.contains(key_id);
+                        let fill = if tested {
+                            egui::Color32::from_rgb(22, 163, 74)
+                        } else {
+                            egui::Color32::from_rgb(45, 55, 72)
+                        };
+                        let w = if label.len() > 2 { 52.0 } else { 32.0 };
+                        let (r, _) = ui.allocate_exact_size(egui::vec2(w, 24.0), egui::Sense::hover());
+                        ui.painter().rect_filled(r, 4.0, fill);
+                        ui.painter().text(
+                            r.center(),
+                            egui::Align2::CENTER_CENTER,
+                            label,
+                            egui::FontId::proportional(11.5),
+                            egui::Color32::WHITE,
+                        );
+                    }
+                });
+            }
         });
 
         ui.add_space(8.0);
         ui.group(|ui| {
-            ui.strong("3. Test Chuột (Double-Click lỗi <80ms & Đo Polling Rate Hz)");
+            ui.strong("3. Test Chuột (Double-Click lỗi <80ms · Polling Rate Hz · Mắt đọc Sensor Pad)");
             let (rect, resp) =
-                ui.allocate_exact_size(egui::vec2(560.0, 68.0), egui::Sense::click());
+                ui.allocate_exact_size(egui::vec2(580.0, 110.0), egui::Sense::click());
+            ui.painter().rect_filled(rect, 6.0, egui::Color32::from_rgb(15, 23, 42));
             ui.painter().rect_stroke(
                 rect,
                 6.0,
                 egui::Stroke::new(1.5_f32, egui::Color32::from_rgb(59, 130, 246)),
             );
+            // Draw sensor tracking trail
+            let trail = &self.peripherals.mouse_trail;
+            if trail.len() >= 2 {
+                for idx in 1..trail.len() {
+                    let a = trail[idx - 1];
+                    let b = trail[idx];
+                    if rect.contains(a) && rect.contains(b) {
+                        ui.painter().line_segment(
+                            [a, b],
+                            egui::Stroke::new(2.0_f32, egui::Color32::from_rgb(34, 197, 94)),
+                        );
+                    }
+                }
+            }
             ui.painter().text(
-                rect.center(),
+                egui::pos2(rect.center().x, rect.top() + 14.0),
                 egui::Align2::CENTER_CENTER,
-                "Di chuột vòng tròn để đo Hz · Bấm Trái/Phải/Giữa hoặc Cuộn tại đây",
-                egui::FontId::proportional(14.0),
+                "Rê chuột vòng tròn để soi nét mắt đọc & đo Hz · Bấm Trái/Phải/Giữa hoặc Cuộn",
+                egui::FontId::proportional(12.5),
                 egui::Color32::LIGHT_GRAY,
             );
             if resp.hovered() {
                 ctx.input(|i| {
                     if i.pointer.delta().length_sq() > 0.0 {
                         self.peripherals.record_mouse_move();
+                        if let Some(pos) = i.pointer.hover_pos() {
+                            self.peripherals.record_trail_point(pos);
+                        }
                     }
                     if i.raw_scroll_delta.y > 0.0 {
                         self.peripherals.scroll_ticks += 1;
@@ -1011,6 +1088,178 @@ impl KhcTechKitApp {
         });
         ui.add_space(8.0);
         ui.label(self.rescue.last_output());
+    }
+
+    fn ui_pro_diag(&mut self, _ctx: &egui::Context, ui: &mut egui::Ui) {
+        ui.heading("Phòng Lab Chuyên Sâu: MAIN · CPU · VGA · RAM · SSD SMART · PSU · Tản · Mạng");
+        ui.add_space(8.0);
+
+        // 1) PSU & Cooler Combined Full-System Stress
+        ui.group(|ui| {
+            ui.strong("1. Test Nguồn (PSU) & Tản Nhiệt Tổng Lực (CPU 100% + VGA 3D + RAM)");
+            let th = self.pro_diag.thermal_snapshot();
+            ui.horizontal(|ui| {
+                if self.pro_diag.psu_combo_active {
+                    let stop_btn = egui::Button::new(
+                        egui::RichText::new(format!(
+                            "Dừng Test PSU & Tản ({}s)",
+                            self.pro_diag.psu_elapsed_secs()
+                        ))
+                        .strong()
+                        .color(egui::Color32::WHITE),
+                    )
+                    .fill(egui::Color32::from_rgb(220, 38, 38));
+                    if ui.add(stop_btn).clicked() {
+                        self.pro_diag.psu_combo_active = false;
+                        self.pro_diag.psu_combo_start = None;
+                        self.pro_diag.gpu_stress_active = false;
+                        self.pro_diag.gpu_start = None;
+                        self.stress.stop_cpu();
+                    }
+                } else {
+                    let start_btn = egui::Button::new(
+                        egui::RichText::new("Bật Tải Tổng Lực (PSU + Tản nhiệt)")
+                            .strong()
+                            .color(egui::Color32::WHITE),
+                    )
+                    .fill(egui::Color32::from_rgb(234, 88, 12));
+                    if ui.add(start_btn).clicked() {
+                        self.pro_diag.psu_combo_active = true;
+                        self.pro_diag.psu_combo_start = Some(Instant::now());
+                        self.pro_diag.gpu_extreme_mode = true;
+                        self.pro_diag.gpu_stress_active = true;
+                        self.pro_diag.gpu_start = Some(Instant::now());
+                        self.stress.duration_limit_secs = 0;
+                        self.stress.start_cpu();
+                    }
+                }
+                ui.label(format!("Nhiệt độ hệ thống: {}", th.note));
+            });
+            ui.label(
+                egui::RichText::new(
+                    "Mẹo thợ: Chạy 5–10 phút để ép PSU kéo dòng tối đa. Nếu máy tự sập nguồn -> lỗi PSU; nếu nhiệt vượt 90°C nhanh -> kiểm tra keo tản / bơm AIO / quạt.",
+                )
+                .small()
+                .weak(),
+            );
+        });
+
+        ui.add_space(8.0);
+
+        // 2) VGA / GPU 3D Stress & Artifact Canvas
+        ui.group(|ui| {
+            ui.strong("2. Test VGA / GPU (Đồ họa 3D động · FPS · Frame-Time · Soi sọc Artifact)");
+            ui.horizontal(|ui| {
+                let lbl = if self.pro_diag.gpu_stress_active {
+                    format!("Dừng VGA Stress ({}s)", self.pro_diag.gpu_elapsed_secs())
+                } else {
+                    "Chạy VGA Stress 3D".to_string()
+                };
+                if ui.button(lbl).clicked() {
+                    self.pro_diag.toggle_gpu_stress();
+                }
+                ui.checkbox(&mut self.pro_diag.gpu_extreme_mode, "Chế độ Tải Cực Đại (Extreme Mesh)");
+                if self.pro_diag.gpu_stress_active {
+                    ui.strong(format!(
+                        "FPS: {:.1}  ·  Frame: {:.2} ms",
+                        self.pro_diag.gpu_fps, self.pro_diag.gpu_frame_ms
+                    ));
+                }
+            });
+
+            if self.pro_diag.gpu_stress_active {
+                self.pro_diag.tick_gpu_frame();
+                let (rect, _) = ui.allocate_exact_size(egui::vec2(640.0, 200.0), egui::Sense::hover());
+                let painter = ui.painter_at(rect);
+                painter.rect_filled(rect, 6.0, egui::Color32::from_rgb(8, 12, 24));
+                let cx = rect.center().x;
+                let cy = rect.center().y;
+                let rings = if self.pro_diag.gpu_extreme_mode { 42 } else { 20 };
+                let segs = if self.pro_diag.gpu_extreme_mode { 36 } else { 20 };
+                let t = self.pro_diag.gpu_phase;
+                for r_i in 0..rings {
+                    let u = (r_i as f32 / rings as f32) * std::f32::consts::TAU + t * 0.4;
+                    let r_col = (((u + t).sin() * 0.5 + 0.5) * 255.0) as u8;
+                    let g_col = (((u * 1.3 - t).cos() * 0.5 + 0.5) * 255.0) as u8;
+                    let b_col = 220u8;
+                    let stroke = egui::Stroke::new(1.2_f32, egui::Color32::from_rgb(r_col, g_col, b_col));
+                    let mut prev: Option<egui::Pos2> = None;
+                    for s_i in 0..=segs {
+                        let v = (s_i as f32 / segs as f32) * std::f32::consts::TAU + t;
+                        let big_r = 58.0 + (t * 1.5 + u).sin() * 12.0;
+                        let small_r = 26.0;
+                        let x3 = (big_r + small_r * v.cos()) * u.cos();
+                        let y3 = (big_r + small_r * v.cos()) * u.sin();
+                        let z3 = small_r * v.sin();
+                        // Rotate in 3D & project
+                        let rx = x3 * t.cos() - z3 * t.sin();
+                        let rz = x3 * t.sin() + z3 * t.cos() + 180.0;
+                        let scale = 220.0 / rz.max(40.0);
+                        let p = egui::pos2(cx + rx * scale * 1.4, cy + y3 * scale * 0.85);
+                        if let Some(p0) = prev {
+                            painter.line_segment([p0, p], stroke);
+                        }
+                        prev = Some(p);
+                    }
+                }
+            }
+        });
+
+        ui.add_space(8.0);
+
+        // 3) CPU Single/Multi Benchmark + RAM Bandwidth
+        ui.group(|ui| {
+            ui.strong("3. Chấm Điểm Hiệu Năng CPU (Đơn nhân / Đa nhân) & Băng thông RAM (GB/s)");
+            ui.horizontal(|ui| {
+                if self.pro_diag.is_benching_cpu_ram() {
+                    ui.spinner();
+                    ui.label("Đang chấm điểm...");
+                } else if ui.button("Chấm điểm CPU & RAM (~2 giây)").clicked() {
+                    self.pro_diag.start_cpu_ram_bench(self.probe.snapshot.cpu_threads);
+                }
+            });
+            ui.label(self.pro_diag.bench_status());
+        });
+
+        ui.add_space(8.0);
+
+        // 4) MAIN + Driver Error Scanner + USB + Camera/Mic
+        ui.group(|ui| {
+            ui.strong("4. Kiểm tra MAIN · BIOS · TPM 2.0 · Secure Boot · Lỗi Driver (Code 43/28) · USB · Camera/Mic");
+            ui.horizontal(|ui| {
+                if self.pro_diag.is_scanning_main() {
+                    ui.spinner();
+                    ui.label("Đang quét...");
+                } else if ui.button("Quét MAIN & Lỗi Driver").clicked() {
+                    self.pro_diag.start_main_driver_scan();
+                }
+            });
+            ui.monospace(self.pro_diag.main_report());
+        });
+
+        ui.add_space(8.0);
+
+        // 5) SSD SMART Reliability + 6) Network Diagnostics
+        ui.columns(2, |cols| {
+            cols[0].group(|ui| {
+                ui.strong("5. Sức khỏe SMART SSD/HDD (Nhiệt độ · % Mòn · Lỗi)");
+                if self.pro_diag.is_scanning_smart() {
+                    ui.spinner();
+                } else if ui.button("Quét SMART SSD/HDD").clicked() {
+                    self.pro_diag.start_smart_scan();
+                }
+                ui.monospace(self.pro_diag.smart_report());
+            });
+            cols[1].group(|ui| {
+                ui.strong("6. Test Mạng LAN / Wi-Fi (Link Speed · Ping · Jitter)");
+                if self.pro_diag.is_scanning_net() {
+                    ui.spinner();
+                } else if ui.button("Kiểm tra Mạng LAN/Wi-Fi").clicked() {
+                    self.pro_diag.start_network_test();
+                }
+                ui.monospace(self.pro_diag.net_report());
+            });
+        });
     }
 
     fn ui_net_deploy(&mut self, ui: &mut egui::Ui) {
@@ -1163,7 +1412,7 @@ fn main() -> eframe::Result<()> {
         ..Default::default()
     };
     eframe::run_native(
-        "KHC TechKit v0.6 – Đa nền tảng · Cài Win Online · LAN Boot",
+        "KHC TechKit v0.7 – Phòng Lab Phần Cứng · Cài Win Online · LAN Boot",
         options,
         Box::new(|cc| Ok(Box::new(KhcTechKitApp::new(cc)))),
     )

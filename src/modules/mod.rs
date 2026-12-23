@@ -3,6 +3,7 @@ pub mod downloader;
 pub mod launcher;
 pub mod net_deploy;
 pub mod peripherals;
+pub mod pro_diag;
 pub mod report;
 pub mod rescue;
 pub mod stress;
