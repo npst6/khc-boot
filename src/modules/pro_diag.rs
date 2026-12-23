@@ -19,6 +19,21 @@ pub struct ThermalSample {
     pub note: String,
 }
 
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct GpuTelemetry {
+    pub available: bool,
+    pub name: String,
+    pub temp_c: f32,
+    pub peak_temp_c: f32,
+    pub load_pct: u32,
+    pub power_w: f32,
+    pub power_limit_w: f32,
+    pub fan_pct: u32,
+    pub vram_used_mb: u32,
+    pub vram_total_mb: u32,
+    pub clock_mhz: u32,
+}
+
 #[derive(Default)]
 struct SharedProDiag {
     scanning_main: bool,
@@ -31,6 +46,7 @@ struct SharedProDiag {
     bench_result: Option<CpuRamBenchResult>,
     bench_status: String,
     thermal: ThermalSample,
+    gpu_telem: GpuTelemetry,
 }
 
 pub struct ProDiagState {
@@ -121,13 +137,14 @@ impl ProDiagState {
     }
 
     pub fn poll_thermal_if_due(&mut self) {
-        if self.last_thermal_poll.elapsed().as_secs() < 3 {
+        if self.last_thermal_poll.elapsed().as_secs() < 2 {
             return;
         }
         self.last_thermal_poll = Instant::now();
         let shared = Arc::clone(&self.shared);
         thread::spawn(move || {
             let reading = read_system_temp_celsius();
+            let gpu = query_nvidia_smi();
             if let Ok(mut g) = shared.lock() {
                 if let Some(c) = reading {
                     g.thermal.current_c = Some(c);
@@ -142,10 +159,22 @@ impl ProDiagState {
                         format!("Ổn định: {:.1}°C (Đỉnh {:.1}°C)", c, g.thermal.peak_c)
                     };
                 } else {
-                    g.thermal.note = "Cảm biến ACPI không trả số liệu (bình thường trên một số mainboard desktop).".to_string();
+                    g.thermal.note = "Cảm biến ACPI CPU không trả số liệu (bình thường trên mainboard desktop).".to_string();
+                }
+                if let Some(mut gt) = gpu {
+                    let prev_peak = g.gpu_telem.peak_temp_c;
+                    gt.peak_temp_c = prev_peak.max(gt.temp_c);
+                    g.gpu_telem = gt;
                 }
             }
         });
+    }
+
+    pub fn gpu_telemetry(&self) -> GpuTelemetry {
+        self.shared
+            .lock()
+            .map(|g| g.gpu_telem.clone())
+            .unwrap_or_default()
     }
 
     pub fn thermal_snapshot(&self) -> ThermalSample {
@@ -380,6 +409,43 @@ if ($t -and $t.CurrentTemperature -gt 2732) {
     None
 }
 
+pub fn parse_nvidia_smi_csv(line: &str) -> Option<GpuTelemetry> {
+    let parts: Vec<&str> = line.split(',').map(|s| s.trim()).collect();
+    if parts.len() < 9 {
+        return None;
+    }
+    let temp_c = parts[1].parse::<f32>().ok()?;
+    Some(GpuTelemetry {
+        available: true,
+        name: parts[0].to_string(),
+        temp_c,
+        peak_temp_c: temp_c,
+        load_pct: parts[2].parse().unwrap_or(0),
+        power_w: parts[3].parse().unwrap_or(0.0),
+        power_limit_w: parts[4].parse().unwrap_or(0.0),
+        fan_pct: parts[5].parse().unwrap_or(0),
+        vram_used_mb: parts[6].parse().unwrap_or(0),
+        vram_total_mb: parts[7].parse().unwrap_or(0),
+        clock_mhz: parts[8].parse().unwrap_or(0),
+    })
+}
+
+fn query_nvidia_smi() -> Option<GpuTelemetry> {
+    let out = Command::new("nvidia-smi")
+        .args([
+            "--query-gpu=name,temperature.gpu,utilization.gpu,power.draw,power.limit,fan.speed,memory.used,memory.total,clocks.gr",
+            "--format=csv,noheader,nounits",
+        ])
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let first_line = stdout.lines().next()?.trim();
+    parse_nvidia_smi_csv(first_line)
+}
+
 fn query_main_and_drivers() -> String {
     #[cfg(target_os = "windows")]
     {
@@ -522,5 +588,18 @@ mod tests {
         assert!(st.gpu_fps > 0.0);
         st.toggle_gpu_stress();
         assert!(!st.gpu_stress_active);
+    }
+
+    #[test]
+    fn nvidia_smi_csv_parses_temp_watt_fan_vram() {
+        let csv = "NVIDIA GeForce RTX 4070, 68, 99, 198.50, 200.00, 62, 4120, 12288, 2610";
+        let g = parse_nvidia_smi_csv(csv).expect("parsed");
+        assert!(g.available);
+        assert_eq!(g.load_pct, 99);
+        assert!((g.temp_c - 68.0).abs() < 0.01);
+        assert!((g.power_w - 198.5).abs() < 0.01);
+        assert_eq!(g.fan_pct, 62);
+        assert_eq!(g.vram_used_mb, 4120);
+        assert_eq!(g.clock_mhz, 2610);
     }
 }

@@ -1,10 +1,22 @@
 use crate::modules::disk_bench::DiskBenchResult;
 use crate::modules::peripherals::PeripheralSummary;
+use crate::modules::pro_diag::{CpuRamBenchResult, GpuTelemetry};
 use crate::modules::sysinfo_probe::HardwareSnapshot;
 use chrono::Local;
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::PathBuf;
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct ProDiagReportSummary {
+    pub main_driver_report: String,
+    pub smart_report: String,
+    pub net_report: String,
+    pub cpu_ram_bench: Option<CpuRamBenchResult>,
+    pub gpu_fps: f32,
+    pub gpu_telemetry: GpuTelemetry,
+    pub peak_cpu_temp_c: f32,
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct InspectionReport {
@@ -17,12 +29,17 @@ pub struct InspectionReport {
     pub ram_test_result: String,
     pub disk_bench: Option<DiskBenchResult>,
     pub peripherals: PeripheralSummary,
+    pub pro_diag: ProDiagReportSummary,
 }
 
 pub fn compute_verdict(r: &InspectionReport) -> (&'static str, &'static str) {
+    let has_driver_err = r.pro_diag.main_driver_report.contains("[LOI Code");
+    let overheat = r.pro_diag.peak_cpu_temp_c >= 90.0 || r.pro_diag.gpu_telemetry.peak_temp_c >= 90.0;
     if r.ram_test_result.contains("LỖI")
         || r.ram_test_result.contains("LOI")
         || r.peripherals.double_click_faults > 0
+        || has_driver_err
+        || overheat
     {
         ("CẦN XỬ LÝ / CÓ LỖI", "#dc2626")
     } else if r.hardware.deep_wmi_report.contains("CANH BAO") {
@@ -73,6 +90,31 @@ pub fn render_html_report(r: &InspectionReport) -> String {
         None => "Chưa đo".to_string(),
     };
 
+    let cpu_bench_line = match &r.pro_diag.cpu_ram_bench {
+        Some(b) => format!(
+            "CPU Đơn nhân: {} · Đa nhân ({} luồng): {} · Băng thông RAM: {:.1} GB/s",
+            b.single_core_score, b.threads_used, b.multi_core_score, b.ram_bandwidth_gb_s
+        ),
+        None => "Chưa chấm điểm".to_string(),
+    };
+    let gpu_line = if r.pro_diag.gpu_telemetry.available {
+        let g = &r.pro_diag.gpu_telemetry;
+        format!(
+            "{} · Nhiệt đỉnh: {:.0}°C · Tải: {}% · Công suất: {:.1}W/{:.0}W · Quạt: {}% · FPS: {:.1}",
+            escape_html(&g.name),
+            g.peak_temp_c,
+            g.load_pct,
+            g.power_w,
+            g.power_limit_w,
+            g.fan_pct,
+            r.pro_diag.gpu_fps
+        )
+    } else if r.pro_diag.gpu_fps > 0.0 {
+        format!("VGA Stress FPS: {:.1}", r.pro_diag.gpu_fps)
+    } else {
+        "Chưa chạy VGA Stress".to_string()
+    };
+
     format!(
         r#"<!doctype html>
 <html lang="vi"><head><meta charset="utf-8"><title>Biên bản kiểm tra máy - KHC</title>
@@ -101,12 +143,17 @@ pre{{background:#f8fafc;border:1px solid #e2e8f0;padding:10px;font-size:12px;whi
 <h3>3. Kết quả kiểm tra</h3>
 <table>
 <tr><th>Kiểm tra RAM</th><td>{ram_res}</td></tr>
+<tr><th>Chấm điểm CPU &amp; RAM</th><td>{cpu_bench}</td></tr>
+<tr><th>VGA Stress &amp; Nhiệt / Watt</th><td>{gpu_info}</td></tr>
 <tr><th>Tốc độ ổ đĩa (Seq + 4K)</th><td>{bench}</td></tr>
 <tr><th>Bàn phím / Chuột</th><td>Đã test {keys} phím · Chuột trái {ml} / phải {mr} · Polling đỉnh: {hz} Hz · Lỗi double-click: {dbl}</td></tr>
 <tr><th>Ghi chú kỹ thuật</th><td>{notes}</td></tr>
 </table>
-<h3>4. Chi tiết phần cứng sâu (Main / GPU / SMART / Pin / BitLocker / Mạng)</h3>
+<h3>4. Chi tiết phần cứng sâu (Main / Driver Code 43 / SMART / Mạng / Pin / BitLocker)</h3>
 <pre>{wmi}</pre>
+<pre>{pro_main}</pre>
+<pre>{pro_smart}</pre>
+<pre>{pro_net}</pre>
 <div class="sign">
   <div><b>Khách hàng xác nhận</b><br><br><br>(Ký, ghi rõ họ tên)</div>
   <div><b>Kỹ thuật viên KHC</b><br><br><br>{tech}</div>
@@ -128,6 +175,8 @@ pre{{background:#f8fafc;border:1px solid #e2e8f0;padding:10px;font-size:12px;whi
         ram_total = r.hardware.ram_total_gb,
         disks = disks_rows,
         ram_res = escape_html(&r.ram_test_result),
+        cpu_bench = cpu_bench_line,
+        gpu_info = gpu_line,
         bench = bench_line,
         keys = r.peripherals.keys_tested,
         ml = r.peripherals.mouse_left,
@@ -139,7 +188,10 @@ pre{{background:#f8fafc;border:1px solid #e2e8f0;padding:10px;font-size:12px;whi
             "(Chưa bấm Quét sâu WMI)"
         } else {
             &r.hardware.deep_wmi_report
-        })
+        }),
+        pro_main = escape_html(&r.pro_diag.main_driver_report),
+        pro_smart = escape_html(&r.pro_diag.smart_report),
+        pro_net = escape_html(&r.pro_diag.net_report)
     )
 }
 
@@ -184,6 +236,7 @@ mod tests {
                 double_click_faults: 2,
                 peak_polling_hz: 500,
             },
+            pro_diag: ProDiagReportSummary::default(),
         };
         let (verdict, _) = compute_verdict(&rep);
         assert!(verdict.contains("LỖI"));

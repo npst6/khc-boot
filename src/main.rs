@@ -3,18 +3,20 @@
 mod modules;
 
 use chrono::Local;
-use eframe::egui;
+use eframe::{egui, egui_glow};
 use modules::disk_bench::DiskBenchState;
 use modules::downloader::{DownloadKind, DownloaderState};
+use modules::gpu_shader::GpuShaderRenderer;
 use modules::launcher::ToolLauncher;
 use modules::net_deploy::NetDeployState;
 use modules::peripherals::{PeripheralTester, SCREEN_COLORS};
 use modules::pro_diag::ProDiagState;
-use modules::report::{export_report, InspectionReport};
+use modules::report::{export_report, InspectionReport, ProDiagReportSummary};
 use modules::rescue::RescueState;
 use modules::stress::StressController;
 use modules::sysinfo_probe::HardwareProbe;
 use modules::usb_boot::UsbBootState;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -47,6 +49,7 @@ struct KhcTechKitApp {
     usb_boot: UsbBootState,
     net_deploy: NetDeployState,
     pro_diag: ProDiagState,
+    gpu_shader: Option<Arc<Mutex<GpuShaderRenderer>>>,
     probe: HardwareProbe,
     last_refresh: Instant,
     stress: StressController,
@@ -138,6 +141,12 @@ impl KhcTechKitApp {
             .map(|p| p.join("KHC-Reports").to_string_lossy().to_string())
             .unwrap_or_else(|_| "KHC-Reports".to_string());
 
+        let gpu_shader = cc.gl.as_ref().and_then(|gl| {
+            GpuShaderRenderer::new(gl)
+                .ok()
+                .map(|r| Arc::new(Mutex::new(r)))
+        });
+
         Self {
             active_tab: Tab::Launcher,
             dark_mode: true,
@@ -146,6 +155,7 @@ impl KhcTechKitApp {
             usb_boot: UsbBootState::default(),
             net_deploy: NetDeployState::default(),
             pro_diag: ProDiagState::default(),
+            gpu_shader,
             probe,
             last_refresh: Instant::now(),
             stress: StressController::new(threads),
@@ -241,6 +251,14 @@ impl KhcTechKitApp {
 }
 
 impl eframe::App for KhcTechKitApp {
+    fn on_exit(&mut self, gl: Option<&eframe::glow::Context>) {
+        if let (Some(gl), Some(shader)) = (gl, self.gpu_shader.take()) {
+            if let Ok(r) = shader.lock() {
+                r.destroy(gl);
+            }
+        }
+    }
+
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         if self.peripherals.screen_test_active {
             self.render_screen_overlay(ctx);
@@ -276,7 +294,7 @@ impl eframe::App for KhcTechKitApp {
                         .color(egui::Color32::from_rgb(59, 130, 246)),
                 );
                 ui.label(
-                    egui::RichText::new("v0.7 · Full Hardware Lab Suite")
+                    egui::RichText::new("v0.8 · GLSL GPU & Full Hardware Lab")
                         .small()
                         .weak(),
                 );
@@ -863,26 +881,37 @@ impl KhcTechKitApp {
             let list: Vec<String> = self.peripherals.pressed_keys.iter().cloned().collect();
             ui.label(list.join("  "));
             ui.add_space(4.0);
-            // Visual QWERTY Keyboard Matrix (tested keys turn green)
-            let rows: [&[(&str, &str)]; 4] = [
+            // Visual Full 104-Key Keyboard Matrix (tested keys turn green)
+            let rows: [&[(&str, &str)]; 6] = [
                 &[
-                    ("Esc", "Escape"), ("1", "Num1"), ("2", "Num2"), ("3", "Num3"), ("4", "Num4"),
+                    ("Esc", "Escape"), ("F1", "F1"), ("F2", "F2"), ("F3", "F3"), ("F4", "F4"),
+                    ("F5", "F5"), ("F6", "F6"), ("F7", "F7"), ("F8", "F8"), ("F9", "F9"),
+                    ("F10", "F10"), ("F11", "F11"), ("F12", "F12"), ("Ins", "Insert"), ("Del", "Delete"),
+                ],
+                &[
+                    ("`", "Backtick"), ("1", "Num1"), ("2", "Num2"), ("3", "Num3"), ("4", "Num4"),
                     ("5", "Num5"), ("6", "Num6"), ("7", "Num7"), ("8", "Num8"), ("9", "Num9"),
-                    ("0", "Num0"), ("Bksp", "Backspace"),
+                    ("0", "Num0"), ("-", "Minus"), ("=", "Equals"), ("Bksp", "Backspace"), ("Home", "Home"),
                 ],
                 &[
                     ("Tab", "Tab"), ("Q", "Q"), ("W", "W"), ("E", "E"), ("R", "R"),
                     ("T", "T"), ("Y", "Y"), ("U", "U"), ("I", "I"), ("O", "O"),
-                    ("P", "P"), ("Enter", "Enter"),
+                    ("P", "P"), ("[", "OpenBracket"), ("]", "CloseBracket"), ("Enter", "Enter"), ("End", "End"),
                 ],
                 &[
                     ("A", "A"), ("S", "S"), ("D", "D"), ("F", "F"), ("G", "G"),
-                    ("H", "H"), ("J", "J"), ("K", "K"), ("L", "L"), ("Space", "Space"),
+                    ("H", "H"), ("J", "J"), ("K", "K"), ("L", "L"), (";", "Semicolon"),
+                    ("'", "Quote"), ("PgUp", "PageUp"), ("PgDn", "PageDown"),
                 ],
                 &[
                     ("Z", "Z"), ("X", "X"), ("C", "C"), ("V", "V"), ("B", "B"),
-                    ("N", "N"), ("M", "M"), ("←", "ArrowLeft"), ("↑", "ArrowUp"),
-                    ("↓", "ArrowDown"), ("→", "ArrowRight"),
+                    ("N", "N"), ("M", "M"), (",", "Comma"), (".", "Period"), ("/", "Slash"),
+                    ("Space", "Space"), ("←", "ArrowLeft"), ("↑", "ArrowUp"), ("↓", "ArrowDown"), ("→", "ArrowRight"),
+                ],
+                &[
+                    ("Num7", "Num7"), ("Num8", "Num8"), ("Num9", "Num9"), ("Num4", "Num4"),
+                    ("Num5", "Num5"), ("Num6", "Num6"), ("Num1", "Num1"), ("Num2", "Num2"),
+                    ("Num3", "Num3"), ("Num0", "Num0"), ("+", "Plus"),
                 ],
             ];
             for row in rows {
@@ -1033,6 +1062,15 @@ impl KhcTechKitApp {
                 ram_test_result: self.stress.last_ram_result(),
                 disk_bench: self.disk_bench.last_result(),
                 peripherals: self.peripherals.summary(),
+                pro_diag: ProDiagReportSummary {
+                    main_driver_report: self.pro_diag.main_report(),
+                    smart_report: self.pro_diag.smart_report(),
+                    net_report: self.pro_diag.net_report(),
+                    cpu_ram_bench: self.pro_diag.bench_result(),
+                    gpu_fps: self.pro_diag.gpu_fps,
+                    gpu_telemetry: self.pro_diag.gpu_telemetry(),
+                    peak_cpu_temp_c: self.pro_diag.thermal_snapshot().peak_c,
+                },
             };
             match export_report(&self.report_dir, &report) {
                 Ok((html, json)) => {
@@ -1146,19 +1184,53 @@ impl KhcTechKitApp {
 
         ui.add_space(8.0);
 
-        // 2) VGA / GPU 3D Stress & Artifact Canvas
+        // 2) VGA / GPU Real OpenGL GLSL Shader Stress & Live Telemetry
         ui.group(|ui| {
-            ui.strong("2. Test VGA / GPU (Đồ họa 3D động · FPS · Frame-Time · Soi sọc Artifact)");
+            let shader_tag = if self.gpu_shader.is_some() {
+                "GLSL Hardware Shader (100% GPU Core)"
+            } else {
+                "Chế độ đồ họa cơ bản (WinPE)"
+            };
+            ui.strong(format!(
+                "2. Test VGA / GPU – {shader_tag} · Nhiệt độ · Công suất Watt · Quạt"
+            ));
+            let gt = self.pro_diag.gpu_telemetry();
+            if gt.available {
+                ui.label(
+                    egui::RichText::new(format!(
+                        "{}  |  Nhiệt: {:.0}°C (Đỉnh {:.0}°C)  ·  Tải GPU: {}%  ·  Công suất: {:.1}W / {:.0}W  ·  Quạt: {}%  ·  VRAM: {}/{} MB  ·  Xung: {} MHz",
+                        gt.name,
+                        gt.temp_c,
+                        gt.peak_temp_c,
+                        gt.load_pct,
+                        gt.power_w,
+                        gt.power_limit_w,
+                        gt.fan_pct,
+                        gt.vram_used_mb,
+                        gt.vram_total_mb,
+                        gt.clock_mhz
+                    ))
+                    .strong()
+                    .color(if gt.temp_c >= 85.0 {
+                        egui::Color32::from_rgb(239, 68, 68)
+                    } else {
+                        egui::Color32::from_rgb(56, 189, 248)
+                    }),
+                );
+            }
             ui.horizontal(|ui| {
                 let lbl = if self.pro_diag.gpu_stress_active {
                     format!("Dừng VGA Stress ({}s)", self.pro_diag.gpu_elapsed_secs())
                 } else {
-                    "Chạy VGA Stress 3D".to_string()
+                    "Chạy VGA Stress GLSL".to_string()
                 };
                 if ui.button(lbl).clicked() {
                     self.pro_diag.toggle_gpu_stress();
                 }
-                ui.checkbox(&mut self.pro_diag.gpu_extreme_mode, "Chế độ Tải Cực Đại (Extreme Mesh)");
+                ui.checkbox(
+                    &mut self.pro_diag.gpu_extreme_mode,
+                    "Tải Cực Đại 100% TDP (110-step Raymarching + ALU)",
+                );
                 if self.pro_diag.gpu_stress_active {
                     ui.strong(format!(
                         "FPS: {:.1}  ·  Frame: {:.2} ms",
@@ -1169,37 +1241,44 @@ impl KhcTechKitApp {
 
             if self.pro_diag.gpu_stress_active {
                 self.pro_diag.tick_gpu_frame();
-                let (rect, _) = ui.allocate_exact_size(egui::vec2(640.0, 200.0), egui::Sense::hover());
-                let painter = ui.painter_at(rect);
-                painter.rect_filled(rect, 6.0, egui::Color32::from_rgb(8, 12, 24));
-                let cx = rect.center().x;
-                let cy = rect.center().y;
-                let rings = if self.pro_diag.gpu_extreme_mode { 42 } else { 20 };
-                let segs = if self.pro_diag.gpu_extreme_mode { 36 } else { 20 };
-                let t = self.pro_diag.gpu_phase;
-                for r_i in 0..rings {
-                    let u = (r_i as f32 / rings as f32) * std::f32::consts::TAU + t * 0.4;
-                    let r_col = (((u + t).sin() * 0.5 + 0.5) * 255.0) as u8;
-                    let g_col = (((u * 1.3 - t).cos() * 0.5 + 0.5) * 255.0) as u8;
-                    let b_col = 220u8;
-                    let stroke = egui::Stroke::new(1.2_f32, egui::Color32::from_rgb(r_col, g_col, b_col));
-                    let mut prev: Option<egui::Pos2> = None;
-                    for s_i in 0..=segs {
-                        let v = (s_i as f32 / segs as f32) * std::f32::consts::TAU + t;
-                        let big_r = 58.0 + (t * 1.5 + u).sin() * 12.0;
-                        let small_r = 26.0;
-                        let x3 = (big_r + small_r * v.cos()) * u.cos();
-                        let y3 = (big_r + small_r * v.cos()) * u.sin();
-                        let z3 = small_r * v.sin();
-                        // Rotate in 3D & project
-                        let rx = x3 * t.cos() - z3 * t.sin();
-                        let rz = x3 * t.sin() + z3 * t.cos() + 180.0;
-                        let scale = 220.0 / rz.max(40.0);
-                        let p = egui::pos2(cx + rx * scale * 1.4, cy + y3 * scale * 0.85);
-                        if let Some(p0) = prev {
-                            painter.line_segment([p0, p], stroke);
+                let (rect, _) = ui.allocate_exact_size(egui::vec2(680.0, 230.0), egui::Sense::hover());
+                if let Some(shader) = &self.gpu_shader {
+                    let shader_arc = Arc::clone(shader);
+                    let time_secs = self.pro_diag.gpu_phase;
+                    let extreme = self.pro_diag.gpu_extreme_mode;
+                    let cb = egui::PaintCallback {
+                        rect,
+                        callback: Arc::new(egui_glow::CallbackFn::new(move |_info, painter| {
+                            if let Ok(r) = shader_arc.lock() {
+                                r.paint(painter.gl(), time_secs, extreme);
+                            }
+                        })),
+                    };
+                    ui.painter().add(cb);
+                } else {
+                    let painter = ui.painter_at(rect);
+                    painter.rect_filled(rect, 6.0, egui::Color32::from_rgb(8, 12, 24));
+                    let cx = rect.center().x;
+                    let cy = rect.center().y;
+                    let t = self.pro_diag.gpu_phase;
+                    for r_i in 0..24 {
+                        let u = (r_i as f32 / 24.0) * std::f32::consts::TAU + t * 0.4;
+                        let stroke = egui::Stroke::new(1.2_f32, egui::Color32::from_rgb(56, 189, 248));
+                        let mut prev: Option<egui::Pos2> = None;
+                        for s_i in 0..=20 {
+                            let v = (s_i as f32 / 20.0) * std::f32::consts::TAU + t;
+                            let x3 = (60.0 + 26.0 * v.cos()) * u.cos();
+                            let y3 = (60.0 + 26.0 * v.cos()) * u.sin();
+                            let z3 = 26.0 * v.sin();
+                            let rx = x3 * t.cos() - z3 * t.sin();
+                            let rz = x3 * t.sin() + z3 * t.cos() + 180.0;
+                            let scale = 220.0 / rz.max(40.0);
+                            let p = egui::pos2(cx + rx * scale * 1.4, cy + y3 * scale * 0.85);
+                            if let Some(p0) = prev {
+                                painter.line_segment([p0, p], stroke);
+                            }
+                            prev = Some(p);
                         }
-                        prev = Some(p);
                     }
                 }
             }
@@ -1412,7 +1491,7 @@ fn main() -> eframe::Result<()> {
         ..Default::default()
     };
     eframe::run_native(
-        "KHC TechKit v0.7 – Phòng Lab Phần Cứng · Cài Win Online · LAN Boot",
+        "KHC TechKit v0.8 – GLSL GPU 100% · Full Hardware Lab · Online OS Deploy",
         options,
         Box::new(|cc| Ok(Box::new(KhcTechKitApp::new(cc)))),
     )

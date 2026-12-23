@@ -1,5 +1,5 @@
 use std::fs::{self, File};
-use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::net::{TcpListener, TcpStream, UdpSocket};
 use std::path::{Component, Path, PathBuf};
 use std::process::Command;
@@ -300,6 +300,7 @@ impl NetDeployState {
     pub fn toggle_http_server(&mut self) {
         if self.http_running.load(Ordering::Relaxed) {
             self.http_running.store(false, Ordering::SeqCst);
+            let _ = TcpStream::connect(("127.0.0.1", self.http_port));
             if let Ok(mut s) = self.http_status.lock() {
                 *s = "Đang dừng máy chủ HTTP LAN...".to_string();
             }
@@ -326,7 +327,6 @@ impl NetDeployState {
 
         match TcpListener::bind(("0.0.0.0", port)) {
             Ok(listener) => {
-                let _ = listener.set_nonblocking(true);
                 running.store(true, Ordering::SeqCst);
                 if let Ok(mut s) = status.lock() {
                     *s = format!(
@@ -597,14 +597,14 @@ fn run_http_loop(
     while running.load(Ordering::Relaxed) {
         match listener.accept() {
             Ok((stream, _addr)) => {
+                if !running.load(Ordering::Relaxed) {
+                    break;
+                }
                 hits.fetch_add(1, Ordering::Relaxed);
                 let root_clone = root.clone();
                 thread::spawn(move || {
                     let _ = handle_http_client(stream, &root_clone);
                 });
-            }
-            Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
-                thread::sleep(Duration::from_millis(40));
             }
             Err(_) => break,
         }
@@ -615,20 +615,45 @@ fn run_http_loop(
     }
 }
 
-fn handle_http_client(mut stream: TcpStream, root: &Path) -> std::io::Result<()> {
-    stream.set_nonblocking(false)?;
-    stream.set_read_timeout(Some(Duration::from_secs(5)))?;
-    let mut reader = BufReader::new(stream.try_clone()?);
-    let mut req_line = String::new();
-    if reader.read_line(&mut req_line)? == 0 {
-        return Ok(());
-    }
-
-    let mut range_start: Option<u64> = None;
+fn read_http_request_head(stream: &mut TcpStream) -> std::io::Result<String> {
+    let mut buf = Vec::with_capacity(1024);
+    let mut chunk = [0u8; 512];
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
     loop {
-        let mut hdr = String::new();
-        let n = reader.read_line(&mut hdr)?;
-        if n == 0 || hdr == "\r\n" || hdr == "\n" {
+        match stream.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(n) => {
+                buf.extend_from_slice(&chunk[..n]);
+                if buf.windows(4).any(|w| w == b"\r\n\r\n") || buf.len() >= 8192 {
+                    break;
+                }
+            }
+            Err(ref e)
+                if e.kind() == std::io::ErrorKind::WouldBlock
+                    || e.kind() == std::io::ErrorKind::Interrupted =>
+            {
+                if std::time::Instant::now() >= deadline {
+                    break;
+                }
+                thread::sleep(Duration::from_millis(5));
+            }
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(String::from_utf8_lossy(&buf).into_owned())
+}
+
+fn handle_http_client(mut stream: TcpStream, root: &Path) -> std::io::Result<()> {
+    let _ = stream.set_nonblocking(false);
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+    let raw_head = read_http_request_head(&mut stream)?;
+    let mut lines = raw_head.lines();
+    let Some(req_line) = lines.next() else {
+        return Ok(());
+    };
+    let mut range_start: Option<u64> = None;
+    for hdr in lines {
+        if hdr.is_empty() {
             break;
         }
         let lower = hdr.to_ascii_lowercase();
@@ -638,7 +663,6 @@ fn handle_http_client(mut stream: TcpStream, root: &Path) -> std::io::Result<()>
             }
         }
     }
-
     let mut parts = req_line.split_whitespace();
     let method = parts.next().unwrap_or("");
     let raw_path = parts.next().unwrap_or("/");
@@ -736,6 +760,9 @@ fn handle_http_client(mut stream: TcpStream, root: &Path) -> std::io::Result<()>
     }
     stream.flush()?;
     let _ = stream.shutdown(std::net::Shutdown::Write);
+    let _ = stream.set_read_timeout(Some(Duration::from_millis(100)));
+    let mut drain = [0u8; 64];
+    let _ = stream.read(&mut drain);
     Ok(())
 }
 
@@ -861,7 +888,6 @@ mod tests {
 
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap();
-        let _ = listener.set_nonblocking(true);
 
         let running = Arc::new(AtomicBool::new(true));
         let hits = Arc::new(AtomicU64::new(0));
@@ -875,16 +901,40 @@ mod tests {
 
         let mut client = TcpStream::connect(addr).unwrap();
         client
+            .set_read_timeout(Some(Duration::from_secs(3)))
+            .unwrap();
+        client
             .write_all(b"GET /hello.txt HTTP/1.1\r\nHost: localhost\r\n\r\n")
             .unwrap();
-        let mut resp = String::new();
-        client.read_to_string(&mut resp).unwrap();
+        client.flush().unwrap();
+        let mut resp_bytes = Vec::new();
+        let mut chunk = [0u8; 512];
+        loop {
+            match client.read(&mut chunk) {
+                Ok(0) => break,
+                Ok(n) => {
+                    resp_bytes.extend_from_slice(&chunk[..n]);
+                    if resp_bytes.windows(10).any(|w| w == b"KHC-LAN-OK") {
+                        break;
+                    }
+                }
+                Err(ref e) if e.kind() == std::io::ErrorKind::ConnectionReset => break,
+                Err(e) => panic!("client read error: {e:?}"),
+            }
+        }
+        let resp = String::from_utf8_lossy(&resp_bytes).into_owned();
 
         running.store(false, Ordering::SeqCst);
+        let _ = TcpStream::connect(addr);
         let _ = handle.join();
         let _ = fs::remove_dir_all(&dir);
 
-        assert!(resp.contains("200 OK"));
+        assert!(
+            resp.contains("200 OK"),
+            "unexpected resp: {resp:?}, hits={}, status={:?}",
+            hits.load(Ordering::Relaxed),
+            status.lock().ok().map(|s| s.clone())
+        );
         assert!(resp.contains("KHC-LAN-OK"));
         assert_eq!(hits.load(Ordering::Relaxed), 1);
     }
