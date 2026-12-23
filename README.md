@@ -3,7 +3,6 @@
 **Bộ công cụ Kỹ thuật Máy tính Toàn diện (All-in-One) viết 100% bằng Rust (`egui / eframe + OpenGL GLSL`)** — biên dịch ra **1 tệp duy nhất (~3.6 MB)**, **0 phụ thuộc** (không cần WebView2, không cần .NET), tự động xin quyền Administrator ở bản phát hành, chạy mượt trên **Windows 10/11, KHC-WinPE-Pro, Linux và macOS**.
 
 <!-- AUTO:META:START -->
-**Phiên bản hiện tại:** `v0.8.0` · **Kích thước build:** `3.66 MB` · **Unit tests:** `20` bài test tự động · **Modules:** `12` phân hệ Rust
 <!-- AUTO:META:END -->
 
 ---
@@ -43,29 +42,70 @@
 
 ## Cấu trúc dự án
 <!-- AUTO:TREE:START -->
-```text
-khc-techkit/
-├── src/
-│   ├── main.rs                    # Giao diện Control Center (egui/eframe), font VN 3 OS, 104-key UI
-│   └── modules/
-│       ├── disk_bench.rs        # Đo SSD Unbuffered Direct I/O (Sequential + Random 4K IOPS)
-│       ├── downloader.rs        # Tải Hệ điều hành chính chủ & bản đa nền tảng KHC
-│       ├── gpu_shader.rs        # GLSL 330 Hardware GPU Stress Engine (Raymarching + ALU)
-│       ├── launcher.rs          # Quét tự động thư mục Tools\ mở rộng của KHC
-│       ├── net_deploy.rs        # Cài Win Online (GPT/DISM/Unattend) + HTTP & PXE TFTP Server
-│       ├── peripherals.rs       # Màn hình, Phím, Chuột (Hz + Sensor Pad + Double-click), Loa
-│       ├── pro_diag.rs          # MAIN/Driver Code 43, SMART, CPU/RAM Bench, GPU Telemetry, Net
-│       ├── report.rs            # Xuất Biên bản KHC (HTML in PDF + JSON) & tự chấm ĐẠT/LỖI
-│       ├── rescue.rs            # Sao lưu dữ liệu khách & lối tắt cứu hộ
-│       ├── stress.rs            # Stress CPU đa luồng + Kiểm tra RAM 3 vòng KHC
-│       ├── sysinfo_probe.rs     # Quét phần cứng đa nền tảng (Windows / Linux / macOS)
-│       └── usb_boot.rs          # Quét USB Boot & chép ISO tốc độ cao
-├── scripts/update-readme.ps1      # Tự động đồng bộ phiên bản, số test & cây module vào README.md
-├── winpe/build-winpe-usb.ps1      # Kịch bản dựng KHC-WinPE-Pro.iso từ Microsoft ADK
-├── docs/                          # Hướng dẫn ký số & SmartScreen chính thống
-└── .github/workflows/             # Quy trình build đa nền tảng & tự cập nhật README
-```
 <!-- AUTO:TREE:END -->
+
+---
+
+## Yêu cầu dung lượng ổ cứng / USB & cấu hình tối thiểu
+
+| Mục đích sử dụng | Ổ cứng / USB tối thiểu | Khuyên dùng | RAM tối thiểu |
+|---|---|---|---|
+| **Chỉ chạy `khc-techkit` portable (Test & Biên bản)** | **20 MB trống** (1–2 GB nếu đo tốc độ SSD 512 MB–1 GB) | 2 GB trống | 1 GB (khuyên 4 GB+) |
+| **USB cứu hộ `KHC-WinPE-Pro.iso`** | **USB 8 GB** | USB 3.0 từ **16 GB** | 2 GB (máy khách boot WinPE) |
+| **USB kỹ thuật Full (WinPE + ISO Win 10/11 + Linux + Office)** | **USB 32 GB** | **64 GB – 128 GB** (USB 3.2 / SSD di động) | 4 GB |
+| **Máy chạy script dựng `KHC-WinPE-Pro.iso` (ADK)** | **15 GB trống** (10 GB ổ `C:` cài ADK + 5 GB thư mục tạm) | 20 GB trống | 4 GB |
+| **Ổ đích trên máy khách khi `Cài Windows Online`** | **64 GB** (chuẩn UEFI GPT) | **SSD 128 GB – 256 GB+** | 4 GB (Win 11) |
+| **Tự biên dịch từ mã nguồn Rust (`cargo build`)** | **4 GB trống** (Rust toolchain + `target/`) | 8 GB trống | 4 GB |
+
+---
+
+## Hướng dẫn Cài đặt & Sử dụng theo từng Hệ điều hành
+
+### 1. Windows 10 / 11 (64-bit) — Chạy trực tiếp, không cần cài đặt
+1. Tải tệp `khc-techkit-vX.Y.Z-windows-x64.exe` ở mục **Releases** (hoặc chép thẳng từ USB kỹ thuật).
+2. Nháy đúp để mở — bản phát hành sẽ tự yêu cầu quyền **Administrator (UAC)** để đọc đầy đủ Mainboard, Driver lỗi (`Code 43`), SMART SSD và đo tốc độ ổ đĩa thật.
+3. Nếu tải từ trình duyệt và Windows hiện cảnh báo SmartScreen lần đầu, mở PowerShell tại thư mục chứa file rồi chạy:
+   ```powershell
+   Unblock-File .\khc-techkit.exe
+   ```
+   *(Chi tiết xử lý SmartScreen & ký số doanh nghiệp xem tại [docs/WINDOWS-SIGNING-AND-SMARTSCREEN.md](docs/WINDOWS-SIGNING-AND-SMARTSCREEN.md)).*
+
+### 2. Môi trường cứu hộ `KHC-WinPE-Pro` (Khi máy hỏng Windows / máy mới chưa có OS)
+1. **Tạo file ISO cứu hộ** (chạy 1 lần bằng PowerShell **Run as Administrator** trên máy kỹ thuật):
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File .\winpe\build-winpe-usb.ps1
+   ```
+   Script sẽ tự cài Windows ADK chính chủ, nhúng sẵn font tiếng Việt + `khc-techkit.exe` và chép file `KHC-WinPE-Pro.iso` vào USB Boot (`H:\`).
+2. **Sử dụng trên máy khách:** Cắm USB → bật máy nhấn phím Boot Menu (`F12` / `F11` / `F8` / `Esc`) → chọn boot **`KHC-WinPE-Pro`** → `KHC TechKit` tự mở sẵn toàn màn hình để test phần cứng, sao lưu dữ liệu khách hoặc bấm tab **`Cài Win Online & LAN`** để cài Windows mới qua mạng.
+
+### 3. Linux (Ubuntu / Fedora / Debian / Linux Live USB)
+1. Tải bản `khc-techkit-linux-x64` từ **Releases** (hoặc tự build bằng `cargo build --release`).
+2. Cấp quyền thực thi và chạy (dùng `sudo` để đọc đầy đủ DMI/nhiệt độ và đo ổ đĩa `O_DIRECT`):
+   ```bash
+   chmod +x ./khc-techkit-linux-x64
+   sudo ./khc-techkit-linux-x64
+   ```
+   *(Nếu tự build trên Ubuntu/Debian, cài trước thư viện giao diện: `sudo apt install libgtk-3-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev libssl-dev`).*
+
+### 4. macOS (Apple Silicon M1–M4 & Intel)
+1. Tải bản `khc-techkit-macos-arm64` từ **Releases** (hoặc tự build bằng `cargo build --release`).
+2. Cấp quyền thực thi, gỡ khóa Gatekeeper cho tệp tải về rồi chạy:
+   ```bash
+   chmod +x ./khc-techkit-macos-arm64
+   xattr -d com.apple.quarantine ./khc-techkit-macos-arm64
+   ./khc-techkit-macos-arm64
+   ```
+
+---
+
+## Quy trình 4 bước cho kỹ thuật viên khi kiểm tra máy khách
+1. **Bấm `⚡ Kiểm tra 1 chạm` (cột trái):** Tự động quét phần cứng sâu + Test RAM 3 vòng + Đo tốc độ SSD thật + Stress CPU ngắn hạn.
+2. **Mở tab `MAIN · VGA · PSU · Tản`:**
+   - Bấm **`Quét MAIN & Lỗi Driver`** để bắt ngay lỗi chấm than vàng (`Code 43 / 28`), kiểm tra TPM, Secure Boot, USB, Camera/Mic.
+   - Bấm **`Quét SMART SSD/HDD`** để xem nhiệt độ & % độ mòn SSD, và **`Kiểm tra Mạng LAN/Wi-Fi`**.
+   - Bấm **`Chấm điểm CPU & RAM`** (~2 giây) và **`Bật Tải Tổng Lực (PSU + Tản nhiệt)`** 5–10 phút để ép nguồn PSU + VGA GLSL 100% TDP, theo dõi nhiệt độ & công suất Watt.
+3. **Mở tab `Màn · Phím · Chuột · Loa`:** Test 6 màu màn hình, bấm qua sơ đồ 104 phím, rê chuột trong khung soi mắt đọc (đo Hz + phát hiện double-click `< 80ms`) và test loa Trái/Phải.
+4. **Mở tab `Xuất Biên bản KHC`:** Điền tên khách, kỹ thuật viên, Serial máy → bấm **Xuất Biên Bản (HTML in PDF + JSON)** để in phiếu bàn giao có kết luận **ĐẠT / CẦN XỬ LÝ** tự động.
 
 ---
 
