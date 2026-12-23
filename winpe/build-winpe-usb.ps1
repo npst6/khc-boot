@@ -43,11 +43,18 @@ if (-not (Test-Path $winpeRoot)) {
 Write-Host "[1/6] Tao cay WinPE amd64 sach tai $WorkDir..." -ForegroundColor Cyan
 $staleMnt = Join-Path $WorkDir "mount"
 if (Test-Path $staleMnt) {
-  Dismount-WindowsImage -Path $staleMnt -Discard -ErrorAction SilentlyContinue | Out-Null
-  dism /Cleanup-Wim | Out-Null
+  try { Dismount-WindowsImage -Path $staleMnt -Discard -ErrorAction SilentlyContinue | Out-Null } catch {}
+  try { & dism.exe /Cleanup-Wim | Out-Null } catch {}
 }
 if (Test-Path $WorkDir) { Remove-Item $WorkDir -Recurse -Force }
-cmd /c "`"$adkRoot\Deployment Tools\DandISetEnv.bat`" && copype amd64 `"$WorkDir`""
+$copyCmd = Join-Path $env:TEMP "khc_copype.cmd"
+@"
+@echo off
+call "$adkRoot\Deployment Tools\DandISetEnv.bat"
+call copype amd64 "$WorkDir"
+"@ | Set-Content -Path $copyCmd -Encoding ASCII
+& cmd.exe /c $copyCmd
+if ($LASTEXITCODE -ne 0) { throw "copype that bai (exit $LASTEXITCODE)" }
 
 $wim = Join-Path $WorkDir "media\sources\boot.wim"
 $mnt = Join-Path $WorkDir "mount"
@@ -134,7 +141,14 @@ start "" "X:\KHC\khc-techkit.exe"
 # 6) Build bootable UEFI+Legacy ISO & copy directly to USB Boot
 New-Item -ItemType Directory -Force -Path (Split-Path $OutIso -Parent) | Out-Null
 Write-Host "[6/6] Tao file ISO boot UEFI/Legacy -> $OutIso..." -ForegroundColor Cyan
-cmd /c "`"$adkRoot\Deployment Tools\DandISetEnv.bat`" && MakeWinPEMedia /ISO `"$WorkDir`" `"$OutIso`""
+$isoCmd = Join-Path $env:TEMP "khc_makeiso.cmd"
+@"
+@echo off
+call "$adkRoot\Deployment Tools\DandISetEnv.bat"
+call MakeWinPEMedia /ISO /F "$WorkDir" "$OutIso"
+"@ | Set-Content -Path $isoCmd -Encoding ASCII
+& cmd.exe /c $isoCmd
+if ($LASTEXITCODE -ne 0) { throw "MakeWinPEMedia that bai (exit $LASTEXITCODE)" }
 
 if ($UsbLetter -and (Test-Path "$UsbLetter\")) {
   Write-Host "Dang chep KHC-WinPE-Pro.iso vao USB Boot ($UsbLetter\)..." -ForegroundColor Cyan
