@@ -313,7 +313,7 @@ impl KhcTechKitApp {
             ui.painter().rect_stroke(
                 rect,
                 6.0,
-                egui::Stroke::new(1.5, egui::Color32::from_rgb(59, 130, 246)),
+                egui::Stroke::new(1.5_f32, egui::Color32::from_rgb(59, 130, 246)),
             );
             ui.painter().text(
                 rect.center(),
