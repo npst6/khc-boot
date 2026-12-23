@@ -3,7 +3,7 @@
 **Bộ công cụ Kỹ thuật Máy tính thuần Rust (`egui / eframe + GLSL`)** — 1 tệp duy nhất (~3.6 MB), 0 phụ thuộc, chạy trên **Windows 10/11, KHC-WinPE-Pro, Linux và macOS**.
 
 <!-- AUTO:META:START -->
-**Version:** `v0.9.0` · **Binary:** `3.67 MB` · **Tests:** `21` unit tests · **Modules:** `12` Rust modules
+**Version:** `v1.0.0` · **Binary:** `3.69 MB` · **Tests:** `23` unit tests · **Modules:** `12` Rust modules
 <!-- AUTO:META:END -->
 
 ---

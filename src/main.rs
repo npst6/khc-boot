@@ -294,7 +294,7 @@ impl eframe::App for KhcTechKitApp {
                         .color(egui::Color32::from_rgb(59, 130, 246)),
                 );
                 ui.label(
-                    egui::RichText::new("v0.9 · Full Lab · Auto-Driver · WinPE")
+                    egui::RichText::new("v1.0 · Complete Technician Suite")
                         .small()
                         .weak(),
                 );
@@ -1088,25 +1088,133 @@ impl KhcTechKitApp {
     }
 
     fn ui_rescue(&mut self, ui: &mut egui::Ui) {
-        ui.heading("Công cụ Cứu hộ nhanh & Sao lưu dữ liệu khách (Chạy nền 0 treo UI)");
+        ui.heading("Cứu hộ · Sửa Boot · Đọc Key/Wi-Fi · Phân vùng MBR→GPT · Tối ưu sau cài Win");
         ui.add_space(8.0);
+
+        // 1) Backup + OEM Key & Wi-Fi Password Exporter
         ui.group(|ui| {
-            ui.strong("1. Sao lưu nhanh Desktop / Documents / Downloads trước khi cài Win");
+            ui.strong("1. Sao lưu dữ liệu khách & Lấy Key OEM Mainboard + Mật khẩu Wi-Fi đã lưu");
             ui.horizontal(|ui| {
                 ui.label("Thư mục đích (USB/ổ ngoài):");
-                ui.text_edit_singleline(&mut self.rescue.backup_dest);
+                ui.add_sized(
+                    [260.0, 24.0],
+                    egui::TextEdit::singleline(&mut self.rescue.backup_dest),
+                );
                 if self.rescue.is_running() {
                     ui.spinner();
-                    ui.label("Đang sao lưu...");
-                } else if ui.button("Chạy sao lưu").clicked() {
-                    self.rescue.start_backup_async();
+                    ui.label("Đang xử lý...");
+                } else {
+                    if ui.button("Sao lưu Desktop/Docs/Downloads").clicked() {
+                        self.rescue.start_backup_async();
+                    }
+                    if ui.button("Lấy Key OEM & Pass Wi-Fi").clicked() {
+                        self.rescue.start_export_key_wifi_async();
+                    }
                 }
             });
         });
+
         ui.add_space(8.0);
+
+        // 2) Boot Repair & System File Repair (DISM + SFC)
         ui.group(|ui| {
-            ui.strong("2. Mở nhanh công cụ quản trị Windows");
+            ui.strong("2. Sửa lỗi không vào được Win (Boot Repair UEFI/Legacy · DISM · SFC)");
+            ui.horizontal(|ui| {
+                ui.label("Ổ Windows:");
+                ui.add_sized(
+                    [36.0, 24.0],
+                    egui::TextEdit::singleline(&mut self.rescue.boot_win_drive),
+                );
+                ui.label("Ổ EFI (trống nếu tự tìm):");
+                ui.add_sized(
+                    [36.0, 24.0],
+                    egui::TextEdit::singleline(&mut self.rescue.boot_efi_drive),
+                );
+                if !self.rescue.is_running() {
+                    if ui.button("Sửa Boot Windows (bcdboot)").clicked() {
+                        self.rescue.start_boot_repair_async();
+                    }
+                    if ui.button("Sửa lỗi Win (DISM + SFC)").clicked() {
+                        self.rescue.start_sfc_dism_async();
+                    }
+                }
+            });
+        });
+
+        ui.add_space(8.0);
+
+        // 3) Disk & Partition Manager + MBR2GPT + Quick Format
+        ui.group(|ui| {
+            ui.strong("3. Quản lý Phân vùng · Chuyển MBR → GPT (0 mất dữ liệu) · Format nhanh");
+            ui.horizontal(|ui| {
+                if !self.rescue.is_running() && ui.button("Quét Ổ đĩa & Phân vùng").clicked() {
+                    self.rescue.start_list_partitions_async();
+                }
+                ui.label("Disk #:");
+                ui.add(egui::DragValue::new(&mut self.rescue.mbr2gpt_disk).range(0..=32));
+                if !self.rescue.is_running() {
+                    if ui.button("Kiểm tra MBR→GPT").clicked() {
+                        self.rescue.start_mbr2gpt_async(false);
+                    }
+                    if ui
+                        .add_enabled(
+                            self.rescue.confirm_disk_op,
+                            egui::Button::new("Chuyển MBR→GPT"),
+                        )
+                        .clicked()
+                    {
+                        self.rescue.start_mbr2gpt_async(true);
+                    }
+                }
+            });
+            ui.horizontal(|ui| {
+                ui.label("Format ổ (trừ C:):");
+                ui.add_sized(
+                    [36.0, 24.0],
+                    egui::TextEdit::singleline(&mut self.rescue.format_drive),
+                );
+                ui.label("Chuẩn (NTFS/exFAT/FAT32):");
+                ui.add_sized(
+                    [72.0, 24.0],
+                    egui::TextEdit::singleline(&mut self.rescue.format_fs),
+                );
+                if !self.rescue.is_running()
+                    && ui
+                        .add_enabled(
+                            self.rescue.confirm_disk_op,
+                            egui::Button::new("Format nhanh"),
+                        )
+                        .clicked()
+                {
+                    self.rescue.start_quick_format_async();
+                }
+            });
+            ui.checkbox(
+                &mut self.rescue.confirm_disk_op,
+                "Xác nhận cho phép thao tác ghi/Format/Chuyển đổi ổ đĩa",
+            );
+        });
+
+        ui.add_space(8.0);
+
+        // 4) Post-Install Windows Optimizer + Windows Admin Shortcuts
+        ui.group(|ui| {
+            ui.strong("4. Tối ưu 1 chạm sau cài Win & Lối tắt quản trị");
             ui.horizontal_wrapped(|ui| {
+                if !self.rescue.is_running()
+                    && ui
+                        .add(
+                            egui::Button::new(
+                                egui::RichText::new("Tối ưu Windows sau cài (1 chạm)")
+                                    .strong()
+                                    .color(egui::Color32::WHITE),
+                            )
+                            .fill(egui::Color32::from_rgb(22, 163, 74)),
+                        )
+                        .clicked()
+                {
+                    self.rescue.start_post_install_optimize_async();
+                }
                 if ui.button("Device Manager").clicked() {
                     self.rescue.open_tool("cmd", &["/c", "start", "devmgmt.msc"]);
                 }
@@ -1124,8 +1232,9 @@ impl KhcTechKitApp {
                 }
             });
         });
+
         ui.add_space(8.0);
-        ui.label(self.rescue.last_output());
+        ui.monospace(self.rescue.last_output());
     }
 
     fn ui_pro_diag(&mut self, _ctx: &egui::Context, ui: &mut egui::Ui) {
@@ -1512,7 +1621,7 @@ fn main() -> eframe::Result<()> {
         ..Default::default()
     };
     eframe::run_native(
-        "KHC TechKit v0.9 – Full Hardware Lab · Auto-Driver · Online OS Deploy",
+        "KHC TechKit v1.0 – Bộ Công Cụ Kỹ Thuật Toàn Diện (Pure Rust)",
         options,
         Box::new(|cc| Ok(Box::new(KhcTechKitApp::new(cc)))),
     )

@@ -1,3 +1,5 @@
+use std::fs;
+use std::path::PathBuf;
 use std::process::Command;
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -9,6 +11,12 @@ struct SharedRescue {
 
 pub struct RescueState {
     pub backup_dest: String,
+    pub boot_win_drive: String,
+    pub boot_efi_drive: String,
+    pub mbr2gpt_disk: u32,
+    pub format_drive: String,
+    pub format_fs: String,
+    pub confirm_disk_op: bool,
     shared: Arc<Mutex<SharedRescue>>,
 }
 
@@ -16,9 +24,15 @@ impl Default for RescueState {
     fn default() -> Self {
         Self {
             backup_dest: "D:\\KHC-Customer-Backup".to_string(),
+            boot_win_drive: "C".to_string(),
+            boot_efi_drive: "S".to_string(),
+            mbr2gpt_disk: 0,
+            format_drive: "E".to_string(),
+            format_fs: "NTFS".to_string(),
+            confirm_disk_op: false,
             shared: Arc::new(Mutex::new(SharedRescue {
                 running: false,
-                last_output: "Sẵn sàng thực hiện các tác vụ cứu hộ Windows.".to_string(),
+                last_output: "Sẵn sàng thực hiện các tác vụ cứu hộ, sửa Boot, đọc Key/Wi-Fi, quản lý phân vùng & tối ưu Windows.".to_string(),
             })),
         }
     }
@@ -46,14 +60,10 @@ impl RescueState {
         }
     }
 
-    pub fn start_backup_async(&self) {
-        let dest = self.backup_dest.trim().to_string();
-        if dest.is_empty() {
-            if let Ok(mut g) = self.shared.lock() {
-                g.last_output = "Chưa nhập thư mục đích sao lưu!".to_string();
-            }
-            return;
-        }
+    fn spawn_job<F>(&self, start_msg: String, job: F)
+    where
+        F: FnOnce() -> String + Send + 'static,
+    {
         {
             let Ok(mut g) = self.shared.lock() else {
                 return;
@@ -62,18 +72,152 @@ impl RescueState {
                 return;
             }
             g.running = true;
-            g.last_output = format!("Đang sao lưu Desktop/Documents/Downloads -> {dest}...");
+            g.last_output = start_msg;
         }
-
         let shared = Arc::clone(&self.shared);
         thread::spawn(move || {
-            let result_msg = run_windows_profile_backup(&dest);
+            let result = job();
             if let Ok(mut g) = shared.lock() {
                 g.running = false;
-                g.last_output = result_msg;
+                g.last_output = result;
             }
         });
     }
+
+    pub fn start_backup_async(&self) {
+        let dest = self.backup_dest.trim().to_string();
+        if dest.is_empty() {
+            if let Ok(mut g) = self.shared.lock() {
+                g.last_output = "Chưa nhập thư mục đích sao lưu!".to_string();
+            }
+            return;
+        }
+        self.spawn_job(
+            format!("Đang sao lưu Desktop/Documents/Downloads -> {dest}..."),
+            move || run_windows_profile_backup(&dest),
+        );
+    }
+
+    pub fn start_export_key_wifi_async(&self) {
+        let dest = self.backup_dest.trim().to_string();
+        self.spawn_job(
+            "Đang đọc Key bản quyền OEM (BIOS) & danh sách mật khẩu Wi-Fi đã lưu...".to_string(),
+            move || run_export_oem_key_and_wifi(&dest),
+        );
+    }
+
+    pub fn start_boot_repair_async(&self) {
+        let win = sanitize_drive_letter(&self.boot_win_drive);
+        let efi = sanitize_drive_letter(&self.boot_efi_drive);
+        let Some(win_l) = win else {
+            if let Ok(mut g) = self.shared.lock() {
+                g.last_output = "Ký tự phân vùng Windows không hợp lệ (nhập 1 chữ cái A-Z).".to_string();
+            }
+            return;
+        };
+        self.spawn_job(
+            format!("Đang sửa khởi động Windows (bcdboot {win_l}:\\Windows) & kiểm tra ổ..."),
+            move || run_boot_repair(win_l, efi),
+        );
+    }
+
+    pub fn start_sfc_dism_async(&self) {
+        self.spawn_job(
+            "Đang sửa lỗi hệ thống Windows (DISM /RestoreHealth + SFC /scannow, mất 2–5 phút)..."
+                .to_string(),
+            run_sfc_and_dism,
+        );
+    }
+
+    pub fn start_list_partitions_async(&self) {
+        self.spawn_job(
+            "Đang quét danh sách ổ cứng & phân vùng (MBR / GPT)...".to_string(),
+            run_list_partitions,
+        );
+    }
+
+    pub fn start_mbr2gpt_async(&self, convert: bool) {
+        if convert && !self.confirm_disk_op {
+            if let Ok(mut g) = self.shared.lock() {
+                g.last_output =
+                    "CHẶN AN TOÀN: hãy tick xác nhận thao tác ổ đĩa trước khi chuyển MBR -> GPT."
+                        .to_string();
+            }
+            return;
+        }
+        let disk = self.mbr2gpt_disk;
+        let label = if convert {
+            format!("Đang chuyển Disk {disk} từ MBR -> GPT (không mất dữ liệu)...")
+        } else {
+            format!("Đang kiểm tra điều kiện chuyển MBR -> GPT cho Disk {disk} (Validate an toàn)...")
+        };
+        self.spawn_job(label, move || run_mbr2gpt(disk, convert));
+    }
+
+    pub fn start_quick_format_async(&self) {
+        if !self.confirm_disk_op {
+            if let Ok(mut g) = self.shared.lock() {
+                g.last_output =
+                    "CHẶN AN TOÀN: hãy tick xác nhận thao tác ổ đĩa trước khi Format.".to_string();
+            }
+            return;
+        }
+        let Some(drv) = sanitize_drive_letter(&self.format_drive) else {
+            if let Ok(mut g) = self.shared.lock() {
+                g.last_output = "Ký tự ổ Format không hợp lệ (nhập 1 chữ cái A-Z).".to_string();
+            }
+            return;
+        };
+        if drv == 'C' {
+            if let Ok(mut g) = self.shared.lock() {
+                g.last_output = "CHẶN AN TOÀN: Không cho phép Format ổ hệ thống C:!".to_string();
+            }
+            return;
+        }
+        let fs_kind = match self.format_fs.to_uppercase().as_str() {
+            "EXFAT" => "exFAT",
+            "FAT32" => "FAT32",
+            _ => "NTFS",
+        }
+        .to_string();
+        self.spawn_job(
+            format!("Đang Format nhanh ổ {drv}: sang chuẩn {fs_kind}..."),
+            move || run_quick_format(drv, &fs_kind),
+        );
+    }
+
+    pub fn start_post_install_optimize_async(&self) {
+        self.spawn_job(
+            "Đang tối ưu Windows sau cài (Hiệu năng cao · This PC · Đuôi file · Múi giờ VN · Dọn Temp)..."
+                .to_string(),
+            run_post_install_optimize,
+        );
+    }
+}
+
+pub fn sanitize_drive_letter(input: &str) -> Option<char> {
+    let ch = input
+        .trim()
+        .trim_end_matches(':')
+        .trim_end_matches('\\')
+        .chars()
+        .next()?;
+    if ch.is_ascii_alphabetic() {
+        Some(ch.to_ascii_uppercase())
+    } else {
+        None
+    }
+}
+
+pub fn build_bcdboot_args(win_drive: char, efi_drive: Option<char>) -> Vec<String> {
+    let mut args = vec![format!("{win_drive}:\\Windows")];
+    if let Some(efi) = efi_drive {
+        args.push("/s".to_string());
+        args.push(format!("{efi}:"));
+    }
+    args.push("/f".to_string());
+    args.push("ALL".to_string());
+    args
 }
 
 fn run_windows_profile_backup(dest: &str) -> String {
@@ -95,5 +239,237 @@ fn run_windows_profile_backup(dest: &str) -> String {
     {
         let _ = dest;
         "Sao lưu hồ sơ người dùng chỉ hỗ trợ trên Windows.".to_string()
+    }
+}
+
+fn run_export_oem_key_and_wifi(dest_dir: &str) -> String {
+    #[cfg(target_os = "windows")]
+    {
+        let script = r#"
+$ErrorActionPreference='SilentlyContinue'
+$key = (Get-CimInstance -ClassName SoftwareLicensingService).OA3xOriginalProductKey
+Write-Output ("=== KEY BAN QUYEN OEM TRONG BIOS/MAINBOARD ===")
+Write-Output $(if ($key) { "OEM Product Key: $key" } else { "Khong co OEM Key nhung trong BIOS (hoac ban quyen ky thuat so Digital License)." })
+Write-Output ""
+Write-Output "=== MAT KHAU WI-FI DA LUU TREN MAY ==="
+$profiles = netsh wlan show profiles | Select-String "All User Profile" | ForEach-Object { ($_ -split ":")[1].Trim() }
+if (-not $profiles) {
+  Write-Output "(Khong tim thay ho so Wi-Fi nao)"
+} else {
+  foreach ($p in $profiles) {
+    $pwLine = netsh wlan show profile name="$p" key=clear | Select-String "Key Content"
+    $pw = if ($pwLine) { ($pwLine -split ":")[1].Trim() } else { "(Khong mat khau / Enterprise)" }
+    Write-Output ("  Wi-Fi: $p  |  Pass: $pw")
+  }
+}
+"#;
+        match Command::new("powershell")
+            .args(["-NoProfile", "-Command", script])
+            .output()
+        {
+            Ok(out) => {
+                let text = String::from_utf8_lossy(&out.stdout).trim().to_string();
+                if !dest_dir.is_empty() {
+                    let dir = PathBuf::from(dest_dir);
+                    if fs::create_dir_all(&dir).is_ok() {
+                        let f = dir.join("KHC-Key-WiFi.txt");
+                        if fs::write(&f, &text).is_ok() {
+                            return format!("{text}\n\n[Đã lưu ra tệp: {}]", f.display());
+                        }
+                    }
+                }
+                text
+            }
+            Err(e) => format!("Lỗi đọc Key/Wi-Fi: {e}"),
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = dest_dir;
+        "Đọc OEM Key & Wi-Fi Windows chỉ hỗ trợ trên Windows.".to_string()
+    }
+}
+
+fn run_boot_repair(win_drive: char, efi_drive: Option<char>) -> String {
+    #[cfg(target_os = "windows")]
+    {
+        let args = build_bcdboot_args(win_drive, efi_drive);
+        let out = Command::new("bcdboot").args(&args).output();
+        match out {
+            Ok(o) => {
+                let body = format!(
+                    "{}{}",
+                    String::from_utf8_lossy(&o.stdout),
+                    String::from_utf8_lossy(&o.stderr)
+                )
+                .trim()
+                .to_string();
+                if o.status.success() {
+                    format!("Sửa khởi động (bcdboot {}) THÀNH CÔNG!\n{body}", args.join(" "))
+                } else {
+                    format!("bcdboot báo lỗi ({}): {body}", o.status)
+                }
+            }
+            Err(e) => format!("Lỗi gọi bcdboot: {e}"),
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = (win_drive, efi_drive);
+        "Sửa khởi động Windows chỉ hỗ trợ trên Windows / KHC-WinPE.".to_string()
+    }
+}
+
+fn run_sfc_and_dism() -> String {
+    #[cfg(target_os = "windows")]
+    {
+        let d = Command::new("dism")
+            .args(["/Online", "/Cleanup-Image", "/RestoreHealth"])
+            .status();
+        let s = Command::new("sfc").args(["/scannow"]).status();
+        format!(
+            "DISM RestoreHealth: {:?}\nSFC /scannow: {:?}\n(Khởi động lại máy nếu có tệp hệ thống vừa được sửa.)",
+            d.map(|x| x.code()),
+            s.map(|x| x.code())
+        )
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        "DISM & SFC chỉ hỗ trợ trên Windows.".to_string()
+    }
+}
+
+fn run_list_partitions() -> String {
+    #[cfg(target_os = "windows")]
+    {
+        let script = r#"
+$ErrorActionPreference='SilentlyContinue'
+Get-Disk | Sort-Object Number | ForEach-Object {
+  Write-Output ("Disk $($_.Number): $($_.FriendlyName) | $([math]::Round($_.Size/1GB,1)) GB | Kieu: $($_.PartitionStyle) | Bus: $($_.BusType)")
+  Get-Partition -DiskNumber $_.Number | ForEach-Object {
+    $dl = if ($_.DriveLetter) { "$($_.DriveLetter):" } else { "-" }
+    Write-Output ("   Part $($_.PartitionNumber): [$dl] $([math]::Round($_.Size/1GB,1)) GB ($($_.Type))")
+  }
+}
+"#;
+        match Command::new("powershell")
+            .args(["-NoProfile", "-Command", script])
+            .output()
+        {
+            Ok(out) => String::from_utf8_lossy(&out.stdout).trim().to_string(),
+            Err(e) => format!("Lỗi quét phân vùng: {e}"),
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        "Quét phân vùng Get-Disk/Get-Partition tối ưu trên Windows / KHC-WinPE.".to_string()
+    }
+}
+
+fn run_mbr2gpt(disk: u32, convert: bool) -> String {
+    #[cfg(target_os = "windows")]
+    {
+        let mode = if convert { "/convert" } else { "/validate" };
+        match Command::new("mbr2gpt")
+            .args([mode, &format!("/disk:{disk}"), "/allowFullOS"])
+            .output()
+        {
+            Ok(o) => {
+                let txt = format!(
+                    "{}{}",
+                    String::from_utf8_lossy(&o.stdout),
+                    String::from_utf8_lossy(&o.stderr)
+                )
+                .trim()
+                .to_string();
+                if o.status.success() {
+                    format!("MBR2GPT ({mode} Disk {disk}) THÀNH CÔNG!\n{txt}")
+                } else {
+                    format!("MBR2GPT ({mode} Disk {disk}) không đạt ({}):\n{txt}", o.status)
+                }
+            }
+            Err(e) => format!("Lỗi chạy mbr2gpt: {e}"),
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = (disk, convert);
+        "MBR2GPT chỉ hỗ trợ trên Windows / KHC-WinPE.".to_string()
+    }
+}
+
+fn run_quick_format(drive: char, fs_kind: &str) -> String {
+    #[cfg(target_os = "windows")]
+    {
+        let script = format!(
+            "Format-Volume -DriveLetter '{drive}' -FileSystem '{fs_kind}' -NewFileSystemLabel 'KHC-DATA' -Confirm:$false | Out-String"
+        );
+        match Command::new("powershell")
+            .args(["-NoProfile", "-Command", &script])
+            .output()
+        {
+            Ok(o) if o.status.success() => {
+                format!("Format nhanh ổ {drive}: ({fs_kind}) THÀNH CÔNG!")
+            }
+            Ok(o) => format!(
+                "Lỗi Format ổ {drive}:: {}",
+                String::from_utf8_lossy(&o.stderr).trim()
+            ),
+            Err(e) => format!("Lỗi gọi Format-Volume: {e}"),
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = (drive, fs_kind);
+        "Format-Volume chỉ hỗ trợ trên Windows / KHC-WinPE.".to_string()
+    }
+}
+
+fn run_post_install_optimize() -> String {
+    #[cfg(target_os = "windows")]
+    {
+        let script = r#"
+$ErrorActionPreference='SilentlyContinue'
+powercfg /setactive 8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c | Out-Null
+tzutil /s "SE Asia Standard Time" | Out-Null
+$adv = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced"
+Set-ItemProperty -Path $adv -Name "HideFileExt" -Value 0 -Type DWord
+$desk = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\HideDesktopIcons\NewStartPanel"
+if (!(Test-Path $desk)) { New-Item -Path $desk -Force | Out-Null }
+Set-ItemProperty -Path $desk -Name "{20D04FE0-3AEA-1069-A2D8-08002B30309D}" -Value 0 -Type DWord
+Remove-Item "$env:TEMP\*" -Recurse -Force -ErrorAction SilentlyContinue
+Write-Output "HOAN TAT TOI UU SAU CAI WIN: Hieu nang cao (High Performance) · Mui gio VN · Hien This PC · Hien duoi file · Don Temp!"
+"#;
+        match Command::new("powershell")
+            .args(["-NoProfile", "-Command", script])
+            .output()
+        {
+            Ok(o) => String::from_utf8_lossy(&o.stdout).trim().to_string(),
+            Err(e) => format!("Lỗi tối ưu Windows: {e}"),
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        "Tối ưu Windows sau cài chỉ áp dụng trên Windows.".to_string()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sanitize_drive_letter_extracts_valid_uppercase_letter() {
+        assert_eq!(sanitize_drive_letter("c:\\"), Some('C'));
+        assert_eq!(sanitize_drive_letter(" d: "), Some('D'));
+        assert_eq!(sanitize_drive_letter("123"), None);
+    }
+
+    #[test]
+    fn bcdboot_args_builds_expected_uefi_legacy_command() {
+        let args = build_bcdboot_args('W', Some('S'));
+        assert_eq!(args, vec!["W:\\Windows", "/s", "S:", "/f", "ALL"]);
+        let args_no_efi = build_bcdboot_args('C', None);
+        assert_eq!(args_no_efi, vec!["C:\\Windows", "/f", "ALL"]);
     }
 }
