@@ -1,9 +1,8 @@
 <#
 .SYNOPSIS
   KHC-WinPE-Pro Builder: Tao file KHC-WinPE-Pro.iso (Win11PE amd64 sach tu Microsoft ADK)
-  nhung san WMI/PowerShell/StorageWMI + Font Tieng Viet + Driver + TOAN BO bo app ky thuat
-  (khc-techkit.exe, CrystalDiskInfo, CrystalDiskMark, OCCT, GPU-Z, FurMark, HWiNFO64, CPU-Z,
-  MiniTool, Rufus, RustDesk, Krokiet, UniKey...) va tu chep thang vao USB Ventoy (H:\).
+  nhung san WMI/PowerShell/StorageWMI + Font Tieng Viet + Driver + khc-techkit.exe
+  va tu chep thang vao USB Boot (H:\).
 
 .NOTES
   CHAY BANG POWERSHELL ADMINISTRATOR:
@@ -104,13 +103,13 @@ start "" "X:\KHC\khc-techkit.exe"
   throw
 }
 
-# 6) Build bootable UEFI+Legacy ISO & copy directly to Ventoy USB
+# 6) Build bootable UEFI+Legacy ISO & copy directly to USB Boot
 New-Item -ItemType Directory -Force -Path (Split-Path $OutIso -Parent) | Out-Null
 Write-Host "[6/6] Tao file ISO boot UEFI/Legacy -> $OutIso..." -ForegroundColor Cyan
 cmd /c "`"$adkRoot\Deployment Tools\DandISetEnv.bat`" && MakeWinPEMedia /ISO `"$WorkDir`" `"$OutIso`""
 
 if ($UsbLetter -and (Test-Path "$UsbLetter\")) {
-  Write-Host "Dang chep KHC-WinPE-Pro.iso vao USB Ventoy ($UsbLetter\)..." -ForegroundColor Cyan
+  Write-Host "Dang chep KHC-WinPE-Pro.iso vao USB Boot ($UsbLetter\)..." -ForegroundColor Cyan
   robocopy (Split-Path $OutIso -Parent) "$UsbLetter\" (Split-Path $OutIso -Leaf) /J /NP /R:1 /W:1 | Out-Null
   Write-Host "HOAN TAT! Da co $UsbLetter\KHC-WinPE-Pro.iso san sang boot tren moi may khach!" -ForegroundColor Green
 } else {

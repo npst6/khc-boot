@@ -6,7 +6,7 @@ use chrono::Local;
 use eframe::egui;
 use modules::disk_bench::DiskBenchState;
 use modules::downloader::{DownloadKind, DownloaderState};
-use modules::launcher::{ToolCategory, ToolLauncher};
+use modules::launcher::ToolLauncher;
 use modules::peripherals::{PeripheralTester, SCREEN_COLORS};
 use modules::report::{export_report, InspectionReport};
 use modules::rescue::RescueState;
@@ -239,7 +239,7 @@ impl eframe::App for KhcTechKitApp {
         }
         ctx.request_repaint_after(Duration::from_millis(200));
 
-        // Left Sidebar (Anhdv / Modern Pro Control Center layout)
+        // Left Sidebar (KHC TechKit Control Center layout)
         egui::SidePanel::left("khc_sidebar")
             .resizable(false)
             .exact_width(215.0)
@@ -284,8 +284,8 @@ impl eframe::App for KhcTechKitApp {
                 ui.add_space(6.0);
 
                 let nav_items = [
-                    (Tab::Launcher, "Trung tâm Công cụ"),
-                    (Tab::Downloader, "Tải Hệ điều hành & App"),
+                    (Tab::Launcher, "Trung tâm KHC"),
+                    (Tab::Downloader, "Tải Hệ điều hành"),
                     (Tab::UsbBoot, "Quản lý USB Boot"),
                     (Tab::Hardware, "Thông số Phần cứng"),
                     (Tab::Stress, "Stress CPU & RAM 3 vòng"),
@@ -359,108 +359,107 @@ impl eframe::App for KhcTechKitApp {
 impl KhcTechKitApp {
     fn ui_launcher(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
-            ui.heading("Trung tâm Công cụ Kỹ thuật (KHC Launcher)");
-            if ui.button("Quét lại USB / T5").clicked() {
+            ui.heading("Trung tâm Điều khiển Kỹ thuật – KHC TechKit");
+            if ui.button("Quét lại thư mục Tools").clicked() {
                 self.launcher = ToolLauncher::discover();
             }
         });
-        ui.label(egui::RichText::new(&self.launcher.last_status).weak());
-        ui.add_space(8.0);
+        ui.label(
+            egui::RichText::new("Bộ công cụ chẩn đoán phần cứng, tải hệ điều hành, quản lý USB Boot & cứu hộ độc quyền của KHC.")
+                .weak(),
+        );
+        ui.add_space(10.0);
 
-        let categories = [
-            ToolCategory::Storage,
-            ToolCategory::HardwareStress,
-            ToolCategory::RescueSystem,
-            ToolCategory::Utilities,
+        ui.label(
+            egui::RichText::new("Chức năng tích hợp sẵn (100% thuần Rust – KHC)")
+                .strong()
+                .size(15.0)
+                .color(egui::Color32::from_rgb(96, 165, 250)),
+        );
+        ui.add_space(6.0);
+
+        let builtin_cards = [
+            (Tab::Hardware, "Thông số Phần cứng", "Quét CPU, RAM, Ổ đĩa, Mainboard, Serial, Độ chai Pin, BitLocker"),
+            (Tab::Stress, "Stress CPU & Quét RAM", "Tải đa luồng hẹn giờ + biểu đồ realtime + quét RAM 3 vòng"),
+            (Tab::Disk, "Đo tốc độ SSD thật", "Đo Sequential & Random 4K IOPS (Unbuffered I/O không ảo cache)"),
+            (Tab::Peripherals, "Test Ngoại vi Offline", "Màn hình 6 màu, Bàn phím, Chuột (Hz & double-click), Loa Trái/Phải"),
+            (Tab::Downloader, "Tải Hệ điều hành", "Tải bộ cài Windows 10/11, Office, Ubuntu, Fedora chính chủ"),
+            (Tab::UsbBoot, "Quản lý USB Boot", "Nhận diện USB, quản lý & chép nhanh file ISO vào USB Boot"),
+            (Tab::Report, "Xuất Biên bản KHC", "Tự chấm ĐẠT/LỖI, xuất biên bản HTML in A4/PDF + JSON"),
+            (Tab::Rescue, "Cứu hộ & Sao lưu", "Sao lưu dữ liệu khách trước cài Win & mở nhanh công cụ quản trị"),
         ];
 
-        let mut clicked_idx: Option<usize> = None;
-
-        for cat in categories {
-            ui.add_space(4.0);
-            ui.label(
-                egui::RichText::new(cat.title())
-                    .strong()
-                    .size(15.0)
-                    .color(egui::Color32::from_rgb(96, 165, 250)),
-            );
-            ui.add_space(4.0);
-
-            egui::Grid::new(format!("cat_{cat:?}"))
-                .num_columns(3)
-                .spacing([10.0, 10.0])
-                .show(ui, |ui| {
-                    let mut col = 0;
-                    for (idx, tool) in self.launcher.tools.iter().enumerate() {
-                        if tool.category != cat {
-                            continue;
-                        }
-                        let available = tool.resolved_path.is_some();
-                        let card_bg = if self.dark_mode {
-                            egui::Color32::from_rgb(30, 41, 59)
-                        } else {
-                            egui::Color32::WHITE
-                        };
-                        let border = if available {
-                            egui::Color32::from_rgb(51, 65, 85)
-                        } else {
-                            egui::Color32::from_rgb(75, 85, 99)
-                        };
-
-                        egui::Frame::none()
-                            .fill(card_bg)
-                            .stroke(egui::Stroke::new(1.0_f32, border))
-                            .rounding(8.0)
-                            .inner_margin(10.0)
-                            .show(ui, |ui| {
-                                ui.set_min_size(egui::vec2(265.0, 74.0));
-                                ui.set_max_width(265.0);
-                                ui.horizontal(|ui| {
-                                    ui.strong(tool.name);
-                                    ui.with_layout(
-                                        egui::Layout::right_to_left(egui::Align::Center),
-                                        |ui| {
-                                            if available {
-                                                if ui
-                                                    .add(
-                                                        egui::Button::new(
-                                                            egui::RichText::new("Mở")
-                                                                .color(egui::Color32::WHITE),
-                                                        )
-                                                        .fill(egui::Color32::from_rgb(9, 88, 217)),
-                                                    )
-                                                    .clicked()
-                                                {
-                                                    clicked_idx = Some(idx);
-                                                }
-                                            } else {
-                                                ui.label(
-                                                    egui::RichText::new("Chưa có trên ổ")
-                                                        .small()
-                                                        .weak(),
-                                                );
-                                            }
-                                        },
-                                    );
+        let mut next_tab: Option<Tab> = None;
+        egui::Grid::new("khc_builtin_grid")
+            .num_columns(2)
+            .spacing([12.0, 10.0])
+            .show(ui, |ui| {
+                for (i, (tab, title, desc)) in builtin_cards.iter().enumerate() {
+                    let card_bg = if self.dark_mode {
+                        egui::Color32::from_rgb(30, 41, 59)
+                    } else {
+                        egui::Color32::WHITE
+                    };
+                    egui::Frame::none()
+                        .fill(card_bg)
+                        .stroke(egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(51, 65, 85)))
+                        .rounding(8.0)
+                        .inner_margin(12.0)
+                        .show(ui, |ui| {
+                            ui.set_min_size(egui::vec2(410.0, 66.0));
+                            ui.set_max_width(410.0);
+                            ui.horizontal(|ui| {
+                                ui.strong(*title);
+                                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                    if ui
+                                        .add(
+                                            egui::Button::new(
+                                                egui::RichText::new("Mở").color(egui::Color32::WHITE),
+                                            )
+                                            .fill(egui::Color32::from_rgb(9, 88, 217)),
+                                        )
+                                        .clicked()
+                                    {
+                                        next_tab = Some(*tab);
+                                    }
                                 });
-                                ui.label(egui::RichText::new(tool.desc).small().weak());
                             });
-
-                        col += 1;
-                        if col % 3 == 0 {
-                            ui.end_row();
-                        }
+                            ui.label(egui::RichText::new(*desc).small().weak());
+                        });
+                    if i % 2 == 1 {
+                        ui.end_row();
                     }
-                });
+                }
+            });
+
+        if let Some(t) = next_tab {
+            self.active_tab = t;
         }
 
+        ui.add_space(12.0);
+        ui.separator();
+        ui.add_space(6.0);
+        ui.strong("Công cụ mở rộng (tự quét từ thư mục Tools):");
+        ui.label(egui::RichText::new(&self.launcher.last_status).small().weak());
+
+        let mut clicked_idx: Option<usize> = None;
+        if !self.launcher.tools.is_empty() {
+            ui.add_space(4.0);
+            ui.horizontal_wrapped(|ui| {
+                for (idx, tool) in self.launcher.tools.iter().enumerate() {
+                    if ui.button(&tool.name).clicked() {
+                        clicked_idx = Some(idx);
+                    }
+                }
+            });
+        }
         if let Some(idx) = clicked_idx {
             self.launcher.launch(idx);
         }
     }
 
     fn ui_downloader(&mut self, ui: &mut egui::Ui) {
-        ui.heading("Tải Hệ điều hành (Windows / Linux / Boot) & Cài App 1 chạm");
+        ui.heading("Tải Hệ điều hành chính chủ (Windows / Office / Linux)");
         ui.add_space(6.0);
         ui.horizontal(|ui| {
             ui.label("Thư mục lưu file tải về:");
@@ -473,7 +472,7 @@ impl KhcTechKitApp {
         ui.add_space(8.0);
 
         let mut trigger_idx: Option<usize> = None;
-        for cat in ["Windows & Office", "Linux & Cứu hộ"] {
+        for cat in ["Hệ điều hành Windows & Office", "Hệ điều hành Linux"] {
             ui.label(egui::RichText::new(cat).strong().size(15.0));
             ui.add_space(4.0);
             egui::Grid::new(format!("dl_{cat}"))
@@ -502,7 +501,7 @@ impl KhcTechKitApp {
                                     ui.strong(item.name);
                                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                                         let btn_lbl = if item.kind == DownloadKind::OpenBrowser {
-                                            "Mở trang MS"
+                                            "Mở trang chính chủ"
                                         } else {
                                             "Tải về"
                                         };
@@ -531,39 +530,11 @@ impl KhcTechKitApp {
         if let Some(idx) = trigger_idx {
             self.downloader.trigger_item(idx);
         }
-
-        ui.separator();
-        ui.add_space(6.0);
-        ui.strong("Cài đặt nhanh phần mềm thiết yếu sau cài Win (1 chạm qua winget)");
-        ui.add_space(4.0);
-        egui::Grid::new("ess_apps").num_columns(2).spacing([20.0, 6.0]).show(ui, |ui| {
-            for (i, app) in self.downloader.essential_apps.iter_mut().enumerate() {
-                ui.checkbox(&mut app.selected, format!("{} ({})", app.name, app.winget_id));
-                if i % 2 == 1 {
-                    ui.end_row();
-                }
-            }
-        });
-        ui.add_space(6.0);
-        if ui
-            .add_enabled(
-                !self.downloader.is_running(),
-                egui::Button::new(
-                    egui::RichText::new("⚡ Cài toàn bộ phần mềm đã chọn (Silent)")
-                        .strong()
-                        .color(egui::Color32::WHITE),
-                )
-                .fill(egui::Color32::from_rgb(22, 163, 74)),
-            )
-            .clicked()
-        {
-            self.downloader.install_selected_apps_async();
-        }
     }
 
     fn ui_usb_boot(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
-            ui.heading("Quản lý USB Boot (Ventoy / ISO)");
+            ui.heading("Quản lý USB Boot & Kho ISO");
             if ui.button("Quét lại USB & Kho ISO").clicked() {
                 self.usb_boot.refresh_all();
             }
@@ -581,7 +552,7 @@ impl KhcTechKitApp {
             } else {
                 let mut changed = false;
                 for (idx, u) in self.usb_boot.usb_drives.iter().enumerate() {
-                    let tag = if u.is_ventoy { " [Ventoy Boot]" } else { "" };
+                    let tag = if u.is_boot_usb { " [USB Boot]" } else { "" };
                     let lbl = format!(
                         "{} ({}){} — {} — Trống {:.1} GB / {:.1} GB",
                         u.letter, u.label, tag, u.fs, u.free_gb, u.total_gb
@@ -598,7 +569,7 @@ impl KhcTechKitApp {
 
         ui.add_space(8.0);
         ui.group(|ui| {
-            ui.strong("2. ISO hiện đang có trên USB (Boot thẳng qua menu Ventoy):");
+            ui.strong("2. File ISO hiện đang có trên USB:");
             let mut del_idx: Option<usize> = None;
             if self.usb_boot.usb_isos.is_empty() {
                 ui.label("Chưa có file .iso/.wim nào trên gốc USB này.");
@@ -620,7 +591,7 @@ impl KhcTechKitApp {
         ui.add_space(8.0);
         ui.group(|ui| {
             ui.horizontal(|ui| {
-                ui.strong("3. Kho ISO trên máy / T5:");
+                ui.strong("3. Kho ISO trên máy:");
                 ui.text_edit_singleline(&mut self.usb_boot.iso_repo_dir);
                 if ui.button("Quét kho").clicked() {
                     self.usb_boot.refresh_all();

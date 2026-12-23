@@ -5,9 +5,9 @@
 2. **Windows Defender báo nhầm (False Positive):** thường gặp với file `.exe` mới build thiếu Version Info/Manifest, dùng UPX nén binary, hoặc chứa công cụ đọc mật khẩu/crack (như nhiều bộ boot tổng hợp).
 
 ## 2. Những gì `khc-techkit` đã làm sẵn trong mã nguồn (v0.3.1+)
-- **Nhúng đầy đủ Windows Version Info + Application Manifest (`build.rs` + `winresource`):** khai báo rõ `CompanyName`, `ProductName`, `FileDescription`, `asInvoker`, `supportedOS` Windows 10/11.
+- **Nhúng đầy đủ Windows Version Info + Application Manifest (`build.rs` + `winresource`):** khai báo rõ `CompanyName`, `ProductName`, `FileDescription`, `requireAdministrator` (bản phát hành), `supportedOS` Windows 10/11.
 - **Không dùng UPX packer, không nhúng tool crack/hack mật khẩu:** 100% mã Rust sạch, giảm tối đa nguy cơ báo nhầm AV.
-- **Chạy từ USB định dạng `exFAT` (như USB Ventoy `H:`):** `exFAT` không lưu `Zone.Identifier` (Mark of the Web). Trên ổ NTFS (`D:`), chạy `Unblock-File` cho file chính chủ.
+- **Chạy từ USB định dạng `exFAT` (như USB Boot `H:`):** `exFAT` không lưu `Zone.Identifier` (Mark of the Web). Trên ổ NTFS (`D:`), chạy `Unblock-File` cho file chính chủ.
 
 ## 3. Giải pháp triệt để 100% trên mọi máy khách toàn cầu
 1. **Ký số chính thức bằng Microsoft Azure Trusted Signing (~$9.99/tháng cho Công ty TNHH KHC):**

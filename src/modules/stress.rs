@@ -34,7 +34,7 @@ impl StressController {
             ram_shared: Arc::new(Mutex::new(SharedRamState {
                 running: false,
                 progress_pct: 0.0,
-                result_msg: "Chưa chạy kiểm tra RAM (3 vòng chuẩn MemTest).".to_string(),
+                result_msg: "Chưa chạy kiểm tra RAM (3 vòng KHC).".to_string(),
             })),
         }
     }
@@ -164,7 +164,7 @@ impl Drop for StressController {
     }
 }
 
-/// 3-pass MemTest-style RAM verification:
+/// 3-pass RAM verification:
 /// Pass 1: Stuck-bit 0xAA / 0x55
 /// Pass 2: Address-line fault detection (u64 index ^ seed)
 /// Pass 3: Bit-flip complement (~expected)

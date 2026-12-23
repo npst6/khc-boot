@@ -11,13 +11,13 @@ Bộ công cụ **Kiểm tra phần cứng, Stress Test, Test thiết bị ngo�
    - Bàn phím: ghi nhận mọi phím bấm, phát hiện liệt phím / kẹt phím.
    - Chuột: đếm Trái / Phải / Giữa / Cuộn + **tự động phát hiện lỗi double-click `< 80ms`**.
 5. **Xuất Biên Bản Kiểm Tra Máy KHC:** xuất biên bản HTML chuẩn in A4/K80 (có tiêu đề KHC, thông tin khách, tên kỹ thuật viên, cấu hình phần cứng, kết quả ĐẠT/LỖI từng hạng mục) + xuất JSON lưu trữ.
-6. **Cứu hộ & WinPE:** sao lưu nhanh `Desktop / Documents / Downloads` sang USB/ổ ngoài trước khi cài lại Win + lối tắt mở nhanh công cụ quản trị Windows + kịch bản `winpe/build-winpe-usb.ps1` nhúng vào USB Ventoy + WinPE sạch.
+6. **Cứu hộ & WinPE:** sao lưu nhanh `Desktop / Documents / Downloads` sang USB/ổ ngoài trước khi cài lại Win + lối tắt mở nhanh công cụ quản trị Windows + kịch bản `winpe/build-winpe-usb.ps1` dựng `KHC-WinPE-Pro.iso`.
 
 ## Lộ trình phát triển
 - **v0.1 (hiện tại):** 6 phân hệ lõi thuần Rust + GitHub Actions tự build `.exe` Windows x64.
 - **v0.2:** Đọc SMART NVMe/SATA trực tiếp qua Windows IOCTL (nhiệt độ, TBW, % sức khỏe không cần gọi PowerShell), test âm thanh Trái/Phải native (Rust `cpal`), đo tần số quét chuột (Hz).
 - **v0.3:** Nhúng **`Typst`** xuất Biên bản kiểm tra máy trực tiếp ra **PDF** chất lượng cao + mã QR liên kết bảo hành **QLBH**.
-- **v1.0:** Bộ dựng tự động **KHC-WinPE ISO** (từ Windows ADK hợp pháp + driver NVMe/VMD/Wi-Fi + tự khởi chạy `khc-techkit.exe` trên USB Ventoy).
+- **v1.0:** Bộ dựng tự động **KHC-WinPE-Pro ISO** (từ Windows ADK hợp pháp + driver NVMe/VMD/Wi-Fi + tự khởi chạy `khc-techkit.exe`).
 
 ## Build cục bộ (Windows / Linux / macOS)
 ```bash

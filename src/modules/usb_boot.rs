@@ -11,7 +11,7 @@ pub struct UsbDriveInfo {
     pub fs: String,
     pub free_gb: f64,
     pub total_gb: f64,
-    pub is_ventoy: bool,
+    pub is_boot_usb: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -50,7 +50,7 @@ impl Default for UsbBootState {
             usb_isos: Vec::new(),
             shared: Arc::new(Mutex::new(SharedUsb {
                 running: false,
-                status: "Quét USB Boot (Ventoy) & kho ISO để chép/quản lý 1 chạm.".to_string(),
+                status: "Quét ổ USB Boot & kho ISO để chép/quản lý 1 chạm.".to_string(),
             })),
         };
         st.refresh_all();
@@ -208,11 +208,11 @@ fn detect_removable_drives() -> Vec<UsbDriveInfo> {
     #[cfg(target_os = "windows")]
     {
         let script = r#"
-Get-Volume | Where-Object { $_.DriveLetter -and ($_.DriveType -eq 'Removable' -or $_.FileSystemLabel -match 'Ventoy|BOOT|WINPE') } | ForEach-Object {
+Get-Volume | Where-Object { $_.DriveLetter -and ($_.DriveType -eq 'Removable' -or $_.FileSystemLabel -match 'BOOT|WINPE') } | ForEach-Object {
   $l = $_.DriveLetter
   $f = [math]::Round($_.SizeRemaining/1GB, 2)
   $t = [math]::Round($_.Size/1GB, 2)
-  $v = if ($_.FileSystemLabel -match 'Ventoy') { '1' } else { '0' }
+  $v = if ($_.FileSystemLabel -match 'BOOT|WINPE') { '1' } else { '0' }
   "$l`:|$($_.FileSystemLabel)|$($_.FileSystem)|$f|$t|$v"
 }
 "#;
@@ -235,7 +235,7 @@ Get-Volume | Where-Object { $_.DriveLetter -and ($_.DriveType -eq 'Removable' -o
                     fs: p[2].to_string(),
                     free_gb: p[3].parse().unwrap_or(0.0),
                     total_gb: p[4].parse().unwrap_or(0.0),
-                    is_ventoy: p[5] == "1",
+                    is_boot_usb: p[5] == "1",
                 })
             })
             .collect()
