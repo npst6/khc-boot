@@ -1,15 +1,17 @@
 use eframe::egui::Color32;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, VecDeque};
+use std::fs;
+use std::process::Command;
 use std::time::Instant;
 
 pub const SCREEN_COLORS: [(&str, Color32); 6] = [
-    ("Do (Red)", Color32::from_rgb(255, 0, 0)),
-    ("Xanh la (Green)", Color32::from_rgb(0, 255, 0)),
-    ("Xanh duong (Blue)", Color32::from_rgb(0, 0, 255)),
-    ("Trang (White)", Color32::from_rgb(255, 255, 255)),
-    ("Den (Black - Ho sang)", Color32::from_rgb(0, 0, 0)),
-    ("Xam 50% (Gray)", Color32::from_rgb(128, 128, 128)),
+    ("Đỏ (Red)", Color32::from_rgb(255, 0, 0)),
+    ("Xanh lá (Green)", Color32::from_rgb(0, 255, 0)),
+    ("Xanh dương (Blue)", Color32::from_rgb(0, 0, 255)),
+    ("Trắng (White - Kiểm ám màu)", Color32::from_rgb(255, 255, 255)),
+    ("Đen (Black - Kiểm hở sáng)", Color32::from_rgb(0, 0, 0)),
+    ("Xám 50% (Gray)", Color32::from_rgb(128, 128, 128)),
 ];
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -19,6 +21,7 @@ pub struct PeripheralSummary {
     pub mouse_right: u32,
     pub mouse_middle: u32,
     pub double_click_faults: u32,
+    pub peak_polling_hz: u32,
 }
 
 pub struct PeripheralTester {
@@ -31,7 +34,11 @@ pub struct PeripheralTester {
     pub mouse_middle: u32,
     pub scroll_ticks: i32,
     pub double_click_faults: u32,
+    pub current_polling_hz: u32,
+    pub peak_polling_hz: u32,
+    pub audio_status: String,
     last_left_click: Option<Instant>,
+    move_timestamps: VecDeque<Instant>,
 }
 
 impl Default for PeripheralTester {
@@ -46,7 +53,11 @@ impl Default for PeripheralTester {
             mouse_middle: 0,
             scroll_ticks: 0,
             double_click_faults: 0,
+            current_polling_hz: 0,
+            peak_polling_hz: 0,
+            audio_status: "Bấm từng kênh để phát âm 440Hz (100% offline).".to_string(),
             last_left_click: None,
+            move_timestamps: VecDeque::with_capacity(2048),
         }
     }
 }
@@ -68,6 +79,22 @@ impl PeripheralTester {
         self.mouse_left += 1;
     }
 
+    pub fn record_mouse_move(&mut self) {
+        let now = Instant::now();
+        self.move_timestamps.push_back(now);
+        while let Some(&front) = self.move_timestamps.front() {
+            if now.duration_since(front).as_secs_f64() > 1.0 {
+                self.move_timestamps.pop_front();
+            } else {
+                break;
+            }
+        }
+        self.current_polling_hz = self.move_timestamps.len() as u32;
+        if self.current_polling_hz > self.peak_polling_hz {
+            self.peak_polling_hz = self.current_polling_hz;
+        }
+    }
+
     pub fn next_screen_color(&mut self) {
         self.screen_color_idx = (self.screen_color_idx + 1) % SCREEN_COLORS.len();
     }
@@ -83,7 +110,45 @@ impl PeripheralTester {
         self.mouse_middle = 0;
         self.scroll_ticks = 0;
         self.double_click_faults = 0;
+        self.current_polling_hz = 0;
+        self.peak_polling_hz = 0;
         self.last_left_click = None;
+        self.move_timestamps.clear();
+    }
+
+    /// Generates a 440Hz stereo PCM WAV in memory (pan: -1 = Left, 0 = Both, 1 = Right) and plays it offline.
+    pub fn play_stereo_tone(&mut self, pan: i8) {
+        let wav = generate_stereo_sine_wav(440.0, 0.8, 44_100, pan);
+        let path = std::env::temp_dir().join(format!("khc_tone_{}.wav", pan + 2));
+        if let Err(e) = fs::write(&path, wav) {
+            self.audio_status = format!("Lỗi tạo âm thanh thử: {e}");
+            return;
+        }
+        #[cfg(target_os = "windows")]
+        {
+            let p_str = path.to_string_lossy().replace('\'', "''");
+            let script = format!(
+                "$p=New-Object System.Media.SoundPlayer '{p_str}'; $p.PlaySync()"
+            );
+            match Command::new("powershell")
+                .args(["-NoProfile", "-WindowStyle", "Hidden", "-Command", &script])
+                .spawn()
+            {
+                Ok(_) => {
+                    let ch = match pan {
+                        -1 => "Kênh TRÁI (Left)",
+                        1 => "Kênh PHẢI (Right)",
+                        _ => "Cả 2 kênh (Stereo)",
+                    };
+                    self.audio_status = format!("Đang phát 440Hz: {ch}");
+                }
+                Err(e) => self.audio_status = format!("Không phát được âm thanh: {e}"),
+            }
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            self.audio_status = "Phát loa tự động hiện chỉ hỗ trợ Windows.".to_string();
+        }
     }
 
     pub fn summary(&self) -> PeripheralSummary {
@@ -93,8 +158,41 @@ impl PeripheralTester {
             mouse_right: self.mouse_right,
             mouse_middle: self.mouse_middle,
             double_click_faults: self.double_click_faults,
+            peak_polling_hz: self.peak_polling_hz,
         }
     }
+}
+
+pub fn generate_stereo_sine_wav(freq_hz: f32, secs: f32, sample_rate: u32, pan: i8) -> Vec<u8> {
+    let num_samples = (sample_rate as f32 * secs) as usize;
+    let data_bytes = (num_samples * 4) as u32; // 2 channels x 16-bit
+    let mut out = Vec::with_capacity(44 + data_bytes as usize);
+
+    // RIFF WAV header
+    out.extend_from_slice(b"RIFF");
+    out.extend_from_slice(&(36 + data_bytes).to_le_bytes());
+    out.extend_from_slice(b"WAVEfmt ");
+    out.extend_from_slice(&16u32.to_le_bytes()); // PCM chunk size
+    out.extend_from_slice(&1u16.to_le_bytes()); // PCM format
+    out.extend_from_slice(&2u16.to_le_bytes()); // Stereo
+    out.extend_from_slice(&sample_rate.to_le_bytes());
+    out.extend_from_slice(&(sample_rate * 4).to_le_bytes()); // byte rate
+    out.extend_from_slice(&4u16.to_le_bytes()); // block align
+    out.extend_from_slice(&16u16.to_le_bytes()); // bits per sample
+    out.extend_from_slice(b"data");
+    out.extend_from_slice(&data_bytes.to_le_bytes());
+
+    let l_gain = if pan > 0 { 0.0 } else { 0.35 };
+    let r_gain = if pan < 0 { 0.0 } else { 0.35 };
+    for i in 0..num_samples {
+        let t = (i as f32) / (sample_rate as f32);
+        let s = (2.0 * std::f32::consts::PI * freq_hz * t).sin();
+        let l = (s * l_gain * i16::MAX as f32) as i16;
+        let r = (s * r_gain * i16::MAX as f32) as i16;
+        out.extend_from_slice(&l.to_le_bytes());
+        out.extend_from_slice(&r.to_le_bytes());
+    }
+    out
 }
 
 #[cfg(test)]
@@ -117,5 +215,13 @@ mod tests {
         t.record_left_click();
         assert_eq!(t.mouse_left, 2);
         assert_eq!(t.double_click_faults, 1);
+    }
+
+    #[test]
+    fn stereo_wav_has_valid_riff_header_and_length() {
+        let wav = generate_stereo_sine_wav(440.0, 0.1, 44_100, -1);
+        assert_eq!(&wav[0..4], b"RIFF");
+        assert_eq!(&wav[8..12], b"WAVE");
+        assert_eq!(wav.len(), 44 + 4410 * 4);
     }
 }

@@ -116,12 +116,26 @@ $gpus = Get-CimInstance Win32_VideoController | ForEach-Object { "$($_.Name) ($(
 $rams = Get-CimInstance Win32_PhysicalMemory | ForEach-Object { "$($_.Manufacturer) $([math]::Round($_.Capacity/1GB,0))GB @ $($_.Speed)MHz" }
 $pds = Get-CimInstance -Namespace root\Microsoft\Windows\Storage -ClassName MSFT_PhysicalDisk | ForEach-Object { "$($_.FriendlyName) | Health=$($_.HealthStatus) | Size=$([math]::Round($_.Size/1GB,0))GB" }
 $bat = Get-CimInstance Win32_Battery | Select-Object -First 1
-Write-Output ("Mainboard : $($mb.Manufacturer) $($mb.Product)")
+$batStatic = Get-CimInstance -Namespace root\wmi -ClassName BatteryStaticData | Select-Object -First 1
+$batFull = Get-CimInstance -Namespace root\wmi -ClassName BatteryFullChargedCapacity | Select-Object -First 1
+$bl = (Get-BitLockerVolume -ErrorAction SilentlyContinue | Where-Object { $_.ProtectionStatus -eq 'On' } | ForEach-Object { $_.MountPoint }) -join ', '
+$netOk = Test-Connection -ComputerName 1.1.1.1 -Count 1 -Quiet -ErrorAction SilentlyContinue
+Write-Output ("Mainboard : $($mb.Manufacturer) $($mb.Product) | Serial: $($bios.SerialNumber)")
 Write-Output ("BIOS      : $($bios.SMBIOSBIOSVersion)")
 Write-Output ("GPU       : " + ($gpus -join ' ; '))
 Write-Output ("RAM Slots : " + ($rams -join ' | '))
 Write-Output ("Disks     : " + ($pds -join ' ; '))
-if ($bat) { Write-Output ("Battery   : $($bat.EstimatedChargeRemaining)% (Status=$($bat.BatteryStatus))") } else { Write-Output "Battery   : Desktop (No battery)" }
+if ($bat) {
+  if ($batStatic -and $batFull -and $batStatic.DesignedCapacity -gt 0) {
+    $health = [math]::Round(($batFull.FullChargedCapacity / $batStatic.DesignedCapacity) * 100, 1)
+    $wear = [math]::Round(100 - $health, 1)
+    Write-Output ("Battery   : $($bat.EstimatedChargeRemaining)% | Health: $health% (Chai $wear% - $($batFull.FullChargedCapacity)/$($batStatic.DesignedCapacity) mWh)")
+  } else {
+    Write-Output ("Battery   : $($bat.EstimatedChargeRemaining)% (Status=$($bat.BatteryStatus))")
+  }
+} else { Write-Output "Battery   : Desktop (Khong co pin)" }
+Write-Output ("BitLocker : " + $(if ($bl) { "CANH BAO DANG BAT tren: $bl (luu khoa truoc khi cai Win!)" } else { "Tat (An toan)" }))
+Write-Output ("Internet  : " + $(if ($netOk) { "OK (Ping 1.1.1.1 thanh cong)" } else { "Offline / Khong co mang" }))
 "#;
         match Command::new("powershell")
             .args(["-NoProfile", "-Command", script])

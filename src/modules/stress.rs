@@ -1,3 +1,4 @@
+use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::thread;
@@ -8,8 +9,10 @@ pub struct StressController {
     ops: Arc<AtomicU64>,
     started_at: Option<Instant>,
     pub target_threads: usize,
+    pub duration_limit_secs: u64, // 0 = unlimited
     pub ram_test_mb: usize,
     pub last_ram_result: String,
+    pub cpu_history: VecDeque<f32>,
 }
 
 impl StressController {
@@ -19,8 +22,26 @@ impl StressController {
             ops: Arc::new(AtomicU64::new(0)),
             started_at: None,
             target_threads: default_threads.max(1),
+            duration_limit_secs: 60,
             ram_test_mb: 256,
-            last_ram_result: "Chua chay kiem tra RAM.".to_string(),
+            last_ram_result: "Chưa chạy kiểm tra RAM.".to_string(),
+            cpu_history: VecDeque::with_capacity(60),
+        }
+    }
+
+    pub fn push_cpu_sample(&mut self, pct: f32) {
+        if self.cpu_history.len() >= 60 {
+            self.cpu_history.pop_front();
+        }
+        self.cpu_history.push_back(pct.clamp(0.0, 100.0));
+    }
+
+    pub fn tick_auto_stop(&mut self) {
+        if self.is_running()
+            && self.duration_limit_secs > 0
+            && self.elapsed_secs() >= (self.duration_limit_secs as f64)
+        {
+            self.stop_cpu();
         }
     }
 
@@ -74,12 +95,12 @@ impl StressController {
         let secs = t0.elapsed().as_secs_f64();
         if errors == 0 {
             self.last_ram_result = format!(
-                "DAT (0 loi) - da ghi & doi chieu mau bit 0xAA/0x55 tren {} MB trong {:.2}s",
+                "ĐẠT (0 lỗi) — đã ghi & đối chiếu mẫu bit 0xAA/0x55 trên {} MB trong {:.2}s",
                 mb, secs
             );
         } else {
             self.last_ram_result = format!(
-                "LOI RAM: phat hien {} byte sai lech tren {} MB ({:.2}s)!",
+                "LỖI RAM: phát hiện {} byte sai lệch trên {} MB ({:.2}s)!",
                 errors, mb, secs
             );
         }
@@ -92,7 +113,6 @@ impl Drop for StressController {
     }
 }
 
-/// Allocates `size_mb` megabytes and verifies 0xAA and 0x55 bit patterns.
 pub fn verify_ram_pattern(size_mb: usize) -> usize {
     let bytes = size_mb * 1024 * 1024;
     let mut buf = vec![0xAAu8; bytes];
@@ -119,5 +139,14 @@ mod tests {
     #[test]
     fn ram_pattern_verification_passes_small_buffer() {
         assert_eq!(verify_ram_pattern(1), 0);
+    }
+
+    #[test]
+    fn cpu_history_caps_at_60_samples() {
+        let mut s = StressController::new(2);
+        for i in 0..80 {
+            s.push_cpu_sample(i as f32);
+        }
+        assert_eq!(s.cpu_history.len(), 60);
     }
 }
