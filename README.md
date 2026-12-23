@@ -2,6 +2,10 @@
 
 **Bộ công cụ Kỹ thuật Máy tính Toàn diện (All-in-One) viết 100% bằng Rust (`egui / eframe + OpenGL GLSL`)** — biên dịch ra **1 tệp duy nhất (~3.6 MB)**, **0 phụ thuộc** (không cần WebView2, không cần .NET), tự động xin quyền Administrator ở bản phát hành, chạy mượt trên **Windows 10/11, KHC-WinPE-Pro, Linux và macOS**.
 
+<!-- AUTO:META:START -->
+**Phiên bản hiện tại:** `v0.8.0` · **Kích thước build:** `3.66 MB` · **Unit tests:** `20` bài test tự động · **Modules:** `12` phân hệ Rust
+<!-- AUTO:META:END -->
+
 ---
 
 ## Tính năng nổi bật (`v0.8.0`)
@@ -38,27 +42,30 @@
 ---
 
 ## Cấu trúc dự án
+<!-- AUTO:TREE:START -->
 ```text
 khc-techkit/
 ├── src/
 │   ├── main.rs                    # Giao diện Control Center (egui/eframe), font VN 3 OS, 104-key UI
 │   └── modules/
-│       ├── gpu_shader.rs          # GLSL 330 Hardware GPU Stress Engine (Raymarching + ALU)
-│       ├── pro_diag.rs            # MAIN/Driver Code 43, SMART, CPU/RAM Bench, GPU Telemetry, Net
-│       ├── stress.rs              # Stress CPU đa luồng + Kiểm tra RAM 3 vòng KHC
-│       ├── disk_bench.rs          # Đo SSD Unbuffered Direct I/O (Sequential + Random 4K IOPS)
-│       ├── peripherals.rs         # Màn hình, Phím, Chuột (Hz + Sensor Pad + Double-click), Loa
-│       ├── report.rs              # Xuất Biên bản KHC (HTML in PDF + JSON) & tự chấm ĐẠT/LỖI
-│       ├── net_deploy.rs          # Cài Win Online (GPT/DISM/Unattend) + HTTP & PXE TFTP Server
-│       ├── downloader.rs          # Tải Hệ điều hành chính chủ & bản đa nền tảng KHC
-│       ├── usb_boot.rs            # Quét USB Boot & chép ISO tốc độ cao
-│       ├── launcher.rs            # Quét tự động thư mục Tools\ mở rộng của KHC
-│       ├── rescue.rs              # Sao lưu dữ liệu khách & lối tắt cứu hộ
-│       └── sysinfo_probe.rs       # Quét phần cứng đa nền tảng (Windows / Linux / macOS)
+│       ├── disk_bench.rs        # Đo SSD Unbuffered Direct I/O (Sequential + Random 4K IOPS)
+│       ├── downloader.rs        # Tải Hệ điều hành chính chủ & bản đa nền tảng KHC
+│       ├── gpu_shader.rs        # GLSL 330 Hardware GPU Stress Engine (Raymarching + ALU)
+│       ├── launcher.rs          # Quét tự động thư mục Tools\ mở rộng của KHC
+│       ├── net_deploy.rs        # Cài Win Online (GPT/DISM/Unattend) + HTTP & PXE TFTP Server
+│       ├── peripherals.rs       # Màn hình, Phím, Chuột (Hz + Sensor Pad + Double-click), Loa
+│       ├── pro_diag.rs          # MAIN/Driver Code 43, SMART, CPU/RAM Bench, GPU Telemetry, Net
+│       ├── report.rs            # Xuất Biên bản KHC (HTML in PDF + JSON) & tự chấm ĐẠT/LỖI
+│       ├── rescue.rs            # Sao lưu dữ liệu khách & lối tắt cứu hộ
+│       ├── stress.rs            # Stress CPU đa luồng + Kiểm tra RAM 3 vòng KHC
+│       ├── sysinfo_probe.rs     # Quét phần cứng đa nền tảng (Windows / Linux / macOS)
+│       └── usb_boot.rs          # Quét USB Boot & chép ISO tốc độ cao
+├── scripts/update-readme.ps1      # Tự động đồng bộ phiên bản, số test & cây module vào README.md
 ├── winpe/build-winpe-usb.ps1      # Kịch bản dựng KHC-WinPE-Pro.iso từ Microsoft ADK
 ├── docs/                          # Hướng dẫn ký số & SmartScreen chính thống
-└── .github/workflows/             # Quy trình build đa nền tảng (Windows / Linux / macOS)
+└── .github/workflows/             # Quy trình build đa nền tảng & tự cập nhật README
 ```
+<!-- AUTO:TREE:END -->
 
 ---
 

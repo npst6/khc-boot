@@ -1,0 +1,31 @@
+name: Auto-Update README
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'Cargo.toml'
+      - 'src/**'
+      - 'scripts/update-readme.ps1'
+
+permissions:
+  contents: write
+
+jobs:
+  sync-readme:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Sync README.md metadata and module tree
+        shell: pwsh
+        run: ./scripts/update-readme.ps1
+      - name: Commit updated README if changed
+        shell: bash
+        run: |
+          if ! git diff --quiet README.md; then
+            git config user.name "KHC Auto-Sync Bot"
+            git config user.email "bot@khc.local"
+            git add README.md
+            git commit -m "docs(readme): auto-sync version, tests, and module tree [skip ci]"
+            git push
+          fi

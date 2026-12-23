@@ -1,0 +1,10 @@
+#!/bin/sh
+# Auto-sync README.md whenever Cargo.toml or src/ changes before commit
+if git diff --cached --name-only | grep -qE '^(Cargo\.toml|src/)'; then
+  if command -v powershell.exe >/dev/null 2>&1; then
+    powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/update-readme.ps1
+  elif command -v pwsh >/dev/null 2>&1; then
+    pwsh -NoProfile -File scripts/update-readme.ps1
+  fi
+  git add README.md
+fi
