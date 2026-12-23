@@ -102,11 +102,14 @@ try {
     & $adkDism /Image:"$mnt" /Add-Driver /Driver:"$DriverDir" /Recurse /ForceUnsigned | Out-Null
   }
 
-  # 5) Embed Vietnamese system fonts + KHC Portable Toolkit into X:\KHC\
+  # 5) Embed Vietnamese system fonts (skip existing TrustedInstaller-owned fonts) + KHC Portable Toolkit into X:\KHC\
   Write-Host "[4/6] Nhung Font Tieng Viet & KHC TechKit vao X:\KHC\..." -ForegroundColor Cyan
   foreach ($f in @("segoeui.ttf","segoeuib.ttf","tahoma.ttf","arial.ttf")) {
     $srcFont = Join-Path "C:\Windows\Fonts" $f
-    if (Test-Path $srcFont) { Copy-Item $srcFont (Join-Path $mnt "Windows\Fonts\$f") -Force }
+    $dstFont = Join-Path $mnt "Windows\Fonts\$f"
+    if ((Test-Path $srcFont) -and -not (Test-Path $dstFont)) {
+      Copy-Item $srcFont $dstFont -Force -ErrorAction SilentlyContinue
+    }
   }
 
   $khcDir = Join-Path $mnt "KHC"
