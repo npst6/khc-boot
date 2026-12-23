@@ -40,6 +40,14 @@ impl Default for DownloaderState {
 
         let items = vec![
             DownloadItem {
+                name: "KHC TechKit – Tải bản đa nền tảng (Windows / Linux / macOS)",
+                category: "Bộ công cụ KHC TechKit (Đa nền tảng)",
+                desc: "Mở trang phát hành chính thức tải bản Windows (.exe), Linux (x64) và macOS",
+                kind: DownloadKind::OpenBrowser,
+                url: "https://github.com/KH-Company/khc-techkit/releases/latest",
+                out_filename: "",
+            },
+            DownloadItem {
                 name: "Windows 11 Media Creation Tool (Chính chủ Microsoft)",
                 category: "Hệ điều hành Windows & Office",
                 desc: "Tải trực tiếp công cụ tạo ISO / USB Windows 11 chính chủ",
@@ -122,6 +130,10 @@ impl DownloaderState {
             let _ = Command::new("cmd")
                 .args(["/c", "start", "", item.url])
                 .spawn();
+            #[cfg(target_os = "macos")]
+            let _ = Command::new("open").arg(item.url).spawn();
+            #[cfg(target_os = "linux")]
+            let _ = Command::new("xdg-open").arg(item.url).spawn();
             if let Ok(mut g) = self.shared.lock() {
                 g.status = format!("Đã mở trang tải chính chủ: {}", item.url);
             }
@@ -148,13 +160,18 @@ impl DownloaderState {
             } else {
                 let out_file = dir.join(item.out_filename);
                 let out_str = out_file.to_string_lossy().to_string();
-                match Command::new("curl.exe")
+                let curl_bin = if cfg!(target_os = "windows") {
+                    "curl.exe"
+                } else {
+                    "curl"
+                };
+                match Command::new(curl_bin)
                     .args(["-sSL", item.url, "-o", &out_str])
                     .status()
                 {
                     Ok(s) if s.success() => format!("Tải thành công: {}", out_file.display()),
                     Ok(s) => format!("Tải thất bại (mã thoát {}): {}", s, item.name),
-                    Err(e) => format!("Lỗi chạy curl.exe: {e}"),
+                    Err(e) => format!("Lỗi chạy {curl_bin}: {e}"),
                 }
             };
             if let Ok(mut g) = shared.lock() {

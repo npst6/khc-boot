@@ -1,0 +1,891 @@
+use std::fs::{self, File};
+use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};
+use std::net::{TcpListener, TcpStream, UdpSocket};
+use std::path::{Component, Path, PathBuf};
+use std::process::Command;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::Duration;
+
+#[derive(Debug, Clone)]
+pub struct PhysicalDiskInfo {
+    pub number: u32,
+    pub name: String,
+    pub size_gb: f64,
+    pub bus_type: String,
+    pub is_boot_or_usb: bool,
+}
+
+#[derive(Default)]
+struct SharedDeploy {
+    running: bool,
+    status: String,
+    log: Vec<String>,
+    disks: Vec<PhysicalDiskInfo>,
+}
+
+pub struct NetDeployState {
+    // Online OS Deploy config
+    pub image_source: String,
+    pub target_disk: u32,
+    pub edition_index: u32,
+    pub computer_name: String,
+    pub enable_unattend: bool,
+    pub confirm_wipe: bool,
+    deploy_shared: Arc<Mutex<SharedDeploy>>,
+
+    // KHC LAN HTTP ISO/Image Server
+    pub http_root: String,
+    pub http_port: u16,
+    http_running: Arc<AtomicBool>,
+    http_hits: Arc<AtomicU64>,
+    http_status: Arc<Mutex<String>>,
+
+    // KHC LAN PXE TFTP Boot Server
+    pub tftp_root: String,
+    pub tftp_port: u16,
+    tftp_running: Arc<AtomicBool>,
+    tftp_hits: Arc<AtomicU64>,
+    tftp_status: Arc<Mutex<String>>,
+
+    pub local_ips: Vec<String>,
+}
+
+impl Default for NetDeployState {
+    fn default() -> Self {
+        let default_iso_dir = if PathBuf::from("D:\\04_Cai-Dat\\01_OS-ISO").exists() {
+            "D:\\04_Cai-Dat\\01_OS-ISO".to_string()
+        } else if PathBuf::from("H:\\").exists() {
+            "H:\\".to_string()
+        } else {
+            std::env::temp_dir().to_string_lossy().to_string()
+        };
+
+        let default_tftp_dir = if PathBuf::from("D:\\Dev-Data\\Cache\\KHC-WinPE-Work\\media").exists()
+        {
+            "D:\\Dev-Data\\Cache\\KHC-WinPE-Work\\media".to_string()
+        } else {
+            default_iso_dir.clone()
+        };
+
+        let local_ips = detect_local_ipv4s();
+        let sample_ip = local_ips
+            .first()
+            .cloned()
+            .unwrap_or_else(|| "192.168.1.10".to_string());
+
+        Self {
+            image_source: format!("http://{}:8090/install.esd", sample_ip),
+            target_disk: 0,
+            edition_index: 6, // Windows 11 Pro default in official ESD/WIM
+            computer_name: "KHC-PC".to_string(),
+            enable_unattend: true,
+            confirm_wipe: false,
+            deploy_shared: Arc::new(Mutex::new(SharedDeploy {
+                running: false,
+                status: "Sẵn sàng quét ổ đĩa hoặc cài Windows Online (khuyên chạy trong KHC-WinPE-Pro)."
+                    .to_string(),
+                log: Vec::new(),
+                disks: Vec::new(),
+            })),
+            http_root: default_iso_dir,
+            http_port: 8090,
+            http_running: Arc::new(AtomicBool::new(false)),
+            http_hits: Arc::new(AtomicU64::new(0)),
+            http_status: Arc::new(Mutex::new("Máy chủ HTTP LAN đang tắt.".to_string())),
+            tftp_root: default_tftp_dir,
+            tftp_port: 69,
+            tftp_running: Arc::new(AtomicBool::new(false)),
+            tftp_hits: Arc::new(AtomicU64::new(0)),
+            tftp_status: Arc::new(Mutex::new(
+                "Máy chủ PXE TFTP (UDP 69) đang tắt.".to_string(),
+            )),
+            local_ips,
+        }
+    }
+}
+
+impl NetDeployState {
+    pub fn is_deploy_running(&self) -> bool {
+        self.deploy_shared
+            .lock()
+            .map(|g| g.running)
+            .unwrap_or(false)
+    }
+
+    pub fn deploy_status(&self) -> String {
+        self.deploy_shared
+            .lock()
+            .map(|g| g.status.clone())
+            .unwrap_or_default()
+    }
+
+    pub fn deploy_log(&self) -> Vec<String> {
+        self.deploy_shared
+            .lock()
+            .map(|g| g.log.clone())
+            .unwrap_or_default()
+    }
+
+    pub fn physical_disks(&self) -> Vec<PhysicalDiskInfo> {
+        self.deploy_shared
+            .lock()
+            .map(|g| g.disks.clone())
+            .unwrap_or_default()
+    }
+
+    pub fn is_http_running(&self) -> bool {
+        self.http_running.load(Ordering::Relaxed)
+    }
+
+    pub fn http_hits(&self) -> u64 {
+        self.http_hits.load(Ordering::Relaxed)
+    }
+
+    pub fn http_status(&self) -> String {
+        self.http_status
+            .lock()
+            .map(|g| g.clone())
+            .unwrap_or_default()
+    }
+
+    pub fn is_tftp_running(&self) -> bool {
+        self.tftp_running.load(Ordering::Relaxed)
+    }
+
+    pub fn tftp_hits(&self) -> u64 {
+        self.tftp_hits.load(Ordering::Relaxed)
+    }
+
+    pub fn tftp_status(&self) -> String {
+        self.tftp_status
+            .lock()
+            .map(|g| g.clone())
+            .unwrap_or_default()
+    }
+
+    pub fn scan_disks_async(&self) {
+        let shared = Arc::clone(&self.deploy_shared);
+        if let Ok(mut g) = shared.lock() {
+            g.status = "Đang quét danh sách ổ cứng vật lý...".to_string();
+        }
+        thread::spawn(move || {
+            let disks = query_physical_disks();
+            if let Ok(mut g) = shared.lock() {
+                let count = disks.len();
+                g.disks = disks;
+                g.status = format!("Đã quét thấy {count} ổ cứng vật lý.");
+            }
+        });
+    }
+
+    pub fn start_online_deploy(&self, dry_run: bool) {
+        if !dry_run && !self.confirm_wipe {
+            if let Ok(mut g) = self.deploy_shared.lock() {
+                g.status = "CHẶN AN TOÀN: hãy tick xác nhận xóa sạch ổ đích trước khi cài thật."
+                    .to_string();
+            }
+            return;
+        }
+        {
+            let Ok(mut g) = self.deploy_shared.lock() else {
+                return;
+            };
+            if g.running {
+                return;
+            }
+            g.running = true;
+            g.log.clear();
+            g.status = if dry_run {
+                "Đang tạo kịch bản kiểm thử (Dry-Run, không đụng ổ đĩa)...".to_string()
+            } else {
+                format!(
+                    "Đang cài Windows Online lên Disk {} (Edition #{})...",
+                    self.target_disk, self.edition_index
+                )
+            };
+        }
+
+        let source = self.image_source.trim().to_string();
+        let disk = self.target_disk;
+        let idx = self.edition_index.max(1);
+        let pc_name = self.computer_name.trim().to_string();
+        let unattend = self.enable_unattend;
+        let shared = Arc::clone(&self.deploy_shared);
+
+        thread::spawn(move || {
+            let push_log = |msg: String| {
+                if let Ok(mut g) = shared.lock() {
+                    g.log.push(msg);
+                }
+            };
+
+            let dp_script = match build_diskpart_uefi_script(disk) {
+                Ok(s) => s,
+                Err(e) => {
+                    if let Ok(mut g) = shared.lock() {
+                        g.running = false;
+                        g.status = format!("Lỗi cấu hình ổ đĩa: {e}");
+                    }
+                    return;
+                }
+            };
+
+            let unattend_xml = if unattend {
+                Some(generate_unattend_xml(&pc_name))
+            } else {
+                None
+            };
+
+            if dry_run {
+                push_log(format!("[DRY-RUN] Nguồn ảnh Windows: {source}"));
+                push_log(format!(
+                    "[DRY-RUN] Kịch bản phân vùng UEFI GPT cho Disk {disk}:\n{dp_script}"
+                ));
+                push_log(format!(
+                    "[DRY-RUN] Lệnh bung hệ điều hành: dism /Apply-Image /ImageFile:<image> /Index:{idx} /ApplyDir:W:\\"
+                ));
+                push_log("[DRY-RUN] Lệnh nạp Boot UEFI: bcdboot W:\\Windows /s S: /f UEFI".to_string());
+                if unattend_xml.is_some() {
+                    push_log(format!(
+                        "[DRY-RUN] Ghi Unattend.xml (bỏ qua MS Account, múi giờ VN, tên máy '{pc_name}') vào W:\\Windows\\Panther\\Unattend.xml"
+                    ));
+                }
+                if let Ok(mut g) = shared.lock() {
+                    g.running = false;
+                    g.status =
+                        "Dry-Run hoàn tất! Xem nhật ký bên dưới trước khi chạy cài thật."
+                            .to_string();
+                }
+                return;
+            }
+
+            #[cfg(not(target_os = "windows"))]
+            {
+                let _ = unattend_xml;
+                push_log("Cài Windows trực tiếp (DISM/diskpart) chỉ chạy trên Windows / KHC-WinPE-Pro.".to_string());
+                if let Ok(mut g) = shared.lock() {
+                    g.running = false;
+                    g.status = "Hãy boot máy khách vào KHC-WinPE-Pro để cài thật.".to_string();
+                }
+            }
+
+            #[cfg(target_os = "windows")]
+            {
+                let res = execute_windows_online_deploy(
+                    &source,
+                    &dp_script,
+                    idx,
+                    unattend_xml.as_deref(),
+                    &push_log,
+                );
+                if let Ok(mut g) = shared.lock() {
+                    g.running = false;
+                    match res {
+                        Ok(()) => {
+                            g.status =
+                                "HOÀN TẤT CÀI WINDOWS ONLINE! Rút USB/dây mạng và khởi động lại máy."
+                                    .to_string();
+                        }
+                        Err(e) => {
+                            g.status = format!("Lỗi cài Windows Online: {e}");
+                        }
+                    }
+                }
+            }
+        });
+    }
+
+    pub fn toggle_http_server(&mut self) {
+        if self.http_running.load(Ordering::Relaxed) {
+            self.http_running.store(false, Ordering::SeqCst);
+            if let Ok(mut s) = self.http_status.lock() {
+                *s = "Đang dừng máy chủ HTTP LAN...".to_string();
+            }
+            return;
+        }
+
+        let root = PathBuf::from(self.http_root.trim());
+        if !root.is_dir() {
+            if let Ok(mut s) = self.http_status.lock() {
+                *s = format!("Thư mục chia sẻ không tồn tại: {}", root.display());
+            }
+            return;
+        }
+
+        let port = self.http_port;
+        let running = Arc::clone(&self.http_running);
+        let hits = Arc::clone(&self.http_hits);
+        let status = Arc::clone(&self.http_status);
+        let ip_hint = self
+            .local_ips
+            .first()
+            .cloned()
+            .unwrap_or_else(|| "127.0.0.1".to_string());
+
+        match TcpListener::bind(("0.0.0.0", port)) {
+            Ok(listener) => {
+                let _ = listener.set_nonblocking(true);
+                running.store(true, Ordering::SeqCst);
+                if let Ok(mut s) = status.lock() {
+                    *s = format!(
+                        "ĐANG CHẠY: http://{}:{}/  (chia sẻ {})",
+                        ip_hint,
+                        port,
+                        root.display()
+                    );
+                }
+                thread::spawn(move || {
+                    run_http_loop(listener, root, running, hits, status);
+                });
+            }
+            Err(e) => {
+                if let Ok(mut s) = status.lock() {
+                    *s = format!("Không mở được cổng HTTP {port}: {e}");
+                }
+            }
+        }
+    }
+
+    pub fn toggle_tftp_server(&mut self) {
+        if self.tftp_running.load(Ordering::Relaxed) {
+            self.tftp_running.store(false, Ordering::SeqCst);
+            if let Ok(mut s) = self.tftp_status.lock() {
+                *s = "Đang dừng máy chủ PXE TFTP...".to_string();
+            }
+            return;
+        }
+
+        let root = PathBuf::from(self.tftp_root.trim());
+        if !root.is_dir() {
+            if let Ok(mut s) = self.tftp_status.lock() {
+                *s = format!("Thư mục PXE TFTP không tồn tại: {}", root.display());
+            }
+            return;
+        }
+
+        let port = self.tftp_port;
+        let running = Arc::clone(&self.tftp_running);
+        let hits = Arc::clone(&self.tftp_hits);
+        let status = Arc::clone(&self.tftp_status);
+
+        match UdpSocket::bind(("0.0.0.0", port)) {
+            Ok(socket) => {
+                let _ = socket.set_read_timeout(Some(Duration::from_millis(300)));
+                running.store(true, Ordering::SeqCst);
+                if let Ok(mut s) = status.lock() {
+                    *s = format!(
+                        "ĐANG CHẠY PXE TFTP (UDP {port}) — gốc: {}",
+                        root.display()
+                    );
+                }
+                thread::spawn(move || {
+                    run_tftp_loop(socket, root, running, hits, status);
+                });
+            }
+            Err(e) => {
+                if let Ok(mut s) = status.lock() {
+                    *s = format!("Không mở được cổng UDP {port} (cần quyền Admin): {e}");
+                }
+            }
+        }
+    }
+}
+
+pub fn build_diskpart_uefi_script(disk_number: u32) -> Result<String, String> {
+    if disk_number > 32 {
+        return Err(format!("Số ổ đĩa {disk_number} không hợp lệ (0..32)."));
+    }
+    Ok(format!(
+        "select disk {disk_number}\n\
+clean\n\
+convert gpt\n\
+create partition efi size=260\n\
+format quick fs=fat32 label=\"EFI\"\n\
+assign letter=\"S\"\n\
+create partition msr size=16\n\
+create partition primary\n\
+shrink minimum=650\n\
+format quick fs=ntfs label=\"Windows\"\n\
+assign letter=\"W\"\n\
+create partition primary\n\
+format quick fs=ntfs label=\"Recovery\"\n\
+set id=\"de94bba4-06d1-4d40-a16a-bfd50179d6ac\"\n\
+gpt attributes=0x8000000000000001\n\
+exit\n"
+    ))
+}
+
+pub fn generate_unattend_xml(computer_name: &str) -> String {
+    let clean_name: String = computer_name
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
+        .take(15)
+        .collect();
+    let final_name = if clean_name.is_empty() {
+        "KHC-PC".to_string()
+    } else {
+        clean_name
+    };
+    format!(
+        r#"<?xml version="1.0" encoding="utf-8"?>
+<unattend xmlns="urn:schemas-microsoft-com:unattend">
+  <settings pass="specialize">
+    <component name="Microsoft-Windows-Shell-Setup" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">
+      <ComputerName>{final_name}</ComputerName>
+      <TimeZone>SE Asia Standard Time</TimeZone>
+    </component>
+  </settings>
+  <settings pass="oobeSystem">
+    <component name="Microsoft-Windows-Shell-Setup" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">
+      <OOBE>
+        <HideEULAPage>true</HideEULAPage>
+        <HideOnlineAccountScreens>true</HideOnlineAccountScreens>
+        <HideWirelessSetupInOOBE>false</HideWirelessSetupInOOBE>
+        <ProtectYourPC>3</ProtectYourPC>
+      </OOBE>
+    </component>
+  </settings>
+</unattend>
+"#
+    )
+}
+
+#[cfg(target_os = "windows")]
+fn execute_windows_online_deploy(
+    source: &str,
+    diskpart_script: &str,
+    edition_index: u32,
+    unattend_xml: Option<&str>,
+    log: &dyn Fn(String),
+) -> Result<(), String> {
+    let temp = std::env::temp_dir();
+    let dp_file = temp.join("khc_diskpart.txt");
+    fs::write(&dp_file, diskpart_script).map_err(|e| format!("Ghi diskpart script: {e}"))?;
+
+    log("[1/4] Chia phân vùng UEFI GPT trên ổ đĩa đích...".to_string());
+    let dp_status = Command::new("diskpart")
+        .args(["/s", &dp_file.to_string_lossy()])
+        .status()
+        .map_err(|e| format!("Chạy diskpart: {e}"))?;
+    let _ = fs::remove_file(&dp_file);
+    if !dp_status.success() {
+        return Err(format!("diskpart thất bại (mã thoát {dp_status})"));
+    }
+
+    let image_path = if source.starts_with("http://") || source.starts_with("https://") {
+        let dl_path = PathBuf::from("W:\\khc_install_image.esd");
+        log(format!("[2/4] Đang tải ảnh Windows từ {source} về {}...", dl_path.display()));
+        let st = Command::new("curl.exe")
+            .args(["-fSL", source, "-o", &dl_path.to_string_lossy()])
+            .status()
+            .map_err(|e| format!("Chạy curl.exe: {e}"))?;
+        if !st.success() {
+            return Err(format!("Tải ảnh thất bại (mã thoát {st})"));
+        }
+        dl_path
+    } else {
+        log(format!("[2/4] Dùng ảnh Windows cục bộ/mạng: {source}"));
+        PathBuf::from(source)
+    };
+
+    log(format!(
+        "[3/4] Đang bung Windows (Index {edition_index}) vào W:\\ bằng DISM..."
+    ));
+    let dism_status = Command::new("dism")
+        .args([
+            "/Apply-Image",
+            &format!("/ImageFile:{}", image_path.display()),
+            &format!("/Index:{edition_index}"),
+            "/ApplyDir:W:\\",
+        ])
+        .status()
+        .map_err(|e| format!("Chạy dism: {e}"))?;
+    if source.starts_with("http://") || source.starts_with("https://") {
+        let _ = fs::remove_file(&image_path);
+    }
+    if !dism_status.success() {
+        return Err(format!("DISM Apply-Image thất bại (mã thoát {dism_status})"));
+    }
+
+    log("[4/4] Đang nạp phân vùng khởi động UEFI (bcdboot)...".to_string());
+    let bcd_status = Command::new("bcdboot")
+        .args(["W:\\Windows", "/s", "S:", "/f", "UEFI"])
+        .status()
+        .map_err(|e| format!("Chạy bcdboot: {e}"))?;
+    if !bcd_status.success() {
+        return Err(format!("bcdboot thất bại (mã thoát {bcd_status})"));
+    }
+
+    if let Some(xml) = unattend_xml {
+        let panther = PathBuf::from("W:\\Windows\\Panther");
+        fs::create_dir_all(&panther).map_err(|e| format!("Tạo thư mục Panther: {e}"))?;
+        fs::write(panther.join("Unattend.xml"), xml)
+            .map_err(|e| format!("Ghi Unattend.xml: {e}"))?;
+        log("Đã nạp sẵn Unattend.xml (bỏ qua MS Account, múi giờ Việt Nam).".to_string());
+    }
+
+    Ok(())
+}
+
+fn query_physical_disks() -> Vec<PhysicalDiskInfo> {
+    #[cfg(target_os = "windows")]
+    {
+        let script = r#"
+Get-Disk | Sort-Object Number | ForEach-Object {
+  "$($_.Number)|$($_.FriendlyName)|$([math]::Round($_.Size/1GB,1))|$($_.BusType)|$($_.IsBoot -or $_.BusType -eq 'USB')"
+}
+"#;
+        if let Ok(out) = Command::new("powershell")
+            .args(["-NoProfile", "-Command", script])
+            .output()
+        {
+            return String::from_utf8_lossy(&out.stdout)
+                .lines()
+                .filter_map(|line| {
+                    let parts: Vec<&str> = line.split('|').collect();
+                    if parts.len() < 5 {
+                        return None;
+                    }
+                    Some(PhysicalDiskInfo {
+                        number: parts[0].trim().parse().ok()?,
+                        name: parts[1].trim().to_string(),
+                        size_gb: parts[2].trim().parse().unwrap_or(0.0),
+                        bus_type: parts[3].trim().to_string(),
+                        is_boot_or_usb: parts[4].trim().eq_ignore_ascii_case("True"),
+                    })
+                })
+                .collect();
+        }
+    }
+    Vec::new()
+}
+
+fn detect_local_ipv4s() -> Vec<String> {
+    if let Ok(sock) = UdpSocket::bind("0.0.0.0:0") {
+        if sock.connect("8.8.8.8:80").is_ok() {
+            if let Ok(addr) = sock.local_addr() {
+                return vec![addr.ip().to_string()];
+            }
+        }
+    }
+    vec!["127.0.0.1".to_string()]
+}
+
+fn safe_join_rel(root: &Path, req_path: &str) -> Option<PathBuf> {
+    let trimmed = req_path.trim_start_matches('/').trim_start_matches('\\');
+    let rel = Path::new(trimmed);
+    let mut clean = PathBuf::new();
+    for comp in rel.components() {
+        match comp {
+            Component::Normal(s) => clean.push(s),
+            Component::CurDir => {}
+            _ => return None,
+        }
+    }
+    Some(root.join(clean))
+}
+
+fn run_http_loop(
+    listener: TcpListener,
+    root: PathBuf,
+    running: Arc<AtomicBool>,
+    hits: Arc<AtomicU64>,
+    status: Arc<Mutex<String>>,
+) {
+    while running.load(Ordering::Relaxed) {
+        match listener.accept() {
+            Ok((stream, _addr)) => {
+                hits.fetch_add(1, Ordering::Relaxed);
+                let root_clone = root.clone();
+                thread::spawn(move || {
+                    let _ = handle_http_client(stream, &root_clone);
+                });
+            }
+            Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                thread::sleep(Duration::from_millis(40));
+            }
+            Err(_) => break,
+        }
+    }
+    running.store(false, Ordering::SeqCst);
+    if let Ok(mut s) = status.lock() {
+        *s = "Máy chủ HTTP LAN đã dừng.".to_string();
+    }
+}
+
+fn handle_http_client(mut stream: TcpStream, root: &Path) -> std::io::Result<()> {
+    stream.set_nonblocking(false)?;
+    stream.set_read_timeout(Some(Duration::from_secs(5)))?;
+    let mut reader = BufReader::new(stream.try_clone()?);
+    let mut req_line = String::new();
+    if reader.read_line(&mut req_line)? == 0 {
+        return Ok(());
+    }
+
+    let mut range_start: Option<u64> = None;
+    loop {
+        let mut hdr = String::new();
+        let n = reader.read_line(&mut hdr)?;
+        if n == 0 || hdr == "\r\n" || hdr == "\n" {
+            break;
+        }
+        let lower = hdr.to_ascii_lowercase();
+        if let Some(rest) = lower.strip_prefix("range: bytes=") {
+            if let Some(start_str) = rest.trim().split('-').next() {
+                range_start = start_str.parse::<u64>().ok();
+            }
+        }
+    }
+
+    let mut parts = req_line.split_whitespace();
+    let method = parts.next().unwrap_or("");
+    let raw_path = parts.next().unwrap_or("/");
+    if method != "GET" && method != "HEAD" {
+        let resp = "HTTP/1.1 405 Method Not Allowed\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+        return stream.write_all(resp.as_bytes());
+    }
+
+    let path_only = raw_path.split('?').next().unwrap_or("/");
+    let decoded = path_only.replace("%20", " ");
+    let Some(target) = safe_join_rel(root, &decoded) else {
+        let resp = "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+        return stream.write_all(resp.as_bytes());
+    };
+
+    if target.is_dir() {
+        let mut html = String::from(
+            "<!doctype html><html lang='vi'><head><meta charset='utf-8'><title>KHC LAN Boot & ISO Server</title>\
+            <style>body{font-family:Segoe UI,Arial,sans-serif;background:#0f172a;color:#e2e8f0;padding:24px}\
+            a{color:#60a5fa;text-decoration:none}li{margin:8px 0}</style></head><body>\
+            <h2>KHC TechKit – Máy chủ chia sẻ ISO / WinPE nội bộ</h2><ul>",
+        );
+        if let Ok(entries) = fs::read_dir(&target) {
+            let mut names: Vec<(String, bool, u64)> = entries
+                .flatten()
+                .map(|e| {
+                    let meta = e.metadata().ok();
+                    let is_dir = meta.as_ref().map(|m| m.is_dir()).unwrap_or(false);
+                    let len = meta.as_ref().map(|m| m.len()).unwrap_or(0);
+                    (e.file_name().to_string_lossy().to_string(), is_dir, len)
+                })
+                .collect();
+            names.sort_by(|a, b| a.0.cmp(&b.0));
+            for (name, is_dir, len) in names {
+                let slash = if is_dir { "/" } else { "" };
+                let size_mb = (len as f64) / (1024.0 * 1024.0);
+                let href = if path_only.ends_with('/') {
+                    format!("{}{}{}", path_only, name.replace(' ', "%20"), slash)
+                } else {
+                    format!("{}/{}{}", path_only, name.replace(' ', "%20"), slash)
+                };
+                html.push_str(&format!(
+                    "<li><a href=\"{href}\">{name}{slash}</a> ({size_mb:.1} MB)</li>"
+                ));
+            }
+        }
+        html.push_str("</ul></body></html>");
+        let header = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            html.len()
+        );
+        stream.write_all(header.as_bytes())?;
+        if method == "GET" {
+            stream.write_all(html.as_bytes())?;
+        }
+        return Ok(());
+    }
+
+    if !target.is_file() {
+        let resp = "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+        return stream.write_all(resp.as_bytes());
+    }
+
+    let mut file = File::open(&target)?;
+    let total_len = file.metadata()?.len();
+    let start = range_start.unwrap_or(0).min(total_len);
+    let send_len = total_len - start;
+
+    let header = if range_start.is_some() && total_len > 0 {
+        file.seek(SeekFrom::Start(start))?;
+        format!(
+            "HTTP/1.1 206 Partial Content\r\nContent-Type: application/octet-stream\r\nAccept-Ranges: bytes\r\nContent-Range: bytes {}-{}/{}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            start,
+            total_len - 1,
+            total_len,
+            send_len
+        )
+    } else {
+        format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nAccept-Ranges: bytes\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            total_len
+        )
+    };
+    stream.write_all(header.as_bytes())?;
+
+    if method == "GET" {
+        let mut buf = vec![0u8; 64 * 1024];
+        loop {
+            let n = file.read(&mut buf)?;
+            if n == 0 {
+                break;
+            }
+            stream.write_all(&buf[..n])?;
+        }
+    }
+    stream.flush()?;
+    let _ = stream.shutdown(std::net::Shutdown::Write);
+    Ok(())
+}
+
+pub fn parse_tftp_rrq(packet: &[u8]) -> Option<String> {
+    if packet.len() < 4 || packet[0] != 0 || packet[1] != 1 {
+        return None;
+    }
+    let rest = &packet[2..];
+    let zero_pos = rest.iter().position(|&b| b == 0)?;
+    let filename = std::str::from_utf8(&rest[..zero_pos]).ok()?;
+    if filename.is_empty() || filename.contains("..") {
+        return None;
+    }
+    Some(filename.to_string())
+}
+
+fn run_tftp_loop(
+    socket: UdpSocket,
+    root: PathBuf,
+    running: Arc<AtomicBool>,
+    hits: Arc<AtomicU64>,
+    status: Arc<Mutex<String>>,
+) {
+    let mut buf = [0u8; 1024];
+    while running.load(Ordering::Relaxed) {
+        match socket.recv_from(&mut buf) {
+            Ok((n, peer)) => {
+                if let Some(filename) = parse_tftp_rrq(&buf[..n]) {
+                    if let Some(path) = safe_join_rel(&root, &filename) {
+                        if path.is_file() {
+                            hits.fetch_add(1, Ordering::Relaxed);
+                            thread::spawn(move || {
+                                let _ = serve_tftp_file(path, peer);
+                            });
+                        }
+                    }
+                }
+            }
+            Err(ref e)
+                if e.kind() == std::io::ErrorKind::WouldBlock
+                    || e.kind() == std::io::ErrorKind::TimedOut => {}
+            Err(_) => break,
+        }
+    }
+    running.store(false, Ordering::SeqCst);
+    if let Ok(mut s) = status.lock() {
+        *s = "Máy chủ PXE TFTP đã dừng.".to_string();
+    }
+}
+
+fn serve_tftp_file(path: PathBuf, peer: std::net::SocketAddr) -> std::io::Result<()> {
+    let sock = UdpSocket::bind("0.0.0.0:0")?;
+    sock.set_read_timeout(Some(Duration::from_secs(3)))?;
+    let mut file = File::open(path)?;
+    let mut block_num: u16 = 1;
+    let mut data_buf = [0u8; 512];
+    let mut ack_buf = [0u8; 64];
+
+    loop {
+        let n = file.read(&mut data_buf)?;
+        let mut pkt = Vec::with_capacity(4 + n);
+        pkt.extend_from_slice(&[0, 3]); // DATA opcode
+        pkt.extend_from_slice(&block_num.to_be_bytes());
+        pkt.extend_from_slice(&data_buf[..n]);
+
+        let mut acked = false;
+        for _ in 0..4 {
+            sock.send_to(&pkt, peer)?;
+            if let Ok((an, _)) = sock.recv_from(&mut ack_buf) {
+                if an >= 4
+                    && ack_buf[0] == 0
+                    && ack_buf[1] == 4
+                    && u16::from_be_bytes([ack_buf[2], ack_buf[3]]) == block_num
+                {
+                    acked = true;
+                    break;
+                }
+            }
+        }
+        if !acked || n < 512 {
+            break;
+        }
+        block_num = block_num.wrapping_add(1);
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn diskpart_script_contains_uefi_gpt_partitions() {
+        let s = build_diskpart_uefi_script(1).expect("valid disk");
+        assert!(s.contains("select disk 1"));
+        assert!(s.contains("convert gpt"));
+        assert!(s.contains("create partition efi"));
+        assert!(build_diskpart_uefi_script(99).is_err());
+    }
+
+    #[test]
+    fn unattend_xml_sanitizes_computer_name_and_sets_vn_tz() {
+        let xml = generate_unattend_xml("KHC 01!@#");
+        assert!(xml.contains("<ComputerName>KHC01</ComputerName>"));
+        assert!(xml.contains("SE Asia Standard Time"));
+        assert!(xml.contains("<HideOnlineAccountScreens>true</HideOnlineAccountScreens>"));
+    }
+
+    #[test]
+    fn tftp_rrq_parser_accepts_valid_and_blocks_traversal() {
+        let valid = b"\x00\x01boot/pxe.efi\x00octet\x00";
+        assert_eq!(parse_tftp_rrq(valid).as_deref(), Some("boot/pxe.efi"));
+        let bad = b"\x00\x01../secret.txt\x00octet\x00";
+        assert!(parse_tftp_rrq(bad).is_none());
+    }
+
+    #[test]
+    fn http_server_serves_real_file_over_loopback() {
+        let dir = std::env::temp_dir().join("khc_http_test_dir");
+        let _ = fs::create_dir_all(&dir);
+        let fpath = dir.join("hello.txt");
+        fs::write(&fpath, b"KHC-LAN-OK").unwrap();
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let _ = listener.set_nonblocking(true);
+
+        let running = Arc::new(AtomicBool::new(true));
+        let hits = Arc::new(AtomicU64::new(0));
+        let status = Arc::new(Mutex::new(String::new()));
+        let r2 = Arc::clone(&running);
+        let h2 = Arc::clone(&hits);
+        let s2 = Arc::clone(&status);
+        let d2 = dir.clone();
+
+        let handle = thread::spawn(move || run_http_loop(listener, d2, r2, h2, s2));
+
+        let mut client = TcpStream::connect(addr).unwrap();
+        client
+            .write_all(b"GET /hello.txt HTTP/1.1\r\nHost: localhost\r\n\r\n")
+            .unwrap();
+        let mut resp = String::new();
+        client.read_to_string(&mut resp).unwrap();
+
+        running.store(false, Ordering::SeqCst);
+        let _ = handle.join();
+        let _ = fs::remove_dir_all(&dir);
+
+        assert!(resp.contains("200 OK"));
+        assert!(resp.contains("KHC-LAN-OK"));
+        assert_eq!(hits.load(Ordering::Relaxed), 1);
+    }
+}

@@ -2,16 +2,15 @@
 
 Bộ công cụ **Kiểm tra phần cứng, Stress Test, Test thiết bị ngoại vi, Xuất biên bản KHC & Cứu hộ máy tính** viết **thuần Rust (`egui / eframe`)** — biên dịch ra **1 file `.exe` duy nhất (~6–10 MB)**, **0 phụ thuộc** (không cần WebView2, không cần .NET), chạy mượt trên **cả Windows 10/11 LẪN môi trường WinPE cứu hộ**.
 
-## Tính năng v0.1 (MVP)
-1. **Tổng quan phần cứng:** CPU (tên, số nhân/luồng, xung nhịp, % tải realtime), RAM (đã dùng / tổng), toàn bộ ổ đĩa (SSD/HDD, dung lượng trống), hệ điều hành, uptime + nút quét sâu WMI (Mainboard, BIOS, GPU, Pin laptop, Sức khỏe ổ đĩa).
-2. **Stress Test CPU & Kiểm tra RAM:** Stress đa luồng (tùy chọn số luồng, theo dõi tốc độ tính toán & thời gian chạy) + Quét lỗi bộ nhớ RAM theo mẫu bit `0xAA`/`0x55` (tùy chọn dung lượng MB).
-3. **Đo tốc độ ổ đĩa (SSD/HDD):** Đo tốc độ Ghi tuần tự (Sequential Write MB/s) và Đọc tuần tự (Sequential Read MB/s) trên bất kỳ ổ đĩa nào, tự xóa file tạm sau khi đo.
-4. **Test Màn hình · Bàn phím · Chuột:**
-   - Màn hình toàn màn hình (Đỏ / Xanh lá / Xanh dương / Trắng / Đen / Xám — bấm chuột hoặc `Space` đổi màu, `ESC` thoát) soi điểm chết & hở sáng.
-   - Bàn phím: ghi nhận mọi phím bấm, phát hiện liệt phím / kẹt phím.
-   - Chuột: đếm Trái / Phải / Giữa / Cuộn + **tự động phát hiện lỗi double-click `< 80ms`**.
-5. **Xuất Biên Bản Kiểm Tra Máy KHC:** xuất biên bản HTML chuẩn in A4/K80 (có tiêu đề KHC, thông tin khách, tên kỹ thuật viên, cấu hình phần cứng, kết quả ĐẠT/LỖI từng hạng mục) + xuất JSON lưu trữ.
-6. **Cứu hộ & WinPE:** sao lưu nhanh `Desktop / Documents / Downloads` sang USB/ổ ngoài trước khi cài lại Win + lối tắt mở nhanh công cụ quản trị Windows + kịch bản `winpe/build-winpe-usb.ps1` dựng `KHC-WinPE-Pro.iso`.
+## Tính năng v0.6 (Đa nền tảng · Cài Win Online · LAN Boot)
+1. **Đa nền tảng thuần Rust (Windows 10/11 · KHC-WinPE-Pro · Linux · macOS):**
+   - 1 file chạy duy nhất (~3.5 MB), 0 phụ thuộc WebView2/.NET, tự nhận font tiếng Việt trên cả 3 hệ điều hành.
+   - Quét phần cứng chuyên sâu theo từng hệ điều hành (Windows WMI/CIM, Linux `/sys/class/dmi` + `lspci`/`lsblk`, macOS `system_profiler`) và đo tốc độ ổ đĩa trực tiếp (`FILE_FLAG_NO_BUFFERING` / `O_DIRECT`).
+2. **Cài Windows Online & Máy chủ Boot LAN (Thuần Rust):**
+   - **KHC LAN HTTP Server (hỗ trợ `Range` tốc độ cao):** chia sẻ kho ISO / `install.esd` / `KHC-WinPE-Pro.iso` qua mạng nội bộ để nhiều máy khách tải cùng lúc.
+   - **KHC PXE TFTP Boot Server (UDP 69):** hỗ trợ máy khách boot qua dây mạng LAN không cần cắm USB.
+   - **Cài Windows Online từ KHC-WinPE-Pro:** tự quét ổ cứng, chia phân vùng chuẩn UEFI GPT (`EFI + MSR + Windows + Recovery`), tải ảnh từ HTTP/HTTPS hoặc LAN, bung hệ điều hành bằng DISM, nạp `bcdboot` và tự sinh `Unattend.xml` (bỏ qua MS Account, đặt múi giờ Việt Nam), kèm chế độ **Dry-Run an toàn**.
+3. **Kiểm tra 1 chạm (KHC Quick Pass) & Bộ test phần cứng đầy đủ:** Stress CPU đa luồng + biểu đồ realtime, RAM 3 vòng KHC, đo SSD Sequential + Random 4K IOPS, Test Màn hình / Phím / Chuột (phát hiện double-click `< 80ms`) / Loa Stereo, Xuất Biên Bản KHC (HTML in PDF + JSON), Cứu hộ & Sao lưu nhanh, và kịch bản `winpe/build-winpe-usb.ps1` dựng `KHC-WinPE-Pro.iso`.
 
 ## Lộ trình phát triển
 - **v0.1 (hiện tại):** 6 phân hệ lõi thuần Rust + GitHub Actions tự build `.exe` Windows x64.

@@ -7,6 +7,7 @@ use eframe::egui;
 use modules::disk_bench::DiskBenchState;
 use modules::downloader::{DownloadKind, DownloaderState};
 use modules::launcher::ToolLauncher;
+use modules::net_deploy::NetDeployState;
 use modules::peripherals::{PeripheralTester, SCREEN_COLORS};
 use modules::report::{export_report, InspectionReport};
 use modules::rescue::RescueState;
@@ -20,6 +21,7 @@ enum Tab {
     Launcher,
     Downloader,
     UsbBoot,
+    NetDeploy,
     Hardware,
     Stress,
     Disk,
@@ -41,6 +43,7 @@ struct KhcTechKitApp {
     launcher: ToolLauncher,
     downloader: DownloaderState,
     usb_boot: UsbBootState,
+    net_deploy: NetDeployState,
     probe: HardwareProbe,
     last_refresh: Instant,
     stress: StressController,
@@ -59,9 +62,18 @@ struct KhcTechKitApp {
 fn load_vietnamese_fonts(ctx: &egui::Context) {
     let mut fonts = egui::FontDefinitions::default();
     let candidates = [
+        // Windows
         "C:\\Windows\\Fonts\\segoeui.ttf",
         "C:\\Windows\\Fonts\\tahoma.ttf",
         "C:\\Windows\\Fonts\\arial.ttf",
+        // Linux
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+        "/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf",
+        "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
+        // macOS
+        "/System/Library/Fonts/Supplemental/Arial.ttf",
+        "/System/Library/Fonts/SFNS.ttf",
+        "/System/Library/Fonts/Helvetica.ttc",
     ];
     for path in candidates {
         if let Ok(bytes) = std::fs::read(path) {
@@ -129,6 +141,7 @@ impl KhcTechKitApp {
             launcher: ToolLauncher::discover(),
             downloader: DownloaderState::default(),
             usb_boot: UsbBootState::default(),
+            net_deploy: NetDeployState::default(),
             probe,
             last_refresh: Instant::now(),
             stress: StressController::new(threads),
@@ -252,7 +265,7 @@ impl eframe::App for KhcTechKitApp {
                         .color(egui::Color32::from_rgb(59, 130, 246)),
                 );
                 ui.label(
-                    egui::RichText::new("v0.5 · All-in-One Rust Suite")
+                    egui::RichText::new("v0.6 · Cross-Platform Rust Suite")
                         .small()
                         .weak(),
                 );
@@ -287,6 +300,7 @@ impl eframe::App for KhcTechKitApp {
                     (Tab::Launcher, "Trung tâm KHC"),
                     (Tab::Downloader, "Tải Hệ điều hành"),
                     (Tab::UsbBoot, "Quản lý USB Boot"),
+                    (Tab::NetDeploy, "Cài Win Online & LAN"),
                     (Tab::Hardware, "Thông số Phần cứng"),
                     (Tab::Stress, "Stress CPU & RAM 3 vòng"),
                     (Tab::Disk, "Đo tốc độ SSD (Thật)"),
@@ -345,6 +359,7 @@ impl eframe::App for KhcTechKitApp {
                 Tab::Launcher => self.ui_launcher(ui),
                 Tab::Downloader => self.ui_downloader(ui),
                 Tab::UsbBoot => self.ui_usb_boot(ui),
+                Tab::NetDeploy => self.ui_net_deploy(ui),
                 Tab::Hardware => self.ui_hardware(ui),
                 Tab::Stress => self.ui_stress(ui),
                 Tab::Disk => self.ui_disk(ui),
@@ -997,6 +1012,147 @@ impl KhcTechKitApp {
         ui.add_space(8.0);
         ui.label(self.rescue.last_output());
     }
+
+    fn ui_net_deploy(&mut self, ui: &mut egui::Ui) {
+        ui.heading("Cài Windows Online & Máy chủ Boot LAN (Thuần Rust KHC)");
+        ui.label(
+            egui::RichText::new(format!(
+                "IP LAN máy này: {}  ·  Hỗ trợ cài Windows qua mạng từ WinPE hoặc chia sẻ ISO/PXE cho nhiều máy khách cùng lúc.",
+                self.net_deploy.local_ips.join(", ")
+            ))
+            .weak(),
+        );
+        ui.add_space(10.0);
+
+        // Section 1: KHC LAN HTTP & PXE TFTP Server
+        ui.group(|ui| {
+            ui.strong("1. Máy chủ KHC LAN (Phát ISO/WinPE cho máy khác tải hoặc boot qua dây mạng)");
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                ui.label("Thư mục chia sẻ HTTP:");
+                ui.add_sized([280.0, 24.0], egui::TextEdit::singleline(&mut self.net_deploy.http_root));
+                ui.label("Cổng:");
+                ui.add(egui::DragValue::new(&mut self.net_deploy.http_port).range(1024..=65535));
+                let lbl = if self.net_deploy.is_http_running() {
+                    "Dừng HTTP Server"
+                } else {
+                    "Bật HTTP Server"
+                };
+                if ui.button(lbl).clicked() {
+                    self.net_deploy.toggle_http_server();
+                }
+            });
+            ui.label(format!(
+                "{}  (Lượt tải: {})",
+                self.net_deploy.http_status(),
+                self.net_deploy.http_hits()
+            ));
+
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                ui.label("Thư mục PXE TFTP:");
+                ui.add_sized([280.0, 24.0], egui::TextEdit::singleline(&mut self.net_deploy.tftp_root));
+                ui.label("UDP:");
+                ui.add(egui::DragValue::new(&mut self.net_deploy.tftp_port).range(69..=65535));
+                let lbl = if self.net_deploy.is_tftp_running() {
+                    "Dừng PXE TFTP"
+                } else {
+                    "Bật PXE TFTP"
+                };
+                if ui.button(lbl).clicked() {
+                    self.net_deploy.toggle_tftp_server();
+                }
+            });
+            ui.label(format!(
+                "{}  (Lượt boot PXE: {})",
+                self.net_deploy.tftp_status(),
+                self.net_deploy.tftp_hits()
+            ));
+        });
+
+        ui.add_space(10.0);
+
+        // Section 2: Online Windows Deploy (WinPE / Technician)
+        ui.group(|ui| {
+            ui.strong("2. Cài Windows Online trực tiếp lên ổ cứng (Chạy trong KHC-WinPE-Pro)");
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                ui.label("Nguồn ảnh (URL HTTP/HTTPS hoặc đường dẫn .esd/.wim):");
+                ui.add_sized(
+                    [420.0, 24.0],
+                    egui::TextEdit::singleline(&mut self.net_deploy.image_source),
+                );
+            });
+            ui.horizontal(|ui| {
+                ui.label("Ổ đĩa đích (Disk #):");
+                ui.add(egui::DragValue::new(&mut self.net_deploy.target_disk).range(0..=32));
+                ui.label("Edition Index:");
+                ui.add(egui::DragValue::new(&mut self.net_deploy.edition_index).range(1..=12));
+                ui.label("Tên máy:");
+                ui.add_sized(
+                    [120.0, 24.0],
+                    egui::TextEdit::singleline(&mut self.net_deploy.computer_name),
+                );
+                if ui.button("Quét ổ đĩa").clicked() {
+                    self.net_deploy.scan_disks_async();
+                }
+            });
+            ui.checkbox(
+                &mut self.net_deploy.enable_unattend,
+                "Tự nạp Unattend.xml (bỏ qua đăng nhập Microsoft Account, đặt múi giờ Việt Nam)",
+            );
+            ui.checkbox(
+                &mut self.net_deploy.confirm_wipe,
+                "Xác nhận xóa sạch ổ đĩa đích để chia lại chuẩn UEFI GPT (Bắt buộc trước khi cài thật)",
+            );
+
+            let disks = self.net_deploy.physical_disks();
+            if !disks.is_empty() {
+                ui.add_space(4.0);
+                for d in disks {
+                    let warn = if d.is_boot_or_usb {
+                        " [USB / Đang Boot - TRÁNH CHỌN]"
+                    } else {
+                        " [Sẵn sàng cài]"
+                    };
+                    ui.label(format!(
+                        "  Disk {} · {} · {:.1} GB · Bus: {}{}",
+                        d.number, d.name, d.size_gb, d.bus_type, warn
+                    ));
+                }
+            }
+
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                if self.net_deploy.is_deploy_running() {
+                    ui.spinner();
+                    ui.strong("Đang triển khai Windows...");
+                } else {
+                    if ui.button("Chạy thử kịch bản (Dry-Run an toàn)").clicked() {
+                        self.net_deploy.start_online_deploy(true);
+                    }
+                    let deploy_btn = egui::Button::new(
+                        egui::RichText::new("Bắt đầu Cài Windows Online")
+                            .strong()
+                            .color(egui::Color32::WHITE),
+                    )
+                    .fill(egui::Color32::from_rgb(220, 38, 38));
+                    if ui.add_enabled(self.net_deploy.confirm_wipe, deploy_btn).clicked() {
+                        self.net_deploy.start_online_deploy(false);
+                    }
+                }
+            });
+            ui.add_space(4.0);
+            ui.label(self.net_deploy.deploy_status());
+            let logs = self.net_deploy.deploy_log();
+            if !logs.is_empty() {
+                ui.separator();
+                for line in logs {
+                    ui.monospace(line);
+                }
+            }
+        });
+    }
 }
 
 fn main() -> eframe::Result<()> {
@@ -1007,7 +1163,7 @@ fn main() -> eframe::Result<()> {
         ..Default::default()
     };
     eframe::run_native(
-        "KHC TechKit v0.5 – Trung tâm Kỹ thuật, Tải OS & USB Boot",
+        "KHC TechKit v0.6 – Đa nền tảng · Cài Win Online · LAN Boot",
         options,
         Box::new(|cc| Ok(Box::new(KhcTechKitApp::new(cc)))),
     )

@@ -1,6 +1,7 @@
 pub mod disk_bench;
 pub mod downloader;
 pub mod launcher;
+pub mod net_deploy;
 pub mod peripherals;
 pub mod report;
 pub mod rescue;

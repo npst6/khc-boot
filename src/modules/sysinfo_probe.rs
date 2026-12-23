@@ -189,9 +189,48 @@ Write-Output ("Internet  : " + $(if ($netOk) { "OK (Ping 1.1.1.1 thanh cong)" } 
             Err(e) => format!("Lỗi gọi PowerShell WMI: {e}"),
         }
     }
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(target_os = "linux")]
     {
-        "Quét sâu WMI chỉ hỗ trợ trên Windows.".to_string()
+        let script = r#"
+echo "Mainboard : $(cat /sys/class/dmi/id/board_vendor 2>/dev/null) $(cat /sys/class/dmi/id/board_name 2>/dev/null) | Serial: $(cat /sys/class/dmi/id/product_serial 2>/dev/null)"
+echo "BIOS      : $(cat /sys/class/dmi/id/bios_version 2>/dev/null)"
+echo "GPU       : $(lspci 2>/dev/null | grep -iE 'vga|3d|display' | cut -d: -f3 | tr '\n' ';')"
+echo "Disks     : $(lsblk -dn -o NAME,SIZE,MODEL 2>/dev/null | tr '\n' ';')"
+if [ -d /sys/class/power_supply/BAT0 ]; then
+  echo "Battery   : $(cat /sys/class/power_supply/BAT0/capacity 2>/dev/null)% ($(cat /sys/class/power_supply/BAT0/status 2>/dev/null))"
+else
+  echo "Battery   : Desktop / No BAT0"
+fi
+"#;
+        match Command::new("sh").args(["-c", script]).output() {
+            Ok(out) => String::from_utf8_lossy(&out.stdout).trim().to_string(),
+            Err(e) => format!("Lỗi quét phần cứng Linux: {e}"),
+        }
+    }
+    #[cfg(target_os = "macos")]
+    {
+        match Command::new("system_profiler")
+            .args(["SPHardwareDataType", "SPDisplaysDataType", "SPPowerDataType"])
+            .output()
+        {
+            Ok(out) => String::from_utf8_lossy(&out.stdout)
+                .lines()
+                .filter(|l| {
+                    l.contains("Model")
+                        || l.contains("Chip")
+                        || l.contains("Serial")
+                        || l.contains("Memory")
+                        || l.contains("Condition")
+                        || l.contains("Cycle Count")
+                })
+                .collect::<Vec<_>>()
+                .join("\n"),
+            Err(e) => format!("Lỗi quét phần cứng macOS: {e}"),
+        }
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
+    {
+        "Quét sâu phần cứng chưa hỗ trợ hệ điều hành này.".to_string()
     }
 }
 

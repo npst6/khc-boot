@@ -9,6 +9,9 @@ use std::time::Instant;
 #[cfg(target_os = "windows")]
 use std::os::windows::fs::OpenOptionsExt;
 
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+use std::os::unix::fs::OpenOptionsExt;
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DiskBenchResult {
     pub target_dir: String,
@@ -180,6 +183,20 @@ fn open_write_unbuffered(path: &PathBuf) -> Result<(File, bool), String> {
             return Ok((f, true));
         }
     }
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    {
+        const O_DIRECT: i32 = 0x4000;
+        const O_SYNC: i32 = 0x101000;
+        if let Ok(f) = OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .custom_flags(O_DIRECT | O_SYNC)
+            .open(path)
+        {
+            return Ok((f, true));
+        }
+    }
     let f = File::create(path).map_err(|e| e.to_string())?;
     Ok((f, false))
 }
@@ -191,6 +208,17 @@ fn open_read_unbuffered(path: &PathBuf, unbuffered: bool) -> Result<File, String
         if let Ok(f) = OpenOptions::new()
             .read(true)
             .custom_flags(FILE_FLAG_NO_BUFFERING)
+            .open(path)
+        {
+            return Ok(f);
+        }
+    }
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    if unbuffered {
+        const O_DIRECT: i32 = 0x4000;
+        if let Ok(f) = OpenOptions::new()
+            .read(true)
+            .custom_flags(O_DIRECT)
             .open(path)
         {
             return Ok(f);
@@ -209,6 +237,19 @@ fn open_rw_unbuffered(path: &PathBuf, unbuffered: bool) -> Result<File, String> 
             .read(true)
             .write(true)
             .custom_flags(FILE_FLAG_NO_BUFFERING | FILE_FLAG_WRITE_THROUGH)
+            .open(path)
+        {
+            return Ok(f);
+        }
+    }
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    if unbuffered {
+        const O_DIRECT: i32 = 0x4000;
+        const O_SYNC: i32 = 0x101000;
+        if let Ok(f) = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .custom_flags(O_DIRECT | O_SYNC)
             .open(path)
         {
             return Ok(f);
