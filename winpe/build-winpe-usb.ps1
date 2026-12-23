@@ -39,8 +39,13 @@ if (-not (Test-Path $winpeRoot)) {
   }
 }
 
-# 3) Create clean amd64 WinPE workspace
+# 3) Create clean amd64 WinPE workspace (auto-dismount stale mount if previous run was interrupted)
 Write-Host "[1/6] Tao cay WinPE amd64 sach tai $WorkDir..." -ForegroundColor Cyan
+$staleMnt = Join-Path $WorkDir "mount"
+if (Test-Path $staleMnt) {
+  Dismount-WindowsImage -Path $staleMnt -Discard -ErrorAction SilentlyContinue | Out-Null
+  dism /Cleanup-Wim | Out-Null
+}
 if (Test-Path $WorkDir) { Remove-Item $WorkDir -Recurse -Force }
 cmd /c "`"$adkRoot\Deployment Tools\DandISetEnv.bat`" && copype amd64 `"$WorkDir`""
 
