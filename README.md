@@ -1,26 +1,72 @@
-# KHC TechKit (Pure Rust)
+# KHC TechKit
 
-Bộ công cụ **Kiểm tra phần cứng, Stress Test, Test thiết bị ngoại vi, Xuất biên bản KHC & Cứu hộ máy tính** viết **thuần Rust (`egui / eframe`)** — biên dịch ra **1 file `.exe` duy nhất (~6–10 MB)**, **0 phụ thuộc** (không cần WebView2, không cần .NET), chạy mượt trên **cả Windows 10/11 LẪN môi trường WinPE cứu hộ**.
+**Bộ công cụ Kỹ thuật Máy tính Toàn diện (All-in-One) viết 100% bằng Rust (`egui / eframe + OpenGL GLSL`)** — biên dịch ra **1 tệp duy nhất (~3.6 MB)**, **0 phụ thuộc** (không cần WebView2, không cần .NET), tự động xin quyền Administrator ở bản phát hành, chạy mượt trên **Windows 10/11, KHC-WinPE-Pro, Linux và macOS**.
 
-## Tính năng v0.6 (Đa nền tảng · Cài Win Online · LAN Boot)
-1. **Đa nền tảng thuần Rust (Windows 10/11 · KHC-WinPE-Pro · Linux · macOS):**
-   - 1 file chạy duy nhất (~3.5 MB), 0 phụ thuộc WebView2/.NET, tự nhận font tiếng Việt trên cả 3 hệ điều hành.
-   - Quét phần cứng chuyên sâu theo từng hệ điều hành (Windows WMI/CIM, Linux `/sys/class/dmi` + `lspci`/`lsblk`, macOS `system_profiler`) và đo tốc độ ổ đĩa trực tiếp (`FILE_FLAG_NO_BUFFERING` / `O_DIRECT`).
-2. **Cài Windows Online & Máy chủ Boot LAN (Thuần Rust):**
-   - **KHC LAN HTTP Server (hỗ trợ `Range` tốc độ cao):** chia sẻ kho ISO / `install.esd` / `KHC-WinPE-Pro.iso` qua mạng nội bộ để nhiều máy khách tải cùng lúc.
-   - **KHC PXE TFTP Boot Server (UDP 69):** hỗ trợ máy khách boot qua dây mạng LAN không cần cắm USB.
-   - **Cài Windows Online từ KHC-WinPE-Pro:** tự quét ổ cứng, chia phân vùng chuẩn UEFI GPT (`EFI + MSR + Windows + Recovery`), tải ảnh từ HTTP/HTTPS hoặc LAN, bung hệ điều hành bằng DISM, nạp `bcdboot` và tự sinh `Unattend.xml` (bỏ qua MS Account, đặt múi giờ Việt Nam), kèm chế độ **Dry-Run an toàn**.
-3. **Kiểm tra 1 chạm (KHC Quick Pass) & Bộ test phần cứng đầy đủ:** Stress CPU đa luồng + biểu đồ realtime, RAM 3 vòng KHC, đo SSD Sequential + Random 4K IOPS, Test Màn hình / Phím / Chuột (phát hiện double-click `< 80ms`) / Loa Stereo, Xuất Biên Bản KHC (HTML in PDF + JSON), Cứu hộ & Sao lưu nhanh, và kịch bản `winpe/build-winpe-usb.ps1` dựng `KHC-WinPE-Pro.iso`.
+---
 
-## Lộ trình phát triển
-- **v0.1 (hiện tại):** 6 phân hệ lõi thuần Rust + GitHub Actions tự build `.exe` Windows x64.
-- **v0.2:** Đọc SMART NVMe/SATA trực tiếp qua Windows IOCTL (nhiệt độ, TBW, % sức khỏe không cần gọi PowerShell), test âm thanh Trái/Phải native (Rust `cpal`), đo tần số quét chuột (Hz).
-- **v0.3:** Nhúng **`Typst`** xuất Biên bản kiểm tra máy trực tiếp ra **PDF** chất lượng cao + mã QR liên kết bảo hành **QLBH**.
-- **v1.0:** Bộ dựng tự động **KHC-WinPE-Pro ISO** (từ Windows ADK hợp pháp + driver NVMe/VMD/Wi-Fi + tự khởi chạy `khc-techkit.exe`).
+## Tính năng nổi bật (`v0.8.0`)
 
-## Build cục bộ (Windows / Linux / macOS)
+### 1. Phòng Lab Phần Cứng Chuyên Sâu (MAIN · CPU · VGA · RAM · SSD · PSU · Tản · Mạng)
+- **Test Nguồn (PSU) & Tản nhiệt Tổng Lực:** 1 nút kéo đồng thời **CPU 100% + VGA GLSL 100% TDP + RAM** để ép nguồn PSU ăn dòng tối đa và kiểm tra khả năng giải nhiệt, theo dõi nhiệt độ hiện tại / đỉnh °C và cảnh báo nóng (`>= 80°C / 90°C`).
+- **Test VGA / GPU bằng GLSL Hardware Shader:** chạy trực tiếp OpenGL GLSL 330 Fragment Shader (Raymarching Mandelbulb 110 bước + ALU) trên nhân GPU để đẩy tải VGA rời lên **95–100% TDP thật**, đo **FPS / Frame-time (ms)**, đọc realtime **Nhiệt độ GPU, Công suất (W / TDP), % Quạt, VRAM, Xung nhịp** và tự động chuyển chế độ đồ họa cơ bản khi chạy trên WinPE tối giản.
+- **CPU & RAM:** Stress CPU đa luồng realtime + biểu đồ tải + hẹn giờ tự dừng; **Chấm điểm CPU Đơn nhân / Đa nhân**; **Kiểm tra RAM 3 vòng KHC** (`0xAA` / `0x55` / XOR) + **đo băng thông RAM (GB/s)**.
+- **SSD / HDD:** Đo tốc độ thật bằng **Direct Unbuffered I/O** (`FILE_FLAG_NO_BUFFERING` / `O_DIRECT`, không ảo RAM Cache) gồm **Sequential Read/Write (MB/s)** và **Random 4K Read/Write (IOPS)** + **Quét SMART chuyên sâu** (Nhiệt độ °C, % độ mòn, giờ chạy, lỗi đọc/ghi).
+- **MAIN · Driver · Kết nối:** Quét Mainboard, BIOS, Secure Boot, TPM 2.0, trạng thái bản quyền Windows, số cổng USB Hub, Webcam/Audio, Pin laptop (% chai), cảnh báo BitLocker và **tự động phát hiện mọi thiết bị lỗi Driver chấm than vàng (`Code 43 / 28 / 10`)**.
+- **Test Mạng LAN / Wi-Fi:** Đọc tốc độ kết nối card mạng (`Link Speed`), đo **Ping, Jitter và tỷ lệ mất gói**.
+
+### 2. Kiểm tra Ngoại vi (Màn hình · Phím 104 · Chuột · Loa)
+- **Màn hình:** Test toàn màn hình 6 màu (Đỏ / Xanh lá / Xanh dương / Trắng / Đen / Xám) soi điểm chết, ám màu và hở sáng.
+- **Bàn phím full 104 phím:** Sơ đồ bàn phím trực quan (`Esc`, `F1–F12`, khối chính, điều hướng, `Numpad`) tự tô xanh từng phím đã bấm.
+- **Chuột:** Khung vẽ soi đứt nét mắt đọc (**Sensor Pad**), đo **Polling Rate (Hz)** realtime & đỉnh, đếm Trái/Phải/Giữa/Cuộn và **tự bắt lỗi Double-Click `< 80ms`**.
+- **Loa:** Phát âm chuẩn 440Hz tách kênh **Trái / Phải / Stereo** 100% offline.
+
+### 3. Kiểm tra 1 Chạm (KHC Quick Pass) & Xuất Biên Bản KHC
+- **1 bấm tự động chạy liên hoàn:** Quét phần cứng sâu + Test RAM 3 vòng + Đo tốc độ SSD + Stress CPU ngắn hạn, tự mở thẳng tab **Xuất Biên bản KHC**.
+- **Biên bản bàn giao khách (HTML in A4/PDF + JSON):** Đồng bộ đầy đủ cấu hình, điểm CPU/RAM, VGA FPS/Nhiệt/Watt, SSD SMART, tốc độ ổ đĩa, Phím/Chuột, Mạng và **tự động kết luận `ĐẠT TIÊU CHUẨN KHC` hoặc `CẦN XỬ LÝ / CÓ LỖI`** nếu phát hiện lỗi RAM, Double-Click, lỗi Driver (`Code 43/28`) hay quá nhiệt (`>= 90°C`).
+
+### 4. Cài Windows Online · Máy chủ Boot LAN · USB Boot & KHC-WinPE-Pro
+- **Máy chủ KHC LAN HTTP (hỗ trợ `Range`):** 1 nút bật để phát kho ISO / `install.esd` / `KHC-WinPE-Pro.iso` qua mạng nội bộ cho nhiều máy khách tải tốc độ cao.
+- **Máy chủ KHC PXE TFTP (UDP 69):** Hỗ trợ máy khách boot qua dây mạng LAN không cần cắm USB.
+- **Cài Windows Online (chạy trong `KHC-WinPE-Pro`):** Quét ổ đĩa vật lý, chia phân vùng chuẩn **UEFI GPT** (`EFI + MSR + Windows + Recovery`), tải ảnh từ HTTP/HTTPS hoặc LAN, bung hệ điều hành bằng `DISM`, nạp `bcdboot`, tự tạo `Unattend.xml` (bỏ qua đăng nhập Microsoft Account, đặt múi giờ Việt Nam), có sẵn **Dry-Run an toàn** và khóa xác nhận xóa ổ.
+- **Tải Hệ điều hành chính chủ & Quản lý USB Boot:** Tải trực tiếp Windows 10/11, Office ODT, Ubuntu, Fedora và kiểm tra/chép ISO vào USB Boot.
+- **Dựng `KHC-WinPE-Pro.iso` sạch từ Microsoft Windows ADK:**
+  ```powershell
+  powershell -ExecutionPolicy Bypass -File .\winpe\build-winpe-usb.ps1
+  ```
+- **Cứu hộ & Sao lưu nhanh:** Sao lưu `Desktop / Documents / Downloads` sang USB/ổ ngoài trước khi cài lại máy + lối tắt mở nhanh công cụ quản trị Windows.
+
+---
+
+## Cấu trúc dự án
+```text
+khc-techkit/
+├── src/
+│   ├── main.rs                    # Giao diện Control Center (egui/eframe), font VN 3 OS, 104-key UI
+│   └── modules/
+│       ├── gpu_shader.rs          # GLSL 330 Hardware GPU Stress Engine (Raymarching + ALU)
+│       ├── pro_diag.rs            # MAIN/Driver Code 43, SMART, CPU/RAM Bench, GPU Telemetry, Net
+│       ├── stress.rs              # Stress CPU đa luồng + Kiểm tra RAM 3 vòng KHC
+│       ├── disk_bench.rs          # Đo SSD Unbuffered Direct I/O (Sequential + Random 4K IOPS)
+│       ├── peripherals.rs         # Màn hình, Phím, Chuột (Hz + Sensor Pad + Double-click), Loa
+│       ├── report.rs              # Xuất Biên bản KHC (HTML in PDF + JSON) & tự chấm ĐẠT/LỖI
+│       ├── net_deploy.rs          # Cài Win Online (GPT/DISM/Unattend) + HTTP & PXE TFTP Server
+│       ├── downloader.rs          # Tải Hệ điều hành chính chủ & bản đa nền tảng KHC
+│       ├── usb_boot.rs            # Quét USB Boot & chép ISO tốc độ cao
+│       ├── launcher.rs            # Quét tự động thư mục Tools\ mở rộng của KHC
+│       ├── rescue.rs              # Sao lưu dữ liệu khách & lối tắt cứu hộ
+│       └── sysinfo_probe.rs       # Quét phần cứng đa nền tảng (Windows / Linux / macOS)
+├── winpe/build-winpe-usb.ps1      # Kịch bản dựng KHC-WinPE-Pro.iso từ Microsoft ADK
+├── docs/                          # Hướng dẫn ký số & SmartScreen chính thống
+└── .github/workflows/             # Quy trình build đa nền tảng (Windows / Linux / macOS)
+```
+
+---
+
+## Tự biên dịch & Kiểm thử (Windows / Linux / macOS)
 ```bash
 cargo test
 cargo build --release
 ```
-Hoặc tải trực tiếp file **`khc-techkit-windows-x64.exe`** do GitHub Actions tự build ở tab **Actions / Releases**.
+Tệp thực thi sau biên dịch nằm tại `target/release/khc-techkit.exe` (Windows) hoặc `target/release/khc-techkit` (Linux/macOS).
+
+Xem thêm hướng dẫn xử lý cảnh báo SmartScreen chính thống tại [docs/WINDOWS-SIGNING-AND-SMARTSCREEN.md](docs/WINDOWS-SIGNING-AND-SMARTSCREEN.md).
