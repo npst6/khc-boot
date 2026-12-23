@@ -5,17 +5,21 @@ mod modules;
 use chrono::Local;
 use eframe::egui;
 use modules::disk_bench::DiskBenchState;
+use modules::downloader::{DownloadKind, DownloaderState};
 use modules::launcher::{ToolCategory, ToolLauncher};
 use modules::peripherals::{PeripheralTester, SCREEN_COLORS};
 use modules::report::{export_report, InspectionReport};
 use modules::rescue::RescueState;
 use modules::stress::StressController;
 use modules::sysinfo_probe::HardwareProbe;
+use modules::usb_boot::UsbBootState;
 use std::time::{Duration, Instant};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Tab {
     Launcher,
+    Downloader,
+    UsbBoot,
     Hardware,
     Stress,
     Disk,
@@ -35,6 +39,8 @@ struct KhcTechKitApp {
     active_tab: Tab,
     dark_mode: bool,
     launcher: ToolLauncher,
+    downloader: DownloaderState,
+    usb_boot: UsbBootState,
     probe: HardwareProbe,
     last_refresh: Instant,
     stress: StressController,
@@ -121,6 +127,8 @@ impl KhcTechKitApp {
             active_tab: Tab::Launcher,
             dark_mode: true,
             launcher: ToolLauncher::discover(),
+            downloader: DownloaderState::default(),
+            usb_boot: UsbBootState::default(),
             probe,
             last_refresh: Instant::now(),
             stress: StressController::new(threads),
@@ -244,7 +252,7 @@ impl eframe::App for KhcTechKitApp {
                         .color(egui::Color32::from_rgb(59, 130, 246)),
                 );
                 ui.label(
-                    egui::RichText::new("v0.4 · Pure Rust Rescue Suite")
+                    egui::RichText::new("v0.5 · All-in-One Rust Suite")
                         .small()
                         .weak(),
                 );
@@ -277,6 +285,8 @@ impl eframe::App for KhcTechKitApp {
 
                 let nav_items = [
                     (Tab::Launcher, "Trung tâm Công cụ"),
+                    (Tab::Downloader, "Tải Hệ điều hành & App"),
+                    (Tab::UsbBoot, "Quản lý USB Boot"),
                     (Tab::Hardware, "Thông số Phần cứng"),
                     (Tab::Stress, "Stress CPU & RAM 3 vòng"),
                     (Tab::Disk, "Đo tốc độ SSD (Thật)"),
@@ -333,6 +343,8 @@ impl eframe::App for KhcTechKitApp {
         egui::CentralPanel::default().show(ctx, |ui| {
             egui::ScrollArea::vertical().show(ui, |ui| match self.active_tab {
                 Tab::Launcher => self.ui_launcher(ui),
+                Tab::Downloader => self.ui_downloader(ui),
+                Tab::UsbBoot => self.ui_usb_boot(ui),
                 Tab::Hardware => self.ui_hardware(ui),
                 Tab::Stress => self.ui_stress(ui),
                 Tab::Disk => self.ui_disk(ui),
@@ -445,6 +457,198 @@ impl KhcTechKitApp {
         if let Some(idx) = clicked_idx {
             self.launcher.launch(idx);
         }
+    }
+
+    fn ui_downloader(&mut self, ui: &mut egui::Ui) {
+        ui.heading("Tải Hệ điều hành (Windows / Linux / Boot) & Cài App 1 chạm");
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            ui.label("Thư mục lưu file tải về:");
+            ui.text_edit_singleline(&mut self.downloader.save_dir);
+            if self.downloader.is_running() {
+                ui.spinner();
+            }
+        });
+        ui.label(egui::RichText::new(self.downloader.status()).color(egui::Color32::from_rgb(96, 165, 250)));
+        ui.add_space(8.0);
+
+        let mut trigger_idx: Option<usize> = None;
+        for cat in ["Windows & Office", "Linux & Cứu hộ"] {
+            ui.label(egui::RichText::new(cat).strong().size(15.0));
+            ui.add_space(4.0);
+            egui::Grid::new(format!("dl_{cat}"))
+                .num_columns(2)
+                .spacing([10.0, 8.0])
+                .show(ui, |ui| {
+                    let mut col = 0;
+                    for (idx, item) in self.downloader.items.iter().enumerate() {
+                        if item.category != cat {
+                            continue;
+                        }
+                        let card_bg = if self.dark_mode {
+                            egui::Color32::from_rgb(30, 41, 59)
+                        } else {
+                            egui::Color32::WHITE
+                        };
+                        egui::Frame::none()
+                            .fill(card_bg)
+                            .stroke(egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(51, 65, 85)))
+                            .rounding(8.0)
+                            .inner_margin(10.0)
+                            .show(ui, |ui| {
+                                ui.set_min_size(egui::vec2(410.0, 68.0));
+                                ui.set_max_width(410.0);
+                                ui.horizontal(|ui| {
+                                    ui.strong(item.name);
+                                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                        let btn_lbl = if item.kind == DownloadKind::OpenBrowser {
+                                            "Mở trang MS"
+                                        } else {
+                                            "Tải về"
+                                        };
+                                        if ui
+                                            .add_enabled(
+                                                !self.downloader.is_running() || item.kind == DownloadKind::OpenBrowser,
+                                                egui::Button::new(egui::RichText::new(btn_lbl).color(egui::Color32::WHITE))
+                                                    .fill(egui::Color32::from_rgb(9, 88, 217)),
+                                            )
+                                            .clicked()
+                                        {
+                                            trigger_idx = Some(idx);
+                                        }
+                                    });
+                                });
+                                ui.label(egui::RichText::new(item.desc).small().weak());
+                            });
+                        col += 1;
+                        if col % 2 == 0 {
+                            ui.end_row();
+                        }
+                    }
+                });
+            ui.add_space(8.0);
+        }
+        if let Some(idx) = trigger_idx {
+            self.downloader.trigger_item(idx);
+        }
+
+        ui.separator();
+        ui.add_space(6.0);
+        ui.strong("Cài đặt nhanh phần mềm thiết yếu sau cài Win (1 chạm qua winget)");
+        ui.add_space(4.0);
+        egui::Grid::new("ess_apps").num_columns(2).spacing([20.0, 6.0]).show(ui, |ui| {
+            for (i, app) in self.downloader.essential_apps.iter_mut().enumerate() {
+                ui.checkbox(&mut app.selected, format!("{} ({})", app.name, app.winget_id));
+                if i % 2 == 1 {
+                    ui.end_row();
+                }
+            }
+        });
+        ui.add_space(6.0);
+        if ui
+            .add_enabled(
+                !self.downloader.is_running(),
+                egui::Button::new(
+                    egui::RichText::new("⚡ Cài toàn bộ phần mềm đã chọn (Silent)")
+                        .strong()
+                        .color(egui::Color32::WHITE),
+                )
+                .fill(egui::Color32::from_rgb(22, 163, 74)),
+            )
+            .clicked()
+        {
+            self.downloader.install_selected_apps_async();
+        }
+    }
+
+    fn ui_usb_boot(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal(|ui| {
+            ui.heading("Quản lý USB Boot (Ventoy / ISO)");
+            if ui.button("Quét lại USB & Kho ISO").clicked() {
+                self.usb_boot.refresh_all();
+            }
+            if self.usb_boot.is_running() {
+                ui.spinner();
+            }
+        });
+        ui.label(egui::RichText::new(self.usb_boot.status()).color(egui::Color32::from_rgb(96, 165, 250)));
+        ui.add_space(8.0);
+
+        ui.group(|ui| {
+            ui.strong("1. Ổ USB đang cắm trên máy:");
+            if self.usb_boot.usb_drives.is_empty() {
+                ui.label("Không tìm thấy ổ USB Removable nào. Cắm USB rồi bấm Quét lại.");
+            } else {
+                let mut changed = false;
+                for (idx, u) in self.usb_boot.usb_drives.iter().enumerate() {
+                    let tag = if u.is_ventoy { " [Ventoy Boot]" } else { "" };
+                    let lbl = format!(
+                        "{} ({}){} — {} — Trống {:.1} GB / {:.1} GB",
+                        u.letter, u.label, tag, u.fs, u.free_gb, u.total_gb
+                    );
+                    if ui.radio_value(&mut self.usb_boot.selected_usb_idx, idx, lbl).changed() {
+                        changed = true;
+                    }
+                }
+                if changed {
+                    self.usb_boot.refresh_usb_isos();
+                }
+            }
+        });
+
+        ui.add_space(8.0);
+        ui.group(|ui| {
+            ui.strong("2. ISO hiện đang có trên USB (Boot thẳng qua menu Ventoy):");
+            let mut del_idx: Option<usize> = None;
+            if self.usb_boot.usb_isos.is_empty() {
+                ui.label("Chưa có file .iso/.wim nào trên gốc USB này.");
+            } else {
+                for (i, iso) in self.usb_boot.usb_isos.iter().enumerate() {
+                    ui.horizontal(|ui| {
+                        ui.label(format!("• {} ({:.2} GB)", iso.name, iso.size_gb));
+                        if ui.button("Xóa khỏi USB").clicked() {
+                            del_idx = Some(i);
+                        }
+                    });
+                }
+            }
+            if let Some(i) = del_idx {
+                self.usb_boot.delete_usb_iso(i);
+            }
+        });
+
+        ui.add_space(8.0);
+        ui.group(|ui| {
+            ui.horizontal(|ui| {
+                ui.strong("3. Kho ISO trên máy / T5:");
+                ui.text_edit_singleline(&mut self.usb_boot.iso_repo_dir);
+                if ui.button("Quét kho").clicked() {
+                    self.usb_boot.refresh_all();
+                }
+            });
+            let mut copy_idx: Option<usize> = None;
+            if self.usb_boot.repo_isos.is_empty() {
+                ui.label("Không tìm thấy file .iso nào trong thư mục này.");
+            } else {
+                for (i, iso) in self.usb_boot.repo_isos.iter().enumerate() {
+                    ui.horizontal(|ui| {
+                        ui.label(format!("• {} ({:.2} GB)", iso.name, iso.size_gb));
+                        if ui
+                            .add_enabled(
+                                !self.usb_boot.is_running() && !self.usb_boot.usb_drives.is_empty(),
+                                egui::Button::new("Chép vào USB"),
+                            )
+                            .clicked()
+                        {
+                            copy_idx = Some(i);
+                        }
+                    });
+                }
+            }
+            if let Some(i) = copy_idx {
+                self.usb_boot.copy_iso_to_usb_async(i);
+            }
+        });
     }
 
     fn ui_hardware(&mut self, ui: &mut egui::Ui) {
@@ -832,7 +1036,7 @@ fn main() -> eframe::Result<()> {
         ..Default::default()
     };
     eframe::run_native(
-        "KHC TechKit v0.4 – Trung tâm Kỹ thuật & Cứu hộ",
+        "KHC TechKit v0.5 – Trung tâm Kỹ thuật, Tải OS & USB Boot",
         options,
         Box::new(|cc| Ok(Box::new(KhcTechKitApp::new(cc)))),
     )

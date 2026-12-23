@@ -25,7 +25,6 @@ pub struct PortableTool {
     pub name: &'static str,
     pub desc: &'static str,
     pub category: ToolCategory,
-    pub rel_candidates: &'static [&'static str],
     pub resolved_path: Option<PathBuf>,
 }
 
@@ -207,7 +206,6 @@ impl ToolLauncher {
                     name,
                     desc,
                     category,
-                    rel_candidates,
                     resolved_path,
                 }
             })
