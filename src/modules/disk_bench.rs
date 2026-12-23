@@ -149,7 +149,7 @@ struct AlignedBuf {
 impl AlignedBuf {
     fn new(len: usize, fill: u8) -> Self {
         let align = 4096usize;
-        let mut raw = vec![fill; len + align];
+        let raw = vec![fill; len + align];
         let ptr = raw.as_ptr() as usize;
         let rem = ptr % align;
         let offset = if rem == 0 { 0 } else { align - rem };
