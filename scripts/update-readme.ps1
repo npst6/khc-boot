@@ -1,7 +1,7 @@
 ﻿<#
 .SYNOPSIS
-  Tu dong cap nhat phien ban, so luong unit test, kich thuoc ban build va cay module trong README.md
-  tu Cargo.toml va src/modules/*.rs (0 ten phan mem ben thu 3).
+  Auto-sync version, unit test count, release binary size, and module tree into README.md
+  from Cargo.toml and src/modules/*.rs (pure ASCII script for Windows PowerShell 5.1 + pwsh).
 #>
 $ErrorActionPreference = 'Stop'
 $repoRoot = Split-Path -Parent $PSScriptRoot
@@ -33,16 +33,16 @@ $sizeStr = if (Test-Path $exePath) {
 $descriptions = @{
   'gpu_shader.rs'    = 'GLSL 330 Hardware GPU Stress Engine (Raymarching + ALU)'
   'pro_diag.rs'      = 'MAIN/Driver Code 43, SMART, CPU/RAM Bench, GPU Telemetry, Net'
-  'stress.rs'        = 'Stress CPU đa luồng + Kiểm tra RAM 3 vòng KHC'
-  'disk_bench.rs'    = 'Đo SSD Unbuffered Direct I/O (Sequential + Random 4K IOPS)'
-  'peripherals.rs'   = 'Màn hình, Phím, Chuột (Hz + Sensor Pad + Double-click), Loa'
-  'report.rs'        = 'Xuất Biên bản KHC (HTML in PDF + JSON) & tự chấm ĐẠT/LỖI'
-  'net_deploy.rs'    = 'Cài Win Online (GPT/DISM/Unattend) + HTTP & PXE TFTP Server'
-  'downloader.rs'    = 'Tải Hệ điều hành chính chủ & bản đa nền tảng KHC'
-  'usb_boot.rs'      = 'Quét USB Boot & chép ISO tốc độ cao'
-  'launcher.rs'      = 'Quét tự động thư mục Tools\ mở rộng của KHC'
-  'rescue.rs'        = 'Sao lưu dữ liệu khách & lối tắt cứu hộ'
-  'sysinfo_probe.rs' = 'Quét phần cứng đa nền tảng (Windows / Linux / macOS)'
+  'stress.rs'        = 'Multi-thread CPU Stress + 3-pass KHC RAM Test'
+  'disk_bench.rs'    = 'Unbuffered Direct I/O SSD Bench (Sequential + Random 4K IOPS)'
+  'peripherals.rs'   = 'Screen 6-color, 104-key, Mouse Hz/Sensor Pad/Double-click, Audio'
+  'report.rs'        = 'KHC Inspection Report (HTML PDF + JSON) & Auto Pass/Fail'
+  'net_deploy.rs'    = 'Online OS Deploy (GPT/DISM/Unattend) + HTTP & PXE TFTP Server'
+  'downloader.rs'    = 'Official OS & Cross-Platform KHC Downloader'
+  'usb_boot.rs'      = 'USB Boot Scanner & Fast ISO Copy'
+  'launcher.rs'      = 'Dynamic KHC Tools\ Folder Scanner'
+  'rescue.rs'        = 'Quick Customer Data Backup & Rescue Shortcuts'
+  'sysinfo_probe.rs' = 'Cross-Platform Hardware Probe (Windows / Linux / macOS)'
 }
 
 $modFiles = Get-ChildItem (Join-Path $repoRoot 'src\modules') -Filter '*.rs' |
@@ -52,27 +52,28 @@ $modFiles = Get-ChildItem (Join-Path $repoRoot 'src\modules') -Filter '*.rs' |
 $treeLines = @(
   '```text',
   'khc-techkit/',
-  '├── src/',
-  '│   ├── main.rs                    # Giao diện Control Center (egui/eframe), font VN 3 OS, 104-key UI',
-  '│   └── modules/'
+  '|-- src/',
+  '|   |-- main.rs                  # Control Center UI (egui/eframe), VN fonts 3 OS, 104-key UI',
+  '|   \-- modules/'
 )
 for ($i = 0; $i -lt $modFiles.Count; $i++) {
   $name = $modFiles[$i].Name
-  $branch = if ($i -eq $modFiles.Count - 1) { '└──' } else { '├──' }
-  $desc = if ($descriptions.ContainsKey($name)) { $descriptions[$name] } else { 'Module kỹ thuật KHC TechKit' }
+  $branch = if ($i -eq $modFiles.Count - 1) { '\--' } else { '|--' }
+  $desc = if ($descriptions.ContainsKey($name)) { $descriptions[$name] } else { 'KHC TechKit module' }
   $padded = $name.PadRight(20)
-  $treeLines += "│       $branch $padded # $desc"
+  $treeLines += "|       $branch $padded # $desc"
 }
 $treeLines += @(
-  '├── scripts/update-readme.ps1      # Tự động đồng bộ phiên bản, số test & cây module vào README.md',
-  '├── winpe/build-winpe-usb.ps1      # Kịch bản dựng KHC-WinPE-Pro.iso từ Microsoft ADK',
-  '├── docs/                          # Hướng dẫn ký số & SmartScreen chính thống',
-  '└── .github/workflows/             # Quy trình build đa nền tảng & tự cập nhật README',
+  '|-- scripts/update-readme.ps1    # Auto-sync version, tests & module tree into README.md',
+  '|-- scripts/setup-skills.ps1     # Auto-install Git hooks & AI Skills (Windows)',
+  '|-- winpe/build-winpe-usb.ps1    # Build KHC-WinPE-Pro / -LiteMode ISO from Microsoft ADK',
+  '|-- docs/                        # Official Windows Signing & SmartScreen guide',
+  '\-- .github/workflows/           # Multi-OS build & auto-README workflows',
   '```'
 )
 $treeBlock = $treeLines -join "`n"
 
-$metaBlock = "**Phiên bản hiện tại:** ``v$version`` · **Kích thước build:** ``$sizeStr`` · **Unit tests:** ``$testCount`` bài test tự động · **Modules:** ``$($modFiles.Count)`` phân hệ Rust"
+$metaBlock = "**Version:** ``v$version`` · **Binary:** ``$sizeStr`` · **Tests:** ``$testCount`` unit tests · **Modules:** ``$($modFiles.Count)`` Rust modules"
 
 # 5) Replace AUTO marker sections in README.md
 $readme = Get-Content $readmePath -Raw -Encoding UTF8

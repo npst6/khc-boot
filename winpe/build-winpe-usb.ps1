@@ -13,7 +13,8 @@ param(
   [string]$ToolsSource = "D:\05_Portable-Tools",
   [string]$DriverDir   = "",
   [string]$OutIso      = "D:\04_Cai-Dat\01_OS-ISO\Boot_Rescue\KHC-WinPE-Pro.iso",
-  [string]$UsbLetter   = "H:"
+  [string]$UsbLetter   = "H:",
+  [switch]$LiteMode
 )
 
 $ErrorActionPreference = 'Stop'
@@ -82,7 +83,13 @@ try {
 
   $khcDir = Join-Path $mnt "KHC"
   New-Item -ItemType Directory -Force -Path $khcDir | Out-Null
-  robocopy $ToolsSource $khcDir /E /MT:16 /R:1 /W:1 /NFL /NDL /NJH /NJS | Out-Null
+  if ($LiteMode) {
+    $exeOnly = Join-Path $ToolsSource "khc-techkit.exe"
+    if (Test-Path $exeOnly) { Copy-Item $exeOnly (Join-Path $khcDir "khc-techkit.exe") -Force }
+    Write-Host "  + Che do LiteMode (~500 MB cho USB 2 GB): chi nhung khc-techkit.exe"
+  } else {
+    robocopy $ToolsSource $khcDir /E /MT:16 /R:1 /W:1 /NFL /NDL /NJH /NJS | Out-Null
+  }
 
   # Configure WinPE auto-launch (startnet.cmd) + raise scratch space to 512 MB for stress/apps
   dism /Image:"$mnt" /Set-ScratchSpace:512 | Out-Null
