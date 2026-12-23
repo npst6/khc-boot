@@ -1,0 +1,162 @@
+use serde::{Deserialize, Serialize};
+use std::process::Command;
+use sysinfo::{Disks, System};
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DiskSnapshot {
+    pub name: String,
+    pub mount_point: String,
+    pub file_system: String,
+    pub kind: String,
+    pub total_gb: f64,
+    pub free_gb: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct HardwareSnapshot {
+    pub host_name: String,
+    pub os_name: String,
+    pub os_version: String,
+    pub uptime_hours: f64,
+    pub cpu_brand: String,
+    pub cpu_threads: usize,
+    pub cpu_freq_mhz: u64,
+    pub cpu_usage_pct: f32,
+    pub ram_total_gb: f64,
+    pub ram_used_gb: f64,
+    pub disks: Vec<DiskSnapshot>,
+    pub deep_wmi_report: String,
+}
+
+pub struct HardwareProbe {
+    sys: System,
+    disks: Disks,
+    pub snapshot: HardwareSnapshot,
+}
+
+impl HardwareProbe {
+    pub fn new() -> Self {
+        let mut sys = System::new_all();
+        sys.refresh_all();
+        let disks = Disks::new_with_refreshed_list();
+        let snapshot = build_snapshot(&sys, &disks, String::new());
+        Self {
+            sys,
+            disks,
+            snapshot,
+        }
+    }
+
+    pub fn refresh_fast(&mut self) {
+        self.sys.refresh_cpu_all();
+        self.sys.refresh_memory();
+        self.disks.refresh_list();
+        let prev_wmi = self.snapshot.deep_wmi_report.clone();
+        self.snapshot = build_snapshot(&self.sys, &self.disks, prev_wmi);
+    }
+
+    pub fn run_deep_windows_probe(&mut self) {
+        self.snapshot.deep_wmi_report = query_windows_wmi_summary();
+    }
+}
+
+fn bytes_to_gb(bytes: u64) -> f64 {
+    (bytes as f64) / (1024.0 * 1024.0 * 1024.0)
+}
+
+fn build_snapshot(sys: &System, disks: &Disks, deep_wmi_report: String) -> HardwareSnapshot {
+    let cpus = sys.cpus();
+    let cpu_brand = cpus
+        .first()
+        .map(|c| c.brand().trim().to_string())
+        .unwrap_or_else(|| "Unknown CPU".to_string());
+    let cpu_freq_mhz = cpus.first().map(|c| c.frequency()).unwrap_or(0);
+    let cpu_usage_pct = if cpus.is_empty() {
+        0.0
+    } else {
+        cpus.iter().map(|c| c.cpu_usage()).sum::<f32>() / (cpus.len() as f32)
+    };
+
+    let disk_list = disks
+        .iter()
+        .map(|d| DiskSnapshot {
+            name: d.name().to_string_lossy().to_string(),
+            mount_point: d.mount_point().to_string_lossy().to_string(),
+            file_system: d.file_system().to_string_lossy().to_string(),
+            kind: format!("{:?}", d.kind()),
+            total_gb: bytes_to_gb(d.total_space()),
+            free_gb: bytes_to_gb(d.available_space()),
+        })
+        .collect();
+
+    HardwareSnapshot {
+        host_name: System::host_name().unwrap_or_else(|| "Unknown".to_string()),
+        os_name: System::name().unwrap_or_else(|| "Windows".to_string()),
+        os_version: System::os_version().unwrap_or_else(|| "-".to_string()),
+        uptime_hours: (System::uptime() as f64) / 3600.0,
+        cpu_brand,
+        cpu_threads: cpus.len(),
+        cpu_freq_mhz,
+        cpu_usage_pct,
+        ram_total_gb: bytes_to_gb(sys.total_memory()),
+        ram_used_gb: bytes_to_gb(sys.used_memory()),
+        disks: disk_list,
+        deep_wmi_report,
+    }
+}
+
+fn query_windows_wmi_summary() -> String {
+    #[cfg(target_os = "windows")]
+    {
+        let script = r#"
+$ErrorActionPreference='SilentlyContinue'
+$mb = Get-CimInstance Win32_BaseBoard | Select-Object -First 1
+$bios = Get-CimInstance Win32_BIOS | Select-Object -First 1
+$gpus = Get-CimInstance Win32_VideoController | ForEach-Object { "$($_.Name) ($([math]::Round($_.AdapterRAM/1GB,1)) GB)" }
+$rams = Get-CimInstance Win32_PhysicalMemory | ForEach-Object { "$($_.Manufacturer) $([math]::Round($_.Capacity/1GB,0))GB @ $($_.Speed)MHz" }
+$pds = Get-CimInstance -Namespace root\Microsoft\Windows\Storage -ClassName MSFT_PhysicalDisk | ForEach-Object { "$($_.FriendlyName) | Health=$($_.HealthStatus) | Size=$([math]::Round($_.Size/1GB,0))GB" }
+$bat = Get-CimInstance Win32_Battery | Select-Object -First 1
+Write-Output ("Mainboard : $($mb.Manufacturer) $($mb.Product)")
+Write-Output ("BIOS      : $($bios.SMBIOSBIOSVersion)")
+Write-Output ("GPU       : " + ($gpus -join ' ; '))
+Write-Output ("RAM Slots : " + ($rams -join ' | '))
+Write-Output ("Disks     : " + ($pds -join ' ; '))
+if ($bat) { Write-Output ("Battery   : $($bat.EstimatedChargeRemaining)% (Status=$($bat.BatteryStatus))") } else { Write-Output "Battery   : Desktop (No battery)" }
+"#;
+        match Command::new("powershell")
+            .args(["-NoProfile", "-Command", script])
+            .output()
+        {
+            Ok(out) => {
+                let text = String::from_utf8_lossy(&out.stdout).trim().to_string();
+                if text.is_empty() {
+                    "Khong lay duoc du lieu WMI (co the dang o WinPE toi gian).".to_string()
+                } else {
+                    text
+                }
+            }
+            Err(e) => format!("Loi goi PowerShell WMI: {e}"),
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        "Quet sau WMI chi ho tro tren Windows.".to_string()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bytes_to_gb_converts_exact_gib() {
+        let one_gib = 1024_u64 * 1024 * 1024;
+        assert!((bytes_to_gb(one_gib) - 1.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn probe_initializes_snapshot() {
+        let probe = HardwareProbe::new();
+        assert!(probe.snapshot.ram_total_gb > 0.0);
+    }
+}

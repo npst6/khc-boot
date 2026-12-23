@@ -1,0 +1,163 @@
+use crate::modules::disk_bench::DiskBenchResult;
+use crate::modules::peripherals::PeripheralSummary;
+use crate::modules::sysinfo_probe::HardwareSnapshot;
+use chrono::Local;
+use serde::{Deserialize, Serialize};
+use std::fs;
+use std::path::PathBuf;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct InspectionReport {
+    pub created_at: String,
+    pub customer_name: String,
+    pub technician_name: String,
+    pub device_serial: String,
+    pub notes: String,
+    pub hardware: HardwareSnapshot,
+    pub ram_test_result: String,
+    pub disk_bench: Option<DiskBenchResult>,
+    pub peripherals: PeripheralSummary,
+}
+
+fn escape_html(input: &str) -> String {
+    input
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+}
+
+pub fn render_html_report(r: &InspectionReport) -> String {
+    let disks_rows: String = r
+        .hardware
+        .disks
+        .iter()
+        .map(|d| {
+            format!(
+                "<tr><td>{}</td><td>{}</td><td>{}</td><td>{:.1} GB / {:.1} GB</td></tr>",
+                escape_html(&d.mount_point),
+                escape_html(&d.kind),
+                escape_html(&d.file_system),
+                d.free_gb,
+                d.total_gb
+            )
+        })
+        .collect();
+
+    let bench_line = match &r.disk_bench {
+        Some(b) => format!(
+            "{} ({} MB): Ghi {:.1} MB/s · Doc {:.1} MB/s",
+            escape_html(&b.target_dir),
+            b.size_mb,
+            b.write_mb_s,
+            b.read_mb_s
+        ),
+        None => "Chua do".to_string(),
+    };
+
+    format!(
+        r#"<!doctype html>
+<html lang="vi"><head><meta charset="utf-8"><title>Bien ban kiem tra may - KHC</title>
+<style>
+body{{font-family:Segoe UI,Arial,sans-serif;max-width:820px;margin:24px auto;color:#111;line-height:1.5}}
+h1{{margin:0 0 4px;color:#0958d9}} .meta{{color:#555;font-size:13px;margin-bottom:16px}}
+table{{width:100%;border-collapse:collapse;margin:10px 0 18px}}
+th,td{{border:1px solid #ccc;padding:6px 10px;text-align:left;font-size:13px}} th{{background:#f3f4f6}}
+pre{{background:#f8fafc;border:1px solid #e2e8f0;padding:10px;font-size:12px;white-space:pre-wrap}}
+@media print{{button{{display:none}}}}
+</style></head><body>
+<h1>BIEN BAN KIEM TRA PHAN CUNG – KHC</h1>
+<div class="meta">Ngay lap: {created} · Ky thuat vien: <b>{tech}</b> · Khach hang: <b>{cust}</b> · Serial/Ma may: <b>{serial}</b></div>
+<button onclick="window.print()">In / Luu PDF</button>
+<h3>1. Cau hinh may</h3>
+<table>
+<tr><th>Ten may / HDH</th><td>{host} ({os} {osv})</td></tr>
+<tr><th>CPU</th><td>{cpu} ({threads} luong · {freq} MHz)</td></tr>
+<tr><th>RAM</th><td>{ram_used:.1} GB / {ram_total:.1} GB</td></tr>
+</table>
+<h3>2. O dia</h3>
+<table><tr><th>O</th><th>Loai</th><th>He thong tep</th><th>Trong / Tong</th></tr>{disks}</table>
+<h3>3. Ket qua kiem tra</h3>
+<table>
+<tr><th>Kiem tra RAM</th><td>{ram_res}</td></tr>
+<tr><th>Toc do o dia</th><td>{bench}</td></tr>
+<tr><th>Ban phim / Chuot</th><td>Da test {keys} phim · Chuot trai {ml} / phai {mr} · Loi double-click: {dbl}</td></tr>
+<tr><th>Ghi chu</th><td>{notes}</td></tr>
+</table>
+<h3>4. Chi tiet WMI (Main / GPU / SMART / Pin)</h3>
+<pre>{wmi}</pre>
+</body></html>"#,
+        created = escape_html(&r.created_at),
+        tech = escape_html(&r.technician_name),
+        cust = escape_html(&r.customer_name),
+        serial = escape_html(&r.device_serial),
+        host = escape_html(&r.hardware.host_name),
+        os = escape_html(&r.hardware.os_name),
+        osv = escape_html(&r.hardware.os_version),
+        cpu = escape_html(&r.hardware.cpu_brand),
+        threads = r.hardware.cpu_threads,
+        freq = r.hardware.cpu_freq_mhz,
+        ram_used = r.hardware.ram_used_gb,
+        ram_total = r.hardware.ram_total_gb,
+        disks = disks_rows,
+        ram_res = escape_html(&r.ram_test_result),
+        bench = bench_line,
+        keys = r.peripherals.keys_tested,
+        ml = r.peripherals.mouse_left,
+        mr = r.peripherals.mouse_right,
+        dbl = r.peripherals.double_click_faults,
+        notes = escape_html(&r.notes),
+        wmi = escape_html(if r.hardware.deep_wmi_report.is_empty() {
+            "(Chua bam Quet sau WMI)"
+        } else {
+            &r.hardware.deep_wmi_report
+        })
+    )
+}
+
+pub fn export_report(
+    output_dir: &str,
+    report: &InspectionReport,
+) -> Result<(PathBuf, PathBuf), String> {
+    let dir = PathBuf::from(output_dir);
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let stamp = Local::now().format("%Y%m%d_%H%M%S");
+    let html_path = dir.join(format!("KHC_BienBan_{stamp}.html"));
+    let json_path = dir.join(format!("KHC_BienBan_{stamp}.json"));
+
+    fs::write(&html_path, render_html_report(report)).map_err(|e| e.to_string())?;
+    let json = serde_json::to_string_pretty(report).map_err(|e| e.to_string())?;
+    fs::write(&json_path, json).map_err(|e| e.to_string())?;
+    Ok((html_path, json_path))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::modules::sysinfo_probe::HardwareProbe;
+
+    #[test]
+    fn html_report_escapes_script_tags() {
+        let probe = HardwareProbe::new();
+        let rep = InspectionReport {
+            created_at: "2026-12-24 01:40".into(),
+            customer_name: "<script>alert(1)</script>".into(),
+            technician_name: "KHC".into(),
+            device_serial: "SN123".into(),
+            notes: "OK".into(),
+            hardware: probe.snapshot,
+            ram_test_result: "DAT".into(),
+            disk_bench: None,
+            peripherals: PeripheralSummary {
+                keys_tested: 10,
+                mouse_left: 5,
+                mouse_right: 2,
+                mouse_middle: 1,
+                double_click_faults: 0,
+            },
+        };
+        let html = render_html_report(&rep);
+        assert!(!html.contains("<script>alert(1)</script>"));
+        assert!(html.contains("&lt;script&gt;alert(1)&lt;/script&gt;"));
+    }
+}
