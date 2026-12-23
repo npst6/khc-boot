@@ -38,6 +38,8 @@ pub struct GpuTelemetry {
 struct SharedProDiag {
     scanning_main: bool,
     main_report: String,
+    installing_drivers: bool,
+    driver_install_status: String,
     scanning_smart: bool,
     smart_report: String,
     scanning_net: bool,
@@ -82,6 +84,8 @@ impl Default for ProDiagState {
             last_thermal_poll: Instant::now(),
             shared: Arc::new(Mutex::new(SharedProDiag {
                 main_report: "Bấm 'Quét MAIN · Driver lỗi · TPM · USB · Camera/Mic' để kiểm tra toàn diện."
+                    .to_string(),
+                driver_install_status: "Bấm 'Tự cài Driver thiếu' để tự tải & cài driver chính chủ Microsoft Update + pnputil."
                     .to_string(),
                 smart_report: "Bấm 'Quét SMART SSD/HDD' để đọc nhiệt độ, % độ mòn và lỗi sector."
                     .to_string(),
@@ -231,6 +235,38 @@ impl ProDiagState {
             .lock()
             .ok()
             .and_then(|g| g.bench_result.clone())
+    }
+
+    pub fn is_installing_drivers(&self) -> bool {
+        self.shared
+            .lock()
+            .map(|g| g.installing_drivers)
+            .unwrap_or(false)
+    }
+    pub fn driver_install_status(&self) -> String {
+        self.shared
+            .lock()
+            .map(|g| g.driver_install_status.clone())
+            .unwrap_or_default()
+    }
+
+    pub fn start_auto_install_drivers(&self) {
+        {
+            let Ok(mut g) = self.shared.lock() else { return };
+            if g.installing_drivers {
+                return;
+            }
+            g.installing_drivers = true;
+            g.driver_install_status = "Đang quét PnP & tải toàn bộ driver thiếu từ Microsoft Update Catalog...".to_string();
+        }
+        let shared = Arc::clone(&self.shared);
+        thread::spawn(move || {
+            let msg = run_auto_install_missing_drivers();
+            if let Ok(mut g) = shared.lock() {
+                g.installing_drivers = false;
+                g.driver_install_status = msg;
+            }
+        });
     }
 
     pub fn start_main_driver_scan(&self) {
@@ -444,6 +480,51 @@ fn query_nvidia_smi() -> Option<GpuTelemetry> {
     let stdout = String::from_utf8_lossy(&out.stdout);
     let first_line = stdout.lines().next()?.trim();
     parse_nvidia_smi_csv(first_line)
+}
+
+fn run_auto_install_missing_drivers() -> String {
+    #[cfg(target_os = "windows")]
+    {
+        let script = r#"
+$ErrorActionPreference = 'SilentlyContinue'
+pnputil /scan-devices | Out-Null
+try {
+  $session = New-Object -ComObject Microsoft.Update.Session
+  $searcher = $session.CreateUpdateSearcher()
+  $res = $searcher.Search("IsInstalled=0 and Type='Driver'")
+  if ($res.Updates.Count -eq 0) {
+    Write-Output "DA DAY DU: Khong con driver thieu nao tren Windows Update."
+  } else {
+    $col = New-Object -ComObject Microsoft.Update.UpdateColl
+    foreach ($u in $res.Updates) { $col.Add($u) | Out-Null }
+    $dl = $session.CreateUpdateDownloader(); $dl.Updates = $col; $dl.Download() | Out-Null
+    $inst = $session.CreateUpdateInstaller(); $inst.Updates = $col; $r = $inst.Install()
+    Write-Output "HOAN TAT: Da tai va cai $($col.Count) goi driver chinh chu Microsoft (ResultCode=$($r.ResultCode))."
+  }
+} catch {
+  Write-Output "Loi goi Windows Update Driver: $_"
+}
+pnputil /scan-devices | Out-Null
+"#;
+        match Command::new("powershell")
+            .args(["-NoProfile", "-Command", script])
+            .output()
+        {
+            Ok(out) => {
+                let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
+                if s.is_empty() {
+                    "Đã quét lại PnP (cần kết nối Internet để tải driver từ Windows Update).".to_string()
+                } else {
+                    s
+                }
+            }
+            Err(e) => format!("Lỗi chạy cài driver tự động: {e}"),
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        "Tự cài driver Microsoft Update chỉ áp dụng trên Windows.".to_string()
+    }
 }
 
 fn query_main_and_drivers() -> String {

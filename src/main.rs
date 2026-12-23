@@ -294,7 +294,7 @@ impl eframe::App for KhcTechKitApp {
                         .color(egui::Color32::from_rgb(59, 130, 246)),
                 );
                 ui.label(
-                    egui::RichText::new("v0.8 · GLSL GPU & Full Hardware Lab")
+                    egui::RichText::new("v0.9 · Full Lab · Auto-Driver · WinPE")
                         .small()
                         .weak(),
                 );
@@ -1302,7 +1302,7 @@ impl KhcTechKitApp {
 
         ui.add_space(8.0);
 
-        // 4) MAIN + Driver Error Scanner + USB + Camera/Mic
+        // 4) MAIN + Driver Error Scanner + 1-Click Auto-Install Missing Drivers
         ui.group(|ui| {
             ui.strong("4. Kiểm tra MAIN · BIOS · TPM 2.0 · Secure Boot · Lỗi Driver (Code 43/28) · USB · Camera/Mic");
             ui.horizontal(|ui| {
@@ -1312,7 +1312,17 @@ impl KhcTechKitApp {
                 } else if ui.button("Quét MAIN & Lỗi Driver").clicked() {
                     self.pro_diag.start_main_driver_scan();
                 }
+                if self.pro_diag.is_installing_drivers() {
+                    ui.spinner();
+                    ui.label("Đang tải & cài driver Microsoft...");
+                } else if ui
+                    .button("Tự cài Driver thiếu (Microsoft Update)")
+                    .clicked()
+                {
+                    self.pro_diag.start_auto_install_drivers();
+                }
             });
+            ui.label(self.pro_diag.driver_install_status());
             ui.monospace(self.pro_diag.main_report());
         });
 
@@ -1425,9 +1435,20 @@ impl KhcTechKitApp {
                     self.net_deploy.scan_disks_async();
                 }
             });
+            ui.horizontal(|ui| {
+                ui.label("Thư mục Driver offline (tùy chọn, VD X:\\KHC\\Drivers):");
+                ui.add_sized(
+                    [340.0, 24.0],
+                    egui::TextEdit::singleline(&mut self.net_deploy.driver_dir),
+                );
+            });
             ui.checkbox(
                 &mut self.net_deploy.enable_unattend,
                 "Tự nạp Unattend.xml (bỏ qua đăng nhập Microsoft Account, đặt múi giờ Việt Nam)",
+            );
+            ui.checkbox(
+                &mut self.net_deploy.enable_auto_driver,
+                "Tự cài 100% Driver chính chủ (Microsoft Update + pnputil) ngay khi vào Win lần đầu",
             );
             ui.checkbox(
                 &mut self.net_deploy.confirm_wipe,
@@ -1491,7 +1512,7 @@ fn main() -> eframe::Result<()> {
         ..Default::default()
     };
     eframe::run_native(
-        "KHC TechKit v0.8 – GLSL GPU 100% · Full Hardware Lab · Online OS Deploy",
+        "KHC TechKit v0.9 – Full Hardware Lab · Auto-Driver · Online OS Deploy",
         options,
         Box::new(|cc| Ok(Box::new(KhcTechKitApp::new(cc)))),
     )

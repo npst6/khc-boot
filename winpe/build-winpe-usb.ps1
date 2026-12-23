@@ -11,10 +11,11 @@
 param(
   [string]$WorkDir     = "D:\Dev-Data\Cache\KHC-WinPE-Work",
   [string]$ToolsSource = "D:\05_Portable-Tools",
-  [string]$DriverDir   = "",
+  [string]$DriverDir   = "D:\04_Cai-Dat\02_Drivers-WinPE",
   [string]$OutIso      = "D:\04_Cai-Dat\01_OS-ISO\Boot_Rescue\KHC-WinPE-Pro.iso",
   [string]$UsbLetter   = "H:",
-  [switch]$LiteMode
+  [switch]$LiteMode,
+  [switch]$ExportHostDrivers
 )
 
 $ErrorActionPreference = 'Stop'
@@ -58,7 +59,11 @@ try {
     "WinPE-Scripting.cab", "en-us\WinPE-Scripting_en-us.cab",
     "WinPE-PowerShell.cab", "en-us\WinPE-PowerShell_en-us.cab",
     "WinPE-StorageWMI.cab", "en-us\WinPE-StorageWMI_en-us.cab",
-    "WinPE-DismCmdlets.cab", "en-us\WinPE-DismCmdlets_en-us.cab"
+    "WinPE-DismCmdlets.cab", "en-us\WinPE-DismCmdlets_en-us.cab",
+    "WinPE-EnhancedStorage.cab", "en-us\WinPE-EnhancedStorage_en-us.cab",
+    "WinPE-RNDIS.cab", "en-us\WinPE-RNDIS_en-us.cab",
+    "WinPE-Dot3Svc.cab", "en-us\WinPE-Dot3Svc_en-us.cab",
+    "WinPE-WiFi.cab", "en-us\WinPE-WiFi_en-us.cab"
   )
   foreach ($c in $cabs) {
     $p = Join-Path $ocDir $c
@@ -68,10 +73,17 @@ try {
     }
   }
 
-  # Optional: Inject NVMe / VMD / LAN / Wi-Fi drivers if DriverDir provided
+  # Optional: Export host drivers (NVMe/VMD/LAN/Wi-Fi) if requested
+  if ($ExportHostDrivers) {
+    New-Item -ItemType Directory -Force -Path $DriverDir | Out-Null
+    Write-Host "  + Dang trich xuat driver tu may chu vao $DriverDir..."
+    Export-WindowsDriver -Online -Destination $DriverDir | Out-Null
+  }
+
+  # Inject NVMe / VMD / LAN / Wi-Fi / Chipset drivers offline into boot.wim
   if ($DriverDir -and (Test-Path $DriverDir)) {
-    Write-Host "  + Nhung driver tu $DriverDir..."
-    Add-WindowsDriver -Path $mnt -Driver $DriverDir -Recurse -ForceUnsigned | Out-Null
+    Write-Host "  + Dang nhung toan bo driver (NVMe/VMD/LAN/Wi-Fi) tu $DriverDir vao WinPE..."
+    Add-WindowsDriver -Path $mnt -Driver $DriverDir -Recurse -ForceUnsigned -ErrorAction SilentlyContinue | Out-Null
   }
 
   # 5) Embed Vietnamese system fonts + full KHC Portable Toolkit into X:\KHC\
@@ -91,13 +103,17 @@ try {
     robocopy $ToolsSource $khcDir /E /MT:16 /R:1 /W:1 /NFL /NDL /NJH /NJS | Out-Null
   }
 
-  # Configure WinPE auto-launch (startnet.cmd) + raise scratch space to 512 MB for stress/apps
+  # Configure WinPE auto-launch (startnet.cmd): auto-load extra USB/local drivers + launch KHC TechKit
   dism /Image:"$mnt" /Set-ScratchSpace:512 | Out-Null
   $startnet = Join-Path $mnt "Windows\System32\startnet.cmd"
   $startBody = @"
 @echo off
 wpeinit
 set "PATH=X:\KHC\01_Dev-Rust;%PATH%"
+if exist "X:\KHC\Drivers" pnputil /add-driver "X:\KHC\Drivers\*.inf" /subdirs /install >nul 2>&1
+for %%D in (C D E F G H I J K L M N O P Q R S T U V W Y Z) do (
+  if exist "%%D:\Drivers" pnputil /add-driver "%%D:\Drivers\*.inf" /subdirs /install >nul 2>&1
+)
 start "" "X:\KHC\khc-techkit.exe"
 "@
   [System.IO.File]::WriteAllText($startnet, $startBody, (New-Object System.Text.UTF8Encoding $false))

@@ -28,10 +28,12 @@ struct SharedDeploy {
 pub struct NetDeployState {
     // Online OS Deploy config
     pub image_source: String,
+    pub driver_dir: String,
     pub target_disk: u32,
     pub edition_index: u32,
     pub computer_name: String,
     pub enable_unattend: bool,
+    pub enable_auto_driver: bool,
     pub confirm_wipe: bool,
     deploy_shared: Arc<Mutex<SharedDeploy>>,
 
@@ -75,12 +77,22 @@ impl Default for NetDeployState {
             .cloned()
             .unwrap_or_else(|| "192.168.1.10".to_string());
 
+        let default_drv_dir = if PathBuf::from("X:\\KHC\\Drivers").exists() {
+            "X:\\KHC\\Drivers".to_string()
+        } else if PathBuf::from("D:\\04_Cai-Dat\\02_Drivers-WinPE").exists() {
+            "D:\\04_Cai-Dat\\02_Drivers-WinPE".to_string()
+        } else {
+            String::new()
+        };
+
         Self {
             image_source: format!("http://{}:8090/install.esd", sample_ip),
+            driver_dir: default_drv_dir,
             target_disk: 0,
             edition_index: 6, // Windows 11 Pro default in official ESD/WIM
             computer_name: "KHC-PC".to_string(),
             enable_unattend: true,
+            enable_auto_driver: true,
             confirm_wipe: false,
             deploy_shared: Arc::new(Mutex::new(SharedDeploy {
                 running: false,
@@ -208,10 +220,12 @@ impl NetDeployState {
         }
 
         let source = self.image_source.trim().to_string();
+        let drv_dir = self.driver_dir.trim().to_string();
         let disk = self.target_disk;
         let idx = self.edition_index.max(1);
         let pc_name = self.computer_name.trim().to_string();
         let unattend = self.enable_unattend;
+        let auto_driver = self.enable_auto_driver;
         let shared = Arc::clone(&self.deploy_shared);
 
         thread::spawn(move || {
@@ -252,6 +266,14 @@ impl NetDeployState {
                         "[DRY-RUN] Ghi Unattend.xml (bỏ qua MS Account, múi giờ VN, tên máy '{pc_name}') vào W:\\Windows\\Panther\\Unattend.xml"
                     ));
                 }
+                if !drv_dir.is_empty() {
+                    push_log(format!(
+                        "[DRY-RUN] Nhúng driver offline: dism /Image:W:\\ /Add-Driver /Driver:\"{drv_dir}\" /Recurse"
+                    ));
+                }
+                if auto_driver {
+                    push_log("[DRY-RUN] Ghi W:\\Windows\\Setup\\Scripts\\SetupComplete.cmd + KHC-AutoDriver.ps1 (tự cài 100% driver chính chủ từ Microsoft Update khi vào Win lần đầu).".to_string());
+                }
                 if let Ok(mut g) = shared.lock() {
                     g.running = false;
                     g.status =
@@ -275,9 +297,11 @@ impl NetDeployState {
             {
                 let res = execute_windows_online_deploy(
                     &source,
+                    &drv_dir,
                     &dp_script,
                     idx,
                     unattend_xml.as_deref(),
+                    auto_driver,
                     &push_log,
                 );
                 if let Ok(mut g) = shared.lock() {
@@ -452,12 +476,44 @@ pub fn generate_unattend_xml(computer_name: &str) -> String {
     )
 }
 
+pub fn generate_auto_driver_ps1() -> &'static str {
+    r#"$ErrorActionPreference = 'SilentlyContinue'
+Start-Transcript -Path 'C:\Windows\Setup\Scripts\KHC-AutoDriver.log' -Force | Out-Null
+Write-Output '[KHC-AutoDriver] Quet PnP & kich hoat tai driver chinh chu Microsoft Update...'
+pnputil /scan-devices | Out-Null
+try {
+  $session = New-Object -ComObject Microsoft.Update.Session
+  $searcher = $session.CreateUpdateSearcher()
+  $result = $searcher.Search("IsInstalled=0 and Type='Driver'")
+  if ($result.Updates.Count -gt 0) {
+    $toDownload = New-Object -ComObject Microsoft.Update.UpdateColl
+    foreach ($u in $result.Updates) { $toDownload.Add($u) | Out-Null }
+    $downloader = $session.CreateUpdateDownloader()
+    $downloader.Updates = $toDownload
+    $downloader.Download() | Out-Null
+    $installer = $session.CreateUpdateInstaller()
+    $installer.Updates = $toDownload
+    $installer.Install() | Out-Null
+    Write-Output "[KHC-AutoDriver] Da cai xong $($toDownload.Count) goi driver chinh chu Microsoft."
+  } else {
+    Write-Output '[KHC-AutoDriver] Khong con driver thieu tren Windows Update.'
+  }
+} catch {
+  Write-Output "[KHC-AutoDriver] Canh bao Windows Update: $_"
+}
+pnputil /scan-devices | Out-Null
+Stop-Transcript | Out-Null
+"#
+}
+
 #[cfg(target_os = "windows")]
 fn execute_windows_online_deploy(
     source: &str,
+    driver_dir: &str,
     diskpart_script: &str,
     edition_index: u32,
     unattend_xml: Option<&str>,
+    enable_auto_driver: bool,
     log: &dyn Fn(String),
 ) -> Result<(), String> {
     let temp = std::env::temp_dir();
@@ -518,12 +574,40 @@ fn execute_windows_online_deploy(
         return Err(format!("bcdboot thất bại (mã thoát {bcd_status})"));
     }
 
+    if !driver_dir.is_empty() && Path::new(driver_dir).exists() {
+        log(format!(
+            "[4b/5] Đang nhúng driver offline từ {driver_dir} vào Windows mới..."
+        ));
+        let _ = Command::new("dism")
+            .args([
+                "/Image:W:\\",
+                "/Add-Driver",
+                &format!("/Driver:{driver_dir}"),
+                "/Recurse",
+            ])
+            .status();
+    }
+
     if let Some(xml) = unattend_xml {
         let panther = PathBuf::from("W:\\Windows\\Panther");
         fs::create_dir_all(&panther).map_err(|e| format!("Tạo thư mục Panther: {e}"))?;
         fs::write(panther.join("Unattend.xml"), xml)
             .map_err(|e| format!("Ghi Unattend.xml: {e}"))?;
         log("Đã nạp sẵn Unattend.xml (bỏ qua MS Account, múi giờ Việt Nam).".to_string());
+    }
+
+    if enable_auto_driver {
+        let scripts_dir = PathBuf::from("W:\\Windows\\Setup\\Scripts");
+        fs::create_dir_all(&scripts_dir).map_err(|e| format!("Tạo thư mục Scripts: {e}"))?;
+        fs::write(
+            scripts_dir.join("KHC-AutoDriver.ps1"),
+            generate_auto_driver_ps1(),
+        )
+        .map_err(|e| format!("Ghi KHC-AutoDriver.ps1: {e}"))?;
+        let setup_cmd = "@echo off\r\npowershell -NoProfile -ExecutionPolicy Bypass -File \"C:\\Windows\\Setup\\Scripts\\KHC-AutoDriver.ps1\"\r\n";
+        fs::write(scripts_dir.join("SetupComplete.cmd"), setup_cmd)
+            .map_err(|e| format!("Ghi SetupComplete.cmd: {e}"))?;
+        log("Đã nạp SetupComplete.cmd + KHC-AutoDriver.ps1 (tự cài sạch 100% driver từ Microsoft Update ngay khi lên Win).".to_string());
     }
 
     Ok(())
@@ -937,5 +1021,13 @@ mod tests {
         );
         assert!(resp.contains("KHC-LAN-OK"));
         assert_eq!(hits.load(Ordering::Relaxed), 1);
+    }
+
+    #[test]
+    fn auto_driver_ps1_uses_official_windows_update_and_pnputil() {
+        let ps = generate_auto_driver_ps1();
+        assert!(ps.contains("Microsoft.Update.Session"));
+        assert!(ps.contains("Type='Driver'"));
+        assert!(ps.contains("pnputil /scan-devices"));
     }
 }
