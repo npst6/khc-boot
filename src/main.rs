@@ -5,6 +5,7 @@ mod modules;
 use chrono::Local;
 use eframe::egui;
 use modules::disk_bench::DiskBenchState;
+use modules::launcher::{ToolCategory, ToolLauncher};
 use modules::peripherals::{PeripheralTester, SCREEN_COLORS};
 use modules::report::{export_report, InspectionReport};
 use modules::rescue::RescueState;
@@ -14,6 +15,7 @@ use std::time::{Duration, Instant};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Tab {
+    Launcher,
     Hardware,
     Stress,
     Disk,
@@ -31,6 +33,8 @@ enum QuickPassStage {
 
 struct KhcTechKitApp {
     active_tab: Tab,
+    dark_mode: bool,
+    launcher: ToolLauncher,
     probe: HardwareProbe,
     last_refresh: Instant,
     stress: StressController,
@@ -74,9 +78,39 @@ fn load_vietnamese_fonts(ctx: &egui::Context) {
     }
 }
 
+fn apply_khc_style(ctx: &egui::Context, dark: bool) {
+    let mut visuals = if dark {
+        egui::Visuals::dark()
+    } else {
+        egui::Visuals::light()
+    };
+    visuals.window_rounding = egui::Rounding::same(10.0);
+    visuals.widgets.noninteractive.rounding = egui::Rounding::same(8.0);
+    visuals.widgets.inactive.rounding = egui::Rounding::same(8.0);
+    visuals.widgets.hovered.rounding = egui::Rounding::same(8.0);
+    visuals.widgets.active.rounding = egui::Rounding::same(8.0);
+    visuals.selection.bg_fill = egui::Color32::from_rgb(9, 88, 217); // KHC brand blue #0958d9
+    visuals.selection.stroke = egui::Stroke::new(1.0_f32, egui::Color32::WHITE);
+    if dark {
+        visuals.panel_fill = egui::Color32::from_rgb(17, 24, 39);
+        visuals.extreme_bg_color = egui::Color32::from_rgb(11, 15, 25);
+    } else {
+        visuals.panel_fill = egui::Color32::from_rgb(245, 247, 250);
+        visuals.extreme_bg_color = egui::Color32::WHITE;
+    }
+    ctx.set_visuals(visuals);
+
+    let mut style = (*ctx.style()).clone();
+    style.spacing.item_spacing = egui::vec2(10.0, 8.0);
+    style.spacing.button_padding = egui::vec2(12.0, 7.0);
+    ctx.set_style(style);
+}
+
 impl KhcTechKitApp {
     fn new(cc: &eframe::CreationContext<'_>) -> Self {
         load_vietnamese_fonts(&cc.egui_ctx);
+        apply_khc_style(&cc.egui_ctx, true);
+
         let probe = HardwareProbe::new();
         let threads = probe.snapshot.cpu_threads.max(1);
         let default_report_dir = std::env::current_dir()
@@ -84,7 +118,9 @@ impl KhcTechKitApp {
             .unwrap_or_else(|_| "KHC-Reports".to_string());
 
         Self {
-            active_tab: Tab::Hardware,
+            active_tab: Tab::Launcher,
+            dark_mode: true,
+            launcher: ToolLauncher::discover(),
             probe,
             last_refresh: Instant::now(),
             stress: StressController::new(threads),
@@ -101,7 +137,6 @@ impl KhcTechKitApp {
         }
     }
 
-    /// 1-click KHC Quick Pass: runs WMI + 3-pass RAM (256MB) + Unbuffered SSD (64MB) + 15s CPU Stress in parallel/background without blocking UI.
     fn start_quick_pass(&mut self) {
         self.quick_pass = QuickPassStage::RunningAll;
         self.probe.start_deep_wmi_async();
@@ -196,35 +231,108 @@ impl eframe::App for KhcTechKitApp {
         }
         ctx.request_repaint_after(Duration::from_millis(200));
 
-        egui::TopBottomPanel::top("khc_top_bar").show(ctx, |ui| {
-            ui.horizontal_wrapped(|ui| {
-                ui.heading("KHC TechKit v0.3 (Pure Rust)");
-                ui.separator();
-                ui.selectable_value(&mut self.active_tab, Tab::Hardware, "1. Phần cứng");
-                ui.selectable_value(&mut self.active_tab, Tab::Stress, "2. Stress CPU/RAM");
-                ui.selectable_value(&mut self.active_tab, Tab::Disk, "3. Test SSD (Thật)");
-                ui.selectable_value(&mut self.active_tab, Tab::Peripherals, "4. Màn/Phím/Chuột/Loa");
-                ui.selectable_value(&mut self.active_tab, Tab::Report, "5. Biên bản KHC");
-                ui.selectable_value(&mut self.active_tab, Tab::Rescue, "6. Cứu hộ");
-                ui.separator();
+        // Left Sidebar (Anhdv / Modern Pro Control Center layout)
+        egui::SidePanel::left("khc_sidebar")
+            .resizable(false)
+            .exact_width(215.0)
+            .show(ctx, |ui| {
+                ui.add_space(10.0);
+                ui.label(
+                    egui::RichText::new("KHC TECHKIT")
+                        .strong()
+                        .size(20.0)
+                        .color(egui::Color32::from_rgb(59, 130, 246)),
+                );
+                ui.label(
+                    egui::RichText::new("v0.4 · Pure Rust Rescue Suite")
+                        .small()
+                        .weak(),
+                );
+                ui.add_space(10.0);
+
+                // Big 1-Click Quick Pass CTA
                 if self.quick_pass == QuickPassStage::RunningAll {
-                    ui.spinner();
-                    ui.strong("Đang chạy Quick Pass...");
+                    ui.horizontal(|ui| {
+                        ui.spinner();
+                        ui.strong("Đang chạy Quick Pass...");
+                    });
                 } else if ui
-                    .button(
-                        egui::RichText::new("⚡ Kiểm tra tự động 1 chạm")
-                            .strong()
-                            .color(egui::Color32::from_rgb(34, 197, 94)),
+                    .add_sized(
+                        [192.0, 36.0],
+                        egui::Button::new(
+                            egui::RichText::new("⚡ Kiểm tra 1 chạm")
+                                .strong()
+                                .color(egui::Color32::WHITE),
+                        )
+                        .fill(egui::Color32::from_rgb(22, 163, 74)),
                     )
                     .clicked()
                 {
                     self.start_quick_pass();
                 }
+
+                ui.add_space(10.0);
+                ui.separator();
+                ui.add_space(6.0);
+
+                let nav_items = [
+                    (Tab::Launcher, "Trung tâm Công cụ"),
+                    (Tab::Hardware, "Thông số Phần cứng"),
+                    (Tab::Stress, "Stress CPU & RAM 3 vòng"),
+                    (Tab::Disk, "Đo tốc độ SSD (Thật)"),
+                    (Tab::Peripherals, "Màn · Phím · Chuột · Loa"),
+                    (Tab::Report, "Xuất Biên bản KHC"),
+                    (Tab::Rescue, "Cứu hộ & Sao lưu"),
+                ];
+
+                for (tab, label) in nav_items {
+                    let selected = self.active_tab == tab;
+                    let btn = egui::Button::new(
+                        egui::RichText::new(label)
+                            .size(14.0)
+                            .color(if selected {
+                                egui::Color32::WHITE
+                            } else {
+                                ui.visuals().text_color()
+                            }),
+                    )
+                    .fill(if selected {
+                        egui::Color32::from_rgb(9, 88, 217)
+                    } else {
+                        egui::Color32::TRANSPARENT
+                    });
+                    if ui.add_sized([192.0, 34.0], btn).clicked() {
+                        self.active_tab = tab;
+                    }
+                }
+
+                ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT), |ui| {
+                    ui.add_space(8.0);
+                    let theme_lbl = if self.dark_mode {
+                        "Chuyển nền Sáng"
+                    } else {
+                        "Chuyển nền Tối"
+                    };
+                    if ui.add_sized([192.0, 30.0], egui::Button::new(theme_lbl)).clicked() {
+                        self.dark_mode = !self.dark_mode;
+                        apply_khc_style(ctx, self.dark_mode);
+                    }
+                    ui.separator();
+                    let s = &self.probe.snapshot;
+                    ui.label(
+                        egui::RichText::new(format!(
+                            "CPU: {:.0}%  ·  RAM: {:.1}/{:.0} GB",
+                            s.cpu_usage_pct, s.ram_used_gb, s.ram_total_gb
+                        ))
+                        .small()
+                        .weak(),
+                    );
+                });
             });
-        });
 
         egui::CentralPanel::default().show(ctx, |ui| {
             egui::ScrollArea::vertical().show(ui, |ui| match self.active_tab {
+                Tab::Launcher => self.ui_launcher(ui),
                 Tab::Hardware => self.ui_hardware(ui),
                 Tab::Stress => self.ui_stress(ui),
                 Tab::Disk => self.ui_disk(ui),
@@ -237,6 +345,108 @@ impl eframe::App for KhcTechKitApp {
 }
 
 impl KhcTechKitApp {
+    fn ui_launcher(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal(|ui| {
+            ui.heading("Trung tâm Công cụ Kỹ thuật (KHC Launcher)");
+            if ui.button("Quét lại USB / T5").clicked() {
+                self.launcher = ToolLauncher::discover();
+            }
+        });
+        ui.label(egui::RichText::new(&self.launcher.last_status).weak());
+        ui.add_space(8.0);
+
+        let categories = [
+            ToolCategory::Storage,
+            ToolCategory::HardwareStress,
+            ToolCategory::RescueSystem,
+            ToolCategory::Utilities,
+        ];
+
+        let mut clicked_idx: Option<usize> = None;
+
+        for cat in categories {
+            ui.add_space(4.0);
+            ui.label(
+                egui::RichText::new(cat.title())
+                    .strong()
+                    .size(15.0)
+                    .color(egui::Color32::from_rgb(96, 165, 250)),
+            );
+            ui.add_space(4.0);
+
+            egui::Grid::new(format!("cat_{cat:?}"))
+                .num_columns(3)
+                .spacing([10.0, 10.0])
+                .show(ui, |ui| {
+                    let mut col = 0;
+                    for (idx, tool) in self.launcher.tools.iter().enumerate() {
+                        if tool.category != cat {
+                            continue;
+                        }
+                        let available = tool.resolved_path.is_some();
+                        let card_bg = if self.dark_mode {
+                            egui::Color32::from_rgb(30, 41, 59)
+                        } else {
+                            egui::Color32::WHITE
+                        };
+                        let border = if available {
+                            egui::Color32::from_rgb(51, 65, 85)
+                        } else {
+                            egui::Color32::from_rgb(75, 85, 99)
+                        };
+
+                        egui::Frame::none()
+                            .fill(card_bg)
+                            .stroke(egui::Stroke::new(1.0_f32, border))
+                            .rounding(8.0)
+                            .inner_margin(10.0)
+                            .show(ui, |ui| {
+                                ui.set_min_size(egui::vec2(265.0, 74.0));
+                                ui.set_max_width(265.0);
+                                ui.horizontal(|ui| {
+                                    ui.strong(tool.name);
+                                    ui.with_layout(
+                                        egui::Layout::right_to_left(egui::Align::Center),
+                                        |ui| {
+                                            if available {
+                                                if ui
+                                                    .add(
+                                                        egui::Button::new(
+                                                            egui::RichText::new("Mở")
+                                                                .color(egui::Color32::WHITE),
+                                                        )
+                                                        .fill(egui::Color32::from_rgb(9, 88, 217)),
+                                                    )
+                                                    .clicked()
+                                                {
+                                                    clicked_idx = Some(idx);
+                                                }
+                                            } else {
+                                                ui.label(
+                                                    egui::RichText::new("Chưa có trên ổ")
+                                                        .small()
+                                                        .weak(),
+                                                );
+                                            }
+                                        },
+                                    );
+                                });
+                                ui.label(egui::RichText::new(tool.desc).small().weak());
+                            });
+
+                        col += 1;
+                        if col % 3 == 0 {
+                            ui.end_row();
+                        }
+                    }
+                });
+        }
+
+        if let Some(idx) = clicked_idx {
+            self.launcher.launch(idx);
+        }
+    }
+
     fn ui_hardware(&mut self, ui: &mut egui::Ui) {
         let s = &self.probe.snapshot;
         ui.heading("Thông số phần cứng realtime");
@@ -340,7 +550,6 @@ impl KhcTechKitApp {
                 ));
             });
 
-            // Live 60s CPU sparkline chart
             ui.add_space(6.0);
             let (rect, _) = ui.allocate_exact_size(egui::vec2(560.0, 72.0), egui::Sense::hover());
             let painter = ui.painter();
@@ -618,12 +827,12 @@ impl KhcTechKitApp {
 fn main() -> eframe::Result<()> {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_inner_size([1120.0, 740.0])
-            .with_min_inner_size([880.0, 580.0]),
+            .with_inner_size([1140.0, 740.0])
+            .with_min_inner_size([920.0, 600.0]),
         ..Default::default()
     };
     eframe::run_native(
-        "KHC TechKit v0.3 – Kiểm tra phần cứng & Cứu hộ",
+        "KHC TechKit v0.4 – Trung tâm Kỹ thuật & Cứu hộ",
         options,
         Box::new(|cc| Ok(Box::new(KhcTechKitApp::new(cc)))),
     )
