@@ -39,12 +39,15 @@ if (-not (Test-Path $winpeRoot)) {
   }
 }
 
-# 3) Create clean amd64 WinPE workspace (auto-dismount stale mount if previous run was interrupted)
+$adkDism = Join-Path $adkRoot "Deployment Tools\AMD64\DISM\Dism.exe"
+if (-not (Test-Path $adkDism)) { $adkDism = "dism.exe" }
+
+# 3) Create clean amd64 WinPE workspace (auto-dismount stale mount using ADK DISM)
 Write-Host "[1/6] Tao cay WinPE amd64 sach tai $WorkDir..." -ForegroundColor Cyan
 $staleMnt = Join-Path $WorkDir "mount"
 if (Test-Path $staleMnt) {
-  try { Dismount-WindowsImage -Path $staleMnt -Discard -ErrorAction SilentlyContinue | Out-Null } catch {}
-  try { & dism.exe /Cleanup-Wim | Out-Null } catch {}
+  & $adkDism /Unmount-Image /MountDir:"$staleMnt" /Discard | Out-Null
+  & $adkDism /Cleanup-Wim | Out-Null
 }
 if (Test-Path $WorkDir) { Remove-Item $WorkDir -Recurse -Force }
 $copyCmd = Join-Path $env:TEMP "khc_copype.cmd"
@@ -58,12 +61,13 @@ if ($LASTEXITCODE -ne 0) { throw "copype that bai (exit $LASTEXITCODE)" }
 
 $wim = Join-Path $WorkDir "media\sources\boot.wim"
 $mnt = Join-Path $WorkDir "mount"
-Write-Host "[2/6] Mount boot.wim..." -ForegroundColor Cyan
-Mount-WindowsImage -ImagePath $wim -Index 1 -Path $mnt
+Write-Host "[2/6] Mount boot.wim bang ADK DISM..." -ForegroundColor Cyan
+& $adkDism /Mount-Image /ImageFile:"$wim" /Index:1 /MountDir:"$mnt"
+if ($LASTEXITCODE -ne 0) { throw "Mount-Image that bai (exit $LASTEXITCODE)" }
 
 try {
-  # 4) Add essential WinPE Optional Components (WMI, PowerShell, StorageWMI, NetFX, DismCmdlets)
-  Write-Host "[3/6] Nhung goi WMI / PowerShell / StorageWMI / NetFX vao WinPE..." -ForegroundColor Cyan
+  # 4) Add essential WinPE Optional Components (WMI, PowerShell, StorageWMI, NetFX, Wi-Fi, RNDIS)
+  Write-Host "[3/6] Nhung goi WMI / PowerShell / StorageWMI / NetFX / Wi-Fi vao WinPE..." -ForegroundColor Cyan
   $ocDir = Join-Path $winpeRoot "amd64\WinPE_OCs"
   $cabs = @(
     "WinPE-WMI.cab", "en-us\WinPE-WMI_en-us.cab",
@@ -80,7 +84,7 @@ try {
   foreach ($c in $cabs) {
     $p = Join-Path $ocDir $c
     if (Test-Path $p) {
-      Add-WindowsPackage -Path $mnt -PackagePath $p | Out-Null
+      & $adkDism /Image:"$mnt" /Add-Package /PackagePath:"$p" | Out-Null
       Write-Host "  + $c"
     }
   }
@@ -89,17 +93,17 @@ try {
   if ($ExportHostDrivers) {
     New-Item -ItemType Directory -Force -Path $DriverDir | Out-Null
     Write-Host "  + Dang trich xuat driver tu may chu vao $DriverDir..."
-    Export-WindowsDriver -Online -Destination $DriverDir | Out-Null
+    & $adkDism /Online /Export-Driver /Destination:"$DriverDir" | Out-Null
   }
 
   # Inject NVMe / VMD / LAN / Wi-Fi / Chipset drivers offline into boot.wim
   if ($DriverDir -and (Test-Path $DriverDir)) {
     Write-Host "  + Dang nhung toan bo driver (NVMe/VMD/LAN/Wi-Fi) tu $DriverDir vao WinPE..."
-    Add-WindowsDriver -Path $mnt -Driver $DriverDir -Recurse -ForceUnsigned -ErrorAction SilentlyContinue | Out-Null
+    & $adkDism /Image:"$mnt" /Add-Driver /Driver:"$DriverDir" /Recurse /ForceUnsigned | Out-Null
   }
 
-  # 5) Embed Vietnamese system fonts + full KHC Portable Toolkit into X:\KHC\
-  Write-Host "[4/6] Nhung Font Tieng Viet & toan bo bo cong cu KHC vao X:\KHC\..." -ForegroundColor Cyan
+  # 5) Embed Vietnamese system fonts + KHC Portable Toolkit into X:\KHC\
+  Write-Host "[4/6] Nhung Font Tieng Viet & KHC TechKit vao X:\KHC\..." -ForegroundColor Cyan
   foreach ($f in @("segoeui.ttf","segoeuib.ttf","tahoma.ttf","arial.ttf")) {
     $srcFont = Join-Path "C:\Windows\Fonts" $f
     if (Test-Path $srcFont) { Copy-Item $srcFont (Join-Path $mnt "Windows\Fonts\$f") -Force }
@@ -116,7 +120,7 @@ try {
   }
 
   # Configure WinPE auto-launch (startnet.cmd): auto-load extra USB/local drivers + launch KHC TechKit
-  dism /Image:"$mnt" /Set-ScratchSpace:512 | Out-Null
+  & $adkDism /Image:"$mnt" /Set-ScratchSpace:512 | Out-Null
   $startnet = Join-Path $mnt "Windows\System32\startnet.cmd"
   $startBody = @"
 @echo off
@@ -131,10 +135,11 @@ start "" "X:\KHC\khc-techkit.exe"
   [System.IO.File]::WriteAllText($startnet, $startBody, (New-Object System.Text.UTF8Encoding $false))
 
   Write-Host "[5/6] Luu & dong goi boot.wim..." -ForegroundColor Cyan
-  Dismount-WindowsImage -Path $mnt -Save
+  & $adkDism /Unmount-Image /MountDir:"$mnt" /Commit
+  if ($LASTEXITCODE -ne 0) { throw "Unmount-Image /Commit that bai (exit $LASTEXITCODE)" }
 } catch {
   Write-Host "Co loi xay ra, dang dismount bo thay doi de tranh hong mount..." -ForegroundColor Red
-  Dismount-WindowsImage -Path $mnt -Discard -ErrorAction SilentlyContinue
+  & $adkDism /Unmount-Image /MountDir:"$mnt" /Discard | Out-Null
   throw
 }
 
