@@ -1,6 +1,6 @@
 [package]
 name = "khc-techkit"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 description = "KHC TechKit - Pure Rust All-in-One PC Diagnostics, Stress Test, Peripheral Check & Rescue Toolkit (Windows & WinPE)"
 authors = ["KHC Company"]

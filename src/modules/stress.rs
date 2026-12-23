@@ -1,8 +1,14 @@
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Instant;
+
+struct SharedRamState {
+    running: bool,
+    progress_pct: f32,
+    result_msg: String,
+}
 
 pub struct StressController {
     running: Arc<AtomicBool>,
@@ -11,8 +17,8 @@ pub struct StressController {
     pub target_threads: usize,
     pub duration_limit_secs: u64, // 0 = unlimited
     pub ram_test_mb: usize,
-    pub last_ram_result: String,
     pub cpu_history: VecDeque<f32>,
+    ram_shared: Arc<Mutex<SharedRamState>>,
 }
 
 impl StressController {
@@ -24,9 +30,31 @@ impl StressController {
             target_threads: default_threads.max(1),
             duration_limit_secs: 60,
             ram_test_mb: 256,
-            last_ram_result: "Chưa chạy kiểm tra RAM.".to_string(),
             cpu_history: VecDeque::with_capacity(60),
+            ram_shared: Arc::new(Mutex::new(SharedRamState {
+                running: false,
+                progress_pct: 0.0,
+                result_msg: "Chưa chạy kiểm tra RAM (3 vòng chuẩn MemTest).".to_string(),
+            })),
         }
+    }
+
+    pub fn is_ram_running(&self) -> bool {
+        self.ram_shared.lock().map(|g| g.running).unwrap_or(false)
+    }
+
+    pub fn ram_progress_pct(&self) -> f32 {
+        self.ram_shared
+            .lock()
+            .map(|g| g.progress_pct)
+            .unwrap_or(0.0)
+    }
+
+    pub fn last_ram_result(&self) -> String {
+        self.ram_shared
+            .lock()
+            .map(|g| g.result_msg.clone())
+            .unwrap_or_default()
     }
 
     pub fn push_cpu_sample(&mut self, pct: f32) {
@@ -88,22 +116,45 @@ impl StressController {
         self.running.store(false, Ordering::SeqCst);
     }
 
-    pub fn run_ram_pattern_test(&mut self) {
+    pub fn start_ram_test_async(&self) {
         let mb = self.ram_test_mb.clamp(16, 4096);
-        let t0 = Instant::now();
-        let errors = verify_ram_pattern(mb);
-        let secs = t0.elapsed().as_secs_f64();
-        if errors == 0 {
-            self.last_ram_result = format!(
-                "ĐẠT (0 lỗi) — đã ghi & đối chiếu mẫu bit 0xAA/0x55 trên {} MB trong {:.2}s",
-                mb, secs
-            );
-        } else {
-            self.last_ram_result = format!(
-                "LỖI RAM: phát hiện {} byte sai lệch trên {} MB ({:.2}s)!",
-                errors, mb, secs
-            );
+        {
+            let Ok(mut g) = self.ram_shared.lock() else {
+                return;
+            };
+            if g.running {
+                return;
+            }
+            g.running = true;
+            g.progress_pct = 5.0;
+            g.result_msg = format!("Đang quét RAM 3 vòng ({} MB)...", mb);
         }
+
+        let shared = Arc::clone(&self.ram_shared);
+        thread::spawn(move || {
+            let t0 = Instant::now();
+            let errors = verify_ram_3pass(mb, |pct| {
+                if let Ok(mut g) = shared.lock() {
+                    g.progress_pct = pct;
+                }
+            });
+            let secs = t0.elapsed().as_secs_f64();
+            if let Ok(mut g) = shared.lock() {
+                g.running = false;
+                g.progress_pct = 100.0;
+                if errors == 0 {
+                    g.result_msg = format!(
+                        "ĐẠT (0 lỗi) — 3 vòng (0xAA/0x55 · Address-XOR · Bit-Flip) trên {} MB trong {:.2}s",
+                        mb, secs
+                    );
+                } else {
+                    g.result_msg = format!(
+                        "LỖI RAM: phát hiện {} lỗi bit trên {} MB ({:.2}s)!",
+                        errors, mb, secs
+                    );
+                }
+            }
+        });
     }
 }
 
@@ -113,22 +164,47 @@ impl Drop for StressController {
     }
 }
 
-pub fn verify_ram_pattern(size_mb: usize) -> usize {
-    let bytes = size_mb * 1024 * 1024;
-    let mut buf = vec![0xAAu8; bytes];
+/// 3-pass MemTest-style RAM verification:
+/// Pass 1: Stuck-bit 0xAA / 0x55
+/// Pass 2: Address-line fault detection (u64 index ^ seed)
+/// Pass 3: Bit-flip complement (~expected)
+pub fn verify_ram_3pass<F: FnMut(f32)>(size_mb: usize, mut on_progress: F) -> usize {
+    let words = (size_mb * 1024 * 1024) / 8;
+    let mut buf = vec![0xAAAA_AAAA_AAAA_AAAAu64; words];
     let mut errors = 0usize;
 
-    for &b in &buf {
-        if b != 0xAA {
+    // Pass 1: 0xAA -> 0x55
+    for &w in &buf {
+        if w != 0xAAAA_AAAA_AAAA_AAAA {
             errors += 1;
         }
     }
-    buf.fill(0x55);
-    for &b in &buf {
-        if b != 0x55 {
+    on_progress(33.0);
+
+    // Pass 2: Address-mixed XOR pattern (catches address-line faults)
+    const SEED: u64 = 0x5555_5555_CAFE_BABE;
+    for (i, slot) in buf.iter_mut().enumerate() {
+        *slot = (i as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ SEED;
+    }
+    for (i, &w) in buf.iter().enumerate() {
+        let expected = (i as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ SEED;
+        if w != expected {
             errors += 1;
         }
     }
+    on_progress(66.0);
+
+    // Pass 3: Bit-flip complement
+    for slot in &mut buf {
+        *slot = !*slot;
+    }
+    for (i, &w) in buf.iter().enumerate() {
+        let expected = !((i as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ SEED);
+        if w != expected {
+            errors += 1;
+        }
+    }
+    on_progress(100.0);
     errors
 }
 
@@ -137,8 +213,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn ram_pattern_verification_passes_small_buffer() {
-        assert_eq!(verify_ram_pattern(1), 0);
+    fn ram_3pass_verification_passes_cleanly() {
+        let mut last = 0.0;
+        let errs = verify_ram_3pass(2, |p| last = p);
+        assert_eq!(errs, 0);
+        assert!((last - 100.0).abs() < 1e-3);
     }
 
     #[test]

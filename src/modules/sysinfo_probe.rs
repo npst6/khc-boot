@@ -1,5 +1,7 @@
 use serde::{Deserialize, Serialize};
 use std::process::Command;
+use std::sync::{Arc, Mutex};
+use std::thread;
 use sysinfo::{Disks, System};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -28,10 +30,16 @@ pub struct HardwareSnapshot {
     pub deep_wmi_report: String,
 }
 
+struct SharedWmi {
+    running: bool,
+    report: String,
+}
+
 pub struct HardwareProbe {
     sys: System,
     disks: Disks,
     pub snapshot: HardwareSnapshot,
+    wmi_shared: Arc<Mutex<SharedWmi>>,
 }
 
 impl HardwareProbe {
@@ -44,19 +52,48 @@ impl HardwareProbe {
             sys,
             disks,
             snapshot,
+            wmi_shared: Arc::new(Mutex::new(SharedWmi {
+                running: false,
+                report: String::new(),
+            })),
         }
+    }
+
+    pub fn is_wmi_running(&self) -> bool {
+        self.wmi_shared.lock().map(|g| g.running).unwrap_or(false)
     }
 
     pub fn refresh_fast(&mut self) {
         self.sys.refresh_cpu_all();
         self.sys.refresh_memory();
         self.disks.refresh_list();
-        let prev_wmi = self.snapshot.deep_wmi_report.clone();
-        self.snapshot = build_snapshot(&self.sys, &self.disks, prev_wmi);
+        let wmi_text = self
+            .wmi_shared
+            .lock()
+            .map(|g| g.report.clone())
+            .unwrap_or_default();
+        self.snapshot = build_snapshot(&self.sys, &self.disks, wmi_text);
     }
 
-    pub fn run_deep_windows_probe(&mut self) {
-        self.snapshot.deep_wmi_report = query_windows_wmi_summary();
+    pub fn start_deep_wmi_async(&self) {
+        {
+            let Ok(mut g) = self.wmi_shared.lock() else {
+                return;
+            };
+            if g.running {
+                return;
+            }
+            g.running = true;
+            g.report = "Đang quét sâu WMI (Mainboard · Serial · GPU · RAM · Pin · BitLocker · Mạng)...".to_string();
+        }
+        let shared = Arc::clone(&self.wmi_shared);
+        thread::spawn(move || {
+            let text = query_windows_wmi_summary();
+            if let Ok(mut g) = shared.lock() {
+                g.running = false;
+                g.report = text;
+            }
+        });
     }
 }
 
@@ -144,17 +181,17 @@ Write-Output ("Internet  : " + $(if ($netOk) { "OK (Ping 1.1.1.1 thanh cong)" } 
             Ok(out) => {
                 let text = String::from_utf8_lossy(&out.stdout).trim().to_string();
                 if text.is_empty() {
-                    "Khong lay duoc du lieu WMI (co the dang o WinPE toi gian).".to_string()
+                    "Không lấy được dữ liệu WMI (có thể đang ở WinPE tối giản).".to_string()
                 } else {
                     text
                 }
             }
-            Err(e) => format!("Loi goi PowerShell WMI: {e}"),
+            Err(e) => format!("Lỗi gọi PowerShell WMI: {e}"),
         }
     }
     #[cfg(not(target_os = "windows"))]
     {
-        "Quet sau WMI chi ho tro tren Windows.".to_string()
+        "Quét sâu WMI chỉ hỗ trợ trên Windows.".to_string()
     }
 }
 

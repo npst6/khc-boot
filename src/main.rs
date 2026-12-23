@@ -22,6 +22,13 @@ enum Tab {
     Rescue,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum QuickPassStage {
+    Idle,
+    RunningAll,
+    Done,
+}
+
 struct KhcTechKitApp {
     active_tab: Tab,
     probe: HardwareProbe,
@@ -30,6 +37,7 @@ struct KhcTechKitApp {
     disk_bench: DiskBenchState,
     peripherals: PeripheralTester,
     rescue: RescueState,
+    quick_pass: QuickPassStage,
     customer_name: String,
     technician_name: String,
     device_serial: String,
@@ -83,12 +91,42 @@ impl KhcTechKitApp {
             disk_bench: DiskBenchState::default(),
             peripherals: PeripheralTester::default(),
             rescue: RescueState::default(),
+            quick_pass: QuickPassStage::Idle,
             customer_name: String::new(),
             technician_name: "KHC Tech".to_string(),
             device_serial: String::new(),
             report_notes: String::new(),
             report_dir: default_report_dir,
             report_status: "Điền thông tin rồi bấm Xuất Biên Bản (HTML in PDF + JSON).".to_string(),
+        }
+    }
+
+    /// 1-click KHC Quick Pass: runs WMI + 3-pass RAM (256MB) + Unbuffered SSD (64MB) + 15s CPU Stress in parallel/background without blocking UI.
+    fn start_quick_pass(&mut self) {
+        self.quick_pass = QuickPassStage::RunningAll;
+        self.probe.start_deep_wmi_async();
+        self.stress.ram_test_mb = 256;
+        self.stress.start_ram_test_async();
+        self.disk_bench.size_mb = 64;
+        let free_hint = self.free_gb_for_path(&self.disk_bench.target_dir);
+        self.disk_bench.start_async(free_hint);
+        self.stress.duration_limit_secs = 15;
+        self.stress.start_cpu();
+    }
+
+    fn tick_quick_pass(&mut self) {
+        if self.quick_pass == QuickPassStage::RunningAll {
+            let busy = self.probe.is_wmi_running()
+                || self.stress.is_ram_running()
+                || self.disk_bench.is_running()
+                || self.stress.is_running();
+            if !busy {
+                self.quick_pass = QuickPassStage::Done;
+                self.active_tab = Tab::Report;
+                self.report_status =
+                    "KHC Quick Pass HOÀN TẤT! Kiểm tra thông tin bên dưới rồi bấm Xuất Biên Bản."
+                        .to_string();
+            }
         }
     }
 
@@ -153,20 +191,35 @@ impl eframe::App for KhcTechKitApp {
             self.probe.refresh_fast();
             self.stress.push_cpu_sample(self.probe.snapshot.cpu_usage_pct);
             self.stress.tick_auto_stop();
+            self.tick_quick_pass();
             self.last_refresh = Instant::now();
         }
-        ctx.request_repaint_after(Duration::from_millis(250));
+        ctx.request_repaint_after(Duration::from_millis(200));
 
         egui::TopBottomPanel::top("khc_top_bar").show(ctx, |ui| {
             ui.horizontal_wrapped(|ui| {
-                ui.heading("KHC TechKit v0.2 (Pure Rust)");
+                ui.heading("KHC TechKit v0.3 (Pure Rust)");
                 ui.separator();
                 ui.selectable_value(&mut self.active_tab, Tab::Hardware, "1. Phần cứng");
                 ui.selectable_value(&mut self.active_tab, Tab::Stress, "2. Stress CPU/RAM");
-                ui.selectable_value(&mut self.active_tab, Tab::Disk, "3. Test SSD (Seq+4K)");
+                ui.selectable_value(&mut self.active_tab, Tab::Disk, "3. Test SSD (Thật)");
                 ui.selectable_value(&mut self.active_tab, Tab::Peripherals, "4. Màn/Phím/Chuột/Loa");
                 ui.selectable_value(&mut self.active_tab, Tab::Report, "5. Biên bản KHC");
                 ui.selectable_value(&mut self.active_tab, Tab::Rescue, "6. Cứu hộ");
+                ui.separator();
+                if self.quick_pass == QuickPassStage::RunningAll {
+                    ui.spinner();
+                    ui.strong("Đang chạy Quick Pass...");
+                } else if ui
+                    .button(
+                        egui::RichText::new("⚡ Kiểm tra tự động 1 chạm")
+                            .strong()
+                            .color(egui::Color32::from_rgb(34, 197, 94)),
+                    )
+                    .clicked()
+                {
+                    self.start_quick_pass();
+                }
             });
         });
 
@@ -234,12 +287,17 @@ impl KhcTechKitApp {
         });
 
         ui.add_space(12.0);
-        if ui
-            .button("Quét sâu WMI (Mainboard · Serial · GPU · Khe RAM · Độ chai Pin · BitLocker · Mạng)")
-            .clicked()
-        {
-            self.probe.run_deep_windows_probe();
-        }
+        ui.horizontal(|ui| {
+            if self.probe.is_wmi_running() {
+                ui.spinner();
+                ui.label("Đang quét sâu WMI trên luồng nền...");
+            } else if ui
+                .button("Quét sâu WMI (Mainboard · Serial · GPU · Khe RAM · Độ chai Pin · BitLocker · Mạng)")
+                .clicked()
+            {
+                self.probe.start_deep_wmi_async();
+            }
+        });
         if !self.probe.snapshot.deep_wmi_report.is_empty() {
             ui.add_space(6.0);
             ui.code(&self.probe.snapshot.deep_wmi_report);
@@ -247,7 +305,7 @@ impl KhcTechKitApp {
     }
 
     fn ui_stress(&mut self, ui: &mut egui::Ui) {
-        ui.heading("Stress Test CPU đa luồng & Kiểm tra RAM");
+        ui.heading("Stress Test CPU đa luồng & Kiểm tra RAM 3 vòng (Chạy nền 0 treo UI)");
         ui.add_space(8.0);
 
         ui.group(|ui| {
@@ -261,7 +319,7 @@ impl KhcTechKitApp {
             });
             ui.horizontal(|ui| {
                 ui.label("Hẹn giờ tự dừng:");
-                ui.selectable_value(&mut self.stress.duration_limit_secs, 30, "30 giây");
+                ui.selectable_value(&mut self.stress.duration_limit_secs, 15, "15 giây");
                 ui.selectable_value(&mut self.stress.duration_limit_secs, 60, "60 giây");
                 ui.selectable_value(&mut self.stress.duration_limit_secs, 300, "5 phút");
                 ui.selectable_value(&mut self.stress.duration_limit_secs, 0, "Không giới hạn");
@@ -313,20 +371,24 @@ impl KhcTechKitApp {
 
         ui.add_space(10.0);
         ui.group(|ui| {
-            ui.strong("2. Kiểm tra bộ nhớ RAM (Mẫu bit 0xAA / 0x55)");
+            ui.strong("2. Kiểm tra bộ nhớ RAM 3 vòng (0xAA/0x55 · Address-XOR · Bit-Flip)");
             ui.horizontal(|ui| {
                 ui.label("Dung lượng test (MB):");
                 ui.add(egui::Slider::new(&mut self.stress.ram_test_mb, 64..=2048));
-                if ui.button("Chạy quét RAM").clicked() {
-                    self.stress.run_ram_pattern_test();
+                if self.stress.is_ram_running() {
+                    ui.spinner();
+                    ui.label(format!("{:.0}%", self.stress.ram_progress_pct()));
+                } else if ui.button("Chạy quét RAM 3 vòng").clicked() {
+                    self.stress.start_ram_test_async();
                 }
             });
-            ui.label(&self.stress.last_ram_result);
+            ui.add(egui::ProgressBar::new(self.stress.ram_progress_pct() / 100.0).show_percentage());
+            ui.label(self.stress.last_ram_result());
         });
     }
 
     fn ui_disk(&mut self, ui: &mut egui::Ui) {
-        ui.heading("Đo tốc độ Ổ đĩa (Sequential + Random 4K IOPS)");
+        ui.heading("Đo tốc độ Ổ đĩa thật (Unbuffered I/O · Không ảo RAM Cache)");
         ui.add_space(8.0);
         ui.horizontal(|ui| {
             ui.label("Thư mục / ổ đĩa:");
@@ -335,13 +397,16 @@ impl KhcTechKitApp {
         ui.horizontal(|ui| {
             ui.label("Kích thước tệp thử (MB):");
             ui.add(egui::Slider::new(&mut self.disk_bench.size_mb, 32..=512));
-            if ui.button("Chạy đo tốc độ (Seq + 4K)").clicked() {
+            if self.disk_bench.is_running() {
+                ui.spinner();
+                ui.label("Đang đo trên luồng nền...");
+            } else if ui.button("Chạy đo tốc độ (Seq + 4K IOPS)").clicked() {
                 let free_hint = self.free_gb_for_path(&self.disk_bench.target_dir);
-                self.disk_bench.run(free_hint);
+                self.disk_bench.start_async(free_hint);
             }
         });
         ui.add_space(6.0);
-        ui.strong(&self.disk_bench.status_msg);
+        ui.strong(self.disk_bench.status_msg());
     }
 
     fn ui_peripherals(&mut self, ctx: &egui::Context, ui: &mut egui::Ui) {
@@ -489,8 +554,8 @@ impl KhcTechKitApp {
                 device_serial: self.device_serial.clone(),
                 notes: self.report_notes.clone(),
                 hardware: self.probe.snapshot.clone(),
-                ram_test_result: self.stress.last_ram_result.clone(),
-                disk_bench: self.disk_bench.last_result.clone(),
+                ram_test_result: self.stress.last_ram_result(),
+                disk_bench: self.disk_bench.last_result(),
                 peripherals: self.peripherals.summary(),
             };
             match export_report(&self.report_dir, &report) {
@@ -509,15 +574,18 @@ impl KhcTechKitApp {
     }
 
     fn ui_rescue(&mut self, ui: &mut egui::Ui) {
-        ui.heading("Công cụ Cứu hộ nhanh & Sao lưu dữ liệu khách");
+        ui.heading("Công cụ Cứu hộ nhanh & Sao lưu dữ liệu khách (Chạy nền 0 treo UI)");
         ui.add_space(8.0);
         ui.group(|ui| {
             ui.strong("1. Sao lưu nhanh Desktop / Documents / Downloads trước khi cài Win");
             ui.horizontal(|ui| {
                 ui.label("Thư mục đích (USB/ổ ngoài):");
                 ui.text_edit_singleline(&mut self.rescue.backup_dest);
-                if ui.button("Chạy sao lưu").clicked() {
-                    self.rescue.backup_user_profile();
+                if self.rescue.is_running() {
+                    ui.spinner();
+                    ui.label("Đang sao lưu...");
+                } else if ui.button("Chạy sao lưu").clicked() {
+                    self.rescue.start_backup_async();
                 }
             });
         });
@@ -543,19 +611,19 @@ impl KhcTechKitApp {
             });
         });
         ui.add_space(8.0);
-        ui.label(&self.rescue.last_output);
+        ui.label(self.rescue.last_output());
     }
 }
 
 fn main() -> eframe::Result<()> {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_inner_size([1100.0, 740.0])
-            .with_min_inner_size([860.0, 580.0]),
+            .with_inner_size([1120.0, 740.0])
+            .with_min_inner_size([880.0, 580.0]),
         ..Default::default()
     };
     eframe::run_native(
-        "KHC TechKit v0.2 – Kiểm tra phần cứng & Cứu hộ",
+        "KHC TechKit v0.3 – Kiểm tra phần cứng & Cứu hộ",
         options,
         Box::new(|cc| Ok(Box::new(KhcTechKitApp::new(cc)))),
     )

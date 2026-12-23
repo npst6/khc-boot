@@ -2,12 +2,18 @@ use serde::{Deserialize, Serialize};
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::thread;
 use std::time::Instant;
+
+#[cfg(target_os = "windows")]
+use std::os::windows::fs::OpenOptionsExt;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DiskBenchResult {
     pub target_dir: String,
     pub size_mb: usize,
+    pub unbuffered: bool,
     pub seq_write_mb_s: f64,
     pub seq_read_mb_s: f64,
     pub rand4k_write_mb_s: f64,
@@ -16,11 +22,17 @@ pub struct DiskBenchResult {
     pub rand4k_read_iops: f64,
 }
 
+#[derive(Default)]
+struct SharedBench {
+    running: bool,
+    status_msg: String,
+    last_result: Option<DiskBenchResult>,
+}
+
 pub struct DiskBenchState {
     pub target_dir: String,
     pub size_mb: usize,
-    pub last_result: Option<DiskBenchResult>,
-    pub status_msg: String,
+    shared: Arc<Mutex<SharedBench>>,
 }
 
 impl Default for DiskBenchState {
@@ -29,45 +41,185 @@ impl Default for DiskBenchState {
         Self {
             target_dir: default_dir,
             size_mb: 128,
-            last_result: None,
-            status_msg: "Chọn thư mục/ổ đĩa rồi bấm Chạy đo (Sequential + Random 4K IOPS)."
-                .to_string(),
+            shared: Arc::new(Mutex::new(SharedBench {
+                running: false,
+                status_msg: "Chọn thư mục/ổ đĩa rồi bấm Chạy đo (Unbuffered I/O thật, không ảo RAM Cache)."
+                    .to_string(),
+                last_result: None,
+            })),
         }
     }
 }
 
 impl DiskBenchState {
-    pub fn run(&mut self, free_gb_hint: Option<f64>) {
+    pub fn is_running(&self) -> bool {
+        self.shared.lock().map(|g| g.running).unwrap_or(false)
+    }
+
+    pub fn status_msg(&self) -> String {
+        self.shared
+            .lock()
+            .map(|g| g.status_msg.clone())
+            .unwrap_or_default()
+    }
+
+    pub fn last_result(&self) -> Option<DiskBenchResult> {
+        self.shared
+            .lock()
+            .ok()
+            .and_then(|g| g.last_result.clone())
+    }
+
+    pub fn start_async(&self, free_gb_hint: Option<f64>) {
         let mb = self.size_mb.clamp(16, 1024);
         if let Some(free_gb) = free_gb_hint {
             let need_gb = (mb as f64 * 2.0) / 1024.0;
             if free_gb < need_gb {
-                self.status_msg = format!(
-                    "CHẶN AN TOÀN: ổ chỉ còn trống {:.2} GB (cần ít nhất {:.2} GB để đo {} MB).",
-                    free_gb, need_gb, mb
-                );
+                if let Ok(mut g) = self.shared.lock() {
+                    g.status_msg = format!(
+                        "CHẶN AN TOÀN: ổ chỉ còn trống {:.2} GB (cần ít nhất {:.2} GB để đo {} MB).",
+                        free_gb, need_gb, mb
+                    );
+                }
                 return;
             }
         }
-        match benchmark_full(&self.target_dir, mb) {
-            Ok(res) => {
-                self.status_msg = format!(
-                    "Hoàn tất ({} MB) — Seq Ghi: {:.1} MB/s · Seq Đọc: {:.1} MB/s | 4K Ghi: {:.1} MB/s ({:.0} IOPS) · 4K Đọc: {:.1} MB/s ({:.0} IOPS)",
-                    res.size_mb,
-                    res.seq_write_mb_s,
-                    res.seq_read_mb_s,
-                    res.rand4k_write_mb_s,
-                    res.rand4k_write_iops,
-                    res.rand4k_read_mb_s,
-                    res.rand4k_read_iops
-                );
-                self.last_result = Some(res);
+        {
+            let Ok(mut g) = self.shared.lock() else {
+                return;
+            };
+            if g.running {
+                return;
             }
-            Err(err) => {
-                self.status_msg = format!("Lỗi đo ổ đĩa: {err}");
+            g.running = true;
+            g.status_msg = format!(
+                "Đang đo tốc độ thật ({} MB, Unbuffered I/O + Random 4K)...",
+                mb
+            );
+        }
+
+        let dir = self.target_dir.clone();
+        let shared = Arc::clone(&self.shared);
+        thread::spawn(move || {
+            let res = benchmark_full(&dir, mb);
+            if let Ok(mut g) = shared.lock() {
+                g.running = false;
+                match res {
+                    Ok(r) => {
+                        let mode = if r.unbuffered {
+                            "Unbuffered I/O thật"
+                        } else {
+                            "Standard I/O"
+                        };
+                        g.status_msg = format!(
+                            "Hoàn tất ({} MB · {}) — Seq Ghi: {:.1} MB/s · Seq Đọc: {:.1} MB/s | 4K Ghi: {:.1} MB/s ({:.0} IOPS) · 4K Đọc: {:.1} MB/s ({:.0} IOPS)",
+                            r.size_mb,
+                            mode,
+                            r.seq_write_mb_s,
+                            r.seq_read_mb_s,
+                            r.rand4k_write_mb_s,
+                            r.rand4k_write_iops,
+                            r.rand4k_read_mb_s,
+                            r.rand4k_read_iops
+                        );
+                        g.last_result = Some(r);
+                    }
+                    Err(e) => g.status_msg = format!("Lỗi đo ổ đĩa: {e}"),
+                }
             }
+        });
+    }
+}
+
+/// RAII guard ensures benchmark temp file is ALWAYS deleted even on error/early return.
+struct TempFileGuard(PathBuf);
+impl Drop for TempFileGuard {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.0);
+    }
+}
+
+/// 4096-byte aligned buffer required by Windows FILE_FLAG_NO_BUFFERING.
+struct AlignedBuf {
+    raw: Vec<u8>,
+    offset: usize,
+    len: usize,
+}
+
+impl AlignedBuf {
+    fn new(len: usize, fill: u8) -> Self {
+        let align = 4096usize;
+        let mut raw = vec![fill; len + align];
+        let ptr = raw.as_ptr() as usize;
+        let rem = ptr % align;
+        let offset = if rem == 0 { 0 } else { align - rem };
+        Self { raw, offset, len }
+    }
+
+    fn as_slice(&self) -> &[u8] {
+        &self.raw[self.offset..self.offset + self.len]
+    }
+
+    fn as_mut_slice(&mut self) -> &mut [u8] {
+        &mut self.raw[self.offset..self.offset + self.len]
+    }
+}
+
+fn open_write_unbuffered(path: &PathBuf) -> Result<(File, bool), String> {
+    #[cfg(target_os = "windows")]
+    {
+        const FILE_FLAG_NO_BUFFERING: u32 = 0x2000_0000;
+        const FILE_FLAG_WRITE_THROUGH: u32 = 0x8000_0000;
+        if let Ok(f) = OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .custom_flags(FILE_FLAG_NO_BUFFERING | FILE_FLAG_WRITE_THROUGH)
+            .open(path)
+        {
+            return Ok((f, true));
         }
     }
+    let f = File::create(path).map_err(|e| e.to_string())?;
+    Ok((f, false))
+}
+
+fn open_read_unbuffered(path: &PathBuf, unbuffered: bool) -> Result<File, String> {
+    #[cfg(target_os = "windows")]
+    if unbuffered {
+        const FILE_FLAG_NO_BUFFERING: u32 = 0x2000_0000;
+        if let Ok(f) = OpenOptions::new()
+            .read(true)
+            .custom_flags(FILE_FLAG_NO_BUFFERING)
+            .open(path)
+        {
+            return Ok(f);
+        }
+    }
+    let _ = unbuffered;
+    File::open(path).map_err(|e| e.to_string())
+}
+
+fn open_rw_unbuffered(path: &PathBuf, unbuffered: bool) -> Result<File, String> {
+    #[cfg(target_os = "windows")]
+    if unbuffered {
+        const FILE_FLAG_NO_BUFFERING: u32 = 0x2000_0000;
+        const FILE_FLAG_WRITE_THROUGH: u32 = 0x8000_0000;
+        if let Ok(f) = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .custom_flags(FILE_FLAG_NO_BUFFERING | FILE_FLAG_WRITE_THROUGH)
+            .open(path)
+        {
+            return Ok(f);
+        }
+    }
+    let _ = unbuffered;
+    OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(path)
+        .map_err(|e| e.to_string())
 }
 
 pub fn benchmark_full(dir: &str, size_mb: usize) -> Result<DiskBenchResult, String> {
@@ -76,27 +228,29 @@ pub fn benchmark_full(dir: &str, size_mb: usize) -> Result<DiskBenchResult, Stri
         return Err(format!("Thư mục không tồn tại: {dir}"));
     }
     file_path.push(format!("khc_bench_{}.tmp", std::process::id()));
+    let _guard = TempFileGuard(file_path.clone());
 
-    let chunk = vec![0x5Au8; 1024 * 1024]; // 1 MB chunk
+    let chunk = AlignedBuf::new(1024 * 1024, 0x5A);
+    let mut read_buf = AlignedBuf::new(1024 * 1024, 0);
 
-    // 1. Sequential Write
+    // 1. Sequential Write (Unbuffered on Windows — bypasses OS RAM cache)
     let t_write = Instant::now();
-    {
-        let mut f = File::create(&file_path).map_err(|e| e.to_string())?;
+    let unbuffered = {
+        let (mut f, unbuf) = open_write_unbuffered(&file_path)?;
         for _ in 0..size_mb {
-            f.write_all(&chunk).map_err(|e| e.to_string())?;
+            f.write_all(chunk.as_slice()).map_err(|e| e.to_string())?;
         }
         f.sync_all().map_err(|e| e.to_string())?;
-    }
+        unbuf
+    };
     let seq_write_mb_s = (size_mb as f64) / t_write.elapsed().as_secs_f64().max(0.001);
 
-    // 2. Sequential Read
+    // 2. Sequential Read (Unbuffered — real NAND/disk speed)
     let t_read = Instant::now();
-    let mut read_buf = vec![0u8; 1024 * 1024];
     {
-        let mut f = File::open(&file_path).map_err(|e| e.to_string())?;
+        let mut f = open_read_unbuffered(&file_path, unbuffered)?;
         loop {
-            let n = f.read(&mut read_buf).map_err(|e| e.to_string())?;
+            let n = f.read(read_buf.as_mut_slice()).map_err(|e| e.to_string())?;
             if n == 0 {
                 break;
             }
@@ -104,25 +258,22 @@ pub fn benchmark_full(dir: &str, size_mb: usize) -> Result<DiskBenchResult, Stri
     }
     let seq_read_mb_s = (size_mb as f64) / t_read.elapsed().as_secs_f64().max(0.001);
 
-    // 3. Random 4K Write & Read (1024 random 4KB blocks = 4 MB random I/O)
-    let blocks_4k: usize = 1024;
-    let max_offset_blocks = (size_mb * 256).max(1); // 256 x 4KB per MB
+    // 3. Random 4K Write & Read (512 unbuffered 4KB random I/O ops)
+    let blocks_4k: usize = 512;
+    let max_offset_blocks = (size_mb * 256).max(1);
     let mut rng: u64 = 0x1234_5678_9abc_def0;
-    let block_buf = [0xA5u8; 4096];
-    let mut r4k_buf = [0u8; 4096];
+    let block_w = AlignedBuf::new(4096, 0xA5);
+    let mut block_r = AlignedBuf::new(4096, 0);
 
     let t_r4w = Instant::now();
     {
-        let mut f = OpenOptions::new()
-            .write(true)
-            .open(&file_path)
-            .map_err(|e| e.to_string())?;
+        let mut f = open_rw_unbuffered(&file_path, unbuffered)?;
         for _ in 0..blocks_4k {
             rng = rng.wrapping_mul(6364136223846793005).wrapping_add(1);
             let idx = (rng as usize) % max_offset_blocks;
             f.seek(SeekFrom::Start((idx * 4096) as u64))
                 .map_err(|e| e.to_string())?;
-            f.write_all(&block_buf).map_err(|e| e.to_string())?;
+            f.write_all(block_w.as_slice()).map_err(|e| e.to_string())?;
         }
         f.sync_all().map_err(|e| e.to_string())?;
     }
@@ -132,24 +283,23 @@ pub fn benchmark_full(dir: &str, size_mb: usize) -> Result<DiskBenchResult, Stri
 
     let t_r4r = Instant::now();
     {
-        let mut f = File::open(&file_path).map_err(|e| e.to_string())?;
+        let mut f = open_read_unbuffered(&file_path, unbuffered)?;
         for _ in 0..blocks_4k {
             rng = rng.wrapping_mul(6364136223846793005).wrapping_add(1);
             let idx = (rng as usize) % max_offset_blocks;
             f.seek(SeekFrom::Start((idx * 4096) as u64))
                 .map_err(|e| e.to_string())?;
-            let _ = f.read(&mut r4k_buf).map_err(|e| e.to_string())?;
+            let _ = f.read(block_r.as_mut_slice()).map_err(|e| e.to_string())?;
         }
     }
     let r4r_secs = t_r4r.elapsed().as_secs_f64().max(0.001);
     let rand4k_read_iops = (blocks_4k as f64) / r4r_secs;
     let rand4k_read_mb_s = ((blocks_4k * 4096) as f64 / (1024.0 * 1024.0)) / r4r_secs;
 
-    let _ = fs::remove_file(&file_path);
-
     Ok(DiskBenchResult {
         target_dir: dir.to_string(),
         size_mb,
+        unbuffered,
         seq_write_mb_s,
         seq_read_mb_s,
         rand4k_write_mb_s,
@@ -164,7 +314,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn full_benchmark_measures_seq_and_4k_and_cleans_up() {
+    fn aligned_buf_is_4k_aligned() {
+        let b = AlignedBuf::new(4096, 0x5A);
+        assert_eq!((b.as_slice().as_ptr() as usize) % 4096, 0);
+        assert_eq!(b.as_slice().len(), 4096);
+    }
+
+    #[test]
+    fn full_unbuffered_benchmark_measures_and_cleans_up() {
         let dir = std::env::temp_dir().to_string_lossy().to_string();
         let res = benchmark_full(&dir, 4).expect("benchmark should succeed");
         assert_eq!(res.size_mb, 4);
