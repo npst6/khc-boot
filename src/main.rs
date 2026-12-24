@@ -5,10 +5,12 @@ mod ui;
 
 use eframe::egui;
 use modules::disk_bench::DiskBenchState;
+use modules::disk_forensics::DiskForensicsState;
 use modules::downloader::DownloaderState;
 use modules::gpu_shader::GpuShaderRenderer;
 use modules::launcher::ToolLauncher;
 use modules::net_deploy::NetDeployState;
+use modules::offline_win::OfflineWinState;
 use modules::peripherals::{PeripheralTester, SCREEN_COLORS};
 use modules::platform::{default_user_dir, is_elevated};
 use serde::{Deserialize, Serialize};
@@ -37,6 +39,8 @@ pub enum Tab {
     Downloader,
     UsbBoot,
     Rescue,
+    Forensics,
+    OfflineWin,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -90,6 +94,8 @@ pub struct RigKitApp {
     last_refresh: Instant,
     pub stress: StressController,
     pub disk_bench: DiskBenchState,
+    pub forensics: DiskForensicsState,
+    pub offline_win: OfflineWinState,
     pub peripherals: PeripheralTester,
     pub rescue: RescueState,
     quick_pass: QuickPassStage,
@@ -153,6 +159,8 @@ impl RigKitApp {
             last_refresh: Instant::now(),
             stress: StressController::new(threads),
             disk_bench: DiskBenchState::default(),
+            forensics: DiskForensicsState::default(),
+            offline_win: OfflineWinState::default(),
             peripherals: PeripheralTester::default(),
             rescue: RescueState::default(),
             quick_pass: QuickPassStage::Idle,
@@ -386,7 +394,10 @@ impl eframe::App for RigKitApp {
             }
             self.last_refresh = Instant::now();
         }
-        if self.pro_diag.gpu_stress_active || self.pro_diag.psu_combo_active {
+        if self.pro_diag.gpu_stress_active
+            || self.pro_diag.psu_combo_active
+            || self.forensics.is_busy()
+        {
             ctx.request_repaint();
         } else {
             ctx.request_repaint_after(Duration::from_millis(200));
@@ -483,6 +494,8 @@ impl eframe::App for RigKitApp {
                     (
                         "TRIỂN KHAI & CỨU HỘ",
                         &[
+                            (Tab::Forensics, "⛨  Cứu Dữ Liệu · Bad Sector"),
+                            (Tab::OfflineWin, "⚙  BitLocker · BCD · WIM"),
                             (Tab::NetDeploy, "☁  Cài Win Online & LAN"),
                             (Tab::Downloader, "↓  Tải Hệ điều hành"),
                             (Tab::UsbBoot, "▣  Quản lý USB Boot"),
@@ -654,6 +667,8 @@ impl eframe::App for RigKitApp {
                     Tab::Peripherals => self.ui_peripherals(ctx, ui),
                     Tab::Report => self.ui_report(ui),
                     Tab::Rescue => self.ui_rescue(ui),
+                    Tab::Forensics => self.ui_forensics(ui),
+                    Tab::OfflineWin => self.ui_offline_win(ui),
                 });
             });
     }

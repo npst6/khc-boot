@@ -31,11 +31,13 @@ $sizeStr = if (Test-Path $exePath) {
 
 # 4) Build module tree automatically from src/modules/*.rs
 $descriptions = @{
-  'disk_bench.rs'    = 'Unbuffered Direct I/O SSD Bench (Sequential + Multi-Thread 4K QD8)'
-  'downloader.rs'    = 'Official OS & Cross-Platform RigKit Downloader'
-  'gpu_shader.rs'    = 'GLSL 330 Hardware GPU Stress Engine (Raymarching + Incremental VRAM)'
-  'launcher.rs'      = 'Cross-Platform Tools/ Folder Scanner (.exe / .app / .sh / exec)'
-  'net_deploy.rs'    = 'Online OS Deploy (GPT/DISM/Unattend) + HTTP Range & PXE TFTP RFC 2348'
+  'disk_bench.rs'     = 'Unbuffered Direct I/O SSD Bench (Sequential + Multi-Thread 4K QD8)'
+  'disk_forensics.rs' = 'Surface Bad-Block Heatmap, Deleted File Carver (6 formats) & SHA-256 Disk Imaging'
+  'downloader.rs'     = 'Official OS & Cross-Platform RigKit Downloader'
+  'gpu_shader.rs'     = 'GLSL 330 Hardware GPU Stress Engine (Raymarching + Incremental VRAM)'
+  'launcher.rs'       = 'Cross-Platform Tools/ Folder Scanner (.exe / .app / .sh / exec)'
+  'net_deploy.rs'     = 'Online OS Deploy (GPT/DISM/Unattend) + HTTP Range & PXE TFTP RFC 2348'
+  'offline_win.rs'    = 'BitLocker 48-Digit Unlock, BCD Backup/Restore, WIM Partition Backup & Driver Harvester'
   'peripherals.rs'   = 'Screen 6-color, 104-key, Mouse Hz/Sensor Pad/Double-click, Audio'
   'platform.rs'      = 'Cross-Platform OS Layer (ShellExecuteW, PlaySoundW, silent_cmd, power)'
   'pro_diag.rs'      = 'MAIN/Driver Code 43, SMART, CPU/RAM Bench, Multi-GPU Telemetry, Net'

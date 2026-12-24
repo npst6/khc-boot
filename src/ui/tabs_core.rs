@@ -1,7 +1,7 @@
 use crate::modules::launcher::ToolLauncher;
 use crate::modules::platform::open_target;
 use crate::modules::report::{export_report, InspectionReport, ProDiagReportSummary};
-use crate::ui::theme::{apple_card, copyable_log, palette};
+use crate::ui::theme::{apple_card, apple_page_header, copyable_log, metric_tile, palette};
 use crate::{Tab, RigKitApp};
 use chrono::Local;
 use eframe::egui;
@@ -10,10 +10,13 @@ impl RigKitApp {
     pub fn ui_launcher(&mut self, ui: &mut egui::Ui) {
         let p = palette(self.dark_mode);
         ui.horizontal(|ui| {
-            ui.label(
-                egui::RichText::new("Bảng điều khiển RigKit")
-                    .size(22.0)
-                    .strong(),
+            apple_page_header(
+                ui,
+                "⊞",
+                p.blue,
+                "Bảng điều khiển RigKit",
+                "Chẩn đoán phần cứng · Cứu dữ liệu tầng sâu · Cài OS Online · Cứu hộ đa nền tảng thuần Rust",
+                Some((concat!("v", env!("CARGO_PKG_VERSION")), p.green)),
             );
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui.button("Quét lại Tools").clicked() {
@@ -21,47 +24,48 @@ impl RigKitApp {
                 }
             });
         });
-        ui.label(
-            egui::RichText::new(
-                "Bộ công cụ chẩn đoán phần cứng, triển khai hệ điều hành & cứu hộ đa nền tảng thuần Rust.",
-            )
-            .weak(),
-        );
-        ui.add_space(10.0);
 
-        // 4 Apple Glass Metric Tiles
+        // 4 Apple Glass Metric Tiles with top accent bars
         let snap = self.probe.snapshot.clone();
         ui.columns(4, |cols| {
-            let tiles = [
-                (
-                    "CPU TẢI",
-                    format!("{:.0}%", snap.cpu_usage_pct),
-                    format!("{} luồng", snap.cpu_threads),
-                ),
-                (
-                    "BỘ NHỚ RAM",
-                    format!("{:.1} GB", snap.ram_used_gb),
-                    format!("Tổng {:.0} GB", snap.ram_total_gb),
-                ),
-                (
-                    "Ổ ĐĨA PHÁT HIỆN",
-                    format!("{}", snap.disks.len()),
-                    "Sẵn sàng kiểm tra".to_string(),
-                ),
-                (
-                    "HỆ ĐIỀU HÀNH",
-                    snap.os_name.clone(),
-                    format!("Uptime {:.1}h", snap.uptime_hours),
-                ),
-            ];
-            for (idx, (k, v, sub)) in tiles.into_iter().enumerate() {
-                apple_card(self.dark_mode).show(&mut cols[idx], |ui| {
-                    ui.label(egui::RichText::new(k).size(10.5).strong().weak());
-                    ui.add_space(2.0);
-                    ui.label(egui::RichText::new(v).size(20.0).strong());
-                    ui.label(egui::RichText::new(sub).size(11.5).weak());
-                });
-            }
+            let cpu_col = if snap.cpu_usage_pct > 85.0 { p.red } else { p.blue };
+            let ram_col = if snap.ram_total_gb > 0.0 && (snap.ram_used_gb / snap.ram_total_gb) > 0.85 {
+                p.orange
+            } else {
+                p.green
+            };
+            metric_tile(
+                &mut cols[0],
+                self.dark_mode,
+                "CPU TẢI",
+                &format!("{:.0}%", snap.cpu_usage_pct),
+                &format!("{} luồng · {} MHz", snap.cpu_threads, snap.cpu_freq_mhz),
+                cpu_col,
+            );
+            metric_tile(
+                &mut cols[1],
+                self.dark_mode,
+                "BỘ NHỚ RAM",
+                &format!("{:.1} GB", snap.ram_used_gb),
+                &format!("Tổng {:.0} GB", snap.ram_total_gb),
+                ram_col,
+            );
+            metric_tile(
+                &mut cols[2],
+                self.dark_mode,
+                "Ổ ĐĨA PHÁT HIỆN",
+                &format!("{}", snap.disks.len()),
+                "SMART · Surface · Carving",
+                p.purple,
+            );
+            metric_tile(
+                &mut cols[3],
+                self.dark_mode,
+                "HỆ ĐIỀU HÀNH",
+                &snap.os_name,
+                &format!("Uptime {:.1}h", snap.uptime_hours),
+                p.teal,
+            );
         });
         ui.add_space(12.0);
 
@@ -103,6 +107,16 @@ impl RigKitApp {
                 Tab::UsbBoot,
                 "Quản lý USB Boot",
                 "Nhận diện USB (Win/Linux/macOS), quản lý & chép nhanh file ISO vào USB",
+            ),
+            (
+                Tab::Forensics,
+                "Cứu Dữ Liệu & Bad Sector",
+                "Quét bề mặt ổ đĩa heatmap độ trễ, Carving cứu file đã xóa & sao ảnh .img SHA-256",
+            ),
+            (
+                Tab::OfflineWin,
+                "Windows Offline & BitLocker",
+                "Mở khóa BitLocker 48 số, sao lưu BCD & phân vùng .WIM, trích xuất Driver chính chủ",
             ),
             (
                 Tab::Report,

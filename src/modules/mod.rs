@@ -1,8 +1,10 @@
 pub mod disk_bench;
+pub mod disk_forensics;
 pub mod downloader;
 pub mod gpu_shader;
 pub mod launcher;
 pub mod net_deploy;
+pub mod offline_win;
 pub mod peripherals;
 pub mod platform;
 pub mod pro_diag;

@@ -1,0 +1,460 @@
+use crate::modules::disk_forensics::BlockGrade;
+use crate::ui::theme::{apple_card, apple_page_header, copyable_log, palette, status_pill};
+use crate::RigKitApp;
+use eframe::egui;
+
+impl RigKitApp {
+    pub fn ui_forensics(&mut self, ui: &mut egui::Ui) {
+        let p = palette(self.dark_mode);
+        let surf = self.forensics.surface_snapshot();
+        let pill = if self.forensics.is_busy() {
+            Some(("ĐANG QUÉT", p.orange))
+        } else if surf.bad > 0 {
+            Some(("PHÁT HIỆN BAD BLOCK", p.red))
+        } else if surf.blocks_scanned > 0 {
+            Some(("BỀ MẶT ỔN ĐỊNH", p.green))
+        } else {
+            Some(("READ-ONLY AN TOÀN", p.blue))
+        };
+
+        apple_page_header(
+            ui,
+            "⛨",
+            p.purple,
+            "Cứu Dữ Liệu Tầng Sâu · Bad Sector · Sao Ảnh SHA-256",
+            "Quét bề mặt ổ đĩa theo độ trễ block, khôi phục tệp đã xóa/ổ RAW (Carving) & tạo ảnh .img có SHA-256.",
+            pill,
+        );
+
+        // Live progress & status bar
+        if self.forensics.is_busy() {
+            ui.horizontal(|ui| {
+                ui.spinner();
+                ui.add(
+                    egui::ProgressBar::new((self.forensics.progress_pct() / 100.0).clamp(0.0, 1.0))
+                        .desired_width(320.0)
+                        .show_percentage(),
+                );
+                if ui
+                    .add(
+                        egui::Button::new(
+                            egui::RichText::new("Dừng ngay").color(egui::Color32::WHITE),
+                        )
+                        .fill(p.red),
+                    )
+                    .clicked()
+                {
+                    self.forensics.cancel();
+                }
+            });
+        }
+        ui.label(egui::RichText::new(self.forensics.status()).color(p.blue));
+        ui.add_space(8.0);
+
+        // 1) Surface Bad-Block Scanner + Live Heatmap
+        apple_card(self.dark_mode).show(ui, |ui| {
+            ui.strong("1. Quét Bề Mặt Ổ Đĩa & Bản Đồ Bad Sector (Chỉ đọc · An toàn cho HDD/SSD yếu)");
+            ui.add_space(4.0);
+            ui.horizontal_wrapped(|ui| {
+                ui.label("Ổ / Tệp ảnh:");
+                ui.add_sized(
+                    [210.0, 24.0],
+                    egui::TextEdit::singleline(&mut self.forensics.scan_source),
+                );
+                let presets: &[&str] = if cfg!(target_os = "windows") {
+                    &["\\\\.\\PhysicalDrive0", "\\\\.\\PhysicalDrive1", "\\\\.\\C:"]
+                } else if cfg!(target_os = "macos") {
+                    &["/dev/rdisk0", "/dev/rdisk1"]
+                } else {
+                    &["/dev/sda", "/dev/nvme0n1"]
+                };
+                for pre in presets {
+                    if ui.small_button(*pre).clicked() {
+                        self.forensics.scan_source = (*pre).to_string();
+                    }
+                }
+            });
+            ui.horizontal(|ui| {
+                ui.label("Giới hạn quét (MB):");
+                ui.add(
+                    egui::DragValue::new(&mut self.forensics.scan_limit_mb)
+                        .range(8..=16_384)
+                        .speed(32)
+                        .suffix(" MB"),
+                );
+                if !self.forensics.is_busy()
+                    && ui
+                        .add(
+                            egui::Button::new(
+                                egui::RichText::new("Bắt đầu Quét Bề Mặt")
+                                    .strong()
+                                    .color(egui::Color32::WHITE),
+                            )
+                            .fill(p.blue),
+                        )
+                        .clicked()
+                {
+                    self.forensics.start_surface_scan();
+                }
+                if surf.blocks_scanned > 0 {
+                    ui.label(format!(
+                        "Đã quét: {}/{} MB · Tốc độ: {:.0} MB/s",
+                        surf.blocks_scanned, surf.total_blocks, surf.speed_mb_s
+                    ));
+                }
+            });
+
+            // Clinical Latency Legend Pills
+            ui.add_space(6.0);
+            ui.horizontal_wrapped(|ui| {
+                status_pill(ui, &format!("<5ms: {}", surf.fast), p.green);
+                status_pill(ui, &format!("<20ms: {}", surf.good), p.teal);
+                status_pill(ui, &format!("<50ms: {}", surf.normal), p.blue);
+                status_pill(ui, &format!("<200ms: {}", surf.slow), p.yellow);
+                status_pill(ui, &format!("<500ms: {}", surf.degraded), p.orange);
+                status_pill(ui, &format!("BAD: {}", surf.bad), p.red);
+            });
+
+            // Live Rounded Block Heatmap Grid
+            if !surf.blocks.is_empty() {
+                ui.add_space(6.0);
+                let map_w = ui.available_width().clamp(320.0, 820.0);
+                let cell = 10.0_f32;
+                let gap = 2.0_f32;
+                let cols = ((map_w - 12.0) / (cell + gap)).floor().max(1.0) as usize;
+                let rows = surf.blocks.len().div_ceil(cols).clamp(1, 20);
+                let map_h = (rows as f32) * (cell + gap) + 12.0;
+                let (rect, _) =
+                    ui.allocate_exact_size(egui::vec2(map_w, map_h), egui::Sense::hover());
+                let painter = ui.painter();
+                painter.rect_filled(rect, 10.0, p.canvas_bg);
+                painter.rect_stroke(rect, 10.0, p.card_stroke);
+                for (i, grade) in surf.blocks.iter().take(cols * 20).enumerate() {
+                    let r = i / cols;
+                    let c = i % cols;
+                    let x = rect.left() + 6.0 + (c as f32) * (cell + gap);
+                    let y = rect.top() + 6.0 + (r as f32) * (cell + gap);
+                    let col = match grade {
+                        BlockGrade::Fast => p.green,
+                        BlockGrade::Good => p.teal,
+                        BlockGrade::Normal => p.blue,
+                        BlockGrade::Slow => p.yellow,
+                        BlockGrade::Degraded => p.orange,
+                        BlockGrade::Bad => p.red,
+                    };
+                    painter.rect_filled(
+                        egui::Rect::from_min_size(egui::pos2(x, y), egui::vec2(cell, cell)),
+                        2.5,
+                        col,
+                    );
+                }
+            }
+        });
+
+        ui.add_space(10.0);
+
+        // 2) Deleted File Carver (Raw Signature Recovery)
+        apple_card(self.dark_mode).show(ui, |ui| {
+            ui.strong("2. Khôi Phục Tệp Đã Xóa / Format Nhầm / Ổ RAW (Carving: JPG · PNG · PDF · ZIP/Office · GIF · MP4)");
+            ui.add_space(4.0);
+            ui.horizontal(|ui| {
+                ui.label("Nguồn ổ/ảnh:");
+                ui.add_sized(
+                    [190.0, 24.0],
+                    egui::TextEdit::singleline(&mut self.forensics.carve_source),
+                );
+                ui.label("Lưu về:");
+                ui.add_sized(
+                    [200.0, 24.0],
+                    egui::TextEdit::singleline(&mut self.forensics.carve_dest),
+                );
+            });
+            ui.horizontal(|ui| {
+                ui.label("Quét tối đa:");
+                ui.add(
+                    egui::DragValue::new(&mut self.forensics.carve_limit_mb)
+                        .range(4..=16_384)
+                        .speed(32)
+                        .suffix(" MB"),
+                );
+                ui.label("Số tệp tối đa:");
+                ui.add(egui::DragValue::new(&mut self.forensics.carve_max_files).range(1..=5000));
+                if !self.forensics.is_busy() {
+                    if ui.button("Quét thử chữ ký").clicked() {
+                        self.forensics.start_file_carving(false);
+                    }
+                    if ui
+                        .add(
+                            egui::Button::new(
+                                egui::RichText::new("Quét & Khôi phục tệp")
+                                    .strong()
+                                    .color(egui::Color32::WHITE),
+                            )
+                            .fill(p.green),
+                        )
+                        .clicked()
+                    {
+                        self.forensics.start_file_carving(true);
+                    }
+                }
+            });
+            let carved = self.forensics.carved_files();
+            if !carved.is_empty() {
+                ui.add_space(4.0);
+                egui::ScrollArea::vertical()
+                    .id_salt("rk_carved_scroll")
+                    .max_height(130.0)
+                    .show(ui, |ui| {
+                        for (idx, cf) in carved.iter().take(80).enumerate() {
+                            let saved_txt = cf
+                                .saved_path
+                                .as_ref()
+                                .map(|sp| format!(" -> {}", sp.display()))
+                                .unwrap_or_default();
+                            ui.monospace(format!(
+                                "#{:03} [{}] offset=0x{:X} · {:.1} KB{saved_txt}",
+                                idx + 1,
+                                cf.kind.to_uppercase(),
+                                cf.offset,
+                                (cf.size_bytes as f64) / 1024.0
+                            ));
+                        }
+                    });
+            }
+        });
+
+        ui.add_space(10.0);
+
+        // 3) Verified Raw Disk / Partition Imaging (.img + SHA-256)
+        apple_card(self.dark_mode).show(ui, |ui| {
+            ui.strong("3. Sao Ảnh Nguyên Khối Ổ Đĩa / Phân Vùng (.img + Tự Băm SHA-256 · Bỏ Qua Bad Sector)");
+            ui.add_space(4.0);
+            ui.horizontal(|ui| {
+                ui.label("Nguồn:");
+                ui.add_sized(
+                    [180.0, 24.0],
+                    egui::TextEdit::singleline(&mut self.forensics.img_source),
+                );
+                ui.label("Tệp .img đích:");
+                ui.add_sized(
+                    [220.0, 24.0],
+                    egui::TextEdit::singleline(&mut self.forensics.img_dest),
+                );
+                ui.add(
+                    egui::DragValue::new(&mut self.forensics.img_limit_mb)
+                        .range(4..=65_536)
+                        .speed(64)
+                        .suffix(" MB"),
+                );
+            });
+            ui.horizontal(|ui| {
+                ui.checkbox(
+                    &mut self.forensics.confirm_img_write,
+                    "Xác nhận ghi tệp ảnh .img (kèm .sha256)",
+                );
+                if !self.forensics.is_busy()
+                    && ui
+                        .add_enabled(
+                            self.forensics.confirm_img_write,
+                            egui::Button::new(
+                                egui::RichText::new("Tạo Ảnh Ổ Đĩa + SHA-256")
+                                    .color(egui::Color32::WHITE),
+                            )
+                            .fill(p.purple),
+                        )
+                        .clicked()
+                {
+                    self.forensics.start_verified_imaging();
+                }
+            });
+            let sha = self.forensics.image_sha256();
+            if !sha.is_empty() {
+                copyable_log(ui, "img_sha_log", &format!("SHA-256: {sha}"));
+            }
+        });
+    }
+
+    pub fn ui_offline_win(&mut self, ui: &mut egui::Ui) {
+        let p = palette(self.dark_mode);
+        let pill = if self.offline_win.is_busy() {
+            Some(("ĐANG XỬ LÝ", p.orange))
+        } else {
+            Some(("100% HỢP PHÁP · SẠCH AV", p.green))
+        };
+
+        apple_page_header(
+            ui,
+            "⚙",
+            p.teal,
+            "Windows Offline · BitLocker · BCD · WIM Backup · Driver",
+            "Mở khóa BitLocker bằng Recovery Key, sao lưu/khôi phục BCD & ảnh hệ thống .WIM, trích xuất kho Driver chính chủ.",
+            pill,
+        );
+
+        // 1) BitLocker / FileVault / LUKS Inspector & 48-Digit Unlocker
+        apple_card(self.dark_mode).show(ui, |ui| {
+            ui.strong("1. Kiểm tra Mã hóa Ổ đĩa (BitLocker / FileVault / LUKS) & Mở khóa Recovery Key 48 số");
+            ui.add_space(4.0);
+            ui.horizontal_wrapped(|ui| {
+                if !self.offline_win.is_busy()
+                    && ui.button("Kiểm tra trạng thái BitLocker").clicked()
+                {
+                    self.offline_win.check_bitlocker_status_async();
+                }
+                ui.label("Ổ khóa:");
+                ui.add_sized(
+                    [36.0, 24.0],
+                    egui::TextEdit::singleline(&mut self.offline_win.bitlocker_drive),
+                );
+                ui.label("Recovery Key (48 số):");
+                ui.add_sized(
+                    [260.0, 24.0],
+                    egui::TextEdit::singleline(&mut self.offline_win.recovery_key).password(true),
+                );
+                if !self.offline_win.is_busy()
+                    && ui
+                        .add(
+                            egui::Button::new(
+                                egui::RichText::new("Mở khóa BitLocker")
+                                    .color(egui::Color32::WHITE),
+                            )
+                            .fill(p.blue),
+                        )
+                        .clicked()
+                {
+                    self.offline_win.unlock_bitlocker_async();
+                }
+            });
+        });
+
+        ui.add_space(8.0);
+
+        // 2) BCD Boot Manager (Enum / Export / Import)
+        apple_card(self.dark_mode).show(ui, |ui| {
+            ui.strong("2. Quản Lý Bảng Khởi Động (BCD / UEFI Boot Entries · Sao lưu & Khôi phục 1 chạm)");
+            ui.add_space(4.0);
+            ui.horizontal_wrapped(|ui| {
+                if !self.offline_win.is_busy() && ui.button("Xem danh sách Boot (BCD)").clicked() {
+                    self.offline_win.list_bcd_entries_async();
+                }
+                ui.label("Tệp sao lưu BCD:");
+                ui.add_sized(
+                    [220.0, 24.0],
+                    egui::TextEdit::singleline(&mut self.offline_win.bcd_backup_path),
+                );
+                if !self.offline_win.is_busy() {
+                    if ui.button("Sao lưu BCD").clicked() {
+                        self.offline_win.backup_bcd_async();
+                    }
+                    if ui
+                        .add_enabled(
+                            self.offline_win.confirm_dangerous_op,
+                            egui::Button::new("Khôi phục BCD"),
+                        )
+                        .clicked()
+                    {
+                        self.offline_win.restore_bcd_async();
+                    }
+                }
+            });
+        });
+
+        ui.add_space(8.0);
+
+        // 3) DISM WIM System Partition Backup & Restore (clean Microsoft Ghost alternative)
+        apple_card(self.dark_mode).show(ui, |ui| {
+            ui.strong("3. Sao Lưu & Khôi Phục Phân Vùng Hệ Thống Bằng .WIM (Chuẩn Microsoft DISM · Nén gọn)");
+            ui.add_space(4.0);
+            ui.horizontal_wrapped(|ui| {
+                ui.label("Ổ nguồn:");
+                ui.add_sized(
+                    [36.0, 24.0],
+                    egui::TextEdit::singleline(&mut self.offline_win.wim_capture_drive),
+                );
+                ui.label("Tệp .WIM:");
+                ui.add_sized(
+                    [230.0, 24.0],
+                    egui::TextEdit::singleline(&mut self.offline_win.wim_file_path),
+                );
+                ui.label("Ổ bung:");
+                ui.add_sized(
+                    [36.0, 24.0],
+                    egui::TextEdit::singleline(&mut self.offline_win.wim_apply_drive),
+                );
+            });
+            ui.horizontal(|ui| {
+                ui.checkbox(
+                    &mut self.offline_win.confirm_dangerous_op,
+                    "Xác nhận cho phép ghi/khôi phục BCD hoặc bung ảnh .WIM",
+                );
+                if !self.offline_win.is_busy() {
+                    if ui
+                        .add(
+                            egui::Button::new(
+                                egui::RichText::new("Sao lưu phân vùng -> .WIM")
+                                    .color(egui::Color32::WHITE),
+                            )
+                            .fill(p.green),
+                        )
+                        .clicked()
+                    {
+                        self.offline_win.capture_wim_backup_async();
+                    }
+                    if ui
+                        .add_enabled(
+                            self.offline_win.confirm_dangerous_op,
+                            egui::Button::new(
+                                egui::RichText::new("Bung .WIM -> Phân vùng")
+                                    .color(egui::Color32::WHITE),
+                            )
+                            .fill(p.red),
+                        )
+                        .clicked()
+                    {
+                        self.offline_win.apply_wim_restore_async();
+                    }
+                }
+            });
+        });
+
+        ui.add_space(8.0);
+
+        // 4) Driver Harvester + Local Account Audit
+        apple_card(self.dark_mode).show(ui, |ui| {
+            ui.strong("4. Trích Xuất Toàn Bộ Driver Chính Chủ Ra USB & Kiểm Tra Tài Khoản Cục Bộ");
+            ui.add_space(4.0);
+            ui.horizontal_wrapped(|ui| {
+                ui.label("Thư mục xuất Driver:");
+                ui.add_sized(
+                    [210.0, 24.0],
+                    egui::TextEdit::singleline(&mut self.offline_win.driver_export_dir),
+                );
+                ui.label("Ổ Win offline:");
+                ui.add_sized(
+                    [36.0, 24.0],
+                    egui::TextEdit::singleline(&mut self.offline_win.offline_win_drive),
+                );
+                if !self.offline_win.is_busy() {
+                    if ui.button("Xuất Driver máy đang chạy").clicked() {
+                        self.offline_win.export_drivers_async(false);
+                    }
+                    if ui.button("Xuất Driver Windows Offline").clicked() {
+                        self.offline_win.export_drivers_async(true);
+                    }
+                    if ui.button("Xem tài khoản cục bộ").clicked() {
+                        self.offline_win.list_local_accounts_async();
+                    }
+                }
+            });
+        });
+
+        ui.add_space(8.0);
+        if self.offline_win.is_busy() {
+            ui.horizontal(|ui| {
+                ui.spinner();
+                ui.strong("Đang thực thi tác vụ hệ thống...");
+            });
+        }
+        copyable_log(ui, "offline_win_log", &self.offline_win.output());
+    }
+}

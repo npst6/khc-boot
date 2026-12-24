@@ -2,9 +2,12 @@ use eframe::egui;
 
 pub struct ApplePalette {
     pub blue: egui::Color32,
+    pub teal: egui::Color32,
     pub green: egui::Color32,
+    pub yellow: egui::Color32,
     pub orange: egui::Color32,
     pub red: egui::Color32,
+    pub purple: egui::Color32,
     pub card_bg: egui::Color32,
     pub card_stroke: egui::Stroke,
     pub sidebar_bg: egui::Color32,
@@ -15,11 +18,14 @@ pub struct ApplePalette {
 pub fn palette(dark: bool) -> ApplePalette {
     if dark {
         ApplePalette {
-            blue: egui::Color32::from_rgb(10, 132, 255),   // #0A84FF
-            green: egui::Color32::from_rgb(48, 209, 88),   // #30D158
-            orange: egui::Color32::from_rgb(255, 159, 10), // #FF9F0A
-            red: egui::Color32::from_rgb(255, 69, 58),     // #FF453A
-            card_bg: egui::Color32::from_rgb(38, 38, 41),  // macOS Elevated Dark
+            blue: egui::Color32::from_rgb(10, 132, 255),    // #0A84FF
+            teal: egui::Color32::from_rgb(50, 173, 230),    // #32ADE6
+            green: egui::Color32::from_rgb(48, 209, 88),    // #30D158
+            yellow: egui::Color32::from_rgb(255, 214, 10),  // #FFD60A
+            orange: egui::Color32::from_rgb(255, 159, 10),  // #FF9F0A
+            red: egui::Color32::from_rgb(255, 69, 58),      // #FF453A
+            purple: egui::Color32::from_rgb(191, 90, 242),  // #BF5AF2
+            card_bg: egui::Color32::from_rgb(38, 38, 41),   // macOS Elevated Dark
             card_stroke: egui::Stroke::new(
                 1.0_f32,
                 egui::Color32::from_rgba_unmultiplied(255, 255, 255, 24),
@@ -30,10 +36,13 @@ pub fn palette(dark: bool) -> ApplePalette {
         }
     } else {
         ApplePalette {
-            blue: egui::Color32::from_rgb(0, 122, 255),    // #007AFF
-            green: egui::Color32::from_rgb(40, 205, 65),   // #28CD41
-            orange: egui::Color32::from_rgb(255, 149, 0),  // #FF9500
-            red: egui::Color32::from_rgb(255, 59, 48),     // #FF3B30
+            blue: egui::Color32::from_rgb(0, 122, 255),     // #007AFF
+            teal: egui::Color32::from_rgb(48, 176, 199),    // #30B0C7
+            green: egui::Color32::from_rgb(40, 205, 65),    // #28CD41
+            yellow: egui::Color32::from_rgb(230, 176, 0),   // readable light yellow
+            orange: egui::Color32::from_rgb(255, 149, 0),   // #FF9500
+            red: egui::Color32::from_rgb(255, 59, 48),      // #FF3B30
+            purple: egui::Color32::from_rgb(175, 82, 222),  // #AF52DE
             card_bg: egui::Color32::WHITE,
             card_stroke: egui::Stroke::new(
                 1.0_f32,
@@ -51,8 +60,81 @@ pub fn apple_card(dark: bool) -> egui::Frame {
     egui::Frame::none()
         .fill(p.card_bg)
         .stroke(p.card_stroke)
-        .rounding(egui::Rounding::same(12.0))
-        .inner_margin(egui::Margin::symmetric(14.0, 11.0))
+        .rounding(egui::Rounding::same(13.0))
+        .inner_margin(egui::Margin::symmetric(15.0, 12.0))
+}
+
+/// Translucent Apple HIG pill badge (e.g. "HEALTHY", "BAD: 2", "BITLOCKER").
+pub fn status_pill(ui: &mut egui::Ui, text: &str, color: egui::Color32) {
+    let bg = egui::Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), 36);
+    let border = egui::Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), 95);
+    egui::Frame::none()
+        .fill(bg)
+        .stroke(egui::Stroke::new(1.0_f32, border))
+        .rounding(egui::Rounding::same(99.0))
+        .inner_margin(egui::Margin::symmetric(9.0, 3.0))
+        .show(ui, |ui| {
+            ui.label(egui::RichText::new(text).size(11.0).strong().color(color));
+        });
+}
+
+/// Apple macOS Sequoia hero page header with tinted squircle icon badge, title, subtitle & optional pill.
+pub fn apple_page_header(
+    ui: &mut egui::Ui,
+    icon: &str,
+    accent: egui::Color32,
+    title: &str,
+    subtitle: &str,
+    pill: Option<(&str, egui::Color32)>,
+) {
+    ui.horizontal(|ui| {
+        let bg = egui::Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 38);
+        egui::Frame::none()
+            .fill(bg)
+            .stroke(egui::Stroke::new(
+                1.0_f32,
+                egui::Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 90),
+            ))
+            .rounding(egui::Rounding::same(10.0))
+            .inner_margin(egui::Margin::symmetric(9.0, 6.0))
+            .show(ui, |ui| {
+                ui.label(egui::RichText::new(icon).size(18.0).strong().color(accent));
+            });
+        ui.add_space(4.0);
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = 1.0;
+            ui.horizontal(|ui| {
+                ui.label(egui::RichText::new(title).size(21.0).strong());
+                if let Some((ptxt, pcol)) = pill {
+                    ui.add_space(6.0);
+                    status_pill(ui, ptxt, pcol);
+                }
+            });
+            ui.label(egui::RichText::new(subtitle).size(12.0).weak());
+        });
+    });
+    ui.add_space(10.0);
+}
+
+/// Apple Glass Metric Tile with a subtle top color accent strip.
+pub fn metric_tile(
+    ui: &mut egui::Ui,
+    dark: bool,
+    label: &str,
+    value: &str,
+    sub: &str,
+    accent: egui::Color32,
+) {
+    apple_card(dark).show(ui, |ui| {
+        let (bar_rect, _) =
+            ui.allocate_exact_size(egui::vec2(ui.available_width(), 3.0), egui::Sense::hover());
+        ui.painter().rect_filled(bar_rect, 2.0, accent);
+        ui.add_space(4.0);
+        ui.label(egui::RichText::new(label).size(10.5).strong().weak());
+        ui.add_space(1.0);
+        ui.label(egui::RichText::new(value).size(20.0).strong());
+        ui.label(egui::RichText::new(sub).size(11.5).weak());
+    });
 }
 
 /// Renders a monospace diagnostic block with a 1-click Copy button and 2-second "Đã sao chép ✓" toast.

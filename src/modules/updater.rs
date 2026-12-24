@@ -95,7 +95,7 @@ pub fn is_newer_version(current: &str, latest_tag: &str) -> bool {
 }
 
 /// Zero-dependency RFC 6234 streaming SHA-256 hasher (64 KB chunks, no full-file RAM buffering).
-struct Sha256Hasher {
+pub struct Sha256Hasher {
     h: [u32; 8],
     buf: [u8; 64],
     buf_len: usize,
@@ -103,7 +103,7 @@ struct Sha256Hasher {
 }
 
 impl Sha256Hasher {
-    fn new() -> Self {
+    pub fn new() -> Self {
         Self {
             h: [
                 0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab,
@@ -172,7 +172,7 @@ impl Sha256Hasher {
         }
     }
 
-    fn update(&mut self, mut data: &[u8]) {
+    pub fn update(&mut self, mut data: &[u8]) {
         self.total_bytes = self.total_bytes.wrapping_add(data.len() as u64);
         if self.buf_len > 0 {
             let take = (64 - self.buf_len).min(data.len());
@@ -195,7 +195,7 @@ impl Sha256Hasher {
         }
     }
 
-    fn finalize_hex(mut self) -> String {
+    pub fn finalize_hex(mut self) -> String {
         let bit_len = self.total_bytes.wrapping_mul(8);
         self.buf[self.buf_len] = 0x80;
         self.buf_len += 1;
