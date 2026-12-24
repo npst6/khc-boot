@@ -124,7 +124,7 @@ impl RigKitApp {
         } else {
             (avail_w - 8.0).max(260.0)
         };
-        egui::Grid::new("tk_builtin_grid")
+        egui::Grid::new("rk_builtin_grid")
             .num_columns(cols)
             .spacing([12.0, 10.0])
             .show(ui, |ui| {

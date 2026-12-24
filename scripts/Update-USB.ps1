@@ -64,7 +64,7 @@ if ($LocalToolsDir -and (Test-Path $LocalToolsDir)) {
 # Auto-detect every mounted USB drive containing RigKit WinPE or 05_Portable-Tools
 Get-Volume | Where-Object { $_.DriveLetter -and ($_.DriveType -eq 'Removable' -or $_.FileSystemLabel -match 'WINPE|BOOT') } | ForEach-Object {
   $dl = $_.DriveLetter
-  if ((Test-Path "${dl}:\rigkit.exe") -or (Test-Path "${dl}:\khc-techkit.exe") -or (Test-Path "${dl}:\sources\boot.wim")) {
+  if ((Test-Path "${dl}:\rigkit.exe") -or (Test-Path "${dl}:\sources\boot.wim")) {
     Copy-Item $tmpExe "${dl}:\rigkit.exe" -Force
     Unblock-File "${dl}:\rigkit.exe" -ErrorAction SilentlyContinue
     Write-Host "  + Da cap nhat USB Boot: ${dl}:\rigkit.exe" -ForegroundColor Green

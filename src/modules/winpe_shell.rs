@@ -772,10 +772,7 @@ fn run_hot_load_drivers() -> String {
     #[cfg(target_os = "windows")]
     {
         let mut loaded_from = Vec::new();
-        let mut dirs = vec![
-            PathBuf::from("X:\\RigKit\\Drivers"),
-            PathBuf::from("X:\\KHC\\Drivers"),
-        ];
+        let mut dirs = vec![PathBuf::from("X:\\RigKit\\Drivers")];
         for c in b'C'..=b'Z' {
             let p = PathBuf::from(format!("{}:\\Drivers", c as char));
             if p.is_dir() {

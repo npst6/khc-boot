@@ -9,7 +9,7 @@ param(
   [string]$TargetLetter = "K"
 )
 $ErrorActionPreference = 'Stop'
-Start-Transcript -Path (Join-Path $env:TEMP "techkit-flash-usb-2gb.log") -Force | Out-Null
+Start-Transcript -Path (Join-Path $env:TEMP "rigkit-flash-usb-2gb.log") -Force | Out-Null
 
 try {
   $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
@@ -44,8 +44,8 @@ exit
   if ($LASTEXITCODE -ne 0) { throw "diskpart that bai (exit $LASTEXITCODE)" }
   Start-Sleep -Seconds 2
 
-  # Mount KHC-WinPE-Lite.iso and copy all boot files to USB root
-  Write-Host "[3/4] Dang nap KHC-WinPE-Lite.iso vao ${TargetLetter}:\ ..." -ForegroundColor Cyan
+  # Mount RigKit-WinPE-Lite.iso and copy all boot files to USB root
+  Write-Host "[3/4] Dang nap RigKit-WinPE-Lite.iso vao ${TargetLetter}:\ ..." -ForegroundColor Cyan
   $mounted = Mount-DiskImage -ImagePath $IsoPath -PassThru
   try {
     $isoDrive = ($mounted | Get-Volume).DriveLetter

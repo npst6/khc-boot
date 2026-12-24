@@ -1,5 +1,5 @@
 $ErrorActionPreference = 'Stop'
-$logPath = Join-Path $env:TEMP "techkit-winpe-build.log"
+$logPath = Join-Path $env:TEMP "rigkit-winpe-build.log"
 Start-Transcript -Path $logPath -Force | Out-Null
 try {
   $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path

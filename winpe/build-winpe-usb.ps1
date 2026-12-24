@@ -101,8 +101,8 @@ try {
     & $adkDism /Image:"$mnt" /Add-Driver /Driver:"$DriverDir" /Recurse /ForceUnsigned | Out-Null
   }
 
-  # 5) Embed Vietnamese system fonts + RigKit into X:\TechKit\
-  Write-Host "[4/6] Nhung Font Tieng Viet & RigKit vao X:\TechKit\..." -ForegroundColor Cyan
+  # 5) Embed Vietnamese system fonts + RigKit into X:\RigKit\
+  Write-Host "[4/6] Nhung Font Tieng Viet & RigKit vao X:\RigKit\..." -ForegroundColor Cyan
   foreach ($f in @("segoeui.ttf","segoeuib.ttf","seguisym.ttf","consola.ttf","tahoma.ttf","arial.ttf")) {
     $srcFont = Join-Path "C:\Windows\Fonts" $f
     $dstFont = Join-Path $mnt "Windows\Fonts\$f"
@@ -111,16 +111,16 @@ try {
     }
   }
 
-  $tkDir = Join-Path $mnt "TechKit"
-  New-Item -ItemType Directory -Force -Path $tkDir | Out-Null
+  $rkDir = Join-Path $mnt "RigKit"
+  New-Item -ItemType Directory -Force -Path $rkDir | Out-Null
   if ($LiteMode) {
     $exeOnly = Join-Path $ToolsSource "rigkit.exe"
     if (Test-Path $exeOnly) {
-      Copy-Item $exeOnly (Join-Path $tkDir "rigkit.exe") -Force
+      Copy-Item $exeOnly (Join-Path $rkDir "rigkit.exe") -Force
     }
     Write-Host "  + Che do LiteMode (~500 MB cho USB 2 GB): chi nhung rigkit.exe"
   } else {
-    robocopy $ToolsSource $tkDir /E /MT:16 /R:1 /W:1 /NFL /NDL /NJH /NJS | Out-Null
+    robocopy $ToolsSource $rkDir /E /MT:16 /R:1 /W:1 /NFL /NDL /NJH /NJS | Out-Null
   }
 
   # Configure WinPE auto-launch (startnet.cmd): auto-load USB drivers + prefer newer USB rigkit.exe (Delta Update!)
@@ -129,8 +129,8 @@ try {
   $startBody = @"
 @echo off
 wpeinit
-if exist "X:\TechKit\Drivers" pnputil /add-driver "X:\TechKit\Drivers\*.inf" /subdirs /install >nul 2>&1
-set "RIGKIT_APP=X:\TechKit\rigkit.exe"
+if exist "X:\RigKit\Drivers" pnputil /add-driver "X:\RigKit\Drivers\*.inf" /subdirs /install >nul 2>&1
+set "RIGKIT_APP=X:\RigKit\rigkit.exe"
 for %%D in (C D E F G H I J K L M N O P Q R S T U V W Y Z) do (
   if exist "%%D:\Drivers" pnputil /add-driver "%%D:\Drivers\*.inf" /subdirs /install >nul 2>&1
   if exist "%%D:\rigkit.exe" set "RIGKIT_APP=%%D:\rigkit.exe"

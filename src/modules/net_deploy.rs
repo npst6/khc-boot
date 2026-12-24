@@ -82,8 +82,6 @@ impl Default for NetDeployState {
 
         let default_drv_dir = if PathBuf::from("X:\\RigKit\\Drivers").exists() {
             "X:\\RigKit\\Drivers".to_string()
-        } else if PathBuf::from("X:\\KHC\\Drivers").exists() {
-            "X:\\KHC\\Drivers".to_string()
         } else {
             String::new()
         };
