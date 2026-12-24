@@ -404,16 +404,29 @@ pub fn run_cpu_ram_benchmark(threads: usize) -> CpuRamBenchResult {
     let m_sec = t1.elapsed().as_secs_f64().max(0.001);
     let multi_score = (((single_iters as f64 * t_count as f64) / m_sec) / 100_000.0).round() as u64;
 
-    // 3) Multi-thread RAM bandwidth with pre-fault warm-up (avoids lazy zero-page distortion & measures Dual-Channel)
+    // 3) OOM-safe multi-thread RAM bandwidth with pre-fault warm-up (avoids panic=abort on low-RAM WinPE)
     let ram_threads = t_count.clamp(1, 4);
     let per_thread_bytes = 32 * 1024 * 1024;
     let passes = 6usize;
     let mut ram_handles = Vec::with_capacity(ram_threads);
-    let t2 = Instant::now();
     for _ in 0..ram_threads {
-        ram_handles.push(thread::spawn(move || {
-            let src = vec![0xA5u8; per_thread_bytes];
-            let mut dst = vec![0x5Au8; per_thread_bytes];
+        ram_handles.push(thread::spawn(move || -> (f64, usize) {
+            let mut sz = per_thread_bytes;
+            let mut src: Vec<u8> = Vec::new();
+            let mut dst: Vec<u8> = Vec::new();
+            while sz >= 4 * 1024 * 1024 {
+                if src.try_reserve_exact(sz).is_ok() && dst.try_reserve_exact(sz).is_ok() {
+                    src.resize(sz, 0xA5u8);
+                    dst.resize(sz, 0x5Au8);
+                    break;
+                }
+                src.clear();
+                dst.clear();
+                sz /= 2;
+            }
+            if src.is_empty() {
+                return (0.001, 0);
+            }
             // Warm-up pass to fault all physical pages before measuring
             dst.copy_from_slice(&src);
             std::hint::black_box(dst[0]);
@@ -422,20 +435,19 @@ pub fn run_cpu_ram_benchmark(threads: usize) -> CpuRamBenchResult {
                 dst.copy_from_slice(&src);
                 std::hint::black_box(dst[0]);
             }
-            t_local.elapsed().as_secs_f64()
+            (t_local.elapsed().as_secs_f64(), src.len())
         }));
     }
     let mut max_thread_sec = 0.001_f64;
+    let mut total_bytes_moved = 0usize;
     for h in ram_handles {
-        let s = h.join().unwrap_or(0.001);
+        let (s, sz) = h.join().unwrap_or((0.001, 0));
         if s > max_thread_sec {
             max_thread_sec = s;
         }
+        total_bytes_moved = total_bytes_moved.saturating_add(sz * 2 * passes);
     }
-    let _ = t2;
-    let total_gb =
-        (per_thread_bytes as f64 * 2.0 * passes as f64 * ram_threads as f64)
-            / (1024.0 * 1024.0 * 1024.0);
+    let total_gb = (total_bytes_moved as f64) / (1024.0 * 1024.0 * 1024.0);
     let ram_bw = total_gb / max_thread_sec.max(0.001);
 
     CpuRamBenchResult {
@@ -469,9 +481,54 @@ if ($t -and $t.CurrentTemperature -gt 2732) {
     }
     #[cfg(target_os = "linux")]
     {
+        // Prefer coretemp / k10temp / zenpower hwmon sensors over generic thermal_zone0
+        if let Ok(rd) = std::fs::read_dir("/sys/class/hwmon") {
+            let mut fallback_c: Option<f32> = None;
+            for entry in rd.flatten() {
+                let p = entry.path();
+                let name = std::fs::read_to_string(p.join("name"))
+                    .unwrap_or_default()
+                    .trim()
+                    .to_ascii_lowercase();
+                if let Ok(raw) = std::fs::read_to_string(p.join("temp1_input")) {
+                    if let Ok(milli) = raw.trim().parse::<f32>() {
+                        let c = milli / 1000.0;
+                        if c > 5.0 && c < 130.0 {
+                            if name.contains("coretemp")
+                                || name.contains("k10temp")
+                                || name.contains("zenpower")
+                            {
+                                return Some(c);
+                            }
+                            if fallback_c.is_none() {
+                                fallback_c = Some(c);
+                            }
+                        }
+                    }
+                }
+            }
+            if fallback_c.is_some() {
+                return fallback_c;
+            }
+        }
         if let Ok(raw) = std::fs::read_to_string("/sys/class/thermal/thermal_zone0/temp") {
             if let Ok(milli) = raw.trim().parse::<f32>() {
                 return Some(milli / 1000.0);
+            }
+        }
+    }
+    #[cfg(target_os = "macos")]
+    {
+        if let Ok(out) = silent_cmd("osx-cpu-temp").output() {
+            let s = String::from_utf8_lossy(&out.stdout);
+            let digits: String = s
+                .chars()
+                .take_while(|c| c.is_ascii_digit() || *c == '.')
+                .collect();
+            if let Ok(c) = digits.parse::<f32>() {
+                if c > 5.0 && c < 130.0 {
+                    return Some(c);
+                }
             }
         }
     }
@@ -500,19 +557,73 @@ pub fn parse_nvidia_smi_csv(line: &str) -> Option<GpuTelemetry> {
 }
 
 fn query_nvidia_smi() -> Option<GpuTelemetry> {
-    let out = silent_cmd("nvidia-smi")
+    if let Ok(out) = silent_cmd("nvidia-smi")
         .args([
             "--query-gpu=name,temperature.gpu,utilization.gpu,power.draw,power.limit,fan.speed,memory.used,memory.total,clocks.gr",
             "--format=csv,noheader,nounits",
         ])
         .output()
-        .ok()?;
-    if !out.status.success() {
-        return None;
+    {
+        if out.status.success() {
+            let stdout = String::from_utf8_lossy(&out.stdout);
+            if let Some(first_line) = stdout.lines().next() {
+                if let Some(gt) = parse_nvidia_smi_csv(first_line.trim()) {
+                    return Some(gt);
+                }
+            }
+        }
     }
-    let stdout = String::from_utf8_lossy(&out.stdout);
-    let first_line = stdout.lines().next()?.trim();
-    parse_nvidia_smi_csv(first_line)
+    // Linux AMD / Intel DRM sysfs fallback (amdgpu / i915 / xe)
+    #[cfg(target_os = "linux")]
+    {
+        for card in ["card0", "card1"] {
+            let dev = std::path::PathBuf::from(format!("/sys/class/drm/{card}/device"));
+            if !dev.exists() {
+                continue;
+            }
+            let busy = std::fs::read_to_string(dev.join("gpu_busy_percent"))
+                .ok()
+                .and_then(|s| s.trim().parse::<u32>().ok())
+                .unwrap_or(0);
+            let mut temp_c = 0.0_f32;
+            if let Ok(hw) = std::fs::read_dir(dev.join("hwmon")) {
+                for e in hw.flatten() {
+                    if let Ok(raw) = std::fs::read_to_string(e.path().join("temp1_input")) {
+                        if let Ok(m) = raw.trim().parse::<f32>() {
+                            temp_c = m / 1000.0;
+                            break;
+                        }
+                    }
+                }
+            }
+            let vram_used = std::fs::read_to_string(dev.join("mem_info_vram_used"))
+                .ok()
+                .and_then(|s| s.trim().parse::<u64>().ok())
+                .map(|b| (b / (1024 * 1024)) as u32)
+                .unwrap_or(0);
+            let vram_total = std::fs::read_to_string(dev.join("mem_info_vram_total"))
+                .ok()
+                .and_then(|s| s.trim().parse::<u64>().ok())
+                .map(|b| (b / (1024 * 1024)) as u32)
+                .unwrap_or(0);
+            if temp_c > 0.0 || vram_total > 0 {
+                return Some(GpuTelemetry {
+                    available: true,
+                    name: format!("Linux DRM GPU ({card})"),
+                    temp_c,
+                    peak_temp_c: temp_c,
+                    load_pct: busy,
+                    power_w: 0.0,
+                    power_limit_w: 0.0,
+                    fan_pct: 0,
+                    vram_used_mb: vram_used,
+                    vram_total_mb: vram_total,
+                    clock_mhz: 0,
+                });
+            }
+        }
+    }
+    None
 }
 
 fn run_auto_install_missing_drivers() -> String {
@@ -741,12 +852,40 @@ if ($pings) {
             Err(e) => format!("Lỗi kiểm tra mạng: {e}"),
         }
     }
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(target_os = "macos")]
     {
-        match silent_cmd("ping").args(["-c", "4", "1.1.1.1"]).output() {
-            Ok(out) => String::from_utf8_lossy(&out.stdout).trim().to_string(),
-            Err(e) => format!("Lỗi chạy ping: {e}"),
-        }
+        let nic = silent_cmd("sh")
+            .args([
+                "-c",
+                "ifconfig | awk '/^[a-z0-9]+:/{iface=$1} /inet /{if($2!=\"127.0.0.1\") print iface, $2}'",
+            ])
+            .output()
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+            .unwrap_or_default();
+        let ping = silent_cmd("ping")
+            .args(["-c", "4", "1.1.1.1"])
+            .output()
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+            .unwrap_or_else(|e| format!("Lỗi chạy ping: {e}"));
+        format!("Giao diện mạng:\n{nic}\n\n{ping}")
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let nic = silent_cmd("ip")
+            .args(["-br", "addr", "show", "up"])
+            .output()
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+            .unwrap_or_default();
+        let ping = silent_cmd("ping")
+            .args(["-c", "4", "1.1.1.1"])
+            .output()
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+            .unwrap_or_else(|e| format!("Lỗi chạy ping: {e}"));
+        format!("Giao diện mạng:\n{nic}\n\n{ping}")
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
+    {
+        "Kiểm tra mạng chưa hỗ trợ hệ điều hành này.".to_string()
     }
 }
 

@@ -1,8 +1,8 @@
+use crate::modules::platform::{default_user_dir, silent_cmd};
 use std::fs::{self, File};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::net::{TcpListener, TcpStream, UdpSocket};
 use std::path::{Component, Path, PathBuf};
-use std::process::Command;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -56,20 +56,8 @@ pub struct NetDeployState {
 
 impl Default for NetDeployState {
     fn default() -> Self {
-        let default_iso_dir = if PathBuf::from("D:\\04_Cai-Dat\\01_OS-ISO").exists() {
-            "D:\\04_Cai-Dat\\01_OS-ISO".to_string()
-        } else if PathBuf::from("H:\\").exists() {
-            "H:\\".to_string()
-        } else {
-            std::env::temp_dir().to_string_lossy().to_string()
-        };
-
-        let default_tftp_dir = if PathBuf::from("D:\\Dev-Data\\Cache\\KHC-WinPE-Work\\media").exists()
-        {
-            "D:\\Dev-Data\\Cache\\KHC-WinPE-Work\\media".to_string()
-        } else {
-            default_iso_dir.clone()
-        };
+        let default_iso_dir = default_user_dir("TechKit-ISOs");
+        let default_tftp_dir = default_iso_dir.clone();
 
         let local_ips = detect_local_ipv4s();
         let sample_ip = local_ips
@@ -77,10 +65,10 @@ impl Default for NetDeployState {
             .cloned()
             .unwrap_or_else(|| "192.168.1.10".to_string());
 
-        let default_drv_dir = if PathBuf::from("X:\\KHC\\Drivers").exists() {
+        let default_drv_dir = if PathBuf::from("X:\\TechKit\\Drivers").exists() {
+            "X:\\TechKit\\Drivers".to_string()
+        } else if PathBuf::from("X:\\KHC\\Drivers").exists() {
             "X:\\KHC\\Drivers".to_string()
-        } else if PathBuf::from("D:\\04_Cai-Dat\\02_Drivers-WinPE").exists() {
-            "D:\\04_Cai-Dat\\02_Drivers-WinPE".to_string()
         } else {
             String::new()
         };
@@ -200,7 +188,7 @@ impl NetDeployState {
             }
             return;
         }
-        // Hard safety lock: refuse to wipe any disk flagged as Boot or USB
+        // Hard safety lock: refuse to wipe any disk flagged as Boot or USB (even if cache was empty)
         if !dry_run {
             let disks = self.physical_disks();
             if is_disk_protected(self.target_disk, &disks) {
@@ -285,7 +273,7 @@ impl NetDeployState {
                     ));
                 }
                 if auto_driver {
-                    push_log("[DRY-RUN] Ghi W:\\Windows\\Setup\\Scripts\\SetupComplete.cmd + KHC-AutoDriver.ps1 (tự cài 100% driver chính chủ từ Microsoft Update khi vào Win lần đầu).".to_string());
+                    push_log("[DRY-RUN] Ghi W:\\Windows\\Setup\\Scripts\\SetupComplete.cmd + TechKit-AutoDriver.ps1 (tự cài 100% driver chính chủ từ Microsoft Update khi vào Win lần đầu).".to_string());
                 }
                 if let Ok(mut g) = shared.lock() {
                     g.running = false;
@@ -308,6 +296,25 @@ impl NetDeployState {
 
             #[cfg(target_os = "windows")]
             {
+                // Always verify live physical disks right before touching diskpart (blocks stale/empty cache bypass)
+                let live_disks = query_physical_disks();
+                if live_disks.is_empty() {
+                    if let Ok(mut g) = shared.lock() {
+                        g.running = false;
+                        g.status = "CHẶN AN TOÀN: Không đọc được danh sách ổ cứng vật lý — hủy cài để bảo vệ dữ liệu!".to_string();
+                    }
+                    return;
+                }
+                if is_disk_protected(disk, &live_disks) {
+                    if let Ok(mut g) = shared.lock() {
+                        g.running = false;
+                        g.disks = live_disks;
+                        g.status = format!(
+                            "CHẶN AN TOÀN TUYỆT ĐỐI: Disk {disk} là ổ USB hoặc đang Boot Windows! Đã hủy trước khi chạy diskpart."
+                        );
+                    }
+                    return;
+                }
                 let res = execute_windows_online_deploy(
                     &source,
                     &drv_dir,
@@ -491,8 +498,8 @@ pub fn generate_unattend_xml(computer_name: &str) -> String {
 
 pub fn generate_auto_driver_ps1() -> &'static str {
     r#"$ErrorActionPreference = 'SilentlyContinue'
-Start-Transcript -Path 'C:\Windows\Setup\Scripts\KHC-AutoDriver.log' -Force | Out-Null
-Write-Output '[KHC-AutoDriver] Quet PnP & kich hoat tai driver chinh chu Microsoft Update...'
+Start-Transcript -Path 'C:\Windows\Setup\Scripts\TechKit-AutoDriver.log' -Force | Out-Null
+Write-Output '[TechKit-AutoDriver] Quet PnP & kich hoat tai driver chinh chu Microsoft Update...'
 pnputil /scan-devices | Out-Null
 try {
   $session = New-Object -ComObject Microsoft.Update.Session
@@ -507,12 +514,12 @@ try {
     $installer = $session.CreateUpdateInstaller()
     $installer.Updates = $toDownload
     $installer.Install() | Out-Null
-    Write-Output "[KHC-AutoDriver] Da cai xong $($toDownload.Count) goi driver chinh chu Microsoft."
+    Write-Output "[TechKit-AutoDriver] Da cai xong $($toDownload.Count) goi driver chinh chu Microsoft."
   } else {
-    Write-Output '[KHC-AutoDriver] Khong con driver thieu tren Windows Update.'
+    Write-Output '[TechKit-AutoDriver] Khong con driver thieu tren Windows Update.'
   }
 } catch {
-  Write-Output "[KHC-AutoDriver] Canh bao Windows Update: $_"
+  Write-Output "[TechKit-AutoDriver] Canh bao Windows Update: $_"
 }
 pnputil /scan-devices | Out-Null
 Stop-Transcript | Out-Null
@@ -530,11 +537,11 @@ fn execute_windows_online_deploy(
     log: &dyn Fn(String),
 ) -> Result<(), String> {
     let temp = std::env::temp_dir();
-    let dp_file = temp.join("khc_diskpart.txt");
+    let dp_file = temp.join("techkit_diskpart.txt");
     fs::write(&dp_file, diskpart_script).map_err(|e| format!("Ghi diskpart script: {e}"))?;
 
     log("[1/4] Chia phân vùng UEFI GPT trên ổ đĩa đích...".to_string());
-    let dp_status = Command::new("diskpart")
+    let dp_status = silent_cmd("diskpart")
         .args(["/s", &dp_file.to_string_lossy()])
         .status()
         .map_err(|e| format!("Chạy diskpart: {e}"))?;
@@ -544,10 +551,10 @@ fn execute_windows_online_deploy(
     }
 
     let image_path = if source.starts_with("http://") || source.starts_with("https://") {
-        let dl_path = PathBuf::from("W:\\khc_install_image.esd");
+        let dl_path = PathBuf::from("W:\\techkit_install_image.esd");
         log(format!("[2/4] Đang tải ảnh Windows từ {source} về {}...", dl_path.display()));
-        let st = Command::new("curl.exe")
-            .args(["-fSL", source, "-o", &dl_path.to_string_lossy()])
+        let st = silent_cmd("curl.exe")
+            .args(["-fsSL", source, "-o", &dl_path.to_string_lossy()])
             .status()
             .map_err(|e| format!("Chạy curl.exe: {e}"))?;
         if !st.success() {
@@ -562,7 +569,7 @@ fn execute_windows_online_deploy(
     log(format!(
         "[3/4] Đang bung Windows (Index {edition_index}) vào W:\\ bằng DISM..."
     ));
-    let dism_status = Command::new("dism")
+    let dism_status = silent_cmd("dism")
         .args([
             "/Apply-Image",
             &format!("/ImageFile:{}", image_path.display()),
@@ -579,7 +586,7 @@ fn execute_windows_online_deploy(
     }
 
     log("[4/4] Đang nạp phân vùng khởi động UEFI (bcdboot)...".to_string());
-    let bcd_status = Command::new("bcdboot")
+    let bcd_status = silent_cmd("bcdboot")
         .args(["W:\\Windows", "/s", "S:", "/f", "UEFI"])
         .status()
         .map_err(|e| format!("Chạy bcdboot: {e}"))?;
@@ -591,7 +598,7 @@ fn execute_windows_online_deploy(
         log(format!(
             "[4b/5] Đang nhúng driver offline từ {driver_dir} vào Windows mới..."
         ));
-        let _ = Command::new("dism")
+        let _ = silent_cmd("dism")
             .args([
                 "/Image:W:\\",
                 "/Add-Driver",
@@ -613,14 +620,14 @@ fn execute_windows_online_deploy(
         let scripts_dir = PathBuf::from("W:\\Windows\\Setup\\Scripts");
         fs::create_dir_all(&scripts_dir).map_err(|e| format!("Tạo thư mục Scripts: {e}"))?;
         fs::write(
-            scripts_dir.join("KHC-AutoDriver.ps1"),
+            scripts_dir.join("TechKit-AutoDriver.ps1"),
             generate_auto_driver_ps1(),
         )
-        .map_err(|e| format!("Ghi KHC-AutoDriver.ps1: {e}"))?;
-        let setup_cmd = "@echo off\r\npowershell -NoProfile -ExecutionPolicy Bypass -File \"C:\\Windows\\Setup\\Scripts\\KHC-AutoDriver.ps1\"\r\n";
+        .map_err(|e| format!("Ghi TechKit-AutoDriver.ps1: {e}"))?;
+        let setup_cmd = "@echo off\r\npowershell -NoProfile -ExecutionPolicy Bypass -File \"C:\\Windows\\Setup\\Scripts\\TechKit-AutoDriver.ps1\"\r\n";
         fs::write(scripts_dir.join("SetupComplete.cmd"), setup_cmd)
             .map_err(|e| format!("Ghi SetupComplete.cmd: {e}"))?;
-        log("Đã nạp SetupComplete.cmd + KHC-AutoDriver.ps1 (tự cài sạch 100% driver từ Microsoft Update ngay khi lên Win).".to_string());
+        log("Đã nạp SetupComplete.cmd + TechKit-AutoDriver.ps1 (tự cài sạch 100% driver từ Microsoft Update ngay khi lên Win).".to_string());
     }
 
     Ok(())
@@ -634,7 +641,7 @@ Get-Disk | Sort-Object Number | ForEach-Object {
   "$($_.Number)|$($_.FriendlyName)|$([math]::Round($_.Size/1GB,1))|$($_.BusType)|$($_.IsBoot -or $_.BusType -eq 'USB')"
 }
 "#;
-        if let Ok(out) = Command::new("powershell")
+        if let Ok(out) = silent_cmd("powershell")
             .args(["-NoProfile", "-Command", script])
             .output()
         {
@@ -965,17 +972,51 @@ fn handle_http_client(mut stream: TcpStream, root: &Path) -> std::io::Result<()>
     Ok(())
 }
 
-pub fn parse_tftp_rrq(packet: &[u8]) -> Option<String> {
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TftpRequest {
+    pub filename: String,
+    pub blksize: usize,
+    pub want_tsize: bool,
+}
+
+pub fn parse_tftp_rrq_full(packet: &[u8]) -> Option<TftpRequest> {
     if packet.len() < 4 || packet[0] != 0 || packet[1] != 1 {
         return None;
     }
-    let rest = &packet[2..];
-    let zero_pos = rest.iter().position(|&b| b == 0)?;
-    let filename = std::str::from_utf8(&rest[..zero_pos]).ok()?;
+    let fields: Vec<&str> = packet[2..]
+        .split(|&b| b == 0)
+        .filter_map(|s| std::str::from_utf8(s).ok())
+        .collect();
+    let filename = fields.first()?.to_string();
     if filename.is_empty() || filename.contains("..") {
         return None;
     }
-    Some(filename.to_string())
+    let mut blksize = 512usize;
+    let mut want_tsize = false;
+    // RFC 2347/2348/2349 options follow after filename (0) and mode (1)
+    let mut i = 2;
+    while i + 1 < fields.len() {
+        let key = fields[i].to_ascii_lowercase();
+        let val = fields[i + 1];
+        if key == "blksize" {
+            if let Ok(n) = val.parse::<usize>() {
+                blksize = n.clamp(512, 1468);
+            }
+        } else if key == "tsize" {
+            want_tsize = true;
+        }
+        i += 2;
+    }
+    Some(TftpRequest {
+        filename,
+        blksize,
+        want_tsize,
+    })
+}
+
+#[cfg(test)]
+pub fn parse_tftp_rrq(packet: &[u8]) -> Option<String> {
+    parse_tftp_rrq_full(packet).map(|r| r.filename)
 }
 
 fn run_tftp_loop(
@@ -989,12 +1030,12 @@ fn run_tftp_loop(
     while running.load(Ordering::Relaxed) {
         match socket.recv_from(&mut buf) {
             Ok((n, peer)) => {
-                if let Some(filename) = parse_tftp_rrq(&buf[..n]) {
-                    if let Some(path) = safe_join_rel(&root, &filename) {
+                if let Some(req) = parse_tftp_rrq_full(&buf[..n]) {
+                    if let Some(path) = safe_join_rel(&root, &req.filename) {
                         if path.is_file() {
                             hits.fetch_add(1, Ordering::Relaxed);
                             thread::spawn(move || {
-                                let _ = serve_tftp_file(path, peer);
+                                let _ = serve_tftp_file(path, peer, req.blksize, req.want_tsize);
                             });
                         }
                     }
@@ -1012,13 +1053,48 @@ fn run_tftp_loop(
     }
 }
 
-fn serve_tftp_file(path: PathBuf, peer: std::net::SocketAddr) -> std::io::Result<()> {
+fn serve_tftp_file(
+    path: PathBuf,
+    peer: std::net::SocketAddr,
+    blksize: usize,
+    want_tsize: bool,
+) -> std::io::Result<()> {
     let sock = UdpSocket::bind("0.0.0.0:0")?;
     sock.set_read_timeout(Some(Duration::from_secs(3)))?;
-    let mut file = File::open(path)?;
-    let mut block_num: u16 = 1;
-    let mut data_buf = [0u8; 512];
+    let mut file = File::open(&path)?;
+    let file_size = file.metadata()?.len();
     let mut ack_buf = [0u8; 64];
+
+    // RFC 2347 OACK handshake when client negotiates blksize > 512 or tsize
+    if blksize != 512 || want_tsize {
+        let mut oack = vec![0u8, 6u8]; // OACK opcode
+        if blksize != 512 {
+            oack.extend_from_slice(b"blksize\0");
+            oack.extend_from_slice(blksize.to_string().as_bytes());
+            oack.push(0);
+        }
+        if want_tsize {
+            oack.extend_from_slice(b"tsize\0");
+            oack.extend_from_slice(file_size.to_string().as_bytes());
+            oack.push(0);
+        }
+        let mut oack_ok = false;
+        for _ in 0..4 {
+            sock.send_to(&oack, peer)?;
+            if let Ok((an, _)) = sock.recv_from(&mut ack_buf) {
+                if an >= 4 && ack_buf[0] == 0 && ack_buf[1] == 4 && ack_buf[2] == 0 && ack_buf[3] == 0 {
+                    oack_ok = true;
+                    break;
+                }
+            }
+        }
+        if !oack_ok {
+            return Ok(());
+        }
+    }
+
+    let mut block_num: u16 = 1;
+    let mut data_buf = vec![0u8; blksize];
 
     loop {
         let n = file.read(&mut data_buf)?;
@@ -1041,7 +1117,7 @@ fn serve_tftp_file(path: PathBuf, peer: std::net::SocketAddr) -> std::io::Result
                 }
             }
         }
-        if !acked || n < 512 {
+        if !acked || n < blksize {
             break;
         }
         block_num = block_num.wrapping_add(1);

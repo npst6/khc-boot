@@ -1,0 +1,439 @@
+use crate::ui::theme::{apple_card, palette};
+use crate::TechKitApp;
+use eframe::{egui, egui_glow};
+use std::sync::Arc;
+use std::time::Instant;
+
+impl TechKitApp {
+    pub fn ui_winpe_shell(&mut self, ui: &mut egui::Ui) {
+        let p = palette(self.dark_mode);
+        ui.heading("WinPE Desktop Shell · Kết nối Wi-Fi · Quản lý Tệp · Cứu dữ liệu khách");
+        ui.add_space(6.0);
+
+        apple_card(self.dark_mode).show(ui, |ui| {
+            ui.strong("1. Thanh tác vụ nhanh WinPE (Thay thế Start Menu & Taskbar)");
+            ui.horizontal_wrapped(|ui| {
+                if !self.winpe_shell.is_busy()
+                    && ui
+                        .add(
+                            egui::Button::new(
+                                egui::RichText::new("Nạp nóng Driver từ USB")
+                                    .strong()
+                                    .color(egui::Color32::WHITE),
+                            )
+                            .fill(p.blue),
+                        )
+                        .clicked()
+                {
+                    self.winpe_shell.hot_load_usb_drivers_async();
+                }
+                if cfg!(target_os = "windows") {
+                    if ui.button("CMD Admin").clicked() {
+                        self.rescue.open_tool("cmd", &["/c", "start", "cmd"]);
+                    }
+                    if ui.button("Notepad").clicked() {
+                        self.rescue.open_tool("notepad", &[]);
+                    }
+                    if ui.button("Task Manager").clicked() {
+                        self.rescue.open_tool("taskmgr", &[]);
+                    }
+                }
+                if ui.button("Khởi động lại").clicked() {
+                    self.winpe_shell.power_action(true);
+                }
+                if ui.button("Tắt máy").clicked() {
+                    self.winpe_shell.power_action(false);
+                }
+            });
+        });
+
+        ui.add_space(8.0);
+
+        apple_card(self.dark_mode).show(ui, |ui| {
+            ui.strong("2. Kết nối Wi-Fi trực quan (Windows · WinPE · Linux · macOS)");
+            ui.horizontal(|ui| {
+                if self.winpe_shell.is_busy() {
+                    ui.spinner();
+                } else if ui.button("Quét Wi-Fi").clicked() {
+                    self.winpe_shell.scan_wifi_async();
+                }
+                ui.label("SSID:");
+                ui.add_sized(
+                    [160.0, 24.0],
+                    egui::TextEdit::singleline(&mut self.winpe_shell.selected_ssid),
+                );
+                ui.label("Mật khẩu:");
+                ui.add_sized(
+                    [150.0, 24.0],
+                    egui::TextEdit::singleline(&mut self.winpe_shell.wifi_password).password(true),
+                );
+                if !self.winpe_shell.is_busy() && ui.button("Kết nối Wi-Fi").clicked() {
+                    self.winpe_shell.connect_wifi_async();
+                }
+            });
+            let wifis = self.winpe_shell.wifi_list();
+            if !wifis.is_empty() {
+                ui.horizontal_wrapped(|ui| {
+                    for w in wifis {
+                        let lbl = format!("{} ({} · {})", w.ssid, w.signal, w.auth);
+                        if ui.button(lbl).clicked() {
+                            self.winpe_shell.selected_ssid = w.ssid;
+                        }
+                    }
+                });
+            }
+        });
+
+        ui.add_space(8.0);
+
+        apple_card(self.dark_mode).show(ui, |ui| {
+            ui.strong("3. Quét & Cứu nhanh Tài liệu / Ảnh khách hàng (.docx · .xlsx · .pdf · .jpg · .mp4)");
+            ui.horizontal(|ui| {
+                ui.label("Quét từ:");
+                ui.add_sized(
+                    [180.0, 24.0],
+                    egui::TextEdit::singleline(&mut self.winpe_shell.scan_root),
+                );
+                ui.label("Chép cứu sang:");
+                ui.add_sized(
+                    [180.0, 24.0],
+                    egui::TextEdit::singleline(&mut self.winpe_shell.recover_dest),
+                );
+                if !self.winpe_shell.is_busy() {
+                    if ui.button("Quét thử").clicked() {
+                        self.winpe_shell.scan_customer_data_async(false);
+                    }
+                    if ui
+                        .add(
+                            egui::Button::new(
+                                egui::RichText::new("Quét & Chép cứu")
+                                    .color(egui::Color32::WHITE),
+                            )
+                            .fill(p.green),
+                        )
+                        .clicked()
+                    {
+                        self.winpe_shell.scan_customer_data_async(true);
+                    }
+                }
+            });
+            let rec_cnt = self.winpe_shell.recovered_count();
+            if rec_cnt > 0 {
+                let warn = if self.winpe_shell.is_recovery_truncated() {
+                    " (CẢNH BÁO: đã chạm trần 50.000 tệp!)"
+                } else {
+                    ""
+                };
+                ui.label(
+                    egui::RichText::new(format!("Đã phát hiện {} tệp quan trọng.{warn}", rec_cnt))
+                        .color(if self.winpe_shell.is_recovery_truncated() {
+                            p.orange
+                        } else {
+                            p.green
+                        }),
+                );
+            }
+        });
+
+        ui.add_space(8.0);
+
+        apple_card(self.dark_mode).show(ui, |ui| {
+            ui.strong("4. Trình quản lý Tệp (Thuần Rust – Chép/Dán chạy nền không treo UI)");
+            ui.horizontal(|ui| {
+                let quick_roots: Vec<String> = if cfg!(target_os = "windows") {
+                    vec!["C:\\".into(), "D:\\".into(), "H:\\".into(), "X:\\".into()]
+                } else if cfg!(target_os = "macos") {
+                    let h = std::env::var("HOME").unwrap_or_else(|_| "/Users".into());
+                    vec!["/".into(), h, "/Volumes".into()]
+                } else {
+                    let h = std::env::var("HOME").unwrap_or_else(|_| "/home".into());
+                    vec!["/".into(), h, "/media".into(), "/mnt".into()]
+                };
+                for drv in quick_roots {
+                    if std::path::Path::new(&drv).exists() && ui.button(&drv).clicked() {
+                        self.winpe_shell.navigate_to(std::path::PathBuf::from(drv));
+                    }
+                }
+                if ui.button("Lên 1 cấp").clicked() {
+                    self.winpe_shell.navigate_up();
+                }
+                ui.add_sized(
+                    [260.0, 24.0],
+                    egui::TextEdit::singleline(&mut self.winpe_shell.current_dir),
+                );
+                if ui.button("Mở").clicked() {
+                    self.winpe_shell.refresh_dir();
+                }
+                if self.winpe_shell.copy_source.is_some()
+                    && !self.winpe_shell.is_busy()
+                    && ui.button("Dán vào đây").clicked()
+                {
+                    self.winpe_shell.paste_copied_here();
+                }
+            });
+            ui.horizontal(|ui| {
+                ui.label("Tạo thư mục mới:");
+                ui.add_sized(
+                    [180.0, 24.0],
+                    egui::TextEdit::singleline(&mut self.winpe_shell.new_folder_name),
+                );
+                if ui.button("Tạo").clicked() {
+                    self.winpe_shell.create_folder();
+                }
+            });
+            ui.separator();
+            let entries = self.winpe_shell.entries.clone();
+            egui::ScrollArea::vertical()
+                .id_salt("tk_fm_scroll")
+                .max_height(210.0)
+                .show(ui, |ui| {
+                    for ent in entries.iter().take(150) {
+                        ui.horizontal(|ui| {
+                            let tag = if ent.is_dir { "[DIR]" } else { "[FILE]" };
+                            let size_str = if ent.is_dir {
+                                String::new()
+                            } else {
+                                format!(" ({:.1} KB)", ent.size_bytes as f64 / 1024.0)
+                            };
+                            if ui.button(format!("{tag} {}{size_str}", ent.name)).clicked() {
+                                self.winpe_shell.open_entry(ent);
+                            }
+                            if ui.small_button("Chép").clicked() {
+                                self.winpe_shell.copy_source = Some(ent.path.clone());
+                            }
+                        });
+                    }
+                });
+        });
+
+        ui.add_space(6.0);
+        ui.label(self.winpe_shell.status());
+    }
+
+    pub fn ui_pro_diag(&mut self, _ctx: &egui::Context, ui: &mut egui::Ui) {
+        let p = palette(self.dark_mode);
+        ui.heading("Phòng Lab Chuyên Sâu: MAIN · CPU · VGA · RAM · SSD SMART · PSU · Tản · Mạng");
+        ui.add_space(8.0);
+
+        apple_card(self.dark_mode).show(ui, |ui| {
+            ui.strong("1. Test Nguồn (PSU) & Tản Nhiệt Tổng Lực (CPU 100% + VGA 3D + RAM)");
+            let th = self.pro_diag.thermal_snapshot();
+            ui.horizontal(|ui| {
+                if self.pro_diag.psu_combo_active {
+                    let stop_btn = egui::Button::new(
+                        egui::RichText::new(format!(
+                            "Dừng Test PSU & Tản ({}s)",
+                            self.pro_diag.psu_elapsed_secs()
+                        ))
+                        .strong()
+                        .color(egui::Color32::WHITE),
+                    )
+                    .fill(p.red);
+                    if ui.add(stop_btn).clicked() {
+                        self.pro_diag.psu_combo_active = false;
+                        self.pro_diag.psu_combo_start = None;
+                        self.pro_diag.gpu_stress_active = false;
+                        self.pro_diag.gpu_start = None;
+                        self.stress.stop_cpu();
+                    }
+                } else {
+                    let start_btn = egui::Button::new(
+                        egui::RichText::new("Bật Tải Tổng Lực (PSU + Tản nhiệt)")
+                            .strong()
+                            .color(egui::Color32::WHITE),
+                    )
+                    .fill(p.orange);
+                    if ui.add(start_btn).clicked() {
+                        self.pro_diag.psu_combo_active = true;
+                        self.pro_diag.psu_combo_start = Some(Instant::now());
+                        self.pro_diag.gpu_extreme_mode = true;
+                        self.pro_diag.gpu_stress_active = true;
+                        self.pro_diag.gpu_start = Some(Instant::now());
+                        self.stress.duration_limit_secs = 0;
+                        self.stress.start_cpu();
+                    }
+                }
+                ui.label(format!("Nhiệt độ hệ thống: {}", th.note));
+            });
+            ui.label(
+                egui::RichText::new(
+                    "Mẹo thợ: Chạy 5–10 phút để ép PSU kéo dòng tối đa. Nếu máy tự sập nguồn -> lỗi PSU; nếu nhiệt vượt 90°C nhanh -> kiểm tra keo tản / bơm AIO / quạt.",
+                )
+                .small()
+                .weak(),
+            );
+        });
+
+        ui.add_space(8.0);
+
+        apple_card(self.dark_mode).show(ui, |ui| {
+            let shader_tag = if self.gpu_shader.is_some() {
+                "GLSL Hardware Shader (100% GPU Core)"
+            } else {
+                "Chế độ đồ họa cơ bản (WinPE)"
+            };
+            ui.strong(format!(
+                "2. Test VGA / GPU – {shader_tag} · Nhiệt độ · Công suất Watt · Quạt"
+            ));
+            let gt = self.pro_diag.gpu_telemetry();
+            if gt.available {
+                ui.label(
+                    egui::RichText::new(format!(
+                        "{}  |  Nhiệt: {:.0}°C (Đỉnh {:.0}°C)  ·  Tải GPU: {}%  ·  Công suất: {:.1}W / {:.0}W  ·  Quạt: {}%  ·  VRAM: {}/{} MB  ·  Xung: {} MHz",
+                        gt.name,
+                        gt.temp_c,
+                        gt.peak_temp_c,
+                        gt.load_pct,
+                        gt.power_w,
+                        gt.power_limit_w,
+                        gt.fan_pct,
+                        gt.vram_used_mb,
+                        gt.vram_total_mb,
+                        gt.clock_mhz
+                    ))
+                    .strong()
+                    .color(if gt.temp_c >= 85.0 { p.red } else { p.blue }),
+                );
+            }
+            ui.horizontal(|ui| {
+                let lbl = if self.pro_diag.gpu_stress_active {
+                    format!("Dừng VGA Stress ({}s)", self.pro_diag.gpu_elapsed_secs())
+                } else {
+                    "Chạy VGA Stress GLSL".to_string()
+                };
+                if ui.button(lbl).clicked() {
+                    self.pro_diag.toggle_gpu_stress();
+                }
+                ui.checkbox(
+                    &mut self.pro_diag.gpu_extreme_mode,
+                    "Tải Cực Đại 100% TDP (140-step Raymarching + VRAM)",
+                );
+                if self.pro_diag.gpu_extreme_mode {
+                    ui.label("VRAM:");
+                    ui.add(
+                        egui::DragValue::new(&mut self.gpu_vram_target_mb)
+                            .range(0..=1024)
+                            .speed(16)
+                            .suffix(" MB"),
+                    );
+                }
+                if self.pro_diag.gpu_stress_active {
+                    ui.strong(format!(
+                        "FPS: {:.1}  ·  Frame: {:.2} ms",
+                        self.pro_diag.gpu_fps, self.pro_diag.gpu_frame_ms
+                    ));
+                }
+            });
+
+            if self.pro_diag.gpu_stress_active {
+                self.pro_diag.tick_gpu_frame();
+                let (rect, _) =
+                    ui.allocate_exact_size(egui::vec2(680.0, 230.0), egui::Sense::hover());
+                if let Some(shader) = &self.gpu_shader {
+                    let shader_arc = Arc::clone(shader);
+                    let time_secs = self.pro_diag.gpu_phase;
+                    let extreme = self.pro_diag.gpu_extreme_mode;
+                    let vram_mb = self.gpu_vram_target_mb;
+                    let cb = egui::PaintCallback {
+                        rect,
+                        callback: Arc::new(egui_glow::CallbackFn::new(move |_info, painter| {
+                            if let Ok(mut r) = shader_arc.lock() {
+                                r.paint(painter.gl(), time_secs, extreme, vram_mb);
+                            }
+                        })),
+                    };
+                    ui.painter().add(cb);
+                } else {
+                    let painter = ui.painter_at(rect);
+                    painter.rect_filled(rect, 10.0, p.canvas_bg);
+                    let cx = rect.center().x;
+                    let cy = rect.center().y;
+                    let t = self.pro_diag.gpu_phase;
+                    for r_i in 0..24 {
+                        let u = (r_i as f32 / 24.0) * std::f32::consts::TAU + t * 0.4;
+                        let stroke = egui::Stroke::new(1.2_f32, p.blue);
+                        let mut prev: Option<egui::Pos2> = None;
+                        for s_i in 0..=20 {
+                            let v = (s_i as f32 / 20.0) * std::f32::consts::TAU + t;
+                            let x3 = (60.0 + 26.0 * v.cos()) * u.cos();
+                            let y3 = (60.0 + 26.0 * v.cos()) * u.sin();
+                            let z3 = 26.0 * v.sin();
+                            let rx = x3 * t.cos() - z3 * t.sin();
+                            let rz = x3 * t.sin() + z3 * t.cos() + 180.0;
+                            let scale = 220.0 / rz.max(40.0);
+                            let pt = egui::pos2(cx + rx * scale * 1.4, cy + y3 * scale * 0.85);
+                            if let Some(p0) = prev {
+                                painter.line_segment([p0, pt], stroke);
+                            }
+                            prev = Some(pt);
+                        }
+                    }
+                }
+            }
+        });
+
+        ui.add_space(8.0);
+
+        apple_card(self.dark_mode).show(ui, |ui| {
+            ui.strong("3. Chấm Điểm Hiệu Năng CPU (Đơn nhân / Đa nhân) & Băng thông RAM (GB/s)");
+            ui.horizontal(|ui| {
+                if self.pro_diag.is_benching_cpu_ram() {
+                    ui.spinner();
+                    ui.label("Đang chấm điểm...");
+                } else if ui.button("Chấm điểm CPU & RAM (~2 giây)").clicked() {
+                    self.pro_diag
+                        .start_cpu_ram_bench(self.probe.snapshot.cpu_threads);
+                }
+            });
+            ui.label(self.pro_diag.bench_status());
+        });
+
+        ui.add_space(8.0);
+
+        apple_card(self.dark_mode).show(ui, |ui| {
+            ui.strong("4. Kiểm tra MAIN · BIOS · TPM 2.0 · Secure Boot · Lỗi Driver (Code 43/28) · USB · Camera/Mic");
+            ui.horizontal(|ui| {
+                if self.pro_diag.is_scanning_main() {
+                    ui.spinner();
+                    ui.label("Đang quét...");
+                } else if ui.button("Quét MAIN & Lỗi Driver").clicked() {
+                    self.pro_diag.start_main_driver_scan();
+                }
+                if self.pro_diag.is_installing_drivers() {
+                    ui.spinner();
+                    ui.label("Đang tải & cài driver Microsoft...");
+                } else if ui
+                    .button("Tự cài Driver thiếu (Microsoft Update)")
+                    .clicked()
+                {
+                    self.pro_diag.start_auto_install_drivers();
+                }
+            });
+            ui.label(self.pro_diag.driver_install_status());
+            ui.monospace(self.pro_diag.main_report());
+        });
+
+        ui.add_space(8.0);
+
+        ui.columns(2, |cols| {
+            apple_card(self.dark_mode).show(&mut cols[0], |ui| {
+                ui.strong("5. Sức khỏe SMART SSD/HDD (Nhiệt độ · % Mòn · Lỗi)");
+                if self.pro_diag.is_scanning_smart() {
+                    ui.spinner();
+                } else if ui.button("Quét SMART SSD/HDD").clicked() {
+                    self.pro_diag.start_smart_scan();
+                }
+                ui.monospace(self.pro_diag.smart_report());
+            });
+            apple_card(self.dark_mode).show(&mut cols[1], |ui| {
+                ui.strong("6. Test Mạng LAN / Wi-Fi (Link Speed · Ping · Jitter)");
+                if self.pro_diag.is_scanning_net() {
+                    ui.spinner();
+                } else if ui.button("Kiểm tra Mạng LAN/Wi-Fi").clicked() {
+                    self.pro_diag.start_network_test();
+                }
+                ui.monospace(self.pro_diag.net_report());
+            });
+        });
+    }
+}

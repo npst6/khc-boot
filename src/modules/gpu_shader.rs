@@ -1,15 +1,18 @@
 use eframe::glow::{self, HasContext};
 
 /// True GPU Hardware Stress Engine using an OpenGL GLSL 330 Fragment Shader (Raymarching Mandelbulb + ALU)
-/// with cached uniform locations, optional VRAM texture pressure (multi-16MB RGBA8 textures),
-/// and high-density shader passes to saturate discrete GPUs toward peak TDP.
+/// with incremental VRAM texture allocation (no UI hitching), GL_OUT_OF_MEMORY detection,
+/// and guarded sampler binding.
 pub struct GpuShaderRenderer {
     program: glow::Program,
     vao: glow::VertexArray,
     u_time: Option<glow::UniformLocation>,
     u_extreme: Option<glow::UniformLocation>,
+    u_has_vram: Option<glow::UniformLocation>,
     u_vram_tex: Option<glow::UniformLocation>,
     vram_textures: Vec<glow::Texture>,
+    vram_pattern_16mb: Option<Vec<u8>>,
+    vram_oom_capped: bool,
     pub vram_allocated_mb: usize,
 }
 
@@ -27,6 +30,7 @@ in vec2 v_uv;
 out vec4 frag_color;
 uniform float u_time;
 uniform int u_extreme;
+uniform int u_has_vram;
 uniform sampler2D u_vram_tex;
 
 float sdMandelbulb(vec3 p) {
@@ -76,10 +80,13 @@ void main() {
     vec3 col = 0.5 + 0.5 * cos(u_time * 0.8 + vec3(0.0, 2.1, 4.2) + glow_acc * 0.22);
     col *= clamp(glow_acc * 0.085, 0.0, 1.6);
 
-    // Extra ALU + VRAM bandwidth sampling in extreme mode to stress shader & VRAM controllers
+    // Extra ALU + VRAM bandwidth sampling in extreme mode (only samples u_vram_tex when bound)
     if (u_extreme != 0) {
-        vec2 tex_uv = fract(v_uv * 0.5 + 0.5 + vec2(u_time * 0.17, u_time * 0.11));
-        vec3 vram_sample = texture(u_vram_tex, tex_uv).rgb;
+        vec3 vram_sample = vec3(0.0);
+        if (u_has_vram != 0) {
+            vec2 tex_uv = fract(v_uv * 0.5 + 0.5 + vec2(u_time * 0.17, u_time * 0.11));
+            vram_sample = texture(u_vram_tex, tex_uv).rgb;
+        }
         vec3 acc = col + vram_sample * 0.05;
         for (int k = 0; k < 48; k++) {
             acc = sin(acc * 3.14159 + vec3(float(k) * 0.13 + u_time));
@@ -112,35 +119,53 @@ impl GpuShaderRenderer {
             let vao = gl.create_vertex_array().map_err(|e| e.to_string())?;
             let u_time = gl.get_uniform_location(program, "u_time");
             let u_extreme = gl.get_uniform_location(program, "u_extreme");
+            let u_has_vram = gl.get_uniform_location(program, "u_has_vram");
             let u_vram_tex = gl.get_uniform_location(program, "u_vram_tex");
             Ok(Self {
                 program,
                 vao,
                 u_time,
                 u_extreme,
+                u_has_vram,
                 u_vram_tex,
                 vram_textures: Vec::new(),
+                vram_pattern_16mb: None,
+                vram_oom_capped: false,
                 vram_allocated_mb: 0,
             })
         }
     }
 
-    /// Allocates or frees real 2048x2048 RGBA8 textures (16 MB each) in GPU VRAM to test VRAM stability.
+    /// Incrementally allocates up to 4 x 16 MB textures per frame (preventing UI freezes)
+    /// and checks gl.get_error() so GL_OUT_OF_MEMORY stops cleanly on low-VRAM GPUs.
     fn sync_vram_pressure(&mut self, gl: &glow::Context, target_mb: usize) {
-        let target_slots = (target_mb / 16).min(64); // up to 1024 MB safe cap
+        let target_slots = (target_mb / 16).min(64);
+        if target_slots < self.vram_textures.len() {
+            self.vram_oom_capped = false;
+        }
         unsafe {
             while self.vram_textures.len() > target_slots {
                 if let Some(tex) = self.vram_textures.pop() {
                     gl.delete_texture(tex);
                 }
             }
-            if self.vram_textures.len() < target_slots {
-                // Single 16 MB pattern buffer reused to upload each GPU texture
-                let mut pattern = vec![0u8; 2048 * 2048 * 4];
-                for (i, b) in pattern.iter_mut().enumerate() {
-                    *b = ((i.wrapping_mul(31) ^ (i >> 7)) & 0xFF) as u8;
-                }
-                while self.vram_textures.len() < target_slots {
+            if target_slots == 0 {
+                self.vram_pattern_16mb = None;
+                self.vram_allocated_mb = 0;
+                return;
+            }
+            if self.vram_textures.len() < target_slots && !self.vram_oom_capped {
+                let pattern = self.vram_pattern_16mb.get_or_insert_with(|| {
+                    let mut p = vec![0u8; 2048 * 2048 * 4];
+                    for (i, b) in p.iter_mut().enumerate() {
+                        *b = ((i.wrapping_mul(31) ^ (i >> 7)) & 0xFF) as u8;
+                    }
+                    p
+                });
+                // Clear prior GL errors before allocation
+                while gl.get_error() != glow::NO_ERROR {}
+                let mut uploaded_this_frame = 0usize;
+                while self.vram_textures.len() < target_slots && uploaded_this_frame < 4 {
                     let Ok(tex) = gl.create_texture() else { break };
                     gl.bind_texture(glow::TEXTURE_2D, Some(tex));
                     gl.tex_parameter_i32(
@@ -162,9 +187,15 @@ impl GpuShaderRenderer {
                         0,
                         glow::RGBA,
                         glow::UNSIGNED_BYTE,
-                        Some(&pattern),
+                        Some(pattern),
                     );
+                    if gl.get_error() != glow::NO_ERROR {
+                        gl.delete_texture(tex);
+                        self.vram_oom_capped = true;
+                        break;
+                    }
                     self.vram_textures.push(tex);
+                    uploaded_this_frame += 1;
                 }
                 gl.bind_texture(glow::TEXTURE_2D, None);
             }
@@ -182,7 +213,11 @@ impl GpuShaderRenderer {
             if let Some(ref loc) = self.u_extreme {
                 gl.uniform_1_i32(Some(loc), if extreme { 1 } else { 0 });
             }
-            if !self.vram_textures.is_empty() {
+            let has_tex = !self.vram_textures.is_empty();
+            if let Some(ref loc) = self.u_has_vram {
+                gl.uniform_1_i32(Some(loc), if has_tex { 1 } else { 0 });
+            }
+            if has_tex {
                 let idx = ((time_secs * 10.0) as usize) % self.vram_textures.len();
                 gl.active_texture(glow::TEXTURE0);
                 gl.bind_texture(glow::TEXTURE_2D, Some(self.vram_textures[idx]));
@@ -206,6 +241,7 @@ impl GpuShaderRenderer {
             gl.delete_program(self.program);
             gl.delete_vertex_array(self.vao);
         }
+        self.vram_pattern_16mb = None;
         self.vram_allocated_mb = 0;
     }
 }

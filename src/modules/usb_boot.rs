@@ -32,6 +32,7 @@ pub struct UsbBootState {
     pub selected_usb_idx: usize,
     pub repo_isos: Vec<IsoFileEntry>,
     pub usb_isos: Vec<IsoFileEntry>,
+    pub pending_delete_idx: Option<usize>,
     shared: Arc<Mutex<SharedUsb>>,
 }
 
@@ -46,12 +47,21 @@ impl Default for UsbBootState {
             selected_usb_idx: 0,
             repo_isos: Vec::new(),
             usb_isos: Vec::new(),
+            pending_delete_idx: None,
             shared: Arc::new(Mutex::new(SharedUsb {
                 running: false,
                 status: "Bấm 'Quét lại USB & ISO' để nhận diện ổ USB (không chặn khởi động app)."
                     .to_string(),
             })),
         }
+    }
+}
+
+pub fn usb_root_path(letter: &str) -> PathBuf {
+    if letter.ends_with(':') {
+        PathBuf::from(format!("{letter}\\"))
+    } else {
+        PathBuf::from(letter)
     }
 }
 
@@ -68,6 +78,7 @@ impl UsbBootState {
     }
 
     pub fn refresh_all(&mut self) {
+        self.pending_delete_idx = None;
         self.usb_drives = detect_removable_drives();
         if self.selected_usb_idx >= self.usb_drives.len() {
             self.selected_usb_idx = 0;
@@ -77,9 +88,10 @@ impl UsbBootState {
     }
 
     pub fn refresh_usb_isos(&mut self) {
+        self.pending_delete_idx = None;
         if let Some(usb) = self.usb_drives.get(self.selected_usb_idx) {
-            let root = format!("{}\\", usb.letter);
-            self.usb_isos = scan_isos(&root, 1);
+            let root = usb_root_path(&usb.letter);
+            self.usb_isos = scan_isos(&root.to_string_lossy(), 1);
         } else {
             self.usb_isos.clear();
         }
@@ -104,7 +116,7 @@ impl UsbBootState {
             }
             return;
         }
-        if usb.free_gb < iso.size_gb + 0.2 {
+        if usb.total_gb > 0.0 && usb.free_gb < iso.size_gb + 0.2 {
             if let Ok(mut g) = self.shared.lock() {
                 g.status = format!(
                     "USB {} không đủ chỗ trống ({:.2} GB < {:.2} GB của {})!",
@@ -123,18 +135,14 @@ impl UsbBootState {
             }
             g.running = true;
             g.status = format!(
-                "Đang chép {} ({:.2} GB) vào USB {} ({}) bằng robocopy /J...",
+                "Đang chép {} ({:.2} GB) vào USB {} ({})...",
                 iso.name, iso.size_gb, usb.letter, usb.label
             );
         }
 
         let shared = Arc::clone(&self.shared);
         thread::spawn(move || {
-            let dst_dir = if cfg!(target_os = "windows") {
-                PathBuf::from(format!("{}\\", usb.letter))
-            } else {
-                PathBuf::from(&usb.letter)
-            };
+            let dst_dir = usb_root_path(&usb.letter);
             let msg = match copy_large_file(&iso.full_path, &dst_dir) {
                 Ok(_) => format!(
                     "Đã chép xong {} vào USB {}! Bấm Quét lại để cập nhật.",
@@ -150,6 +158,7 @@ impl UsbBootState {
     }
 
     pub fn delete_usb_iso(&mut self, usb_iso_idx: usize) {
+        self.pending_delete_idx = None;
         let Some(iso) = self.usb_isos.get(usb_iso_idx).cloned() else {
             return;
         };
@@ -206,6 +215,25 @@ fn collect_isos_rec(dir: &Path, depth: usize, max_depth: usize, out: &mut Vec<Is
     }
 }
 
+#[cfg(not(target_os = "windows"))]
+fn query_unix_mount_space_gb(mount: &Path) -> (f64, f64) {
+    // df -Pk outputs 1024-byte blocks: Filesystem 1024-blocks Used Available Capacity Mounted
+    if let Ok(out) = silent_cmd("df")
+        .args(["-Pk", &mount.to_string_lossy()])
+        .output()
+    {
+        if let Some(line) = String::from_utf8_lossy(&out.stdout).lines().nth(1) {
+            let cols: Vec<&str> = line.split_whitespace().collect();
+            if cols.len() >= 4 {
+                let total_kb: f64 = cols[1].parse().unwrap_or(0.0);
+                let avail_kb: f64 = cols[3].parse().unwrap_or(0.0);
+                return (avail_kb / (1024.0 * 1024.0), total_kb / (1024.0 * 1024.0));
+            }
+        }
+    }
+    (0.0, 0.0)
+}
+
 fn detect_removable_drives() -> Vec<UsbDriveInfo> {
     #[cfg(target_os = "windows")]
     {
@@ -254,13 +282,15 @@ Get-Volume | Where-Object { $_.DriveLetter -and ($_.DriveType -eq 'Removable' -o
                 if !p.is_dir() || name == "Macintosh HD" {
                     return None;
                 }
+                let (free_gb, total_gb) = query_unix_mount_space_gb(&p);
+                let upper = name.to_ascii_uppercase();
                 Some(UsbDriveInfo {
                     letter: p.to_string_lossy().to_string(),
                     label: name,
                     fs: "Volume".to_string(),
-                    free_gb: 0.0,
-                    total_gb: 0.0,
-                    is_boot_usb: false,
+                    free_gb,
+                    total_gb,
+                    is_boot_usb: upper.contains("BOOT") || upper.contains("WINPE"),
                 })
             })
             .collect()
@@ -273,13 +303,16 @@ Get-Volume | Where-Object { $_.DriveLetter -and ($_.DriveType -eq 'Removable' -o
                 for e in rd.flatten() {
                     let p = e.path();
                     if p.is_dir() {
+                        let (free_gb, total_gb) = query_unix_mount_space_gb(&p);
+                        let name = e.file_name().to_string_lossy().to_string();
+                        let upper = name.to_ascii_uppercase();
                         out.push(UsbDriveInfo {
                             letter: p.to_string_lossy().to_string(),
-                            label: e.file_name().to_string_lossy().to_string(),
+                            label: name,
                             fs: "Mount".to_string(),
-                            free_gb: 0.0,
-                            total_gb: 0.0,
-                            is_boot_usb: false,
+                            free_gb,
+                            total_gb,
+                            is_boot_usb: upper.contains("BOOT") || upper.contains("WINPE"),
                         });
                     }
                 }
@@ -299,7 +332,14 @@ mod tests {
 
     #[test]
     fn scan_isos_handles_missing_dir_gracefully() {
-        let res = scan_isos("Z:\\khc_nonexistent_dir_12345", 1);
+        let res = scan_isos("Z:\\techkit_nonexistent_dir_12345", 1);
         assert!(res.is_empty());
+    }
+
+    #[test]
+    fn usb_root_path_handles_windows_and_unix_mounts() {
+        assert_eq!(usb_root_path("H:"), PathBuf::from("H:\\"));
+        assert_eq!(usb_root_path("/Volumes/USB"), PathBuf::from("/Volumes/USB"));
+        assert_eq!(usb_root_path("/media/usb"), PathBuf::from("/media/usb"));
     }
 }

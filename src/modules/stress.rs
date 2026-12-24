@@ -14,6 +14,7 @@ pub struct StressController {
     running: Arc<AtomicBool>,
     ops: Arc<AtomicU64>,
     started_at: Option<Instant>,
+    frozen_elapsed_secs: f64,
     pub target_threads: usize,
     pub duration_limit_secs: u64, // 0 = unlimited
     pub ram_test_mb: usize,
@@ -27,6 +28,7 @@ impl StressController {
             running: Arc::new(AtomicBool::new(false)),
             ops: Arc::new(AtomicU64::new(0)),
             started_at: None,
+            frozen_elapsed_secs: 0.0,
             target_threads: default_threads.max(1),
             duration_limit_secs: 60,
             ram_test_mb: 256,
@@ -78,9 +80,13 @@ impl StressController {
     }
 
     pub fn elapsed_secs(&self) -> f64 {
-        self.started_at
-            .map(|t| t.elapsed().as_secs_f64())
-            .unwrap_or(0.0)
+        if self.is_running() {
+            self.started_at
+                .map(|t| t.elapsed().as_secs_f64())
+                .unwrap_or(self.frozen_elapsed_secs)
+        } else {
+            self.frozen_elapsed_secs
+        }
     }
 
     pub fn total_ops(&self) -> u64 {
@@ -93,13 +99,13 @@ impl StressController {
         }
         self.running.store(true, Ordering::SeqCst);
         self.ops.store(0, Ordering::SeqCst);
+        self.frozen_elapsed_secs = 0.0;
         self.started_at = Some(Instant::now());
 
         for tid in 0..self.target_threads.max(1) {
             let flag = Arc::clone(&self.running);
             let counter = Arc::clone(&self.ops);
             thread::spawn(move || {
-                // Vectorizable FPU / FMA [f64; 8] kernel + L1/L2 cache touch for true high-TDP load
                 let mut v = [
                     1.000_001 + (tid as f64) * 0.013,
                     1.000_003,
@@ -128,6 +134,11 @@ impl StressController {
     }
 
     pub fn stop_cpu(&mut self) {
+        if self.is_running() {
+            if let Some(t) = self.started_at {
+                self.frozen_elapsed_secs = t.elapsed().as_secs_f64();
+            }
+        }
         self.running.store(false, Ordering::SeqCst);
     }
 
@@ -142,7 +153,7 @@ impl StressController {
             }
             g.running = true;
             g.progress_pct = 5.0;
-            g.result_msg = format!("Đang quét RAM 3 vòng ({} MB)...", mb);
+            g.result_msg = format!("Đang quét RAM 3 vòng ({} MB, khóa trang vật lý)...", mb);
         }
 
         let shared = Arc::clone(&self.ram_shared);
@@ -158,13 +169,14 @@ impl StressController {
                 g.running = false;
                 g.progress_pct = 100.0;
                 match res {
-                    Ok(0) => {
+                    Ok((0, locked)) => {
+                        let pin = if locked { " · Pin RAM thật" } else { "" };
                         g.result_msg = format!(
-                            "ĐẠT (0 lỗi) — 3 vòng (0xAA/0x55 · Address-XOR · Bit-Flip) trên {} MB trong {:.2}s",
+                            "ĐẠT (0 lỗi) — 3 vòng (0xAA/0x55 · Address-XOR · Bit-Flip{pin}) trên {} MB trong {:.2}s",
                             mb, secs
                         );
                     }
-                    Ok(errors) => {
+                    Ok((errors, _)) => {
                         g.result_msg = format!(
                             "LỖI RAM: phát hiện {} lỗi bit trên {} MB ({:.2}s)!",
                             errors, mb, secs
@@ -185,16 +197,92 @@ impl Drop for StressController {
     }
 }
 
-/// OOM-safe 3-pass RAM verification (uses try_reserve_exact so low-RAM WinPE never aborts):
+/// Best-effort physical RAM pinning (VirtualLock on Windows, mlock on Unix) so the OS cannot
+/// swap the test buffer to pagefile.sys / swap and accidentally test the SSD instead of RAM.
+struct PinGuard {
+    ptr: *const u8,
+    len: usize,
+    locked: bool,
+}
+
+impl PinGuard {
+    fn try_lock(buf: &[u64]) -> Self {
+        let ptr = buf.as_ptr() as *const u8;
+        let len = std::mem::size_of_val(buf);
+        let locked = lock_memory(ptr, len);
+        Self { ptr, len, locked }
+    }
+}
+
+impl Drop for PinGuard {
+    fn drop(&mut self) {
+        if self.locked {
+            unlock_memory(self.ptr, self.len);
+        }
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn lock_memory(ptr: *const u8, len: usize) -> bool {
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn VirtualLock(lp_address: *const core::ffi::c_void, dw_size: usize) -> i32;
+    }
+    unsafe { VirtualLock(ptr as *const core::ffi::c_void, len) != 0 }
+}
+
+#[cfg(target_os = "windows")]
+fn unlock_memory(ptr: *const u8, len: usize) {
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn VirtualUnlock(lp_address: *const core::ffi::c_void, dw_size: usize) -> i32;
+    }
+    unsafe {
+        let _ = VirtualUnlock(ptr as *const core::ffi::c_void, len);
+    }
+}
+
+#[cfg(unix)]
+fn lock_memory(ptr: *const u8, len: usize) -> bool {
+    extern "C" {
+        fn mlock(addr: *const core::ffi::c_void, len: usize) -> i32;
+    }
+    unsafe { mlock(ptr as *const core::ffi::c_void, len) == 0 }
+}
+
+#[cfg(unix)]
+fn unlock_memory(ptr: *const u8, len: usize) {
+    extern "C" {
+        fn munlock(addr: *const core::ffi::c_void, len: usize) -> i32;
+    }
+    unsafe {
+        let _ = munlock(ptr as *const core::ffi::c_void, len);
+    }
+}
+
+#[cfg(not(any(target_os = "windows", unix)))]
+fn lock_memory(_ptr: *const u8, _len: usize) -> bool {
+    false
+}
+
+#[cfg(not(any(target_os = "windows", unix)))]
+fn unlock_memory(_ptr: *const u8, _len: usize) {}
+
+/// OOM-safe 3-pass RAM verification with physical page pinning (VirtualLock/mlock):
 /// Pass 1: Stuck-bit 0xAA then 0x55
 /// Pass 2: Address-line fault detection (u64 index ^ seed)
 /// Pass 3: Bit-flip complement (~expected)
-pub fn verify_ram_3pass<F: FnMut(f32)>(size_mb: usize, mut on_progress: F) -> Result<usize, String> {
+pub fn verify_ram_3pass<F: FnMut(f32)>(
+    size_mb: usize,
+    mut on_progress: F,
+) -> Result<(usize, bool), String> {
     let words = (size_mb * 1024 * 1024) / 8;
     let mut buf: Vec<u64> = Vec::new();
     buf.try_reserve_exact(words)
         .map_err(|e| format!("Cấp phát bộ nhớ thất bại: {e}"))?;
     buf.resize(words, 0xAAAA_AAAA_AAAA_AAAAu64);
+    let pin = PinGuard::try_lock(&buf);
+    let was_locked = pin.locked;
     let mut errors = 0usize;
 
     // Pass 1a: Verify 0xAA, then write 0x55
@@ -236,7 +324,8 @@ pub fn verify_ram_3pass<F: FnMut(f32)>(size_mb: usize, mut on_progress: F) -> Re
         }
     }
     on_progress(100.0);
-    Ok(errors)
+    drop(pin);
+    Ok((errors, was_locked))
 }
 
 #[cfg(test)]
@@ -246,7 +335,7 @@ mod tests {
     #[test]
     fn ram_3pass_verification_passes_cleanly() {
         let mut last = 0.0;
-        let errs = verify_ram_3pass(2, |p| last = p).expect("enough ram for 2MB");
+        let (errs, _locked) = verify_ram_3pass(2, |p| last = p).expect("enough ram for 2MB");
         assert_eq!(errs, 0);
         assert!((last - 100.0).abs() < 1e-3);
     }

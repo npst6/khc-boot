@@ -16,18 +16,82 @@ pub fn silent_cmd(program: &str) -> Command {
     cmd
 }
 
+/// Returns a sensible cross-platform default directory under the user's home/temp folder
+/// (never hardcodes personal drive letters like D:\ or H:\).
+pub fn default_user_dir(sub: &str) -> String {
+    let base = std::env::var_os("USERPROFILE")
+        .or_else(|| std::env::var_os("HOME"))
+        .map(PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir);
+    if sub.is_empty() {
+        base.to_string_lossy().into_owned()
+    } else {
+        base.join(sub).to_string_lossy().into_owned()
+    }
+}
+
 /// Cross-platform open URL or local file/directory in the OS default handler.
+/// On Windows, uses Win32 ShellExecuteW directly (zero CMD flash, zero command injection).
 pub fn open_target(target: &str) -> Result<(), String> {
     #[cfg(target_os = "windows")]
-    let res = Command::new("cmd")
-        .args(["/c", "start", "", target])
-        .spawn();
+    {
+        use std::os::windows::ffi::OsStrExt;
+        #[link(name = "shell32")]
+        extern "system" {
+            fn ShellExecuteW(
+                hwnd: *mut core::ffi::c_void,
+                lp_operation: *const u16,
+                lp_file: *const u16,
+                lp_parameters: *const u16,
+                lp_directory: *const u16,
+                n_show_cmd: i32,
+            ) -> isize;
+        }
+        let op: Vec<u16> = std::ffi::OsStr::new("open")
+            .encode_wide()
+            .chain(std::iter::once(0))
+            .collect();
+        let file: Vec<u16> = std::ffi::OsStr::new(target)
+            .encode_wide()
+            .chain(std::iter::once(0))
+            .collect();
+        let ret = unsafe {
+            ShellExecuteW(
+                std::ptr::null_mut(),
+                op.as_ptr(),
+                file.as_ptr(),
+                std::ptr::null(),
+                std::ptr::null(),
+                1, // SW_SHOWNORMAL
+            )
+        };
+        if ret > 32 {
+            Ok(())
+        } else {
+            Err(format!("ShellExecuteW thất bại (mã {ret})"))
+        }
+    }
     #[cfg(target_os = "macos")]
-    let res = Command::new("open").arg(target).spawn();
+    {
+        Command::new("open")
+            .arg(target)
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    }
     #[cfg(target_os = "linux")]
-    let res = Command::new("xdg-open").arg(target).spawn();
-
-    res.map(|_| ()).map_err(|e| e.to_string())
+    {
+        Command::new("xdg-open")
+            .arg(target)
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
+    {
+        let _ = target;
+        Err("Hệ điều hành không hỗ trợ mở trực tiếp.".to_string())
+    }
 }
 
 /// Cross-platform check for Administrator (Windows) or root (Linux / macOS).
@@ -51,18 +115,38 @@ pub fn is_elevated() -> bool {
 }
 
 /// Cross-platform offline WAV playback with automatic temp-file cleanup on background thread.
+/// On Windows, calls Win32 PlaySoundW (winmm.dll) directly — works in WinPE Lite with 0 .NET/PowerShell!
 pub fn play_wav_async(wav_path: PathBuf) -> Result<(), String> {
     #[cfg(target_os = "windows")]
     {
-        let p_str = wav_path.to_string_lossy().replace('\'', "''");
-        let script = format!(
-            "$p=New-Object System.Media.SoundPlayer '{p_str}'; $p.PlaySync(); Remove-Item -LiteralPath '{p_str}' -Force -ErrorAction SilentlyContinue"
-        );
-        silent_cmd("powershell")
-            .args(["-NoProfile", "-Command", &script])
-            .spawn()
-            .map(|_| ())
-            .map_err(|e| e.to_string())
+        use std::os::windows::ffi::OsStrExt;
+        #[link(name = "winmm")]
+        extern "system" {
+            fn PlaySoundW(
+                psz_sound: *const u16,
+                hmod: *mut core::ffi::c_void,
+                fdw_sound: u32,
+            ) -> i32;
+        }
+        const SND_FILENAME: u32 = 0x0002_0000;
+        const SND_SYNC: u32 = 0x0000_0000;
+        const SND_NODEFAULT: u32 = 0x0000_0002;
+        std::thread::spawn(move || {
+            let wide: Vec<u16> = wav_path
+                .as_os_str()
+                .encode_wide()
+                .chain(std::iter::once(0))
+                .collect();
+            unsafe {
+                let _ = PlaySoundW(
+                    wide.as_ptr(),
+                    std::ptr::null_mut(),
+                    SND_FILENAME | SND_SYNC | SND_NODEFAULT,
+                );
+            }
+            let _ = std::fs::remove_file(&wav_path);
+        });
+        Ok(())
     }
     #[cfg(target_os = "macos")]
     {
@@ -86,6 +170,11 @@ pub fn play_wav_async(wav_path: PathBuf) -> Result<(), String> {
             let _ = fs::remove_file(&wav_path);
         });
         Ok(())
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
+    {
+        let _ = std::fs::remove_file(&wav_path);
+        Err("Không hỗ trợ phát âm thanh trên nền tảng này.".to_string())
     }
 }
 
@@ -111,7 +200,7 @@ pub fn copy_large_file(src: &Path, dst_dir: &Path) -> Result<PathBuf, String> {
         if st.code().unwrap_or(99) < 8 {
             return Ok(dst_file);
         }
-        return Err(format!("robocopy lỗi (mã {:?})", st.code()));
+        Err(format!("robocopy lỗi (mã {:?})", st.code()))
     }
 
     #[cfg(not(target_os = "windows"))]
@@ -121,7 +210,7 @@ pub fn copy_large_file(src: &Path, dst_dir: &Path) -> Result<PathBuf, String> {
     }
 }
 
-/// Cross-platform reboot / shutdown command.
+/// Cross-platform reboot / shutdown command with non-systemd Linux & headless macOS fallbacks.
 pub fn system_power(reboot: bool) -> Result<(), String> {
     #[cfg(target_os = "windows")]
     let res = silent_cmd("shutdown")
@@ -137,11 +226,17 @@ pub fn system_power(reboot: bool) -> Result<(), String> {
                 "tell app \"System Events\" to shut down"
             },
         ])
-        .spawn();
+        .spawn()
+        .or_else(|_| {
+            silent_cmd("shutdown")
+                .args([if reboot { "-r" } else { "-h" }, "now"])
+                .spawn()
+        });
     #[cfg(target_os = "linux")]
     let res = silent_cmd("systemctl")
         .arg(if reboot { "reboot" } else { "poweroff" })
-        .spawn();
+        .spawn()
+        .or_else(|_| silent_cmd(if reboot { "reboot" } else { "poweroff" }).spawn());
 
     res.map(|_| ()).map_err(|e| e.to_string())
 }
@@ -167,5 +262,11 @@ mod tests {
     fn silent_cmd_builds_valid_command() {
         let cmd = silent_cmd("echo");
         assert_eq!(cmd.get_program(), "echo");
+    }
+
+    #[test]
+    fn default_user_dir_returns_non_empty_path() {
+        let d = default_user_dir("TechKit-Test");
+        assert!(d.contains("TechKit-Test"));
     }
 }

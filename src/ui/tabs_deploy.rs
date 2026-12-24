@@ -1,0 +1,506 @@
+use crate::modules::downloader::DownloadKind;
+use crate::ui::theme::{apple_card, palette};
+use crate::TechKitApp;
+use eframe::egui;
+
+impl TechKitApp {
+    pub fn ui_downloader(&mut self, ui: &mut egui::Ui) {
+        let p = palette(self.dark_mode);
+        ui.heading("Tải Hệ điều hành & Bản Đa nền tảng chính chủ");
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            ui.label("Thư mục lưu file tải về:");
+            ui.text_edit_singleline(&mut self.downloader.save_dir);
+            if self.downloader.is_running() {
+                ui.spinner();
+            }
+        });
+        ui.label(egui::RichText::new(self.downloader.status()).color(p.blue));
+        ui.add_space(8.0);
+
+        let mut trigger_idx: Option<usize> = None;
+        for cat in [
+            "Bộ công cụ Đa nền tảng",
+            "Hệ điều hành Windows & Office",
+            "Hệ điều hành Linux",
+        ] {
+            ui.label(egui::RichText::new(cat).strong().size(15.0));
+            ui.add_space(4.0);
+            egui::Grid::new(format!("dl_{cat}"))
+                .num_columns(2)
+                .spacing([10.0, 8.0])
+                .show(ui, |ui| {
+                    let mut col = 0;
+                    for (idx, item) in self.downloader.items.iter().enumerate() {
+                        if item.category != cat {
+                            continue;
+                        }
+                        apple_card(self.dark_mode).show(ui, |ui| {
+                            ui.set_min_size(egui::vec2(410.0, 68.0));
+                            ui.set_max_width(410.0);
+                            ui.horizontal(|ui| {
+                                ui.strong(item.name);
+                                ui.with_layout(
+                                    egui::Layout::right_to_left(egui::Align::Center),
+                                    |ui| {
+                                        let btn_lbl = if item.kind == DownloadKind::OpenBrowser {
+                                            "Mở trang chính chủ"
+                                        } else {
+                                            "Tải về"
+                                        };
+                                        if ui
+                                            .add_enabled(
+                                                !self.downloader.is_running()
+                                                    || item.kind == DownloadKind::OpenBrowser,
+                                                egui::Button::new(
+                                                    egui::RichText::new(btn_lbl)
+                                                        .color(egui::Color32::WHITE),
+                                                )
+                                                .fill(p.blue),
+                                            )
+                                            .clicked()
+                                        {
+                                            trigger_idx = Some(idx);
+                                        }
+                                    },
+                                );
+                            });
+                            ui.label(egui::RichText::new(item.desc).small().weak());
+                        });
+                        col += 1;
+                        if col % 2 == 0 {
+                            ui.end_row();
+                        }
+                    }
+                });
+            ui.add_space(8.0);
+        }
+        if let Some(idx) = trigger_idx {
+            self.downloader.trigger_item(idx);
+        }
+    }
+
+    pub fn ui_usb_boot(&mut self, ui: &mut egui::Ui) {
+        let p = palette(self.dark_mode);
+        ui.horizontal(|ui| {
+            ui.heading("Quản lý USB Boot & Kho ISO");
+            if ui.button("Quét lại USB & Kho ISO").clicked() {
+                self.usb_boot.refresh_all();
+            }
+            if self.usb_boot.is_running() {
+                ui.spinner();
+            }
+        });
+        ui.label(egui::RichText::new(self.usb_boot.status()).color(p.blue));
+        ui.add_space(8.0);
+
+        apple_card(self.dark_mode).show(ui, |ui| {
+            ui.strong("1. Ổ USB đang cắm trên máy:");
+            if self.usb_boot.usb_drives.is_empty() {
+                ui.label("Không tìm thấy ổ USB Removable nào. Cắm USB rồi bấm Quét lại.");
+            } else {
+                let mut changed = false;
+                for (idx, u) in self.usb_boot.usb_drives.iter().enumerate() {
+                    let tag = if u.is_boot_usb { " [USB Boot]" } else { "" };
+                    let lbl = format!(
+                        "{} ({}){} — {} — Trống {:.1} GB / {:.1} GB",
+                        u.letter, u.label, tag, u.fs, u.free_gb, u.total_gb
+                    );
+                    if ui
+                        .radio_value(&mut self.usb_boot.selected_usb_idx, idx, lbl)
+                        .changed()
+                    {
+                        changed = true;
+                    }
+                }
+                if changed {
+                    self.usb_boot.refresh_usb_isos();
+                }
+            }
+        });
+
+        ui.add_space(8.0);
+        apple_card(self.dark_mode).show(ui, |ui| {
+            ui.strong("2. File ISO hiện đang có trên USB:");
+            let mut confirm_del_idx: Option<usize> = None;
+            let mut ask_del_idx: Option<usize> = None;
+            let mut cancel_del = false;
+            if self.usb_boot.usb_isos.is_empty() {
+                ui.label("Chưa có file .iso/.wim nào trên gốc USB này.");
+            } else {
+                for (i, iso) in self.usb_boot.usb_isos.iter().enumerate() {
+                    ui.horizontal(|ui| {
+                        ui.label(format!("• {} ({:.2} GB)", iso.name, iso.size_gb));
+                        if self.usb_boot.pending_delete_idx == Some(i) {
+                            if ui
+                                .add(
+                                    egui::Button::new(
+                                        egui::RichText::new("Xác nhận XÓA")
+                                            .color(egui::Color32::WHITE),
+                                    )
+                                    .fill(p.red),
+                                )
+                                .clicked()
+                            {
+                                confirm_del_idx = Some(i);
+                            }
+                            if ui.button("Hủy").clicked() {
+                                cancel_del = true;
+                            }
+                        } else if ui.button("Xóa khỏi USB").clicked() {
+                            ask_del_idx = Some(i);
+                        }
+                    });
+                }
+            }
+            if cancel_del {
+                self.usb_boot.pending_delete_idx = None;
+            }
+            if let Some(i) = ask_del_idx {
+                self.usb_boot.pending_delete_idx = Some(i);
+            }
+            if let Some(i) = confirm_del_idx {
+                self.usb_boot.delete_usb_iso(i);
+            }
+        });
+
+        ui.add_space(8.0);
+        apple_card(self.dark_mode).show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.strong("3. Kho ISO trên máy:");
+                ui.text_edit_singleline(&mut self.usb_boot.iso_repo_dir);
+                if ui.button("Quét kho").clicked() {
+                    self.usb_boot.refresh_all();
+                }
+            });
+            let mut copy_idx: Option<usize> = None;
+            if self.usb_boot.repo_isos.is_empty() {
+                ui.label("Không tìm thấy file .iso nào trong thư mục này.");
+            } else {
+                for (i, iso) in self.usb_boot.repo_isos.iter().enumerate() {
+                    ui.horizontal(|ui| {
+                        ui.label(format!("• {} ({:.2} GB)", iso.name, iso.size_gb));
+                        if ui
+                            .add_enabled(
+                                !self.usb_boot.is_running() && !self.usb_boot.usb_drives.is_empty(),
+                                egui::Button::new("Chép vào USB"),
+                            )
+                            .clicked()
+                        {
+                            copy_idx = Some(i);
+                        }
+                    });
+                }
+            }
+            if let Some(i) = copy_idx {
+                self.usb_boot.copy_iso_to_usb_async(i);
+            }
+        });
+    }
+
+    pub fn ui_rescue(&mut self, ui: &mut egui::Ui) {
+        let p = palette(self.dark_mode);
+        ui.heading("Cứu hộ · Sửa Boot · Đọc Key/Wi-Fi · Phân vùng MBR→GPT · Tối ưu sau cài Win");
+        ui.add_space(8.0);
+
+        apple_card(self.dark_mode).show(ui, |ui| {
+            ui.strong("1. Sao lưu dữ liệu khách & Lấy Key OEM Mainboard + Mật khẩu Wi-Fi đã lưu");
+            ui.horizontal(|ui| {
+                ui.label("Thư mục đích (USB/ổ ngoài):");
+                ui.add_sized(
+                    [260.0, 24.0],
+                    egui::TextEdit::singleline(&mut self.rescue.backup_dest),
+                );
+                if self.rescue.is_running() {
+                    ui.spinner();
+                    ui.label("Đang xử lý...");
+                } else {
+                    if ui.button("Sao lưu Desktop/Docs/Downloads").clicked() {
+                        self.rescue.start_backup_async();
+                    }
+                    if ui.button("Lấy Key OEM & Pass Wi-Fi").clicked() {
+                        self.rescue.start_export_key_wifi_async();
+                    }
+                }
+            });
+        });
+
+        ui.add_space(8.0);
+
+        apple_card(self.dark_mode).show(ui, |ui| {
+            ui.strong("2. Sửa lỗi không vào được Win (Boot Repair UEFI/Legacy · DISM · SFC Online/WinPE)");
+            ui.horizontal(|ui| {
+                ui.label("Ổ Windows:");
+                ui.add_sized(
+                    [36.0, 24.0],
+                    egui::TextEdit::singleline(&mut self.rescue.boot_win_drive),
+                );
+                ui.label("Ổ EFI (trống nếu tự tìm):");
+                ui.add_sized(
+                    [36.0, 24.0],
+                    egui::TextEdit::singleline(&mut self.rescue.boot_efi_drive),
+                );
+                if !self.rescue.is_running() {
+                    if ui.button("Sửa Boot Windows (bcdboot)").clicked() {
+                        self.rescue.start_boot_repair_async();
+                    }
+                    if ui.button("Sửa lỗi Win (DISM + SFC)").clicked() {
+                        self.rescue.start_sfc_dism_async();
+                    }
+                }
+            });
+        });
+
+        ui.add_space(8.0);
+
+        apple_card(self.dark_mode).show(ui, |ui| {
+            ui.strong("3. Quản lý Phân vùng · Chuyển MBR → GPT (0 mất dữ liệu) · Format nhanh");
+            ui.horizontal(|ui| {
+                if !self.rescue.is_running() && ui.button("Quét Ổ đĩa & Phân vùng").clicked() {
+                    self.rescue.start_list_partitions_async();
+                }
+                ui.label("Disk #:");
+                ui.add(egui::DragValue::new(&mut self.rescue.mbr2gpt_disk).range(0..=32));
+                if !self.rescue.is_running() {
+                    if ui.button("Kiểm tra MBR→GPT").clicked() {
+                        self.rescue.start_mbr2gpt_async(false);
+                    }
+                    if ui
+                        .add_enabled(
+                            self.rescue.confirm_disk_op,
+                            egui::Button::new("Chuyển MBR→GPT"),
+                        )
+                        .clicked()
+                    {
+                        self.rescue.start_mbr2gpt_async(true);
+                    }
+                }
+            });
+            ui.horizontal(|ui| {
+                ui.label("Format ổ (trừ C:):");
+                ui.add_sized(
+                    [36.0, 24.0],
+                    egui::TextEdit::singleline(&mut self.rescue.format_drive),
+                );
+                ui.label("Chuẩn (NTFS/exFAT/FAT32):");
+                ui.add_sized(
+                    [72.0, 24.0],
+                    egui::TextEdit::singleline(&mut self.rescue.format_fs),
+                );
+                if !self.rescue.is_running()
+                    && ui
+                        .add_enabled(
+                            self.rescue.confirm_disk_op,
+                            egui::Button::new("Format nhanh"),
+                        )
+                        .clicked()
+                {
+                    self.rescue.start_quick_format_async();
+                }
+            });
+            ui.checkbox(
+                &mut self.rescue.confirm_disk_op,
+                "Xác nhận cho phép thao tác ghi/Format/Chuyển đổi ổ đĩa",
+            );
+        });
+
+        ui.add_space(8.0);
+
+        apple_card(self.dark_mode).show(ui, |ui| {
+            ui.strong("4. Tối ưu 1 chạm sau cài Win & Lối tắt quản trị");
+            ui.horizontal_wrapped(|ui| {
+                if !self.rescue.is_running()
+                    && ui
+                        .add(
+                            egui::Button::new(
+                                egui::RichText::new("Tối ưu Windows sau cài (1 chạm)")
+                                    .strong()
+                                    .color(egui::Color32::WHITE),
+                            )
+                            .fill(p.green),
+                        )
+                        .clicked()
+                {
+                    self.rescue.start_post_install_optimize_async();
+                }
+                if cfg!(target_os = "windows") {
+                    if ui.button("Device Manager").clicked() {
+                        self.rescue.open_tool("cmd", &["/c", "start", "devmgmt.msc"]);
+                    }
+                    if ui.button("Disk Management").clicked() {
+                        self.rescue.open_tool("cmd", &["/c", "start", "diskmgmt.msc"]);
+                    }
+                    if ui.button("Event Viewer").clicked() {
+                        self.rescue.open_tool("cmd", &["/c", "start", "eventvwr.msc"]);
+                    }
+                    if ui.button("Task Manager").clicked() {
+                        self.rescue.open_tool("taskmgr", &[]);
+                    }
+                    if ui.button("CMD (Shell)").clicked() {
+                        self.rescue.open_tool("cmd", &["/c", "start", "cmd"]);
+                    }
+                }
+            });
+        });
+
+        ui.add_space(8.0);
+        ui.monospace(self.rescue.last_output());
+    }
+
+    pub fn ui_net_deploy(&mut self, ui: &mut egui::Ui) {
+        let p = palette(self.dark_mode);
+        ui.heading("Cài Windows Online & Máy chủ Boot LAN (Thuần Rust)");
+        ui.label(
+            egui::RichText::new(format!(
+                "IP LAN máy này: {}  ·  Hỗ trợ HTTP Range + PXE TFTP (RFC 2348 blksize/tsize).",
+                self.net_deploy.local_ips.join(", ")
+            ))
+            .weak(),
+        );
+        ui.add_space(10.0);
+
+        apple_card(self.dark_mode).show(ui, |ui| {
+            ui.strong("1. Máy chủ LAN (Phát ISO/WinPE cho máy khác tải hoặc boot qua dây mạng)");
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                ui.label("Thư mục chia sẻ HTTP:");
+                ui.add_sized(
+                    [280.0, 24.0],
+                    egui::TextEdit::singleline(&mut self.net_deploy.http_root),
+                );
+                ui.label("Cổng:");
+                ui.add(egui::DragValue::new(&mut self.net_deploy.http_port).range(1024..=65535));
+                let lbl = if self.net_deploy.is_http_running() {
+                    "Dừng HTTP Server"
+                } else {
+                    "Bật HTTP Server"
+                };
+                if ui.button(lbl).clicked() {
+                    self.net_deploy.toggle_http_server();
+                }
+            });
+            ui.label(format!(
+                "{}  (Lượt tải: {})",
+                self.net_deploy.http_status(),
+                self.net_deploy.http_hits()
+            ));
+
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                ui.label("Thư mục PXE TFTP:");
+                ui.add_sized(
+                    [280.0, 24.0],
+                    egui::TextEdit::singleline(&mut self.net_deploy.tftp_root),
+                );
+                ui.label("UDP:");
+                ui.add(egui::DragValue::new(&mut self.net_deploy.tftp_port).range(69..=65535));
+                let lbl = if self.net_deploy.is_tftp_running() {
+                    "Dừng PXE TFTP"
+                } else {
+                    "Bật PXE TFTP"
+                };
+                if ui.button(lbl).clicked() {
+                    self.net_deploy.toggle_tftp_server();
+                }
+            });
+            ui.label(format!(
+                "{}  (Lượt boot PXE: {})",
+                self.net_deploy.tftp_status(),
+                self.net_deploy.tftp_hits()
+            ));
+        });
+
+        ui.add_space(10.0);
+
+        apple_card(self.dark_mode).show(ui, |ui| {
+            ui.strong("2. Cài Windows Online trực tiếp lên ổ cứng (Chạy trong WinPE Pro)");
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                ui.label("Nguồn ảnh (URL HTTP/HTTPS hoặc đường dẫn .esd/.wim):");
+                ui.add_sized(
+                    [420.0, 24.0],
+                    egui::TextEdit::singleline(&mut self.net_deploy.image_source),
+                );
+            });
+            ui.horizontal(|ui| {
+                ui.label("Ổ đĩa đích (Disk #):");
+                ui.add(egui::DragValue::new(&mut self.net_deploy.target_disk).range(0..=32));
+                ui.label("Edition Index:");
+                ui.add(egui::DragValue::new(&mut self.net_deploy.edition_index).range(1..=12));
+                ui.label("Tên máy:");
+                ui.add_sized(
+                    [120.0, 24.0],
+                    egui::TextEdit::singleline(&mut self.net_deploy.computer_name),
+                );
+                if ui.button("Quét ổ đĩa").clicked() {
+                    self.net_deploy.scan_disks_async();
+                }
+            });
+            ui.horizontal(|ui| {
+                ui.label("Thư mục Driver offline (tùy chọn, VD X:\\TechKit\\Drivers):");
+                ui.add_sized(
+                    [340.0, 24.0],
+                    egui::TextEdit::singleline(&mut self.net_deploy.driver_dir),
+                );
+            });
+            ui.checkbox(
+                &mut self.net_deploy.enable_unattend,
+                "Tự nạp Unattend.xml (bỏ qua đăng nhập Microsoft Account, đặt múi giờ Việt Nam)",
+            );
+            ui.checkbox(
+                &mut self.net_deploy.enable_auto_driver,
+                "Tự cài 100% Driver chính chủ (Microsoft Update + pnputil) ngay khi vào Win lần đầu",
+            );
+            ui.checkbox(
+                &mut self.net_deploy.confirm_wipe,
+                "Xác nhận xóa sạch ổ đĩa đích để chia lại chuẩn UEFI GPT (Bắt buộc trước khi cài thật)",
+            );
+
+            let disks = self.net_deploy.physical_disks();
+            if !disks.is_empty() {
+                ui.add_space(4.0);
+                for d in disks {
+                    let warn = if d.is_boot_or_usb {
+                        " [USB / Đang Boot - TRÁNH CHỌN]"
+                    } else {
+                        " [Sẵn sàng cài]"
+                    };
+                    ui.label(format!(
+                        "  Disk {} · {} · {:.1} GB · Bus: {}{}",
+                        d.number, d.name, d.size_gb, d.bus_type, warn
+                    ));
+                }
+            }
+
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                if self.net_deploy.is_deploy_running() {
+                    ui.spinner();
+                    ui.strong("Đang triển khai Windows...");
+                } else {
+                    if ui.button("Chạy thử kịch bản (Dry-Run an toàn)").clicked() {
+                        self.net_deploy.start_online_deploy(true);
+                    }
+                    let deploy_btn = egui::Button::new(
+                        egui::RichText::new("Bắt đầu Cài Windows Online")
+                            .strong()
+                            .color(egui::Color32::WHITE),
+                    )
+                    .fill(p.red);
+                    if ui.add_enabled(self.net_deploy.confirm_wipe, deploy_btn).clicked() {
+                        self.net_deploy.start_online_deploy(false);
+                    }
+                }
+            });
+            ui.add_space(4.0);
+            ui.label(self.net_deploy.deploy_status());
+            let logs = self.net_deploy.deploy_log();
+            if !logs.is_empty() {
+                ui.separator();
+                for line in logs {
+                    ui.monospace(line);
+                }
+            }
+        });
+    }
+}

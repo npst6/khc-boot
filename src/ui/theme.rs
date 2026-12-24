@@ -1,0 +1,266 @@
+use eframe::egui;
+
+pub struct ApplePalette {
+    pub blue: egui::Color32,
+    pub green: egui::Color32,
+    pub orange: egui::Color32,
+    pub red: egui::Color32,
+    pub card_bg: egui::Color32,
+    pub card_stroke: egui::Stroke,
+    pub sidebar_bg: egui::Color32,
+    pub canvas_bg: egui::Color32,
+    pub key_idle: egui::Color32,
+}
+
+pub fn palette(dark: bool) -> ApplePalette {
+    if dark {
+        ApplePalette {
+            blue: egui::Color32::from_rgb(10, 132, 255),   // #0A84FF
+            green: egui::Color32::from_rgb(48, 209, 88),   // #30D158
+            orange: egui::Color32::from_rgb(255, 159, 10), // #FF9F0A
+            red: egui::Color32::from_rgb(255, 69, 58),     // #FF453A
+            card_bg: egui::Color32::from_rgb(38, 38, 41),  // macOS Elevated Dark
+            card_stroke: egui::Stroke::new(
+                1.0_f32,
+                egui::Color32::from_rgba_unmultiplied(255, 255, 255, 24),
+            ),
+            sidebar_bg: egui::Color32::from_rgb(22, 22, 24),
+            canvas_bg: egui::Color32::from_rgb(20, 20, 22),
+            key_idle: egui::Color32::from_rgb(50, 50, 54),
+        }
+    } else {
+        ApplePalette {
+            blue: egui::Color32::from_rgb(0, 122, 255),    // #007AFF
+            green: egui::Color32::from_rgb(40, 205, 65),   // #28CD41
+            orange: egui::Color32::from_rgb(255, 149, 0),  // #FF9500
+            red: egui::Color32::from_rgb(255, 59, 48),     // #FF3B30
+            card_bg: egui::Color32::WHITE,
+            card_stroke: egui::Stroke::new(
+                1.0_f32,
+                egui::Color32::from_rgba_unmultiplied(0, 0, 0, 18),
+            ),
+            sidebar_bg: egui::Color32::from_rgb(235, 235, 240),
+            canvas_bg: egui::Color32::from_rgb(240, 240, 245),
+            key_idle: egui::Color32::from_rgb(218, 218, 224),
+        }
+    }
+}
+
+pub fn apple_card(dark: bool) -> egui::Frame {
+    let p = palette(dark);
+    egui::Frame::none()
+        .fill(p.card_bg)
+        .stroke(p.card_stroke)
+        .rounding(egui::Rounding::same(12.0))
+        .inner_margin(egui::Margin::symmetric(14.0, 11.0))
+}
+
+pub fn load_vietnamese_fonts(ctx: &egui::Context) {
+    let mut fonts = egui::FontDefinitions::empty();
+    let prop_candidates = [
+        // macOS (Apple San Francisco first)
+        "/System/Library/Fonts/SFNS.ttf",
+        "/System/Library/Fonts/Supplemental/Arial.ttf",
+        "/System/Library/Fonts/Helvetica.ttc",
+        // Windows 11/10 & WinPE (Segoe UI Variable first)
+        "C:\\Windows\\Fonts\\SegUIVar.ttf",
+        "C:\\Windows\\Fonts\\segoeui.ttf",
+        "X:\\Windows\\Fonts\\segoeui.ttf",
+        "C:\\Windows\\Fonts\\tahoma.ttf",
+        "X:\\Windows\\Fonts\\tahoma.ttf",
+        "C:\\Windows\\Fonts\\arial.ttf",
+        // Linux
+        "/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+        "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
+    ];
+    let mono_candidates = [
+        "/System/Library/Fonts/SFNSMono.ttf",
+        "/System/Library/Fonts/Menlo.ttc",
+        "C:\\Windows\\Fonts\\consola.ttf",
+        "X:\\Windows\\Fonts\\consola.ttf",
+        "C:\\Windows\\Fonts\\lucon.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
+    ];
+    let symbol_candidates = [
+        "C:\\Windows\\Fonts\\seguisym.ttf",
+        "X:\\Windows\\Fonts\\seguisym.ttf",
+        "/System/Library/Fonts/Apple Symbols.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+    ];
+
+    let mut loaded_prop = false;
+    for path in prop_candidates {
+        if let Ok(bytes) = std::fs::read(path) {
+            fonts
+                .font_data
+                .insert("tk_prop".to_owned(), egui::FontData::from_owned(bytes));
+            fonts
+                .families
+                .entry(egui::FontFamily::Proportional)
+                .or_default()
+                .push("tk_prop".to_owned());
+            loaded_prop = true;
+            break;
+        }
+    }
+
+    let mut loaded_mono = false;
+    for path in mono_candidates {
+        if let Ok(bytes) = std::fs::read(path) {
+            fonts
+                .font_data
+                .insert("tk_mono".to_owned(), egui::FontData::from_owned(bytes));
+            fonts
+                .families
+                .entry(egui::FontFamily::Monospace)
+                .or_default()
+                .push("tk_mono".to_owned());
+            loaded_mono = true;
+            break;
+        }
+    }
+
+    if loaded_prop {
+        for path in symbol_candidates {
+            if let Ok(bytes) = std::fs::read(path) {
+                fonts
+                    .font_data
+                    .insert("tk_sym".to_owned(), egui::FontData::from_owned(bytes));
+                fonts
+                    .families
+                    .entry(egui::FontFamily::Proportional)
+                    .or_default()
+                    .push("tk_sym".to_owned());
+                fonts
+                    .families
+                    .entry(egui::FontFamily::Monospace)
+                    .or_default()
+                    .push("tk_sym".to_owned());
+                break;
+            }
+        }
+        fonts
+            .families
+            .entry(egui::FontFamily::Monospace)
+            .or_default()
+            .push("tk_prop".to_owned());
+        if !loaded_mono {
+            fonts
+                .families
+                .entry(egui::FontFamily::Monospace)
+                .or_default()
+                .insert(0, "tk_prop".to_owned());
+        }
+        ctx.set_fonts(fonts);
+    }
+}
+
+pub fn build_app_window_icon() -> egui::IconData {
+    let size = 32usize;
+    let mut rgba = vec![0u8; size * size * 4];
+    for y in 0..size {
+        for x in 0..size {
+            let fx = x as f32 - 15.5;
+            let fy = y as f32 - 15.5;
+            let qx = fx.abs() - 9.5;
+            let qy = fy.abs() - 9.5;
+            let dist = (qx.max(0.0).powi(2) + qy.max(0.0).powi(2)).sqrt()
+                + qx.max(qy).min(0.0)
+                - 5.5;
+            if dist <= 0.0 {
+                let idx = (y * size + x) * 4;
+                let t = y as f32 / size as f32;
+                let mut r = (10.0 * (1.0 - t)) as u8;
+                let mut g = (132.0 * (1.0 - t) + 85.0 * t) as u8;
+                let mut b = (255.0 * (1.0 - t) + 212.0 * t) as u8;
+                if dist > -1.3 && y < 16 {
+                    r = r.saturating_add(55);
+                    g = g.saturating_add(55);
+                    b = b.saturating_add(25);
+                }
+                let in_box = (9..=22).contains(&x) && (9..=22).contains(&y);
+                let border = in_box && (x <= 10 || x >= 21 || y <= 10 || y >= 21);
+                let pin_h = ((6..=8).contains(&x) || (23..=25).contains(&x))
+                    && (y == 12 || y == 16 || y == 19);
+                let pin_v = ((6..=8).contains(&y) || (23..=25).contains(&y))
+                    && (x == 12 || x == 16 || x == 19);
+                let core = (fx * fx + fy * fy) <= 10.5;
+                if border || pin_h || pin_v {
+                    r = 255;
+                    g = 255;
+                    b = 255;
+                } else if core {
+                    r = 100;
+                    g = 210;
+                    b = 255;
+                }
+                rgba[idx] = r;
+                rgba[idx + 1] = g;
+                rgba[idx + 2] = b;
+                rgba[idx + 3] = 255;
+            }
+        }
+    }
+    egui::IconData {
+        rgba,
+        width: size as u32,
+        height: size as u32,
+    }
+}
+
+pub fn apply_app_style(ctx: &egui::Context, dark: bool) {
+    let p = palette(dark);
+    let mut visuals = if dark {
+        egui::Visuals::dark()
+    } else {
+        egui::Visuals::light()
+    };
+    visuals.window_rounding = egui::Rounding::same(14.0);
+    visuals.widgets.noninteractive.rounding = egui::Rounding::same(12.0);
+    visuals.widgets.inactive.rounding = egui::Rounding::same(9.0);
+    visuals.widgets.hovered.rounding = egui::Rounding::same(9.0);
+    visuals.widgets.active.rounding = egui::Rounding::same(9.0);
+    visuals.widgets.open.rounding = egui::Rounding::same(9.0);
+
+    visuals.selection.bg_fill = p.blue;
+    visuals.selection.stroke = egui::Stroke::new(1.0_f32, egui::Color32::WHITE);
+
+    if dark {
+        visuals.panel_fill = egui::Color32::from_rgb(28, 28, 30);
+        visuals.window_fill = egui::Color32::from_rgb(28, 28, 30);
+        visuals.extreme_bg_color = egui::Color32::from_rgb(20, 20, 22);
+        visuals.faint_bg_color = egui::Color32::from_rgb(36, 36, 39);
+        visuals.widgets.noninteractive.bg_fill = p.card_bg;
+        visuals.widgets.noninteractive.bg_stroke = p.card_stroke;
+        visuals.widgets.inactive.bg_fill = egui::Color32::from_rgb(46, 46, 50);
+        visuals.widgets.inactive.weak_bg_fill = egui::Color32::from_rgb(44, 44, 48);
+        visuals.widgets.inactive.bg_stroke = egui::Stroke::new(
+            0.8_f32,
+            egui::Color32::from_rgba_unmultiplied(255, 255, 255, 22),
+        );
+        visuals.widgets.hovered.bg_fill = egui::Color32::from_rgb(58, 58, 63);
+        visuals.widgets.hovered.weak_bg_fill = egui::Color32::from_rgb(58, 58, 63);
+        visuals.widgets.hovered.bg_stroke = egui::Stroke::new(
+            1.0_f32,
+            egui::Color32::from_rgba_unmultiplied(255, 255, 255, 48),
+        );
+        visuals.widgets.active.bg_fill = p.blue;
+    } else {
+        visuals.panel_fill = egui::Color32::from_rgb(245, 245, 247);
+        visuals.window_fill = egui::Color32::from_rgb(245, 245, 247);
+        visuals.extreme_bg_color = egui::Color32::WHITE;
+        visuals.faint_bg_color = egui::Color32::from_rgb(235, 235, 240);
+        visuals.widgets.noninteractive.bg_fill = p.card_bg;
+        visuals.widgets.noninteractive.bg_stroke = p.card_stroke;
+        visuals.widgets.inactive.bg_fill = egui::Color32::from_rgb(236, 236, 241);
+        visuals.widgets.hovered.bg_fill = egui::Color32::from_rgb(226, 226, 232);
+    }
+    ctx.set_visuals(visuals);
+
+    let mut style = (*ctx.style()).clone();
+    style.spacing.item_spacing = egui::vec2(10.0, 9.0);
+    style.spacing.button_padding = egui::vec2(13.0, 7.5);
+    style.spacing.window_margin = egui::Margin::same(16.0);
+    ctx.set_style(style);
+}

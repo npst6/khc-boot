@@ -1,4 +1,4 @@
-use crate::modules::platform::{open_target, silent_cmd};
+use crate::modules::platform::{default_user_dir, open_target, silent_cmd};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -32,11 +32,7 @@ pub struct DownloaderState {
 
 impl Default for DownloaderState {
     fn default() -> Self {
-        let default_dir = if PathBuf::from("D:\\04_Cai-Dat\\01_OS-ISO").exists() {
-            "D:\\04_Cai-Dat\\01_OS-ISO".to_string()
-        } else {
-            std::env::temp_dir().to_string_lossy().to_string()
-        };
+        let default_dir = default_user_dir("TechKit-ISOs");
 
         let items = vec![
             DownloadItem {

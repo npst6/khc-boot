@@ -10,8 +10,8 @@ $ErrorActionPreference = 'Stop'
 
 Write-Host "=== TechKit Pro - Cap nhat nhanh sieu nhe (~2 MB, 0 can build lai ISO) ===" -ForegroundColor Cyan
 
-$tmpExe = Join-Path $env:TEMP "khc-techkit-latest.exe"
-$tmpDir = Join-Path $env:TEMP "khc_delta_dl"
+$tmpExe = Join-Path $env:TEMP "techkit-pro-latest.exe"
+$tmpDir = Join-Path $env:TEMP "techkit_delta_dl"
 if (Test-Path $tmpDir) { Remove-Item $tmpDir -Recurse -Force }
 New-Item -ItemType Directory -Force -Path $tmpDir | Out-Null
 
@@ -53,8 +53,8 @@ Write-Host "[2/2] Tai xong ($mb MB). Dang cap nhat dong loat vao T5 & moi USB ky
 $updated = 0
 # Update D:\05_Portable-Tools if present
 foreach ($fixed in @(
-  "D:\05_Portable-Tools\khc-techkit.exe",
-  "D:\05_Portable-Tools\02_Ky-Thuat-PC\Test-Phan-Cung\khc-techkit.exe"
+  "D:\05_Portable-Tools\techkit-pro.exe",
+  "D:\05_Portable-Tools\02_Ky-Thuat-PC\Test-Phan-Cung\techkit-pro.exe"
 )) {
   if (Test-Path (Split-Path $fixed -Parent)) {
     Copy-Item $tmpExe $fixed -Force
@@ -65,18 +65,18 @@ foreach ($fixed in @(
 }
 
 # Auto-detect every mounted USB drive containing KHC-WINPE or 05_Portable-Tools
-Get-Volume | Where-Object { $_.DriveLetter -and ($_.DriveType -eq 'Removable' -or $_.FileSystemLabel -eq 'KHC-WINPE') } | ForEach-Object {
+Get-Volume | Where-Object { $_.DriveLetter -and ($_.DriveType -eq 'Removable' -or $_.FileSystemLabel -match 'WINPE|BOOT') } | ForEach-Object {
   $dl = $_.DriveLetter
-  if ((Test-Path "${dl}:\khc-techkit.exe") -or (Test-Path "${dl}:\sources\boot.wim")) {
-    Copy-Item $tmpExe "${dl}:\khc-techkit.exe" -Force
-    Unblock-File "${dl}:\khc-techkit.exe" -ErrorAction SilentlyContinue
-    Write-Host "  + Da cap nhat USB Boot: ${dl}:\khc-techkit.exe" -ForegroundColor Green
+  if ((Test-Path "${dl}:\techkit-pro.exe") -or (Test-Path "${dl}:\khc-techkit.exe") -or (Test-Path "${dl}:\sources\boot.wim")) {
+    Copy-Item $tmpExe "${dl}:\techkit-pro.exe" -Force
+    Unblock-File "${dl}:\techkit-pro.exe" -ErrorAction SilentlyContinue
+    Write-Host "  + Da cap nhat USB Boot: ${dl}:\techkit-pro.exe" -ForegroundColor Green
     $updated++
   }
   if (Test-Path "${dl}:\05_Portable-Tools") {
-    Copy-Item $tmpExe "${dl}:\05_Portable-Tools\khc-techkit.exe" -Force
-    Unblock-File "${dl}:\05_Portable-Tools\khc-techkit.exe" -ErrorAction SilentlyContinue
-    Write-Host "  + Da cap nhat USB Tools: ${dl}:\05_Portable-Tools\khc-techkit.exe" -ForegroundColor Green
+    Copy-Item $tmpExe "${dl}:\05_Portable-Tools\techkit-pro.exe" -Force
+    Unblock-File "${dl}:\05_Portable-Tools\techkit-pro.exe" -ErrorAction SilentlyContinue
+    Write-Host "  + Da cap nhat USB Tools: ${dl}:\05_Portable-Tools\techkit-pro.exe" -ForegroundColor Green
     $updated++
   }
 }

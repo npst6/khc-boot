@@ -1,4 +1,4 @@
-use crate::modules::platform::{open_target, silent_cmd, system_power};
+use crate::modules::platform::{default_user_dir, open_target, silent_cmd, system_power};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -25,6 +25,7 @@ struct SharedShell {
     status: String,
     wifi_list: Vec<WifiNetwork>,
     recovered_files: Vec<PathBuf>,
+    recovery_truncated: bool,
 }
 
 pub struct WinPeShellState {
@@ -54,6 +55,11 @@ impl Default for WinPeShellState {
                 .map(|p| p.to_string_lossy().to_string())
                 .unwrap_or_else(|_| "/".to_string())
         };
+        let scan_root = if cfg!(target_os = "windows") && Path::new("C:\\Users").exists() {
+            "C:\\Users".to_string()
+        } else {
+            default_user_dir("")
+        };
         let mut st = Self {
             current_dir: start_dir,
             entries: Vec::new(),
@@ -61,14 +67,15 @@ impl Default for WinPeShellState {
             new_folder_name: "NewFolder".to_string(),
             selected_ssid: String::new(),
             wifi_password: String::new(),
-            scan_root: "C:\\Users".to_string(),
-            recover_dest: "H:\\Recovered-Data".to_string(),
+            scan_root,
+            recover_dest: default_user_dir("TechKit-Recovered"),
             shared: Arc::new(Mutex::new(SharedShell {
                 busy: false,
                 status: "Sẵn sàng quản lý tệp, kết nối Wi-Fi, nạp nóng Driver và quét cứu dữ liệu."
                     .to_string(),
                 wifi_list: Vec::new(),
                 recovered_files: Vec::new(),
+                recovery_truncated: false,
             })),
         };
         st.refresh_dir();
@@ -100,6 +107,13 @@ impl WinPeShellState {
             .lock()
             .map(|g| g.recovered_files.len())
             .unwrap_or(0)
+    }
+
+    pub fn is_recovery_truncated(&self) -> bool {
+        self.shared
+            .lock()
+            .map(|g| g.recovery_truncated)
+            .unwrap_or(false)
     }
 
     pub fn refresh_dir(&mut self) {
@@ -135,38 +149,57 @@ impl WinPeShellState {
         self.refresh_dir();
     }
 
+    /// Copies the selected file/folder into `current_dir` on a background thread (never freezes UI)
+    /// and blocks copying a folder into itself or one of its own subdirectories.
     pub fn paste_copied_here(&mut self) {
         let Some(src) = self.copy_source.clone() else {
             return;
         };
-        let Some(fname) = src.file_name() else {
+        let Some(fname) = src.file_name().map(|f| f.to_os_string()) else {
             return;
         };
-        let dst = PathBuf::from(&self.current_dir).join(fname);
-        let msg = if src.is_file() {
-            match fs::copy(&src, &dst) {
-                Ok(bytes) => format!(
-                    "Đã dán {} ({:.1} KB) -> {}",
-                    fname.to_string_lossy(),
-                    bytes as f64 / 1024.0,
-                    dst.display()
-                ),
-                Err(e) => format!("Lỗi dán tệp: {e}"),
+        let dst = PathBuf::from(&self.current_dir).join(&fname);
+        if is_self_subpath(&src, &dst) {
+            if let Ok(mut g) = self.shared.lock() {
+                g.status = "CHẶN AN TOÀN: Không thể dán thư mục vào chính nó hoặc thư mục con của nó!".to_string();
             }
-        } else if src.is_dir() {
-            let n = copy_folder_recursive(&src, &dst, 0, 8);
-            format!(
-                "Đã dán thư mục {} ({n} tệp) -> {}",
-                fname.to_string_lossy(),
-                dst.display()
-            )
-        } else {
-            "Nguồn sao chép không còn tồn tại.".to_string()
-        };
-        if let Ok(mut g) = self.shared.lock() {
-            g.status = msg;
+            return;
         }
-        self.refresh_dir();
+        {
+            let Ok(mut g) = self.shared.lock() else { return };
+            if g.busy {
+                return;
+            }
+            g.busy = true;
+            g.status = format!("Đang dán {} -> {}...", fname.to_string_lossy(), dst.display());
+        }
+        let shared = Arc::clone(&self.shared);
+        thread::spawn(move || {
+            let msg = if src.is_file() {
+                match fs::copy(&src, &dst) {
+                    Ok(bytes) => format!(
+                        "Đã dán {} ({:.1} KB) -> {}",
+                        fname.to_string_lossy(),
+                        bytes as f64 / 1024.0,
+                        dst.display()
+                    ),
+                    Err(e) => format!("Lỗi dán tệp: {e}"),
+                }
+            } else if src.is_dir() {
+                let n = copy_folder_recursive(&src, &dst, 0, 12);
+                format!(
+                    "Đã dán thư mục {} ({n} tệp) -> {} (bấm 'Mở' để làm mới danh sách)",
+                    fname.to_string_lossy(),
+                    dst.display()
+                )
+            } else {
+                "Nguồn sao chép không còn tồn tại.".to_string()
+            };
+            if let Ok(mut g) = shared.lock() {
+                g.busy = false;
+                g.status = msg;
+            }
+        });
     }
 
     pub fn open_entry(&mut self, entry: &FileEntry) {
@@ -279,7 +312,8 @@ impl WinPeShellState {
         let shared = Arc::clone(&self.shared);
         thread::spawn(move || {
             let mut found = Vec::new();
-            collect_important_files(&root, 0, 5, 2000, &mut found);
+            let mut truncated = false;
+            collect_important_files(&root, 0, 8, 50_000, &mut found, &mut truncated);
             let mut copied = 0usize;
             if copy_immediately && fs::create_dir_all(&dest).is_ok() {
                 for src in &found {
@@ -297,13 +331,21 @@ impl WinPeShellState {
                 g.busy = false;
                 let total = found.len();
                 g.recovered_files = found;
+                g.recovery_truncated = truncated;
+                let warn = if truncated {
+                    " [CẢNH BÁO: Đã chạm trần 50.000 tệp — hãy quét thêm từng thư mục con để tránh sót dữ liệu!]"
+                } else {
+                    ""
+                };
                 g.status = if copy_immediately {
                     format!(
-                        "HOÀN TẤT CỨU DỮ LIỆU: đã tìm thấy {total} tệp quan trọng và chép {copied} tệp vào {}!",
+                        "HOÀN TẤT CỨU DỮ LIỆU: tìm thấy {total} tệp quan trọng, đã chép {copied} tệp vào {}!{warn}",
                         dest.display()
                     )
                 } else {
-                    format!("Đã quét thấy {total} tệp tài liệu/ảnh quan trọng (bấm 'Quét & Chép cứu sang USB' để sao lưu ngay).")
+                    format!(
+                        "Đã quét thấy {total} tệp tài liệu/ảnh quan trọng (bấm 'Quét & Chép cứu sang USB' để sao lưu ngay).{warn}"
+                    )
                 };
             }
         });
@@ -434,14 +476,29 @@ pub fn is_important_customer_file(path: &Path) -> bool {
     )
 }
 
+pub fn is_self_subpath(src: &Path, dst: &Path) -> bool {
+    if dst == src || dst.starts_with(src) {
+        return true;
+    }
+    if let (Ok(cs), Ok(cd)) = (fs::canonicalize(src), fs::canonicalize(dst)) {
+        return cd == cs || cd.starts_with(&cs);
+    }
+    false
+}
+
 fn collect_important_files(
     dir: &Path,
     depth: usize,
     max_depth: usize,
     limit: usize,
     out: &mut Vec<PathBuf>,
+    truncated: &mut bool,
 ) {
-    if out.len() >= limit || depth > max_depth {
+    if out.len() >= limit {
+        *truncated = true;
+        return;
+    }
+    if depth > max_depth {
         return;
     }
     let Ok(rd) = fs::read_dir(dir) else {
@@ -449,6 +506,7 @@ fn collect_important_files(
     };
     for entry in rd.flatten() {
         if out.len() >= limit {
+            *truncated = true;
             break;
         }
         let path = entry.path();
@@ -457,7 +515,7 @@ fn collect_important_files(
             if name == "appdata" || name == "windows" || name == "program files" || name.starts_with('.') {
                 continue;
             }
-            collect_important_files(&path, depth + 1, max_depth, limit, out);
+            collect_important_files(&path, depth + 1, max_depth, limit, out, truncated);
         } else if path.is_file() && is_important_customer_file(&path) {
             out.push(path);
         }
@@ -537,6 +595,37 @@ fn scan_wifi_networks() -> Vec<WifiNetwork> {
                 .collect();
         }
     }
+    #[cfg(target_os = "macos")]
+    {
+        if let Ok(out) = silent_cmd("system_profiler")
+            .args(["SPAirPortDataType"])
+            .output()
+        {
+            let text = String::from_utf8_lossy(&out.stdout);
+            let mut list = Vec::new();
+            let mut in_other = false;
+            for line in text.lines() {
+                let t = line.trim();
+                if t.starts_with("Other Local Wi-Fi Networks:") {
+                    in_other = true;
+                    continue;
+                }
+                if in_other {
+                    if t.ends_with(':') && !t.contains("PHY Mode") && !t.contains("Channel") && !t.contains("Security") && !t.contains("Signal") {
+                        let ssid = t.trim_end_matches(':').trim().to_string();
+                        if !ssid.is_empty() && !list.iter().any(|w: &WifiNetwork| w.ssid == ssid) {
+                            list.push(WifiNetwork {
+                                ssid,
+                                signal: "macOS".to_string(),
+                                auth: "Wi-Fi".to_string(),
+                            });
+                        }
+                    }
+                }
+            }
+            return list;
+        }
+    }
     Vec::new()
 }
 
@@ -544,7 +633,7 @@ fn connect_windows_wifi(ssid: &str, password: &str) -> String {
     #[cfg(target_os = "windows")]
     {
         let xml = generate_wifi_profile_xml(ssid, password);
-        let xml_path = std::env::temp_dir().join("khc_wifi_profile.xml");
+        let xml_path = std::env::temp_dir().join(format!("techkit_wifi_{}.xml", std::process::id()));
         if let Err(e) = fs::write(&xml_path, xml) {
             return format!("Lỗi ghi hồ sơ Wi-Fi: {e}");
         }
@@ -587,13 +676,15 @@ fn connect_windows_wifi(ssid: &str, password: &str) -> String {
     }
     #[cfg(target_os = "macos")]
     {
+        // Auto-detect Wi-Fi device (en0 on MacBook, often en1 on Mac mini / iMac with Ethernet)
+        let iface = detect_macos_wifi_device().unwrap_or_else(|| "en0".to_string());
         match silent_cmd("networksetup")
-            .args(["-setairportnetwork", "en0", ssid, password])
+            .args(["-setairportnetwork", &iface, ssid, password])
             .output()
         {
-            Ok(o) if o.status.success() => format!("Đã kết nối Wi-Fi '{ssid}' (en0)!"),
+            Ok(o) if o.status.success() => format!("Đã kết nối Wi-Fi '{ssid}' ({iface})!"),
             Ok(o) => format!(
-                "Lỗi kết nối Wi-Fi macOS: {}",
+                "Lỗi kết nối Wi-Fi macOS ({iface}): {}",
                 String::from_utf8_lossy(&o.stderr).trim()
             ),
             Err(e) => format!("Lỗi gọi networksetup: {e}"),
@@ -606,11 +697,33 @@ fn connect_windows_wifi(ssid: &str, password: &str) -> String {
     }
 }
 
+#[cfg(target_os = "macos")]
+fn detect_macos_wifi_device() -> Option<String> {
+    let out = silent_cmd("networksetup")
+        .arg("-listallhardwareports")
+        .output()
+        .ok()?;
+    let text = String::from_utf8_lossy(&out.stdout);
+    let mut next_is_wifi = false;
+    for line in text.lines() {
+        let t = line.trim();
+        if t.starts_with("Hardware Port:") && (t.contains("Wi-Fi") || t.contains("AirPort")) {
+            next_is_wifi = true;
+        } else if next_is_wifi && t.starts_with("Device:") {
+            return t.split_once(':').map(|x| x.1.trim().to_string());
+        }
+    }
+    None
+}
+
 fn run_hot_load_drivers() -> String {
     #[cfg(target_os = "windows")]
     {
         let mut loaded_from = Vec::new();
-        let mut dirs = vec![PathBuf::from("X:\\KHC\\Drivers")];
+        let mut dirs = vec![
+            PathBuf::from("X:\\TechKit\\Drivers"),
+            PathBuf::from("X:\\KHC\\Drivers"),
+        ];
         for c in b'C'..=b'Z' {
             let p = PathBuf::from(format!("{}:\\Drivers", c as char));
             if p.is_dir() {

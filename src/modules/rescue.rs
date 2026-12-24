@@ -1,4 +1,4 @@
-use crate::modules::platform::silent_cmd;
+use crate::modules::platform::{default_user_dir, silent_cmd};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -23,7 +23,7 @@ pub struct RescueState {
 impl Default for RescueState {
     fn default() -> Self {
         Self {
-            backup_dest: "D:\\Customer-Backup".to_string(),
+            backup_dest: default_user_dir("TechKit-Backup"),
             boot_win_drive: "C".to_string(),
             boot_efi_drive: "S".to_string(),
             mbr2gpt_disk: 0,
@@ -122,10 +122,11 @@ impl RescueState {
     }
 
     pub fn start_sfc_dism_async(&self) {
+        let win_l = sanitize_drive_letter(&self.boot_win_drive).unwrap_or('C');
         self.spawn_job(
             "Đang sửa lỗi hệ thống Windows (DISM /RestoreHealth + SFC /scannow, mất 2–5 phút)..."
                 .to_string(),
-            run_sfc_and_dism,
+            move || run_sfc_and_dism(win_l),
         );
     }
 
@@ -243,9 +244,9 @@ pub fn is_protected_format_drive(drv: char) -> bool {
 fn run_windows_profile_backup(dest: &str) -> String {
     #[cfg(target_os = "windows")]
     {
-        // WinPE-aware backup: if running from X:\ (WinPE), auto-locate customer C:\Users\* or D:\Users\*
+        // WinPE-aware backup: if running from X:\ (WinPE), scan ALL drives C..Z containing \Users
         let cmd = format!(
-            "$dest='{}'; $roots=@(); if ($env:SystemDrive -eq 'X:') {{ foreach($d in @('C','D','E')){{ if(Test-Path \"$d`:\\Users\"){{ $roots += Get-ChildItem \"$d`:\\Users\" -Directory | Where-Object {{ $_.Name -notin @('Default','Default User','Public','All Users') }} | Select-Object -ExpandProperty FullName; break }} }} }} else {{ $roots=@($env:USERPROFILE) }}; if($roots.Count -eq 0){{ Write-Output 'Khong tim thay thu muc nguoi dung de sao luu!'; exit }}; foreach($u in $roots){{ $uname=Split-Path $u -Leaf; foreach($f in @('Desktop','Documents','Downloads')){{ $s=Join-Path $u $f; if(Test-Path $s){{ robocopy $s (Join-Path (Join-Path $dest $uname) $f) /E /R:1 /W:1 /MT:8 /NFL /NDL /NJH /NJS | Out-Null }} }} }}; Write-Output \"Sao luu Desktop/Documents/Downloads ($($roots.Count) tai khoan) HOAN TAT!\"",
+            "$dest='{}'; $roots=@(); if ($env:SystemDrive -eq 'X:') {{ foreach($d in [char[]]([int][char]'C'..[int][char]'Z')){{ if($d -ne 'X' -and (Test-Path \"$d`:\\Users\")){{ $roots += Get-ChildItem \"$d`:\\Users\" -Directory | Where-Object {{ $_.Name -notin @('Default','Default User','Public','All Users') }} | Select-Object -ExpandProperty FullName }} }} }} else {{ $roots=@($env:USERPROFILE) }}; if($roots.Count -eq 0){{ Write-Output 'Khong tim thay thu muc nguoi dung de sao luu!'; exit }}; foreach($u in $roots){{ $uname=Split-Path $u -Leaf; foreach($f in @('Desktop','Documents','Downloads')){{ $s=Join-Path $u $f; if(Test-Path $s){{ robocopy $s (Join-Path (Join-Path $dest $uname) $f) /E /R:1 /W:1 /MT:8 /NFL /NDL /NJH /NJS | Out-Null }} }} }}; Write-Output \"Sao luu Desktop/Documents/Downloads ($($roots.Count) tai khoan) HOAN TAT!\"",
             dest.replace('\'', "''")
         );
         match silent_cmd("powershell")
@@ -296,23 +297,33 @@ fn copy_dir_recursive(src: &Path, dst: &Path, depth: usize, max_depth: usize) ->
 fn run_export_oem_key_and_wifi(dest_dir: &str) -> String {
     #[cfg(target_os = "windows")]
     {
+        // Locale-independent Wi-Fi export via XML (works on Vietnamese, English, Japanese, etc. Windows)
         let script = r#"
 $ErrorActionPreference='SilentlyContinue'
 $key = (Get-CimInstance -ClassName SoftwareLicensingService).OA3xOriginalProductKey
-Write-Output ("=== KEY BAN QUYEN OEM TRONG BIOS/MAINBOARD ===")
+Write-Output "=== KEY BAN QUYEN OEM TRONG BIOS/MAINBOARD ==="
 Write-Output $(if ($key) { "OEM Product Key: $key" } else { "Khong co OEM Key nhung trong BIOS (hoac ban quyen ky thuat so Digital License)." })
 Write-Output ""
 Write-Output "=== MAT KHAU WI-FI DA LUU TREN MAY ==="
-$profiles = netsh wlan show profiles | Select-String "All User Profile" | ForEach-Object { ($_ -split ":")[1].Trim() }
-if (-not $profiles) {
+$tmpWifi = Join-Path $env:TEMP ("techkit_wifi_" + $PID)
+New-Item -ItemType Directory -Force -Path $tmpWifi | Out-Null
+netsh wlan export profile key=clear folder="$tmpWifi" | Out-Null
+$xmls = Get-ChildItem -Path $tmpWifi -Filter "*.xml" -ErrorAction SilentlyContinue
+if (-not $xmls) {
   Write-Output "(Khong tim thay ho so Wi-Fi nao)"
 } else {
-  foreach ($p in $profiles) {
-    $pwLine = netsh wlan show profile name="$p" key=clear | Select-String "Key Content"
-    $pw = if ($pwLine) { ($pwLine -split ":")[1].Trim() } else { "(Khong mat khau / Enterprise)" }
-    Write-Output ("  Wi-Fi: $p  |  Pass: $pw")
+  foreach ($xf in $xmls) {
+    try {
+      [xml]$doc = Get-Content -LiteralPath $xf.FullName -Raw
+      $ssid = $doc.WLANProfile.SSIDConfig.SSID.name
+      if (-not $ssid) { $ssid = $doc.WLANProfile.name }
+      $pw = $doc.WLANProfile.MSM.security.sharedKey.keyMaterial
+      if (-not $pw) { $pw = "(Khong mat khau / Enterprise)" }
+      Write-Output ("  Wi-Fi: $ssid  |  Pass: $pw")
+    } catch {}
   }
 }
+Remove-Item -LiteralPath $tmpWifi -Recurse -Force -ErrorAction SilentlyContinue
 "#;
         match silent_cmd("powershell")
             .args(["-NoProfile", "-Command", script])
@@ -371,22 +382,60 @@ fn run_boot_repair(win_drive: char, efi_drive: Option<char>) -> String {
     }
 }
 
-fn run_sfc_and_dism() -> String {
+fn run_sfc_and_dism(win_drive: char) -> String {
     #[cfg(target_os = "windows")]
     {
-        let d = silent_cmd("dism")
-            .args(["/Online", "/Cleanup-Image", "/RestoreHealth"])
-            .status();
-        let s = silent_cmd("sfc").args(["/scannow"]).status();
+        let in_winpe = std::env::var("SystemDrive")
+            .map(|s| s.eq_ignore_ascii_case("X:"))
+            .unwrap_or(false);
+        let (d_out, s_out) = if in_winpe {
+            let img_arg = format!("/Image:{win_drive}:\\");
+            let d = silent_cmd("dism")
+                .args([&img_arg, "/Cleanup-Image", "/RestoreHealth"])
+                .output();
+            let s = silent_cmd("sfc")
+                .args([
+                    "/scannow",
+                    &format!("/offbootdir={win_drive}:\\"),
+                    &format!("/offwindir={win_drive}:\\Windows"),
+                ])
+                .output();
+            (d, s)
+        } else {
+            let d = silent_cmd("dism")
+                .args(["/Online", "/Cleanup-Image", "/RestoreHealth"])
+                .output();
+            let s = silent_cmd("sfc").args(["/scannow"]).output();
+            (d, s)
+        };
+        let fmt_out = |res: std::io::Result<std::process::Output>| -> String {
+            match res {
+                Ok(o) => {
+                    let body = format!(
+                        "{}{}",
+                        String::from_utf8_lossy(&o.stdout),
+                        String::from_utf8_lossy(&o.stderr)
+                    )
+                    .replace('\0', "")
+                    .trim()
+                    .to_string();
+                    let tail: String = body.lines().rev().take(4).collect::<Vec<_>>().into_iter().rev().collect::<Vec<_>>().join(" | ");
+                    format!("exit={:?} ({tail})", o.status.code())
+                }
+                Err(e) => format!("lỗi: {e}"),
+            }
+        };
+        let mode = if in_winpe { "WinPE Offline" } else { "Online" };
         format!(
-            "DISM RestoreHealth: {:?}\nSFC /scannow: {:?}\n(Khởi động lại máy nếu có tệp hệ thống vừa được sửa.)",
-            d.map(|x| x.code()),
-            s.map(|x| x.code())
+            "[{mode}] DISM RestoreHealth: {}\n[{mode}] SFC /scannow: {}\n(Khởi động lại máy nếu có tệp hệ thống vừa được sửa.)",
+            fmt_out(d_out),
+            fmt_out(s_out)
         )
     }
     #[cfg(not(target_os = "windows"))]
     {
-        "DISM & SFC chỉ hỗ trợ trên Windows.".to_string()
+        let _ = win_drive;
+        "DISM & SFC chỉ hỗ trợ trên Windows / WinPE.".to_string()
     }
 }
 

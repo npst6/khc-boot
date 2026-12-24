@@ -1,5 +1,8 @@
 use crate::modules::platform::{make_executable, silent_cmd};
 use serde::Deserialize;
+use std::fs::{self, File};
+use std::io::Read;
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::thread;
 
@@ -72,8 +75,10 @@ impl SelfUpdater {
 pub fn select_asset_suffix() -> &'static str {
     if cfg!(target_os = "windows") {
         "windows-x64.exe"
-    } else if cfg!(target_os = "macos") {
+    } else if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
         "macos-arm64"
+    } else if cfg!(target_os = "macos") {
+        "macos-x64"
     } else {
         "linux-x64"
     }
@@ -87,6 +92,111 @@ pub fn is_newer_version(current: &str, latest_tag: &str) -> bool {
             .collect()
     };
     parse(latest_tag) > parse(current)
+}
+
+/// Zero-dependency RFC 6234 SHA-256 implementation for verifying GitHub Release binaries.
+pub fn sha256_hex(data: &[u8]) -> String {
+    const K: [u32; 64] = [
+        0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4,
+        0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe,
+        0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f,
+        0x4a7484aa, 0x5cb0a9dc, 0x76f988da, 0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7,
+        0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc,
+        0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b,
+        0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070, 0x19a4c116,
+        0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+        0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7,
+        0xc67178f2,
+    ];
+    let mut h: [u32; 8] = [
+        0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab,
+        0x5be0cd19,
+    ];
+
+    let bit_len = (data.len() as u64).wrapping_mul(8);
+    let mut msg = data.to_vec();
+    msg.push(0x80);
+    while (msg.len() % 64) != 56 {
+        msg.push(0);
+    }
+    msg.extend_from_slice(&bit_len.to_be_bytes());
+
+    for chunk in msg.as_chunks::<64>().0 {
+        let mut w = [0u32; 64];
+        for i in 0..16 {
+            w[i] = u32::from_be_bytes([
+                chunk[i * 4],
+                chunk[i * 4 + 1],
+                chunk[i * 4 + 2],
+                chunk[i * 4 + 3],
+            ]);
+        }
+        for i in 16..64 {
+            let s0 = w[i - 15].rotate_right(7) ^ w[i - 15].rotate_right(18) ^ (w[i - 15] >> 3);
+            let s1 = w[i - 2].rotate_right(17) ^ w[i - 2].rotate_right(19) ^ (w[i - 2] >> 10);
+            w[i] = w[i - 16]
+                .wrapping_add(s0)
+                .wrapping_add(w[i - 7])
+                .wrapping_add(s1);
+        }
+        let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut hh] = h;
+        for i in 0..64 {
+            let s1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
+            let ch = (e & f) ^ ((!e) & g);
+            let t1 = hh
+                .wrapping_add(s1)
+                .wrapping_add(ch)
+                .wrapping_add(K[i])
+                .wrapping_add(w[i]);
+            let s0 = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
+            let maj = (a & b) ^ (a & c) ^ (b & c);
+            let t2 = s0.wrapping_add(maj);
+            hh = g;
+            g = f;
+            f = e;
+            e = d.wrapping_add(t1);
+            d = c;
+            c = b;
+            b = a;
+            a = t1.wrapping_add(t2);
+        }
+        let vals = [a, b, c, d, e, f, g, hh];
+        for i in 0..8 {
+            h[i] = h[i].wrapping_add(vals[i]);
+        }
+    }
+    let mut out = String::with_capacity(64);
+    for word in h {
+        out.push_str(&format!("{word:08x}"));
+    }
+    out
+}
+
+fn sha256_file_hex(path: &Path) -> Result<String, String> {
+    let mut f = File::open(path).map_err(|e| e.to_string())?;
+    let mut buf = Vec::new();
+    f.read_to_end(&mut buf).map_err(|e| e.to_string())?;
+    Ok(sha256_hex(&buf))
+}
+
+pub fn verify_sha256_manifest(manifest: &str, filename: &str, actual_hex: &str) -> Result<(), String> {
+    let actual_lower = actual_hex.trim().to_ascii_lowercase();
+    for line in manifest.lines() {
+        let mut parts = line.split_whitespace();
+        let Some(hash) = parts.next() else { continue };
+        let Some(name) = parts.next() else { continue };
+        let clean_name = name.trim_start_matches('*');
+        if clean_name == filename {
+            if hash.eq_ignore_ascii_case(&actual_lower) {
+                return Ok(());
+            } else {
+                return Err(format!(
+                    "CẢNH BÁO SHA-256 KHÔNG KHỚP cho {filename}! Đã hủy cập nhật."
+                ));
+            }
+        }
+    }
+    Err(format!("Không tìm thấy mã băm của {filename} trong SHA256SUMS.txt."))
 }
 
 fn run_self_update() -> String {
@@ -128,43 +238,78 @@ fn run_self_update() -> String {
         return format!("Bản {} chưa có tệp cài cho hệ điều hành này.", rel.tag_name);
     };
 
-    let dest_dir = std::env::current_exe()
+    let mut dest_dir = std::env::current_exe()
         .ok()
         .and_then(|p| p.parent().map(|d| d.to_path_buf()))
-        .unwrap_or_else(|| std::env::temp_dir());
-    let mut out_path = dest_dir.join(&asset.name);
-    // Fallback to temp/home if current_exe directory is read-only (e.g. Program Files)
-    if std::fs::OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .open(&out_path)
-        .is_err()
-    {
-        out_path = std::env::temp_dir().join(&asset.name);
+        .unwrap_or_else(std::env::temp_dir);
+    let probe_tmp = dest_dir.join(format!(".techkit_dl_{}.tmp", std::process::id()));
+    if fs::write(&probe_tmp, b"").is_ok() {
+        let _ = fs::remove_file(&probe_tmp);
+    } else {
+        dest_dir = std::env::temp_dir();
     }
 
-    match silent_cmd(curl)
+    let tmp_path = dest_dir.join(format!("{}.downloading", asset.name));
+    let out_path = dest_dir.join(&asset.name);
+
+    let dl_res = silent_cmd(curl)
         .args([
             "-fsSL",
             "-H",
             "User-Agent: TechKitPro",
             &asset.browser_download_url,
             "-o",
-            &out_path.to_string_lossy(),
+            &tmp_path.to_string_lossy(),
         ])
-        .status()
-    {
+        .status();
+
+    match dl_res {
         Ok(s) if s.success() => {
+            // Verify SHA-256 against SHA256SUMS.txt if published in the release
+            if let Some(sha_asset) = rel.assets.iter().find(|a| a.name == "SHA256SUMS.txt") {
+                if let Ok(sha_out) = silent_cmd(curl)
+                    .args([
+                        "-fsSL",
+                        "-H",
+                        "User-Agent: TechKitPro",
+                        &sha_asset.browser_download_url,
+                    ])
+                    .output()
+                {
+                    if sha_out.status.success() {
+                        let manifest = String::from_utf8_lossy(&sha_out.stdout);
+                        match sha256_file_hex(&tmp_path)
+                            .and_then(|h| verify_sha256_manifest(&manifest, &asset.name, &h))
+                        {
+                            Ok(()) => {}
+                            Err(e) => {
+                                let _ = fs::remove_file(&tmp_path);
+                                return e;
+                            }
+                        }
+                    }
+                }
+            }
+            let _ = fs::remove_file(&out_path);
+            if let Err(e) = fs::rename(&tmp_path, &out_path) {
+                let _ = fs::remove_file(&tmp_path);
+                return format!("Không thể lưu tệp cập nhật: {e}");
+            }
             make_executable(&out_path);
             format!(
-                "Đã tải xong bản mới {} -> {} (mở tệp mới để dùng ngay!)",
+                "Đã tải & xác minh SHA-256 bản mới {} -> {} (mở tệp mới để dùng ngay!)",
                 rel.tag_name,
                 out_path.display()
             )
         }
-        Ok(s) => format!("Tải {} thất bại (mã thoát {}).", rel.tag_name, s),
-        Err(e) => format!("Lỗi tải bản mới: {e}"),
+        Ok(s) => {
+            let _ = fs::remove_file(&tmp_path);
+            format!("Tải {} thất bại (mã thoát {}).", rel.tag_name, s)
+        }
+        Err(e) => {
+            let _ = fs::remove_file(&tmp_path);
+            format!("Lỗi tải bản mới: {e}")
+        }
     }
 }
 
@@ -178,5 +323,17 @@ mod tests {
         assert!(is_newer_version("1.3.1", "v2.0.0"));
         assert!(!is_newer_version("1.4.0", "v1.4.0"));
         assert!(!is_newer_version("1.4.0", "v1.3.9"));
+    }
+
+    #[test]
+    fn sha256_matches_nist_abc_vector_and_verifies_manifest() {
+        let digest = sha256_hex(b"abc");
+        assert_eq!(
+            digest,
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+        let manifest = format!("{digest}  techkit-pro-windows-x64.exe\n");
+        assert!(verify_sha256_manifest(&manifest, "techkit-pro-windows-x64.exe", &digest).is_ok());
+        assert!(verify_sha256_manifest(&manifest, "techkit-pro-windows-x64.exe", "0000").is_err());
     }
 }

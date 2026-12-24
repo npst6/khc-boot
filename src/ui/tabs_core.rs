@@ -1,0 +1,642 @@
+use crate::modules::launcher::ToolLauncher;
+use crate::modules::report::{export_report, InspectionReport, ProDiagReportSummary};
+use crate::ui::theme::{apple_card, palette};
+use crate::{Tab, TechKitApp};
+use chrono::Local;
+use eframe::egui;
+
+impl TechKitApp {
+    pub fn ui_launcher(&mut self, ui: &mut egui::Ui) {
+        let p = palette(self.dark_mode);
+        ui.horizontal(|ui| {
+            ui.label(
+                egui::RichText::new("Bảng điều khiển TechKit Pro")
+                    .size(22.0)
+                    .strong(),
+            );
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui.button("Quét lại Tools").clicked() {
+                    self.launcher = ToolLauncher::discover();
+                }
+            });
+        });
+        ui.label(
+            egui::RichText::new(
+                "Bộ công cụ chẩn đoán phần cứng, triển khai hệ điều hành & cứu hộ đa nền tảng thuần Rust.",
+            )
+            .weak(),
+        );
+        ui.add_space(10.0);
+
+        // 4 Apple Glass Metric Tiles
+        let snap = self.probe.snapshot.clone();
+        ui.columns(4, |cols| {
+            let tiles = [
+                (
+                    "CPU TẢI",
+                    format!("{:.0}%", snap.cpu_usage_pct),
+                    format!("{} luồng", snap.cpu_threads),
+                ),
+                (
+                    "BỘ NHỚ RAM",
+                    format!("{:.1} GB", snap.ram_used_gb),
+                    format!("Tổng {:.0} GB", snap.ram_total_gb),
+                ),
+                (
+                    "Ổ ĐĨA PHÁT HIỆN",
+                    format!("{}", snap.disks.len()),
+                    "Sẵn sàng kiểm tra".to_string(),
+                ),
+                (
+                    "HỆ ĐIỀU HÀNH",
+                    snap.os_name.clone(),
+                    format!("Uptime {:.1}h", snap.uptime_hours),
+                ),
+            ];
+            for (idx, (k, v, sub)) in tiles.into_iter().enumerate() {
+                apple_card(self.dark_mode).show(&mut cols[idx], |ui| {
+                    ui.label(egui::RichText::new(k).size(10.5).strong().weak());
+                    ui.add_space(2.0);
+                    ui.label(egui::RichText::new(v).size(20.0).strong());
+                    ui.label(egui::RichText::new(sub).size(11.5).weak());
+                });
+            }
+        });
+        ui.add_space(12.0);
+
+        ui.label(
+            egui::RichText::new("Chức năng tích hợp sẵn (100% thuần Rust)")
+                .strong()
+                .size(15.0)
+                .color(p.blue),
+        );
+        ui.add_space(6.0);
+
+        let builtin_cards = [
+            (
+                Tab::Hardware,
+                "Thông số Phần cứng",
+                "Quét CPU, RAM, Ổ đĩa, Mainboard, Serial, Độ chai Pin, BitLocker",
+            ),
+            (
+                Tab::Stress,
+                "Stress CPU & Quét RAM",
+                "Tải đa luồng hẹn giờ + biểu đồ realtime + quét RAM 3 vòng khóa trang vật lý",
+            ),
+            (
+                Tab::Disk,
+                "Đo tốc độ SSD thật",
+                "Đo Sequential & Random 4K QD8 (Unbuffered Direct I/O không ảo cache)",
+            ),
+            (
+                Tab::Peripherals,
+                "Test Ngoại vi Offline",
+                "Màn hình 6 màu, Bàn phím 104, Chuột (Hz & double-click), Loa Trái/Phải",
+            ),
+            (
+                Tab::Downloader,
+                "Tải Hệ điều hành",
+                "Tải TechKit Pro đa nền tảng, Windows 10/11, Office, Ubuntu, Fedora chính chủ",
+            ),
+            (
+                Tab::UsbBoot,
+                "Quản lý USB Boot",
+                "Nhận diện USB (Win/Linux/macOS), quản lý & chép nhanh file ISO vào USB",
+            ),
+            (
+                Tab::Report,
+                "Xuất Biên bản",
+                "Tự chấm ĐẠT/LỖI, xuất biên bản HTML in A4/PDF + JSON",
+            ),
+            (
+                Tab::Rescue,
+                "Cứu hộ & Sửa Boot",
+                "Sao lưu dữ liệu khách, sửa Boot, Key/Wi-Fi, DISM/SFC offline, MBR→GPT",
+            ),
+        ];
+
+        let mut next_tab: Option<Tab> = None;
+        egui::Grid::new("tk_builtin_grid")
+            .num_columns(2)
+            .spacing([12.0, 10.0])
+            .show(ui, |ui| {
+                for (i, (tab, title, desc)) in builtin_cards.iter().enumerate() {
+                    apple_card(self.dark_mode).show(ui, |ui| {
+                        ui.set_min_size(egui::vec2(410.0, 66.0));
+                        ui.set_max_width(410.0);
+                        ui.horizontal(|ui| {
+                            ui.strong(*title);
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    if ui
+                                        .add(
+                                            egui::Button::new(
+                                                egui::RichText::new("Mở")
+                                                    .color(egui::Color32::WHITE),
+                                            )
+                                            .rounding(egui::Rounding::same(8.0))
+                                            .fill(p.blue),
+                                        )
+                                        .clicked()
+                                    {
+                                        next_tab = Some(*tab);
+                                    }
+                                },
+                            );
+                        });
+                        ui.label(egui::RichText::new(*desc).small().weak());
+                    });
+                    if i % 2 == 1 {
+                        ui.end_row();
+                    }
+                }
+            });
+
+        if let Some(t) = next_tab {
+            self.active_tab = t;
+        }
+
+        ui.add_space(12.0);
+        ui.separator();
+        ui.add_space(6.0);
+        ui.strong("Công cụ mở rộng (tự quét từ thư mục Tools):");
+        ui.label(egui::RichText::new(&self.launcher.last_status).small().weak());
+
+        let mut clicked_idx: Option<usize> = None;
+        if !self.launcher.tools.is_empty() {
+            ui.add_space(4.0);
+            ui.horizontal_wrapped(|ui| {
+                for (idx, tool) in self.launcher.tools.iter().enumerate() {
+                    if ui.button(&tool.name).clicked() {
+                        clicked_idx = Some(idx);
+                    }
+                }
+            });
+        }
+        if let Some(idx) = clicked_idx {
+            self.launcher.launch(idx);
+        }
+    }
+
+    pub fn ui_hardware(&mut self, ui: &mut egui::Ui) {
+        let s = &self.probe.snapshot;
+        ui.heading("Thông số phần cứng realtime");
+        ui.add_space(6.0);
+        egui::Grid::new("hw_grid").striped(true).show(ui, |ui| {
+            ui.label("Tên máy / HĐH:");
+            ui.label(format!(
+                "{}  |  {} {}  |  Uptime: {:.1} giờ",
+                s.host_name, s.os_name, s.os_version, s.uptime_hours
+            ));
+            ui.end_row();
+
+            ui.label("CPU:");
+            ui.label(format!(
+                "{} ({} luồng · {} MHz · Tải: {:.1}%)",
+                s.cpu_brand, s.cpu_threads, s.cpu_freq_mhz, s.cpu_usage_pct
+            ));
+            ui.end_row();
+
+            ui.label("RAM:");
+            let pct = if s.ram_total_gb > 0.0 {
+                (s.ram_used_gb / s.ram_total_gb) * 100.0
+            } else {
+                0.0
+            };
+            ui.label(format!(
+                "{:.2} GB / {:.2} GB ({:.1}%)",
+                s.ram_used_gb, s.ram_total_gb, pct
+            ));
+            ui.end_row();
+        });
+
+        ui.add_space(10.0);
+        ui.strong("Danh sách ổ đĩa:");
+        egui::Grid::new("disk_grid").striped(true).show(ui, |ui| {
+            ui.strong("Ổ");
+            ui.strong("Loại");
+            ui.strong("FS");
+            ui.strong("Trống / Tổng");
+            ui.end_row();
+            for d in &s.disks {
+                ui.label(&d.mount_point);
+                ui.label(&d.kind);
+                ui.label(&d.file_system);
+                ui.label(format!("{:.1} GB / {:.1} GB", d.free_gb, d.total_gb));
+                ui.end_row();
+            }
+        });
+
+        ui.add_space(12.0);
+        ui.horizontal(|ui| {
+            if self.probe.is_wmi_running() {
+                ui.spinner();
+                ui.label("Đang quét sâu phần cứng trên luồng nền...");
+            } else if ui
+                .button("Quét sâu phần cứng (Mainboard · Serial · GPU · Khe RAM · Độ chai Pin · BitLocker)")
+                .clicked()
+            {
+                self.probe.start_deep_wmi_async();
+            }
+        });
+        if !self.probe.snapshot.deep_wmi_report.is_empty() {
+            ui.add_space(6.0);
+            ui.code(&self.probe.snapshot.deep_wmi_report);
+        }
+    }
+
+    pub fn ui_stress(&mut self, ui: &mut egui::Ui) {
+        let p = palette(self.dark_mode);
+        ui.heading("Stress Test CPU đa luồng & Kiểm tra RAM 3 vòng (Chạy nền 0 treo UI)");
+        ui.add_space(8.0);
+
+        apple_card(self.dark_mode).show(ui, |ui| {
+            ui.strong("1. CPU Stress Test (có hẹn giờ tự dừng an toàn)");
+            ui.horizontal(|ui| {
+                ui.label("Số luồng CPU:");
+                ui.add(egui::Slider::new(
+                    &mut self.stress.target_threads,
+                    1..=self.probe.snapshot.cpu_threads.max(1),
+                ));
+            });
+            ui.horizontal(|ui| {
+                ui.label("Hẹn giờ tự dừng:");
+                ui.selectable_value(&mut self.stress.duration_limit_secs, 15, "15 giây");
+                ui.selectable_value(&mut self.stress.duration_limit_secs, 60, "60 giây");
+                ui.selectable_value(&mut self.stress.duration_limit_secs, 300, "5 phút");
+                ui.selectable_value(&mut self.stress.duration_limit_secs, 0, "Không giới hạn");
+            });
+            ui.horizontal(|ui| {
+                if !self.stress.is_running() {
+                    if ui
+                        .add(
+                            egui::Button::new(
+                                egui::RichText::new("Bắt đầu Stress CPU")
+                                    .color(egui::Color32::WHITE),
+                            )
+                            .fill(p.blue),
+                        )
+                        .clicked()
+                    {
+                        self.stress.start_cpu();
+                    }
+                } else if ui
+                    .add(
+                        egui::Button::new(
+                            egui::RichText::new("DỪNG Stress CPU").color(egui::Color32::WHITE),
+                        )
+                        .fill(p.red),
+                    )
+                    .clicked()
+                {
+                    self.stress.stop_cpu();
+                }
+                ui.label(format!(
+                    "Tải CPU: {:.1}%  |  Thời gian: {:.1}s  |  Phép tính: {:.2}M",
+                    self.probe.snapshot.cpu_usage_pct,
+                    self.stress.elapsed_secs(),
+                    (self.stress.total_ops() as f64) / 1_000_000.0
+                ));
+            });
+
+            ui.add_space(6.0);
+            let (rect, _) = ui.allocate_exact_size(egui::vec2(560.0, 72.0), egui::Sense::hover());
+            let painter = ui.painter();
+            painter.rect_filled(rect, 8.0, p.canvas_bg);
+            painter.rect_stroke(rect, 8.0, p.card_stroke);
+            let samples = &self.stress.cpu_history;
+            if samples.len() >= 2 {
+                let pts: Vec<egui::Pos2> = samples
+                    .iter()
+                    .enumerate()
+                    .map(|(idx, &v)| {
+                        let x = rect.left()
+                            + (idx as f32 / (samples.len() - 1) as f32) * rect.width();
+                        let y = rect.bottom() - (v / 100.0) * rect.height();
+                        egui::pos2(x, y)
+                    })
+                    .collect();
+                painter.add(egui::Shape::line(pts, egui::Stroke::new(2.0_f32, p.green)));
+            }
+        });
+
+        ui.add_space(10.0);
+        apple_card(self.dark_mode).show(ui, |ui| {
+            ui.strong("2. Kiểm tra bộ nhớ RAM 3 vòng (0xAA/0x55 · Address-XOR · Bit-Flip · Khóa RAM thật)");
+            ui.horizontal(|ui| {
+                ui.label("Dung lượng test (MB):");
+                ui.add(egui::Slider::new(&mut self.stress.ram_test_mb, 64..=2048));
+                if self.stress.is_ram_running() {
+                    ui.spinner();
+                    ui.label(format!("{:.0}%", self.stress.ram_progress_pct()));
+                } else if ui.button("Chạy quét RAM 3 vòng").clicked() {
+                    self.stress.start_ram_test_async();
+                }
+            });
+            ui.add(egui::ProgressBar::new(self.stress.ram_progress_pct() / 100.0).show_percentage());
+            ui.label(self.stress.last_ram_result());
+        });
+    }
+
+    pub fn ui_disk(&mut self, ui: &mut egui::Ui) {
+        let p = palette(self.dark_mode);
+        ui.heading("Đo tốc độ Ổ đĩa thật (Unbuffered Direct I/O + Random 4K QD8)");
+        ui.add_space(8.0);
+        apple_card(self.dark_mode).show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.label("Thư mục / ổ đĩa:");
+                ui.text_edit_singleline(&mut self.disk_bench.target_dir);
+            });
+            ui.horizontal(|ui| {
+                ui.label("Kích thước tệp thử (MB):");
+                ui.add(egui::Slider::new(&mut self.disk_bench.size_mb, 32..=512));
+                if self.disk_bench.is_running() {
+                    ui.spinner();
+                    ui.label("Đang đo trên luồng nền...");
+                } else if ui
+                    .add(
+                        egui::Button::new(
+                            egui::RichText::new("Chạy đo tốc độ (Seq + 4K QD8)")
+                                .color(egui::Color32::WHITE),
+                        )
+                        .fill(p.blue),
+                    )
+                    .clicked()
+                {
+                    let free_hint = self.free_gb_for_path(&self.disk_bench.target_dir);
+                    self.disk_bench.start_async(free_hint);
+                }
+            });
+            ui.add_space(6.0);
+            ui.strong(self.disk_bench.status_msg());
+        });
+    }
+
+    pub fn ui_peripherals(&mut self, ctx: &egui::Context, ui: &mut egui::Ui) {
+        let p = palette(self.dark_mode);
+        ui.heading("Test Màn hình · Bàn phím · Chuột · Loa (100% Offline)");
+        ui.add_space(8.0);
+
+        apple_card(self.dark_mode).show(ui, |ui| {
+            ui.strong("1. Test Màn hình (Điểm chết / Hở sáng)");
+            if ui
+                .button("Mở Full-Screen Test (Click/Space đổi màu, ESC thoát)")
+                .clicked()
+            {
+                self.peripherals.screen_color_idx = 0;
+                self.peripherals.screen_test_active = true;
+                ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(true));
+            }
+        });
+
+        ui.add_space(8.0);
+        apple_card(self.dark_mode).show(ui, |ui| {
+            ui.strong("2. Test Bàn phím (Bấm phím bất kỳ để ghi nhận)");
+            ctx.input(|i| {
+                for ev in &i.events {
+                    if let egui::Event::Key {
+                        key,
+                        pressed: true,
+                        ..
+                    } = ev
+                    {
+                        self.peripherals.record_key(format!("{key:?}"));
+                    }
+                }
+            });
+            ui.horizontal(|ui| {
+                ui.label(format!(
+                    "Phím vừa bấm: {}  |  Tổng phím đã test: {}",
+                    self.peripherals.last_key,
+                    self.peripherals.pressed_keys.len()
+                ));
+                if ui.button("Xóa lịch sử phím").clicked() {
+                    self.peripherals.reset_keys();
+                }
+            });
+            let list: Vec<String> = self.peripherals.pressed_keys.iter().cloned().collect();
+            ui.label(list.join("  "));
+            ui.add_space(4.0);
+            let rows: [&[(&str, &str)]; 6] = [
+                &[
+                    ("Esc", "Escape"), ("F1", "F1"), ("F2", "F2"), ("F3", "F3"), ("F4", "F4"),
+                    ("F5", "F5"), ("F6", "F6"), ("F7", "F7"), ("F8", "F8"), ("F9", "F9"),
+                    ("F10", "F10"), ("F11", "F11"), ("F12", "F12"), ("Ins", "Insert"), ("Del", "Delete"),
+                ],
+                &[
+                    ("`", "Backtick"), ("1", "Num1"), ("2", "Num2"), ("3", "Num3"), ("4", "Num4"),
+                    ("5", "Num5"), ("6", "Num6"), ("7", "Num7"), ("8", "Num8"), ("9", "Num9"),
+                    ("0", "Num0"), ("-", "Minus"), ("=", "Equals"), ("Bksp", "Backspace"), ("Home", "Home"),
+                ],
+                &[
+                    ("Tab", "Tab"), ("Q", "Q"), ("W", "W"), ("E", "E"), ("R", "R"),
+                    ("T", "T"), ("Y", "Y"), ("U", "U"), ("I", "I"), ("O", "O"),
+                    ("P", "P"), ("[", "OpenBracket"), ("]", "CloseBracket"), ("Enter", "Enter"), ("End", "End"),
+                ],
+                &[
+                    ("A", "A"), ("S", "S"), ("D", "D"), ("F", "F"), ("G", "G"),
+                    ("H", "H"), ("J", "J"), ("K", "K"), ("L", "L"), (";", "Semicolon"),
+                    ("'", "Quote"), ("PgUp", "PageUp"), ("PgDn", "PageDown"),
+                ],
+                &[
+                    ("Z", "Z"), ("X", "X"), ("C", "C"), ("V", "V"), ("B", "B"),
+                    ("N", "N"), ("M", "M"), (",", "Comma"), (".", "Period"), ("/", "Slash"),
+                    ("Space", "Space"), ("←", "ArrowLeft"), ("↑", "ArrowUp"), ("↓", "ArrowDown"), ("→", "ArrowRight"),
+                ],
+                &[
+                    ("Num7", "Num7"), ("Num8", "Num8"), ("Num9", "Num9"), ("Num4", "Num4"),
+                    ("Num5", "Num5"), ("Num6", "Num6"), ("Num1", "Num1"), ("Num2", "Num2"),
+                    ("Num3", "Num3"), ("Num0", "Num0"), ("+", "Plus"),
+                ],
+            ];
+            let idle_text = if self.dark_mode {
+                egui::Color32::WHITE
+            } else {
+                egui::Color32::from_rgb(28, 28, 30)
+            };
+            for row in rows {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 4.0;
+                    for &(label, key_id) in row {
+                        let tested = self.peripherals.pressed_keys.contains(key_id);
+                        let fill = if tested { p.green } else { p.key_idle };
+                        let text_col = if tested { egui::Color32::WHITE } else { idle_text };
+                        let w = if label.len() > 2 { 52.0 } else { 32.0 };
+                        let (r, _) =
+                            ui.allocate_exact_size(egui::vec2(w, 24.0), egui::Sense::hover());
+                        ui.painter().rect_filled(r, 6.0, fill);
+                        ui.painter().text(
+                            r.center(),
+                            egui::Align2::CENTER_CENTER,
+                            label,
+                            egui::FontId::proportional(11.5),
+                            text_col,
+                        );
+                    }
+                });
+            }
+        });
+
+        ui.add_space(8.0);
+        apple_card(self.dark_mode).show(ui, |ui| {
+            ui.strong("3. Test Chuột (Double-Click lỗi <80ms · Polling Rate Hz · Mắt đọc Sensor Pad)");
+            let (rect, resp) =
+                ui.allocate_exact_size(egui::vec2(580.0, 110.0), egui::Sense::click());
+            ui.painter().rect_filled(rect, 10.0, p.canvas_bg);
+            ui.painter()
+                .rect_stroke(rect, 10.0, egui::Stroke::new(1.2_f32, p.blue));
+            let trail = &self.peripherals.mouse_trail;
+            if trail.len() >= 2 {
+                for idx in 1..trail.len() {
+                    let a = trail[idx - 1];
+                    let b = trail[idx];
+                    if rect.contains(a) && rect.contains(b) {
+                        ui.painter()
+                            .line_segment([a, b], egui::Stroke::new(2.0_f32, p.green));
+                    }
+                }
+            }
+            ui.painter().text(
+                egui::pos2(rect.center().x, rect.top() + 14.0),
+                egui::Align2::CENTER_CENTER,
+                "Rê chuột vòng tròn để soi nét mắt đọc & đo Hz · Bấm Trái/Phải/Giữa hoặc Cuộn",
+                egui::FontId::proportional(12.5),
+                egui::Color32::GRAY,
+            );
+            if resp.hovered() {
+                ctx.input(|i| {
+                    if i.pointer.delta().length_sq() > 0.0 {
+                        self.peripherals.record_mouse_move();
+                        if let Some(pos) = i.pointer.hover_pos() {
+                            self.peripherals.record_trail_point(pos);
+                        }
+                    }
+                    if i.raw_scroll_delta.y > 0.0 {
+                        self.peripherals.scroll_ticks += 1;
+                    } else if i.raw_scroll_delta.y < 0.0 {
+                        self.peripherals.scroll_ticks -= 1;
+                    }
+                });
+            }
+            if resp.clicked() {
+                self.peripherals.record_left_click();
+            }
+            if resp.secondary_clicked() {
+                self.peripherals.mouse_right += 1;
+            }
+            if resp.middle_clicked() {
+                self.peripherals.mouse_middle += 1;
+            }
+            ui.horizontal(|ui| {
+                ui.label(format!(
+                    "Trái: {} · Phải: {} · Giữa: {} · Cuộn: {} · Polling: {} Hz (Đỉnh: {} Hz) · Lỗi double-click: {}",
+                    self.peripherals.mouse_left,
+                    self.peripherals.mouse_right,
+                    self.peripherals.mouse_middle,
+                    self.peripherals.scroll_ticks,
+                    self.peripherals.current_polling_hz,
+                    self.peripherals.peak_polling_hz,
+                    self.peripherals.double_click_faults
+                ));
+                if ui.button("Đặt lại").clicked() {
+                    self.peripherals.reset_mouse();
+                }
+            });
+        });
+
+        ui.add_space(8.0);
+        apple_card(self.dark_mode).show(ui, |ui| {
+            ui.strong("4. Test Loa (Trái / Phải / Stereo – 100% Offline, chạy cả trên WinPE Lite)");
+            ui.horizontal(|ui| {
+                if ui.button("Loa TRÁI (Left)").clicked() {
+                    self.peripherals.play_stereo_tone(-1);
+                }
+                if ui.button("Loa PHẢI (Right)").clicked() {
+                    self.peripherals.play_stereo_tone(1);
+                }
+                if ui.button("Cả 2 loa (Stereo)").clicked() {
+                    self.peripherals.play_stereo_tone(0);
+                }
+            });
+            ui.label(&self.peripherals.audio_status);
+        });
+    }
+
+    pub fn ui_report(&mut self, ui: &mut egui::Ui) {
+        let p = palette(self.dark_mode);
+        ui.heading("Xuất Biên Bản Kiểm Tra Phần Cứng");
+        ui.add_space(8.0);
+        apple_card(self.dark_mode).show(ui, |ui| {
+            egui::Grid::new("rep_form").show(ui, |ui| {
+                ui.label("Khách hàng:");
+                ui.text_edit_singleline(&mut self.customer_name);
+                ui.end_row();
+                ui.label("Kỹ thuật viên:");
+                ui.text_edit_singleline(&mut self.technician_name);
+                ui.end_row();
+                ui.label("Serial / Mã máy:");
+                ui.text_edit_singleline(&mut self.device_serial);
+                ui.end_row();
+                ui.label("Ghi chú:");
+                ui.text_edit_singleline(&mut self.report_notes);
+                ui.end_row();
+                ui.label("Thư mục lưu:");
+                ui.text_edit_singleline(&mut self.report_dir);
+                ui.end_row();
+            });
+            ui.add_space(8.0);
+            if ui
+                .add(
+                    egui::Button::new(
+                        egui::RichText::new("Xuất Biên Bản (HTML in PDF + JSON)")
+                            .strong()
+                            .color(egui::Color32::WHITE),
+                    )
+                    .fill(p.blue),
+                )
+                .clicked()
+            {
+                let report = InspectionReport {
+                    created_at: Local::now().format("%Y-%m-%d %H:%M:%S").to_string(),
+                    customer_name: self.customer_name.clone(),
+                    technician_name: self.technician_name.clone(),
+                    device_serial: self.device_serial.clone(),
+                    notes: self.report_notes.clone(),
+                    hardware: self.probe.snapshot.clone(),
+                    ram_test_result: self.stress.last_ram_result(),
+                    disk_bench: self.disk_bench.last_result(),
+                    peripherals: self.peripherals.summary(),
+                    pro_diag: {
+                        let main_rep = self.pro_diag.main_report();
+                        let driver_err_cnt = main_rep.matches("[LOI Code").count();
+                        let bl_on = self.probe.snapshot.deep_wmi_report.contains("CANH BAO");
+                        ProDiagReportSummary {
+                            main_driver_report: main_rep,
+                            smart_report: self.pro_diag.smart_report(),
+                            net_report: self.pro_diag.net_report(),
+                            cpu_ram_bench: self.pro_diag.bench_result(),
+                            gpu_fps: self.pro_diag.gpu_fps,
+                            gpu_telemetry: self.pro_diag.gpu_telemetry(),
+                            peak_cpu_temp_c: self.pro_diag.thermal_snapshot().peak_c,
+                            driver_error_count: driver_err_cnt,
+                            bitlocker_active: bl_on,
+                        }
+                    },
+                };
+                match export_report(&self.report_dir, &report) {
+                    Ok((html, json)) => {
+                        self.report_status = format!(
+                            "Đã xuất thành công:\n- {}\n- {}",
+                            html.display(),
+                            json.display()
+                        );
+                    }
+                    Err(e) => self.report_status = format!("Lỗi xuất biên bản: {e}"),
+                }
+            }
+            ui.add_space(6.0);
+            ui.label(&self.report_status);
+        });
+    }
+}

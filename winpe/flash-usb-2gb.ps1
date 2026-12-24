@@ -6,7 +6,7 @@
 param(
   [string]$IsoPath   = "D:\04_Cai-Dat\01_OS-ISO\Boot_Rescue\KHC-WinPE-Lite.iso",
   [string]$DriverDir = "D:\04_Cai-Dat\02_Drivers-WinPE",
-  [string]$ExePath   = "D:\05_Portable-Tools\khc-techkit.exe",
+  [string]$ExePath   = "D:\05_Portable-Tools\techkit-pro.exe",
   [string]$TargetLetter = "K"
 )
 $ErrorActionPreference = 'Stop'
@@ -56,10 +56,10 @@ exit
     Dismount-DiskImage -ImagePath $IsoPath | Out-Null
   }
 
-  # Copy khc-techkit.exe (v1.1.0) + 32 driver packages onto USB 2 GB
-  Write-Host "[4/4] Dang chep khc-techkit.exe + 32 goi Driver VMD/LAN/Wi-Fi vao ${TargetLetter}:\ ..." -ForegroundColor Cyan
+  # Copy techkit-pro.exe + driver packages onto USB 2 GB
+  Write-Host "[4/4] Dang chep techkit-pro.exe + Driver VMD/LAN/Wi-Fi vao ${TargetLetter}:\ ..." -ForegroundColor Cyan
   if (Test-Path $ExePath) {
-    Copy-Item $ExePath "${TargetLetter}:\khc-techkit.exe" -Force
+    Copy-Item $ExePath "${TargetLetter}:\techkit-pro.exe" -Force
   }
   if (Test-Path $DriverDir) {
     New-Item -ItemType Directory -Force -Path "${TargetLetter}:\Drivers" | Out-Null

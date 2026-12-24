@@ -23,8 +23,8 @@ jobs:
         shell: bash
         run: |
           if ! git diff --quiet README.md; then
-            git config user.name "KHC Auto-Sync Bot"
-            git config user.email "bot@khc.local"
+            git config user.name "TechKit Auto-Sync Bot"
+            git config user.email "bot@techkit.local"
             git add README.md
             git commit -m "docs(readme): auto-sync version, tests, and module tree [skip ci]"
             git push

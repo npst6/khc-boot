@@ -1,3 +1,4 @@
+use crate::modules::platform::open_target;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -25,13 +26,23 @@ impl ToolLauncher {
         scan_custom_tools(&tools_dir, 0, 2, &mut tools);
         tools.sort_by(|a, b| a.name.cmp(&b.name));
 
+        let hint = if cfg!(target_os = "windows") {
+            ".exe"
+        } else if cfg!(target_os = "macos") {
+            ".app / tệp thực thi"
+        } else {
+            ".sh / tệp thực thi"
+        };
         let last_status = if tools.is_empty() {
             format!(
-                "Thư mục công cụ mở rộng: {} (thả thêm tệp .exe vào đây để hiện nút mở nhanh).",
+                "Thư mục công cụ mở rộng: {} (thả thêm {hint} vào đây để hiện nút mở nhanh).",
                 tools_dir.display()
             )
         } else {
-            format!("Đã tìm thấy {} công cụ mở rộng trong thư mục Tools.", tools.len())
+            format!(
+                "Đã tìm thấy {} công cụ mở rộng trong thư mục Tools.",
+                tools.len()
+            )
         };
 
         Self {
@@ -44,6 +55,20 @@ impl ToolLauncher {
         let Some(tool) = self.tools.get(index) else {
             return;
         };
+        if cfg!(target_os = "macos")
+            && tool
+                .path
+                .extension()
+                .and_then(|e| e.to_str())
+                .map(|s| s.eq_ignore_ascii_case("app"))
+                .unwrap_or(false)
+        {
+            match open_target(&tool.path.to_string_lossy()) {
+                Ok(()) => self.last_status = format!("Đã mở: {}", tool.name),
+                Err(e) => self.last_status = format!("Lỗi khi mở {}: {}", tool.name, e),
+            }
+            return;
+        }
         let mut cmd = Command::new(&tool.path);
         if let Some(dir) = tool.path.parent() {
             cmd.current_dir(dir);
@@ -55,27 +80,59 @@ impl ToolLauncher {
     }
 }
 
+fn is_launchable_tool(path: &Path) -> bool {
+    #[cfg(target_os = "windows")]
+    {
+        path.is_file()
+            && path
+                .extension()
+                .and_then(|e| e.to_str())
+                .map(|s| s.eq_ignore_ascii_case("exe"))
+                .unwrap_or(false)
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if path.is_dir()
+            && path
+                .extension()
+                .and_then(|e| e.to_str())
+                .map(|s| s.eq_ignore_ascii_case("app"))
+                .unwrap_or(false)
+        {
+            return true;
+        }
+        if !path.is_file() {
+            return false;
+        }
+        if path
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(|s| s.eq_ignore_ascii_case("sh"))
+            .unwrap_or(false)
+        {
+            return true;
+        }
+        fs::metadata(path)
+            .map(|m| (m.permissions().mode() & 0o111) != 0)
+            .unwrap_or(false)
+    }
+}
+
 fn scan_custom_tools(dir: &Path, depth: usize, max_depth: usize, out: &mut Vec<CustomTool>) {
     let Ok(rd) = fs::read_dir(dir) else {
         return;
     };
     for entry in rd.flatten() {
         let path = entry.path();
-        if path.is_dir() && depth < max_depth {
+        if is_launchable_tool(&path) {
+            let name = path
+                .file_stem()
+                .map(|n| n.to_string_lossy().to_string())
+                .unwrap_or_else(|| "Tool".to_string());
+            out.push(CustomTool { name, path });
+        } else if path.is_dir() && depth < max_depth {
             scan_custom_tools(&path, depth + 1, max_depth, out);
-        } else if path.is_file() {
-            let is_exe = path
-                .extension()
-                .and_then(|e| e.to_str())
-                .map(|s| s.eq_ignore_ascii_case("exe"))
-                .unwrap_or(false);
-            if is_exe {
-                let name = path
-                    .file_stem()
-                    .map(|n| n.to_string_lossy().to_string())
-                    .unwrap_or_else(|| "Tool".to_string());
-                out.push(CustomTool { name, path });
-            }
         }
     }
 }
@@ -87,7 +144,7 @@ mod tests {
     #[test]
     fn launcher_handles_missing_tools_dir_gracefully() {
         let mut out = Vec::new();
-        scan_custom_tools(Path::new("Z:\\khc_missing_tools_999"), 0, 1, &mut out);
+        scan_custom_tools(Path::new("Z:\\techkit_missing_tools_999"), 0, 1, &mut out);
         assert!(out.is_empty());
     }
 }

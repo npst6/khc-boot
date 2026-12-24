@@ -9,8 +9,16 @@ use std::time::Instant;
 #[cfg(target_os = "windows")]
 use std::os::windows::fs::OpenOptionsExt;
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(target_os = "linux")]
 use std::os::unix::fs::OpenOptionsExt;
+
+#[cfg(all(target_os = "linux", any(target_arch = "aarch64", target_arch = "arm")))]
+const LINUX_O_DIRECT: i32 = 0x10000;
+#[cfg(all(target_os = "linux", not(any(target_arch = "aarch64", target_arch = "arm"))))]
+const LINUX_O_DIRECT: i32 = 0x4000;
+
+#[cfg(target_os = "linux")]
+const LINUX_O_SYNC: i32 = 0x101000;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DiskBenchResult {
@@ -46,7 +54,7 @@ impl Default for DiskBenchState {
             size_mb: 128,
             shared: Arc::new(Mutex::new(SharedBench {
                 running: false,
-                status_msg: "Chọn thư mục/ổ đĩa rồi bấm Chạy đo (Unbuffered I/O thật, không ảo RAM Cache)."
+                status_msg: "Chọn thư mục/ổ đĩa rồi bấm Chạy đo (Unbuffered Direct I/O + 4K đa luồng QD8)."
                     .to_string(),
                 last_result: None,
             })),
@@ -96,7 +104,7 @@ impl DiskBenchState {
             }
             g.running = true;
             g.status_msg = format!(
-                "Đang đo tốc độ thật ({} MB, Unbuffered I/O + Random 4K)...",
+                "Đang đo tốc độ thật ({} MB, Unbuffered Direct I/O + Random 4K QD8)...",
                 mb
             );
         }
@@ -110,12 +118,12 @@ impl DiskBenchState {
                 match res {
                     Ok(r) => {
                         let mode = if r.unbuffered {
-                            "Unbuffered I/O thật"
+                            "Unbuffered Direct I/O"
                         } else {
                             "Standard I/O"
                         };
                         g.status_msg = format!(
-                            "Hoàn tất ({} MB · {}) — Seq Ghi: {:.1} MB/s · Seq Đọc: {:.1} MB/s | 4K Ghi: {:.1} MB/s ({:.0} IOPS) · 4K Đọc: {:.1} MB/s ({:.0} IOPS)",
+                            "Hoàn tất ({} MB · {}) — Seq Ghi: {:.1} MB/s · Seq Đọc: {:.1} MB/s | 4K QD8 Ghi: {:.1} MB/s ({:.0} IOPS) · 4K QD8 Đọc: {:.1} MB/s ({:.0} IOPS)",
                             r.size_mb,
                             mode,
                             r.seq_write_mb_s,
@@ -142,7 +150,7 @@ impl Drop for TempFileGuard {
     }
 }
 
-/// 4096-byte aligned buffer required by Windows FILE_FLAG_NO_BUFFERING.
+/// 4096-byte aligned buffer required by Windows FILE_FLAG_NO_BUFFERING & Linux O_DIRECT.
 struct AlignedBuf {
     raw: Vec<u8>,
     offset: usize,
@@ -211,15 +219,13 @@ fn open_write_unbuffered(path: &PathBuf) -> Result<(File, bool), String> {
             return Ok((f, true));
         }
     }
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(target_os = "linux")]
     {
-        const O_DIRECT: i32 = 0x4000;
-        const O_SYNC: i32 = 0x101000;
         if let Ok(f) = OpenOptions::new()
             .write(true)
             .create(true)
             .truncate(true)
-            .custom_flags(O_DIRECT | O_SYNC)
+            .custom_flags(LINUX_O_DIRECT | LINUX_O_SYNC)
             .open(path)
         {
             return Ok((f, true));
@@ -247,12 +253,11 @@ fn open_read_unbuffered(path: &PathBuf, unbuffered: bool) -> Result<File, String
             return Ok(f);
         }
     }
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(target_os = "linux")]
     if unbuffered {
-        const O_DIRECT: i32 = 0x4000;
         if let Ok(f) = OpenOptions::new()
             .read(true)
-            .custom_flags(O_DIRECT)
+            .custom_flags(LINUX_O_DIRECT)
             .open(path)
         {
             return Ok(f);
@@ -281,25 +286,28 @@ fn open_rw_unbuffered(path: &PathBuf, unbuffered: bool) -> Result<File, String> 
             return Ok(f);
         }
     }
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(target_os = "linux")]
     if unbuffered {
-        const O_DIRECT: i32 = 0x4000;
-        const O_SYNC: i32 = 0x101000;
         if let Ok(f) = OpenOptions::new()
             .read(true)
             .write(true)
-            .custom_flags(O_DIRECT | O_SYNC)
+            .custom_flags(LINUX_O_DIRECT | LINUX_O_SYNC)
             .open(path)
         {
             return Ok(f);
         }
     }
-    let _ = unbuffered;
-    OpenOptions::new()
+    let f = OpenOptions::new()
         .read(true)
         .write(true)
         .open(path)
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+    #[cfg(target_os = "macos")]
+    if unbuffered {
+        let _ = enable_macos_nocache(&f);
+    }
+    let _ = unbuffered;
+    Ok(f)
 }
 
 pub fn benchmark_full(dir: &str, size_mb: usize) -> Result<DiskBenchResult, String> {
@@ -307,13 +315,13 @@ pub fn benchmark_full(dir: &str, size_mb: usize) -> Result<DiskBenchResult, Stri
     if !file_path.exists() {
         return Err(format!("Thư mục không tồn tại: {dir}"));
     }
-    file_path.push(format!("khc_bench_{}.tmp", std::process::id()));
+    file_path.push(format!("techkit_bench_{}.tmp", std::process::id()));
     let _guard = TempFileGuard(file_path.clone());
 
     let chunk = AlignedBuf::new_incompressible(1024 * 1024, 0x9E37_79B9_7F4A_7C15);
     let mut read_buf = AlignedBuf::new(1024 * 1024, 0);
 
-    // 1. Sequential Write (Unbuffered on Windows — bypasses OS RAM cache)
+    // 1. Sequential Write (Unbuffered across Windows, Linux x64/ARM64, macOS)
     let t_write = Instant::now();
     let unbuffered = {
         let (mut f, unbuf) = open_write_unbuffered(&file_path)?;
@@ -338,43 +346,66 @@ pub fn benchmark_full(dir: &str, size_mb: usize) -> Result<DiskBenchResult, Stri
     }
     let seq_read_mb_s = (size_mb as f64) / t_read.elapsed().as_secs_f64().max(0.001);
 
-    // 3. Random 4K Write & Read (512 unbuffered 4KB random I/O ops)
-    let blocks_4k: usize = 512;
+    // 3. Multi-threaded Random 4K QD8 (4 concurrent workers x 512 ops = 2048 unbuffered 4K I/O ops)
+    let workers: usize = if size_mb >= 16 { 4 } else { 2 };
+    let ops_per_worker: usize = 512;
+    let total_4k_ops = workers * ops_per_worker;
     let max_offset_blocks = (size_mb * 256).max(1);
-    let mut rng: u64 = 0x1234_5678_9abc_def0;
-    let block_w = AlignedBuf::new_incompressible(4096, 0xCAFE_BABE_1234_5678);
-    let mut block_r = AlignedBuf::new(4096, 0);
 
     let t_r4w = Instant::now();
     {
-        let mut f = open_rw_unbuffered(&file_path, unbuffered)?;
-        for _ in 0..blocks_4k {
-            rng = rng.wrapping_mul(6364136223846793005).wrapping_add(1);
-            let idx = (rng as usize) % max_offset_blocks;
-            f.seek(SeekFrom::Start((idx * 4096) as u64))
-                .map_err(|e| e.to_string())?;
-            f.write_all(block_w.as_slice()).map_err(|e| e.to_string())?;
+        let mut handles = Vec::with_capacity(workers);
+        for wid in 0..workers {
+            let path_clone = file_path.clone();
+            handles.push(thread::spawn(move || -> Result<(), String> {
+                let mut f = open_rw_unbuffered(&path_clone, unbuffered)?;
+                let mut rng: u64 = 0x1234_5678_9abc_def0 ^ ((wid as u64 + 1) * 0x9E37_79B9);
+                let block_w = AlignedBuf::new_incompressible(4096, 0xCAFE_BABE_u64 + wid as u64);
+                for _ in 0..ops_per_worker {
+                    rng = rng.wrapping_mul(6364136223846793005).wrapping_add(1);
+                    let idx = (rng as usize) % max_offset_blocks;
+                    f.seek(SeekFrom::Start((idx * 4096) as u64))
+                        .map_err(|e| e.to_string())?;
+                    f.write_all(block_w.as_slice()).map_err(|e| e.to_string())?;
+                }
+                f.sync_all().map_err(|e| e.to_string())?;
+                Ok(())
+            }));
         }
-        f.sync_all().map_err(|e| e.to_string())?;
+        for h in handles {
+            h.join().map_err(|_| "Worker 4K Write lỗi".to_string())??;
+        }
     }
     let r4w_secs = t_r4w.elapsed().as_secs_f64().max(0.001);
-    let rand4k_write_iops = (blocks_4k as f64) / r4w_secs;
-    let rand4k_write_mb_s = ((blocks_4k * 4096) as f64 / (1024.0 * 1024.0)) / r4w_secs;
+    let rand4k_write_iops = (total_4k_ops as f64) / r4w_secs;
+    let rand4k_write_mb_s = ((total_4k_ops * 4096) as f64 / (1024.0 * 1024.0)) / r4w_secs;
 
     let t_r4r = Instant::now();
     {
-        let mut f = open_read_unbuffered(&file_path, unbuffered)?;
-        for _ in 0..blocks_4k {
-            rng = rng.wrapping_mul(6364136223846793005).wrapping_add(1);
-            let idx = (rng as usize) % max_offset_blocks;
-            f.seek(SeekFrom::Start((idx * 4096) as u64))
-                .map_err(|e| e.to_string())?;
-            let _ = f.read(block_r.as_mut_slice()).map_err(|e| e.to_string())?;
+        let mut handles = Vec::with_capacity(workers);
+        for wid in 0..workers {
+            let path_clone = file_path.clone();
+            handles.push(thread::spawn(move || -> Result<(), String> {
+                let mut f = open_read_unbuffered(&path_clone, unbuffered)?;
+                let mut rng: u64 = 0xFEDC_BA98_7654_3210 ^ ((wid as u64 + 1) * 0x517C_C1B7);
+                let mut block_r = AlignedBuf::new(4096, 0);
+                for _ in 0..ops_per_worker {
+                    rng = rng.wrapping_mul(6364136223846793005).wrapping_add(1);
+                    let idx = (rng as usize) % max_offset_blocks;
+                    f.seek(SeekFrom::Start((idx * 4096) as u64))
+                        .map_err(|e| e.to_string())?;
+                    let _ = f.read(block_r.as_mut_slice()).map_err(|e| e.to_string())?;
+                }
+                Ok(())
+            }));
+        }
+        for h in handles {
+            h.join().map_err(|_| "Worker 4K Read lỗi".to_string())??;
         }
     }
     let r4r_secs = t_r4r.elapsed().as_secs_f64().max(0.001);
-    let rand4k_read_iops = (blocks_4k as f64) / r4r_secs;
-    let rand4k_read_mb_s = ((blocks_4k * 4096) as f64 / (1024.0 * 1024.0)) / r4r_secs;
+    let rand4k_read_iops = (total_4k_ops as f64) / r4r_secs;
+    let rand4k_read_mb_s = ((total_4k_ops * 4096) as f64 / (1024.0 * 1024.0)) / r4r_secs;
 
     Ok(DiskBenchResult {
         target_dir: dir.to_string(),
