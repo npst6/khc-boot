@@ -76,20 +76,21 @@ struct TechKitApp {
 fn load_vietnamese_fonts(ctx: &egui::Context) {
     let mut fonts = egui::FontDefinitions::empty();
     let prop_candidates = [
-        // Windows & KHC-WinPE
+        // macOS (Apple San Francisco first)
+        "/System/Library/Fonts/SFNS.ttf",
+        "/System/Library/Fonts/Supplemental/Arial.ttf",
+        "/System/Library/Fonts/Helvetica.ttc",
+        // Windows 11/10 & WinPE (Segoe UI Variable first)
+        "C:\\Windows\\Fonts\\SegUIVar.ttf",
         "C:\\Windows\\Fonts\\segoeui.ttf",
         "X:\\Windows\\Fonts\\segoeui.ttf",
         "C:\\Windows\\Fonts\\tahoma.ttf",
         "X:\\Windows\\Fonts\\tahoma.ttf",
         "C:\\Windows\\Fonts\\arial.ttf",
         // Linux
-        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
         "/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
         "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
-        // macOS
-        "/System/Library/Fonts/Supplemental/Arial.ttf",
-        "/System/Library/Fonts/SFNS.ttf",
-        "/System/Library/Fonts/Helvetica.ttc",
     ];
     let mono_candidates = [
         "C:\\Windows\\Fonts\\consola.ttf",
@@ -237,33 +238,56 @@ fn apply_app_style(ctx: &egui::Context, dark: bool) {
     } else {
         egui::Visuals::light()
     };
-    visuals.window_rounding = egui::Rounding::same(12.0);
-    visuals.widgets.noninteractive.rounding = egui::Rounding::same(10.0);
-    visuals.widgets.inactive.rounding = egui::Rounding::same(8.0);
-    visuals.widgets.hovered.rounding = egui::Rounding::same(8.0);
-    visuals.widgets.active.rounding = egui::Rounding::same(8.0);
-    visuals.selection.bg_fill = egui::Color32::from_rgb(10, 132, 255); // Apple System Blue
+    // Apple HIG continuous corner rounding & clean elevation
+    visuals.window_rounding = egui::Rounding::same(14.0);
+    visuals.widgets.noninteractive.rounding = egui::Rounding::same(12.0);
+    visuals.widgets.inactive.rounding = egui::Rounding::same(9.0);
+    visuals.widgets.hovered.rounding = egui::Rounding::same(9.0);
+    visuals.widgets.active.rounding = egui::Rounding::same(9.0);
+    visuals.widgets.open.rounding = egui::Rounding::same(9.0);
+
+    let apple_blue = if dark {
+        egui::Color32::from_rgb(10, 132, 255) // #0A84FF
+    } else {
+        egui::Color32::from_rgb(0, 122, 255) // #007AFF
+    };
+    visuals.selection.bg_fill = apple_blue;
     visuals.selection.stroke = egui::Stroke::new(1.0_f32, egui::Color32::WHITE);
+
     if dark {
         visuals.panel_fill = egui::Color32::from_rgb(28, 28, 30); // macOS #1C1C1E
         visuals.window_fill = egui::Color32::from_rgb(28, 28, 30);
-        visuals.extreme_bg_color = egui::Color32::from_rgb(18, 18, 20);
-        visuals.widgets.noninteractive.bg_fill = egui::Color32::from_rgb(38, 38, 42);
+        visuals.extreme_bg_color = egui::Color32::from_rgb(20, 20, 22);
+        visuals.faint_bg_color = egui::Color32::from_rgb(36, 36, 39);
+        visuals.widgets.noninteractive.bg_fill = egui::Color32::from_rgb(38, 38, 41);
         visuals.widgets.noninteractive.bg_stroke =
-            egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(58, 58, 62));
-        visuals.widgets.inactive.bg_fill = egui::Color32::from_rgb(44, 44, 46);
-        visuals.widgets.hovered.bg_fill = egui::Color32::from_rgb(58, 58, 62);
+            egui::Stroke::new(1.0_f32, egui::Color32::from_rgba_unmultiplied(255, 255, 255, 26));
+        visuals.widgets.inactive.bg_fill = egui::Color32::from_rgb(46, 46, 50);
+        visuals.widgets.inactive.weak_bg_fill = egui::Color32::from_rgb(44, 44, 48);
+        visuals.widgets.inactive.bg_stroke =
+            egui::Stroke::new(0.8_f32, egui::Color32::from_rgba_unmultiplied(255, 255, 255, 22));
+        visuals.widgets.hovered.bg_fill = egui::Color32::from_rgb(58, 58, 63);
+        visuals.widgets.hovered.weak_bg_fill = egui::Color32::from_rgb(58, 58, 63);
+        visuals.widgets.hovered.bg_stroke =
+            egui::Stroke::new(1.0_f32, egui::Color32::from_rgba_unmultiplied(255, 255, 255, 48));
+        visuals.widgets.active.bg_fill = apple_blue;
     } else {
         visuals.panel_fill = egui::Color32::from_rgb(245, 245, 247); // macOS #F5F5F7
+        visuals.window_fill = egui::Color32::from_rgb(245, 245, 247);
         visuals.extreme_bg_color = egui::Color32::WHITE;
+        visuals.faint_bg_color = egui::Color32::from_rgb(235, 235, 240);
+        visuals.widgets.noninteractive.bg_fill = egui::Color32::WHITE;
         visuals.widgets.noninteractive.bg_stroke =
-            egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(218, 218, 224));
+            egui::Stroke::new(1.0_f32, egui::Color32::from_rgba_unmultiplied(0, 0, 0, 20));
+        visuals.widgets.inactive.bg_fill = egui::Color32::from_rgb(236, 236, 241);
+        visuals.widgets.hovered.bg_fill = egui::Color32::from_rgb(226, 226, 232);
     }
     ctx.set_visuals(visuals);
 
     let mut style = (*ctx.style()).clone();
-    style.spacing.item_spacing = egui::vec2(10.0, 8.0);
-    style.spacing.button_padding = egui::vec2(12.0, 7.0);
+    style.spacing.item_spacing = egui::vec2(10.0, 9.0);
+    style.spacing.button_padding = egui::vec2(13.0, 7.5);
+    style.spacing.window_margin = egui::Margin::same(16.0);
     ctx.set_style(style);
 }
 
@@ -425,34 +449,64 @@ impl eframe::App for TechKitApp {
             ctx.request_repaint_after(Duration::from_millis(200));
         }
 
-        // Left Sidebar (KHC TechKit Control Center layout)
-        egui::SidePanel::left("khc_sidebar")
+        // Apple macOS Sequoia Source List Sidebar
+        let sidebar_fill = if self.dark_mode {
+            egui::Color32::from_rgb(22, 22, 24)
+        } else {
+            egui::Color32::from_rgb(235, 235, 240)
+        };
+        let apple_blue = if self.dark_mode {
+            egui::Color32::from_rgb(10, 132, 255)
+        } else {
+            egui::Color32::from_rgb(0, 122, 255)
+        };
+        let apple_green = if self.dark_mode {
+            egui::Color32::from_rgb(48, 209, 88)
+        } else {
+            egui::Color32::from_rgb(40, 205, 65)
+        };
+
+        egui::SidePanel::left("techkit_sidebar")
             .resizable(false)
-            .exact_width(215.0)
+            .exact_width(232.0)
+            .frame(
+                egui::Frame::side_top_panel(&ctx.style())
+                    .fill(sidebar_fill)
+                    .inner_margin(egui::Margin::symmetric(12.0, 12.0)),
+            )
             .show(ctx, |ui| {
-                ui.add_space(10.0);
-                ui.label(
-                    egui::RichText::new("TECHKIT PRO")
-                        .strong()
-                        .size(20.0)
-                        .color(egui::Color32::from_rgb(10, 132, 255)),
-                );
                 ui.horizontal(|ui| {
                     ui.label(
-                        egui::RichText::new("v1.6.0 · Win · Linux · macOS")
-                            .small()
-                            .weak(),
+                        egui::RichText::new("TechKit Pro")
+                            .strong()
+                            .size(19.0)
+                            .color(if self.dark_mode {
+                                egui::Color32::WHITE
+                            } else {
+                                egui::Color32::from_rgb(28, 28, 30)
+                            }),
                     );
                     let (badge, col) = if self.is_admin {
-                        ("[ADMIN]", egui::Color32::from_rgb(34, 197, 94))
+                        ("ADMIN", apple_green)
                     } else {
-                        ("[USER]", egui::Color32::from_rgb(245, 158, 11))
+                        ("USER", egui::Color32::from_rgb(255, 159, 10))
                     };
-                    ui.label(egui::RichText::new(badge).small().strong().color(col));
+                    egui::Frame::none()
+                        .fill(col.linear_multiply(0.18))
+                        .rounding(egui::Rounding::same(6.0))
+                        .inner_margin(egui::Margin::symmetric(6.0, 2.0))
+                        .show(ui, |ui| {
+                            ui.label(egui::RichText::new(badge).size(10.0).strong().color(col));
+                        });
                 });
+                ui.label(
+                    egui::RichText::new("v1.7.0 · Win · Linux · macOS")
+                        .size(11.5)
+                        .weak(),
+                );
                 ui.add_space(10.0);
 
-                // Big 1-Click Quick Pass CTA
+                // Apple-style Pill Primary CTA
                 if self.quick_pass == QuickPassStage::RunningAll {
                     ui.horizontal(|ui| {
                         ui.spinner();
@@ -460,13 +514,15 @@ impl eframe::App for TechKitApp {
                     });
                 } else if ui
                     .add_sized(
-                        [192.0, 36.0],
+                        [208.0, 36.0],
                         egui::Button::new(
-                            egui::RichText::new("⚡ Kiểm tra 1 chạm")
+                            egui::RichText::new("⚡  Kiểm tra 1 chạm")
                                 .strong()
+                                .size(13.5)
                                 .color(egui::Color32::WHITE),
                         )
-                        .fill(egui::Color32::from_rgb(22, 163, 74)),
+                        .rounding(egui::Rounding::same(10.0))
+                        .fill(apple_green),
                     )
                     .clicked()
                 {
@@ -474,59 +530,133 @@ impl eframe::App for TechKitApp {
                 }
 
                 ui.add_space(10.0);
-                ui.separator();
-                ui.add_space(6.0);
 
-                let nav_items = [
-                    (Tab::Launcher, "⊞  Tổng quan"),
-                    (Tab::WinPeShell, "▤  WinPE Shell · Wi-Fi · Tệp"),
-                    (Tab::ProDiag, "◈  MAIN · VGA · PSU · Tản"),
-                    (Tab::Hardware, "◉  Thông số Phần cứng"),
-                    (Tab::Stress, "⚡  Stress CPU & RAM 3 vòng"),
-                    (Tab::Disk, "▦  Đo tốc độ SSD (Thật)"),
-                    (Tab::Peripherals, "⌨  Màn · Phím · Chuột · Loa"),
-                    (Tab::Report, "☰  Xuất Biên bản"),
-                    (Tab::NetDeploy, "☁  Cài Win Online & LAN"),
-                    (Tab::Downloader, "↓  Tải Hệ điều hành"),
-                    (Tab::UsbBoot, "▣  Quản lý USB Boot"),
-                    (Tab::Rescue, "✚  Cứu hộ & Sửa Boot"),
+                // Grouped macOS Source List Navigation
+                let nav_groups: [(&str, &[(Tab, &str)]); 3] = [
+                    (
+                        "TỔNG QUAN",
+                        &[
+                            (Tab::Launcher, "⊞  Bảng điều khiển"),
+                            (Tab::WinPeShell, "▤  WinPE Shell · Wi-Fi · Tệp"),
+                            (Tab::Report, "☰  Xuất Biên bản"),
+                        ],
+                    ),
+                    (
+                        "PHẦN CỨNG & HIỆU NĂNG",
+                        &[
+                            (Tab::ProDiag, "◈  MAIN · VGA · PSU · Tản"),
+                            (Tab::Hardware, "◉  Thông số Phần cứng"),
+                            (Tab::Stress, "⚡  Stress CPU & RAM 3 vòng"),
+                            (Tab::Disk, "▦  Đo tốc độ SSD (Thật)"),
+                            (Tab::Peripherals, "⌨  Màn · Phím · Chuột · Loa"),
+                        ],
+                    ),
+                    (
+                        "TRIỂN KHAI & CỨU HỘ",
+                        &[
+                            (Tab::NetDeploy, "☁  Cài Win Online & LAN"),
+                            (Tab::Downloader, "↓  Tải Hệ điều hành"),
+                            (Tab::UsbBoot, "▣  Quản lý USB Boot"),
+                            (Tab::Rescue, "✚  Cứu hộ & Sửa Boot"),
+                        ],
+                    ),
                 ];
 
-                for (tab, label) in nav_items {
-                    let selected = self.active_tab == tab;
-                    let btn = egui::Button::new(
-                        egui::RichText::new(label)
-                            .size(14.0)
-                            .color(if selected {
-                                egui::Color32::WHITE
-                            } else {
-                                ui.visuals().text_color()
-                            }),
-                    )
-                    .fill(if selected {
-                        egui::Color32::from_rgb(9, 88, 217)
-                    } else {
-                        egui::Color32::TRANSPARENT
+                egui::ScrollArea::vertical()
+                    .id_salt("sidebar_nav_scroll")
+                    .max_height(ui.available_height() - 122.0)
+                    .show(ui, |ui| {
+                        for (g_idx, (group_title, items)) in nav_groups.iter().enumerate() {
+                            if g_idx > 0 {
+                                ui.add_space(8.0);
+                            }
+                            ui.label(
+                                egui::RichText::new(*group_title)
+                                    .size(10.5)
+                                    .strong()
+                                    .weak(),
+                            );
+                            ui.add_space(2.0);
+                            for &(tab, label) in *items {
+                                let selected = self.active_tab == tab;
+                                let btn = egui::Button::new(
+                                    egui::RichText::new(label)
+                                        .size(13.0)
+                                        .color(if selected {
+                                            egui::Color32::WHITE
+                                        } else {
+                                            ui.visuals().text_color()
+                                        }),
+                                )
+                                .rounding(egui::Rounding::same(8.0))
+                                .stroke(egui::Stroke::NONE)
+                                .fill(if selected {
+                                    apple_blue
+                                } else {
+                                    egui::Color32::TRANSPARENT
+                                });
+                                if ui.add_sized([204.0, 30.0], btn).clicked() {
+                                    self.active_tab = tab;
+                                }
+                            }
+                        }
                     });
-                    if ui.add_sized([192.0, 34.0], btn).clicked() {
-                        self.active_tab = tab;
-                    }
-                }
 
                 ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT), |ui| {
-                    ui.add_space(8.0);
-                    let theme_lbl = if self.dark_mode {
-                        "Chuyển nền Sáng"
-                    } else {
-                        "Chuyển nền Tối"
-                    };
-                    if ui.add_sized([192.0, 28.0], egui::Button::new(theme_lbl)).clicked() {
-                        self.dark_mode = !self.dark_mode;
-                        apply_app_style(ctx, self.dark_mode);
-                    }
+                    ui.add_space(4.0);
+                    // Apple Segmented Appearance Toggle (Sáng | Tối)
+                    ui.columns(2, |cols| {
+                        let light_sel = !self.dark_mode;
+                        let dark_sel = self.dark_mode;
+                        if cols[0]
+                            .add_sized(
+                                [98.0, 26.0],
+                                egui::Button::new(
+                                    egui::RichText::new("Sáng").size(12.0).color(if light_sel {
+                                        egui::Color32::WHITE
+                                    } else {
+                                        cols[0].visuals().text_color()
+                                    }),
+                                )
+                                .fill(if light_sel {
+                                    apple_blue
+                                } else {
+                                    egui::Color32::TRANSPARENT
+                                }),
+                            )
+                            .clicked()
+                            && self.dark_mode
+                        {
+                            self.dark_mode = false;
+                            apply_app_style(ctx, false);
+                        }
+                        if cols[1]
+                            .add_sized(
+                                [98.0, 26.0],
+                                egui::Button::new(
+                                    egui::RichText::new("Tối").size(12.0).color(if dark_sel {
+                                        egui::Color32::WHITE
+                                    } else {
+                                        cols[1].visuals().text_color()
+                                    }),
+                                )
+                                .fill(if dark_sel {
+                                    apple_blue
+                                } else {
+                                    egui::Color32::TRANSPARENT
+                                }),
+                            )
+                            .clicked()
+                            && !self.dark_mode
+                        {
+                            self.dark_mode = true;
+                            apply_app_style(ctx, true);
+                        }
+                    });
+
                     let upd_status = self.updater.status();
                     if !upd_status.is_empty() {
-                        ui.label(egui::RichText::new(upd_status).small().weak());
+                        ui.label(egui::RichText::new(upd_status).size(11.0).weak());
                     }
                     if self.updater.is_busy() {
                         ui.horizontal(|ui| {
@@ -534,25 +664,57 @@ impl eframe::App for TechKitApp {
                             ui.label("Đang kiểm tra...");
                         });
                     } else if ui
-                        .add_sized([192.0, 28.0], egui::Button::new("Cập nhật nhanh (~2 MB)"))
+                        .add_sized(
+                            [208.0, 27.0],
+                            egui::Button::new(egui::RichText::new("↓  Cập nhật nhanh (~2 MB)").size(12.0)),
+                        )
                         .clicked()
                     {
                         self.updater.check_and_download_async();
                     }
+
                     ui.separator();
                     let s = &self.probe.snapshot;
+                    let ram_pct = if s.ram_total_gb > 0.0 {
+                        (s.ram_used_gb / s.ram_total_gb) as f32
+                    } else {
+                        0.0
+                    };
                     ui.label(
                         egui::RichText::new(format!(
-                            "CPU: {:.0}%  ·  RAM: {:.1}/{:.0} GB",
+                            "CPU {:.0}%  ·  RAM {:.1}/{:.0} GB",
                             s.cpu_usage_pct, s.ram_used_gb, s.ram_total_gb
                         ))
-                        .small()
+                        .size(11.5)
                         .weak(),
+                    );
+                    ui.add(
+                        egui::ProgressBar::new((s.cpu_usage_pct / 100.0).clamp(0.0, 1.0))
+                            .desired_height(4.0)
+                            .fill(if s.cpu_usage_pct > 85.0 {
+                                egui::Color32::from_rgb(255, 69, 58)
+                            } else {
+                                apple_blue
+                            }),
+                    );
+                    ui.add(
+                        egui::ProgressBar::new(ram_pct.clamp(0.0, 1.0))
+                            .desired_height(4.0)
+                            .fill(if ram_pct > 0.85 {
+                                egui::Color32::from_rgb(255, 159, 10)
+                            } else {
+                                apple_green
+                            }),
                     );
                 });
             });
 
-        egui::CentralPanel::default().show(ctx, |ui| {
+        egui::CentralPanel::default()
+            .frame(
+                egui::Frame::central_panel(&ctx.style())
+                    .inner_margin(egui::Margin::symmetric(20.0, 16.0)),
+            )
+            .show(ctx, |ui| {
             egui::ScrollArea::vertical().show(ui, |ui| match self.active_tab {
                 Tab::Launcher => self.ui_launcher(ui),
                 Tab::WinPeShell => self.ui_winpe_shell(ui),
@@ -574,16 +736,53 @@ impl eframe::App for TechKitApp {
 impl TechKitApp {
     fn ui_launcher(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
-            ui.heading("Trung tâm Điều khiển Kỹ thuật – TechKit Pro");
-            if ui.button("Quét lại thư mục Tools").clicked() {
-                self.launcher = ToolLauncher::discover();
-            }
+            ui.label(egui::RichText::new("Bảng điều khiển TechKit Pro").size(22.0).strong());
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui.button("Quét lại Tools").clicked() {
+                    self.launcher = ToolLauncher::discover();
+                }
+            });
         });
         ui.label(
-            egui::RichText::new("Bộ công cụ chẩn đoán phần cứng, tải hệ điều hành, quản lý USB Boot & cứu hộ thuần Rust.")
+            egui::RichText::new("Bộ công cụ chẩn đoán phần cứng, triển khai hệ điều hành & cứu hộ đa nền tảng thuần Rust.")
                 .weak(),
         );
         ui.add_space(10.0);
+
+        // Apple Glass Metric Tiles (Live CPU · RAM · Disks · OS)
+        let snap = self.probe.snapshot.clone();
+        let tile_bg = if self.dark_mode {
+            egui::Color32::from_rgb(38, 38, 41)
+        } else {
+            egui::Color32::WHITE
+        };
+        let tile_stroke = if self.dark_mode {
+            egui::Stroke::new(1.0, egui::Color32::from_rgba_unmultiplied(255, 255, 255, 24))
+        } else {
+            egui::Stroke::new(1.0, egui::Color32::from_rgba_unmultiplied(0, 0, 0, 18))
+        };
+        ui.columns(4, |cols| {
+            let tiles = [
+                ("CPU TẢI", format!("{:.0}%", snap.cpu_usage_pct), format!("{} luồng", snap.cpu_threads)),
+                ("BỘ NHỚ RAM", format!("{:.1} GB", snap.ram_used_gb), format!("Tổng {:.0} GB", snap.ram_total_gb)),
+                ("Ổ ĐĨA PHÁT HIỆN", format!("{}", snap.disks.len()), "Sẵn sàng kiểm tra".to_string()),
+                ("HỆ ĐIỀU HÀNH", snap.os_name.clone(), format!("Uptime {:.1}h", snap.uptime_hours)),
+            ];
+            for (idx, (k, v, sub)) in tiles.into_iter().enumerate() {
+                egui::Frame::none()
+                    .fill(tile_bg)
+                    .stroke(tile_stroke)
+                    .rounding(egui::Rounding::same(12.0))
+                    .inner_margin(egui::Margin::symmetric(14.0, 11.0))
+                    .show(&mut cols[idx], |ui| {
+                        ui.label(egui::RichText::new(k).size(10.5).strong().weak());
+                        ui.add_space(2.0);
+                        ui.label(egui::RichText::new(v).size(20.0).strong());
+                        ui.label(egui::RichText::new(sub).size(11.5).weak());
+                    });
+            }
+        });
+        ui.add_space(12.0);
 
         ui.label(
             egui::RichText::new("Chức năng tích hợp sẵn (100% thuần Rust)")
@@ -1990,7 +2189,7 @@ fn main() -> eframe::Result<()> {
         ..Default::default()
     };
     eframe::run_native(
-        "TechKit Pro v1.6.0 – Cross-Platform Hardware Lab (Win · Linux · macOS)",
+        "TechKit Pro v1.7.0 – Apple-Style Cross-Platform Hardware Lab",
         options,
         Box::new(|cc| Ok(Box::new(TechKitApp::new(cc)))),
     )
