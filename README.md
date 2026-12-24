@@ -3,7 +3,7 @@
 **Bộ công cụ Kỹ thuật Máy tính Mã nguồn mở (MIT License) viết 100% bằng Rust (`egui / eframe + GLSL`)** — 1 tệp duy nhất (~2.0 MB), 0 phụ thuộc, chạy trên **Windows 10/11, WinPE, Linux và macOS**.
 
 <!-- AUTO:META:START -->
-**Version:** `v1.4.0` · **Binary:** `2.05 MB` · **Tests:** `28` unit tests · **Modules:** `14` Rust modules
+**Version:** `v1.4.0` · **Binary:** `~2.0 MB` · **Tests:** `28` unit tests · **Modules:** `14` Rust modules
 <!-- AUTO:META:END -->
 
 ---
