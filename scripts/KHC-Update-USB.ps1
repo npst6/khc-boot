@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
   KHC Delta Updater (sieu nhe ~3.7 MB): Chi tai duy nhat file khc-techkit.exe moi nhat tu GitHub Release
   va tu dong cap nhat vao tat ca USB ky thuat (K:\, H:\) + o T5 (D:\) ma KHONG can build lai ISO WinPE!
@@ -43,7 +43,8 @@ if (Test-Path $shaFile) {
   if ($expectedText -notmatch $actualHash) {
     throw "CANH BAO: Ma bam SHA-256 KHONG KHOP ($actualHash)! Huy cap nhat de bao ve USB."
   }
-  Write-Host "  + Xac minh SHA-256 HOP LE ($($actualHash.Substring(0,16))...)" -ForegroundColor Green
+  $shortHash = $actualHash.Substring(0, 16)
+  Write-Host "  + Xac minh SHA-256 HOP LE ($shortHash)" -ForegroundColor Green
 }
 
 $mb = [math]::Round((Get-Item $tmpExe).Length / 1MB, 2)
