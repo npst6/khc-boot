@@ -1,5 +1,6 @@
 use crate::modules::platform::{default_user_dir, run_cmd_with_timeout, silent_cmd};
 use crate::modules::rescue::sanitize_drive_letter;
+#[cfg(target_os = "windows")]
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::thread;
