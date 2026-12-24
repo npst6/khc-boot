@@ -43,6 +43,7 @@ $descriptions = @{
   'launcher.rs'      = 'Dynamic KHC Tools\ Folder Scanner'
   'rescue.rs'        = 'Quick Customer Data Backup & Rescue Shortcuts'
   'sysinfo_probe.rs' = 'Cross-Platform Hardware Probe (Windows / Linux / macOS)'
+  'winpe_shell.rs'   = 'WinPE Desktop Shell, Wi-Fi GUI, File Manager & Customer File Recovery'
 }
 
 $modFiles = Get-ChildItem (Join-Path $repoRoot 'src\modules') -Filter '*.rs' |

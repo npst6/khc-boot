@@ -16,21 +16,23 @@ use modules::rescue::RescueState;
 use modules::stress::StressController;
 use modules::sysinfo_probe::HardwareProbe;
 use modules::usb_boot::UsbBootState;
+use modules::winpe_shell::WinPeShellState;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Tab {
     Launcher,
-    Downloader,
-    UsbBoot,
-    NetDeploy,
+    WinPeShell,
     ProDiag,
     Hardware,
     Stress,
     Disk,
     Peripherals,
     Report,
+    NetDeploy,
+    Downloader,
+    UsbBoot,
     Rescue,
 }
 
@@ -49,6 +51,7 @@ struct KhcTechKitApp {
     usb_boot: UsbBootState,
     net_deploy: NetDeployState,
     pro_diag: ProDiagState,
+    winpe_shell: WinPeShellState,
     gpu_shader: Option<Arc<Mutex<GpuShaderRenderer>>>,
     probe: HardwareProbe,
     last_refresh: Instant,
@@ -155,6 +158,7 @@ impl KhcTechKitApp {
             usb_boot: UsbBootState::default(),
             net_deploy: NetDeployState::default(),
             pro_diag: ProDiagState::default(),
+            winpe_shell: WinPeShellState::default(),
             gpu_shader,
             probe,
             last_refresh: Instant::now(),
@@ -294,7 +298,7 @@ impl eframe::App for KhcTechKitApp {
                         .color(egui::Color32::from_rgb(59, 130, 246)),
                 );
                 ui.label(
-                    egui::RichText::new("v1.0 · Complete Technician Suite")
+                    egui::RichText::new("v1.1 · WinPE Shell · Full Lab")
                         .small()
                         .weak(),
                 );
@@ -327,6 +331,7 @@ impl eframe::App for KhcTechKitApp {
 
                 let nav_items = [
                     (Tab::Launcher, "Trung tâm KHC"),
+                    (Tab::WinPeShell, "WinPE Shell · Wi-Fi · Tệp"),
                     (Tab::ProDiag, "MAIN · VGA · PSU · Tản"),
                     (Tab::Hardware, "Thông số Phần cứng"),
                     (Tab::Stress, "Stress CPU & RAM 3 vòng"),
@@ -336,7 +341,7 @@ impl eframe::App for KhcTechKitApp {
                     (Tab::NetDeploy, "Cài Win Online & LAN"),
                     (Tab::Downloader, "Tải Hệ điều hành"),
                     (Tab::UsbBoot, "Quản lý USB Boot"),
-                    (Tab::Rescue, "Cứu hộ & Sao lưu"),
+                    (Tab::Rescue, "Cứu hộ & Sửa Boot"),
                 ];
 
                 for (tab, label) in nav_items {
@@ -387,6 +392,7 @@ impl eframe::App for KhcTechKitApp {
         egui::CentralPanel::default().show(ctx, |ui| {
             egui::ScrollArea::vertical().show(ui, |ui| match self.active_tab {
                 Tab::Launcher => self.ui_launcher(ui),
+                Tab::WinPeShell => self.ui_winpe_shell(ui),
                 Tab::ProDiag => self.ui_pro_diag(ctx, ui),
                 Tab::Downloader => self.ui_downloader(ui),
                 Tab::UsbBoot => self.ui_usb_boot(ui),
@@ -1237,6 +1243,179 @@ impl KhcTechKitApp {
         ui.monospace(self.rescue.last_output());
     }
 
+    fn ui_winpe_shell(&mut self, ui: &mut egui::Ui) {
+        ui.heading("WinPE Desktop Shell · Kết nối Wi-Fi · Quản lý Tệp · Cứu dữ liệu khách");
+        ui.add_space(6.0);
+
+        // 1) Quick WinPE Taskbar
+        ui.group(|ui| {
+            ui.strong("1. Thanh tác vụ nhanh WinPE (Thay thế Start Menu & Taskbar)");
+            ui.horizontal_wrapped(|ui| {
+                if !self.winpe_shell.is_busy()
+                    && ui
+                        .add(
+                            egui::Button::new(
+                                egui::RichText::new("Nạp nóng Driver từ USB")
+                                    .strong()
+                                    .color(egui::Color32::WHITE),
+                            )
+                            .fill(egui::Color32::from_rgb(9, 88, 217)),
+                        )
+                        .clicked()
+                {
+                    self.winpe_shell.hot_load_usb_drivers_async();
+                }
+                if ui.button("CMD Admin").clicked() {
+                    self.rescue.open_tool("cmd", &["/c", "start", "cmd"]);
+                }
+                if ui.button("Notepad").clicked() {
+                    self.rescue.open_tool("notepad", &[]);
+                }
+                if ui.button("Task Manager").clicked() {
+                    self.rescue.open_tool("taskmgr", &[]);
+                }
+                if ui.button("Khởi động lại").clicked() {
+                    self.winpe_shell.power_action(true);
+                }
+                if ui.button("Tắt máy").clicked() {
+                    self.winpe_shell.power_action(false);
+                }
+            });
+        });
+
+        ui.add_space(8.0);
+
+        // 2) Built-in Wi-Fi Connector GUI
+        ui.group(|ui| {
+            ui.strong("2. Kết nối Wi-Fi trực quan (Hoạt động ngay trong WinPE & Windows)");
+            ui.horizontal(|ui| {
+                if self.winpe_shell.is_busy() {
+                    ui.spinner();
+                } else if ui.button("Quét Wi-Fi").clicked() {
+                    self.winpe_shell.scan_wifi_async();
+                }
+                ui.label("SSID:");
+                ui.add_sized(
+                    [160.0, 24.0],
+                    egui::TextEdit::singleline(&mut self.winpe_shell.selected_ssid),
+                );
+                ui.label("Mật khẩu:");
+                ui.add_sized(
+                    [150.0, 24.0],
+                    egui::TextEdit::singleline(&mut self.winpe_shell.wifi_password).password(true),
+                );
+                if !self.winpe_shell.is_busy() && ui.button("Kết nối Wi-Fi").clicked() {
+                    self.winpe_shell.connect_wifi_async();
+                }
+            });
+            let wifis = self.winpe_shell.wifi_list();
+            if !wifis.is_empty() {
+                ui.horizontal_wrapped(|ui| {
+                    for w in wifis {
+                        let lbl = format!("{} ({})", w.ssid, w.signal);
+                        if ui.button(lbl).clicked() {
+                            self.winpe_shell.selected_ssid = w.ssid;
+                        }
+                    }
+                });
+            }
+        });
+
+        ui.add_space(8.0);
+
+        // 3) Customer Document/Photo Quick Recovery Scanner
+        ui.group(|ui| {
+            ui.strong("3. Quét & Cứu nhanh Tài liệu / Ảnh khách hàng (.docx · .xlsx · .pdf · .jpg · .mp4)");
+            ui.horizontal(|ui| {
+                ui.label("Quét từ:");
+                ui.add_sized(
+                    [180.0, 24.0],
+                    egui::TextEdit::singleline(&mut self.winpe_shell.scan_root),
+                );
+                ui.label("Chép cứu sang:");
+                ui.add_sized(
+                    [180.0, 24.0],
+                    egui::TextEdit::singleline(&mut self.winpe_shell.recover_dest),
+                );
+                if !self.winpe_shell.is_busy() {
+                    if ui.button("Quét thử").clicked() {
+                        self.winpe_shell.scan_customer_data_async(false);
+                    }
+                    if ui.button("Quét & Chép cứu sang USB").clicked() {
+                        self.winpe_shell.scan_customer_data_async(true);
+                    }
+                }
+            });
+            let rec_cnt = self.winpe_shell.recovered_count();
+            if rec_cnt > 0 {
+                ui.label(format!("Đã phát hiện {} tệp quan trọng.", rec_cnt));
+            }
+        });
+
+        ui.add_space(8.0);
+
+        // 4) Built-in Rust File Manager (Replaces Explorer in WinPE)
+        ui.group(|ui| {
+            ui.strong("4. Trình quản lý Tệp KHC (Thuần Rust – Mở/Chép/Dán/Tạo thư mục ngay trong WinPE)");
+            ui.horizontal(|ui| {
+                for drv in ["C:\\", "D:\\", "H:\\", "X:\\"] {
+                    if std::path::Path::new(drv).exists() && ui.button(drv).clicked() {
+                        self.winpe_shell.navigate_to(std::path::PathBuf::from(drv));
+                    }
+                }
+                if ui.button("Lên 1 cấp").clicked() {
+                    self.winpe_shell.navigate_up();
+                }
+                ui.add_sized(
+                    [260.0, 24.0],
+                    egui::TextEdit::singleline(&mut self.winpe_shell.current_dir),
+                );
+                if ui.button("Mở").clicked() {
+                    self.winpe_shell.refresh_dir();
+                }
+                if self.winpe_shell.copy_source.is_some() && ui.button("Dán vào đây").clicked() {
+                    self.winpe_shell.paste_copied_here();
+                }
+            });
+            ui.horizontal(|ui| {
+                ui.label("Tạo thư mục mới:");
+                ui.add_sized(
+                    [180.0, 24.0],
+                    egui::TextEdit::singleline(&mut self.winpe_shell.new_folder_name),
+                );
+                if ui.button("Tạo").clicked() {
+                    self.winpe_shell.create_folder();
+                }
+            });
+            ui.separator();
+            let entries = self.winpe_shell.entries.clone();
+            egui::ScrollArea::vertical()
+                .id_salt("khc_fm_scroll")
+                .max_height(210.0)
+                .show(ui, |ui| {
+                    for ent in entries.iter().take(150) {
+                        ui.horizontal(|ui| {
+                            let tag = if ent.is_dir { "[DIR]" } else { "[FILE]" };
+                            let size_str = if ent.is_dir {
+                                String::new()
+                            } else {
+                                format!(" ({:.1} KB)", ent.size_bytes as f64 / 1024.0)
+                            };
+                            if ui.button(format!("{tag} {}{size_str}", ent.name)).clicked() {
+                                self.winpe_shell.open_entry(ent);
+                            }
+                            if !ent.is_dir && ui.small_button("Chép").clicked() {
+                                self.winpe_shell.copy_source = Some(ent.path.clone());
+                            }
+                        });
+                    }
+                });
+        });
+
+        ui.add_space(6.0);
+        ui.label(self.winpe_shell.status());
+    }
+
     fn ui_pro_diag(&mut self, _ctx: &egui::Context, ui: &mut egui::Ui) {
         ui.heading("Phòng Lab Chuyên Sâu: MAIN · CPU · VGA · RAM · SSD SMART · PSU · Tản · Mạng");
         ui.add_space(8.0);
@@ -1621,7 +1800,7 @@ fn main() -> eframe::Result<()> {
         ..Default::default()
     };
     eframe::run_native(
-        "KHC TechKit v1.0 – Bộ Công Cụ Kỹ Thuật Toàn Diện (Pure Rust)",
+        "KHC TechKit v1.1 – WinPE Shell · Full Hardware Lab · Online OS Deploy",
         options,
         Box::new(|cc| Ok(Box::new(KhcTechKitApp::new(cc)))),
     )

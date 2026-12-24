@@ -10,3 +10,4 @@ pub mod rescue;
 pub mod stress;
 pub mod sysinfo_probe;
 pub mod usb_boot;
+pub mod winpe_shell;

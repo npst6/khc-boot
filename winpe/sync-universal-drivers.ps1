@@ -1,0 +1,35 @@
+<#
+.SYNOPSIS
+  Thu thap & cap nhat Kho Driver Pho Thong (Intel VMD/RST NVMe + Realtek/Intel LAN & Wi-Fi + USB)
+  vao D:\04_Cai-Dat\02_Drivers-WinPE va dong bo thang sang USB H:\Drivers.
+#>
+param(
+  [string]$OutDir = "D:\04_Cai-Dat\02_Drivers-WinPE",
+  [string]$UsbLetter = "H:"
+)
+$ErrorActionPreference = 'Stop'
+New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
+
+Write-Host "[1/2] Gom toan bo driver Storage (VMD/NVMe/RAID), LAN, Wi-Fi, USB tu DriverStore..." -ForegroundColor Cyan
+$regex = '^(iastor|stornvme|storahci|nvme|c_nvme|rcraid|rcbottom|netrt|netwtw|e1d|e1r|e2f|rt640|rtux|rtcx|ndis|rndis|mtkwl|qca|athw|bcmdhd|usbhub|usbxhci)'
+$dirs = Get-ChildItem 'C:\Windows\System32\DriverStore\FileRepository' -Directory -ErrorAction SilentlyContinue |
+  Where-Object { $_.Name -match $regex }
+
+$count = 0
+foreach ($d in $dirs) {
+  $target = Join-Path $OutDir $d.Name
+  if (!(Test-Path $target)) {
+    Copy-Item $d.FullName $target -Recurse -Force -ErrorAction SilentlyContinue
+  }
+  $count++
+}
+$mb = ((Get-ChildItem $OutDir -Recurse -File | Measure-Object Length -Sum).Sum / 1MB)
+Write-Host ("  -> Tong cong: {0} goi driver ({1:N1} MB) tai {2}" -f $count, $mb, $OutDir) -ForegroundColor Green
+
+if ($UsbLetter -and (Test-Path "$UsbLetter\")) {
+  $usbDrv = "$UsbLetter\Drivers"
+  Write-Host "[2/2] Dong bo kho driver sang $usbDrv..." -ForegroundColor Cyan
+  New-Item -ItemType Directory -Force -Path $usbDrv | Out-Null
+  robocopy $OutDir $usbDrv /E /MT:8 /R:1 /W:1 /NFL /NDL /NJH /NJS | Out-Null
+  Write-Host "HOAN TAT! WinPE se tu dong nap toan bo driver khi khoi dong." -ForegroundColor Green
+}

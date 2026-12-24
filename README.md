@@ -3,7 +3,7 @@
 **Bộ công cụ Kỹ thuật Máy tính thuần Rust (`egui / eframe + GLSL`)** — 1 tệp duy nhất (~3.6 MB), 0 phụ thuộc, chạy trên **Windows 10/11, KHC-WinPE-Pro, Linux và macOS**.
 
 <!-- AUTO:META:START -->
-**Version:** `v1.0.0` · **Binary:** `3.69 MB` · **Tests:** `23` unit tests · **Modules:** `12` Rust modules
+**Version:** `v1.1.0` · **Binary:** `3.72 MB` · **Tests:** `25` unit tests · **Modules:** `13` Rust modules
 <!-- AUTO:META:END -->
 
 ---
@@ -87,7 +87,8 @@ khc-techkit/
 |       |-- rescue.rs            # Quick Customer Data Backup & Rescue Shortcuts
 |       |-- stress.rs            # Multi-thread CPU Stress + 3-pass KHC RAM Test
 |       |-- sysinfo_probe.rs     # Cross-Platform Hardware Probe (Windows / Linux / macOS)
-|       \-- usb_boot.rs          # USB Boot Scanner & Fast ISO Copy
+|       |-- usb_boot.rs          # USB Boot Scanner & Fast ISO Copy
+|       \-- winpe_shell.rs       # WinPE Desktop Shell, Wi-Fi GUI, File Manager & Customer File Recovery
 |-- scripts/update-readme.ps1    # Auto-sync version, tests & module tree into README.md
 |-- scripts/setup-skills.ps1     # Auto-install Git hooks & AI Skills (Windows)
 |-- winpe/build-winpe-usb.ps1    # Build KHC-WinPE-Pro / -LiteMode ISO from Microsoft ADK

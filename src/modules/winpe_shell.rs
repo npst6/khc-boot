@@ -1,0 +1,565 @@
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::{Arc, Mutex};
+use std::thread;
+
+#[derive(Debug, Clone)]
+pub struct FileEntry {
+    pub name: String,
+    pub path: PathBuf,
+    pub is_dir: bool,
+    pub size_bytes: u64,
+}
+
+#[derive(Debug, Clone)]
+pub struct WifiNetwork {
+    pub ssid: String,
+    pub signal: String,
+    pub auth: String,
+}
+
+#[derive(Default)]
+struct SharedShell {
+    busy: bool,
+    status: String,
+    wifi_list: Vec<WifiNetwork>,
+    recovered_files: Vec<PathBuf>,
+}
+
+pub struct WinPeShellState {
+    // Built-in Rust File Manager (replaces Explorer in WinPE)
+    pub current_dir: String,
+    pub entries: Vec<FileEntry>,
+    pub copy_source: Option<PathBuf>,
+    pub new_folder_name: String,
+
+    // Built-in Wi-Fi Connector GUI
+    pub selected_ssid: String,
+    pub wifi_password: String,
+
+    // Customer Document/Photo Quick Scanner & Recovery
+    pub scan_root: String,
+    pub recover_dest: String,
+
+    shared: Arc<Mutex<SharedShell>>,
+}
+
+impl Default for WinPeShellState {
+    fn default() -> Self {
+        let start_dir = if Path::new("C:\\").exists() {
+            "C:\\".to_string()
+        } else {
+            std::env::current_dir()
+                .map(|p| p.to_string_lossy().to_string())
+                .unwrap_or_else(|_| "/".to_string())
+        };
+        let mut st = Self {
+            current_dir: start_dir,
+            entries: Vec::new(),
+            copy_source: None,
+            new_folder_name: "KHC-NewFolder".to_string(),
+            selected_ssid: String::new(),
+            wifi_password: String::new(),
+            scan_root: "C:\\Users".to_string(),
+            recover_dest: "H:\\KHC-Recovered".to_string(),
+            shared: Arc::new(Mutex::new(SharedShell {
+                busy: false,
+                status: "Sẵn sàng quản lý tệp, kết nối Wi-Fi, nạp nóng Driver và quét cứu dữ liệu."
+                    .to_string(),
+                wifi_list: Vec::new(),
+                recovered_files: Vec::new(),
+            })),
+        };
+        st.refresh_dir();
+        st
+    }
+}
+
+impl WinPeShellState {
+    pub fn is_busy(&self) -> bool {
+        self.shared.lock().map(|g| g.busy).unwrap_or(false)
+    }
+
+    pub fn status(&self) -> String {
+        self.shared
+            .lock()
+            .map(|g| g.status.clone())
+            .unwrap_or_default()
+    }
+
+    pub fn wifi_list(&self) -> Vec<WifiNetwork> {
+        self.shared
+            .lock()
+            .map(|g| g.wifi_list.clone())
+            .unwrap_or_default()
+    }
+
+    pub fn recovered_count(&self) -> usize {
+        self.shared
+            .lock()
+            .map(|g| g.recovered_files.len())
+            .unwrap_or(0)
+    }
+
+    pub fn refresh_dir(&mut self) {
+        let p = PathBuf::from(self.current_dir.trim());
+        self.entries = list_directory_entries(&p);
+    }
+
+    pub fn navigate_to(&mut self, path: PathBuf) {
+        self.current_dir = path.to_string_lossy().to_string();
+        self.refresh_dir();
+    }
+
+    pub fn navigate_up(&mut self) {
+        let p = PathBuf::from(self.current_dir.trim());
+        if let Some(parent) = p.parent() {
+            self.navigate_to(parent.to_path_buf());
+        }
+    }
+
+    pub fn create_folder(&mut self) {
+        let name = self.new_folder_name.trim();
+        if name.is_empty() {
+            return;
+        }
+        let target = PathBuf::from(&self.current_dir).join(name);
+        let msg = match fs::create_dir_all(&target) {
+            Ok(()) => format!("Đã tạo thư mục: {}", target.display()),
+            Err(e) => format!("Lỗi tạo thư mục: {e}"),
+        };
+        if let Ok(mut g) = self.shared.lock() {
+            g.status = msg;
+        }
+        self.refresh_dir();
+    }
+
+    pub fn paste_copied_here(&mut self) {
+        let Some(src) = self.copy_source.clone() else {
+            return;
+        };
+        let Some(fname) = src.file_name() else {
+            return;
+        };
+        let dst = PathBuf::from(&self.current_dir).join(fname);
+        let msg = if src.is_file() {
+            match fs::copy(&src, &dst) {
+                Ok(bytes) => format!(
+                    "Đã dán {} ({:.1} KB) -> {}",
+                    fname.to_string_lossy(),
+                    bytes as f64 / 1024.0,
+                    dst.display()
+                ),
+                Err(e) => format!("Lỗi dán tệp: {e}"),
+            }
+        } else {
+            format!("Chỉ hỗ trợ dán trực tiếp tệp tin đơn lẻ (chọn tệp cần chép).")
+        };
+        if let Ok(mut g) = self.shared.lock() {
+            g.status = msg;
+        }
+        self.refresh_dir();
+    }
+
+    pub fn open_entry(&mut self, entry: &FileEntry) {
+        if entry.is_dir {
+            self.navigate_to(entry.path.clone());
+        } else {
+            #[cfg(target_os = "windows")]
+            let res = Command::new("cmd")
+                .args(["/c", "start", "", &entry.path.to_string_lossy()])
+                .spawn();
+            #[cfg(target_os = "macos")]
+            let res = Command::new("open").arg(&entry.path).spawn();
+            #[cfg(target_os = "linux")]
+            let res = Command::new("xdg-open").arg(&entry.path).spawn();
+            let msg = match res {
+                Ok(_) => format!("Đã mở: {}", entry.name),
+                Err(e) => format!("Không mở được {}: {e}", entry.name),
+            };
+            if let Ok(mut g) = self.shared.lock() {
+                g.status = msg;
+            }
+        }
+    }
+
+    pub fn scan_wifi_async(&self) {
+        {
+            let Ok(mut g) = self.shared.lock() else { return };
+            if g.busy {
+                return;
+            }
+            g.busy = true;
+            g.status = "Đang quét mạng Wi-Fi xung quanh...".to_string();
+        }
+        let shared = Arc::clone(&self.shared);
+        thread::spawn(move || {
+            let nets = scan_wifi_networks();
+            if let Ok(mut g) = shared.lock() {
+                g.busy = false;
+                let count = nets.len();
+                g.wifi_list = nets;
+                g.status = if count == 0 {
+                    "Không tìm thấy mạng Wi-Fi (kiểm tra driver Wi-Fi hoặc dùng dây LAN)."
+                        .to_string()
+                } else {
+                    format!("Đã tìm thấy {count} mạng Wi-Fi.")
+                };
+            }
+        });
+    }
+
+    pub fn connect_wifi_async(&self) {
+        let ssid = self.selected_ssid.trim().to_string();
+        let pass = self.wifi_password.clone();
+        if ssid.is_empty() {
+            if let Ok(mut g) = self.shared.lock() {
+                g.status = "Hãy chọn hoặc nhập tên Wi-Fi (SSID) trước khi kết nối.".to_string();
+            }
+            return;
+        }
+        {
+            let Ok(mut g) = self.shared.lock() else { return };
+            if g.busy {
+                return;
+            }
+            g.busy = true;
+            g.status = format!("Đang kết nối Wi-Fi '{ssid}'...");
+        }
+        let shared = Arc::clone(&self.shared);
+        thread::spawn(move || {
+            let msg = connect_windows_wifi(&ssid, &pass);
+            if let Ok(mut g) = shared.lock() {
+                g.busy = false;
+                g.status = msg;
+            }
+        });
+    }
+
+    pub fn hot_load_usb_drivers_async(&self) {
+        {
+            let Ok(mut g) = self.shared.lock() else { return };
+            if g.busy {
+                return;
+            }
+            g.busy = true;
+            g.status = "Đang quét & nạp nóng toàn bộ driver từ USB:\\Drivers và X:\\KHC\\Drivers..."
+                .to_string();
+        }
+        let shared = Arc::clone(&self.shared);
+        thread::spawn(move || {
+            let msg = run_hot_load_drivers();
+            if let Ok(mut g) = shared.lock() {
+                g.busy = false;
+                g.status = msg;
+            }
+        });
+    }
+
+    pub fn scan_customer_data_async(&self, copy_immediately: bool) {
+        let root = PathBuf::from(self.scan_root.trim());
+        let dest = PathBuf::from(self.recover_dest.trim());
+        {
+            let Ok(mut g) = self.shared.lock() else { return };
+            if g.busy {
+                return;
+            }
+            g.busy = true;
+            g.recovered_files.clear();
+            g.status = if copy_immediately {
+                format!(
+                    "Đang quét & cứu tài liệu/ảnh (.docx/.xlsx/.pdf/.jpg/.png) từ {} -> {}...",
+                    root.display(),
+                    dest.display()
+                )
+            } else {
+                format!("Đang quét tài liệu/ảnh khách hàng tại {}...", root.display())
+            };
+        }
+        let shared = Arc::clone(&self.shared);
+        thread::spawn(move || {
+            let mut found = Vec::new();
+            collect_important_files(&root, 0, 5, 2000, &mut found);
+            let mut copied = 0usize;
+            if copy_immediately && fs::create_dir_all(&dest).is_ok() {
+                for src in &found {
+                    if let Some(fname) = src.file_name() {
+                        let out = dest.join(fname);
+                        if fs::copy(src, &out).is_ok() {
+                            copied += 1;
+                        }
+                    }
+                }
+            }
+            if let Ok(mut g) = shared.lock() {
+                g.busy = false;
+                let total = found.len();
+                g.recovered_files = found;
+                g.status = if copy_immediately {
+                    format!(
+                        "HOÀN TẤT CỨU DỮ LIỆU: đã tìm thấy {total} tệp quan trọng và chép {copied} tệp vào {}!",
+                        dest.display()
+                    )
+                } else {
+                    format!("Đã quét thấy {total} tệp tài liệu/ảnh quan trọng (bấm 'Quét & Chép cứu sang USB' để sao lưu ngay).")
+                };
+            }
+        });
+    }
+
+    pub fn power_action(&self, reboot: bool) {
+        #[cfg(target_os = "windows")]
+        {
+            let flag = if reboot { "/r" } else { "/s" };
+            let _ = Command::new("shutdown").args([flag, "/t", "3"]).spawn();
+            if let Ok(mut g) = self.shared.lock() {
+                g.status = if reboot {
+                    "Đang khởi động lại máy sau 3 giây...".to_string()
+                } else {
+                    "Đang tắt máy sau 3 giây...".to_string()
+                };
+            }
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            let _ = reboot;
+        }
+    }
+}
+
+pub fn list_directory_entries(dir: &Path) -> Vec<FileEntry> {
+    let Ok(rd) = fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut out: Vec<FileEntry> = rd
+        .flatten()
+        .map(|e| {
+            let meta = e.metadata().ok();
+            let is_dir = meta.as_ref().map(|m| m.is_dir()).unwrap_or(false);
+            let size_bytes = meta.as_ref().map(|m| m.len()).unwrap_or(0);
+            FileEntry {
+                name: e.file_name().to_string_lossy().to_string(),
+                path: e.path(),
+                is_dir,
+                size_bytes,
+            }
+        })
+        .collect();
+    out.sort_by(|a, b| b.is_dir.cmp(&a.is_dir).then_with(|| a.name.cmp(&b.name)));
+    out
+}
+
+pub fn generate_wifi_profile_xml(ssid: &str, password: &str) -> String {
+    let esc = |s: &str| {
+        s.replace('&', "&amp;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;")
+            .replace('"', "&quot;")
+    };
+    let s_esc = esc(ssid);
+    let p_esc = esc(password);
+    if password.is_empty() {
+        format!(
+            r#"<?xml version="1.0"?>
+<WLANProfile xmlns="http://www.microsoft.com/networking/WLAN/profile/v1">
+  <name>{s_esc}</name>
+  <SSIDConfig><SSID><name>{s_esc}</name></SSID></SSIDConfig>
+  <connectionType>ESS</connectionType>
+  <connectionMode>auto</connectionMode>
+  <MSM><security><authEncryption><authentication>open</authentication><encryption>none</encryption><useOneX>false</useOneX></authEncryption></security></MSM>
+</WLANProfile>"#
+        )
+    } else {
+        format!(
+            r#"<?xml version="1.0"?>
+<WLANProfile xmlns="http://www.microsoft.com/networking/WLAN/profile/v1">
+  <name>{s_esc}</name>
+  <SSIDConfig><SSID><name>{s_esc}</name></SSID></SSIDConfig>
+  <connectionType>ESS</connectionType>
+  <connectionMode>auto</connectionMode>
+  <MSM><security><authEncryption><authentication>WPA2PSK</authentication><encryption>AES</encryption><useOneX>false</useOneX></authEncryption><sharedKey><keyType>passPhrase</keyType><protected>false</protected><keyMaterial>{p_esc}</keyMaterial></sharedKey></security></MSM>
+</WLANProfile>"#
+        )
+    }
+}
+
+pub fn is_important_customer_file(path: &Path) -> bool {
+    let Some(ext) = path.extension().and_then(|e| e.to_str()) else {
+        return false;
+    };
+    matches!(
+        ext.to_ascii_lowercase().as_str(),
+        "doc"
+            | "docx"
+            | "xls"
+            | "xlsx"
+            | "ppt"
+            | "pptx"
+            | "pdf"
+            | "jpg"
+            | "jpeg"
+            | "png"
+            | "heic"
+            | "mp4"
+            | "zip"
+            | "rar"
+            | "txt"
+    )
+}
+
+fn collect_important_files(
+    dir: &Path,
+    depth: usize,
+    max_depth: usize,
+    limit: usize,
+    out: &mut Vec<PathBuf>,
+) {
+    if out.len() >= limit || depth > max_depth {
+        return;
+    }
+    let Ok(rd) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in rd.flatten() {
+        if out.len() >= limit {
+            break;
+        }
+        let path = entry.path();
+        if path.is_dir() {
+            let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
+            if name == "appdata" || name == "windows" || name == "program files" || name.starts_with('.') {
+                continue;
+            }
+            collect_important_files(&path, depth + 1, max_depth, limit, out);
+        } else if path.is_file() && is_important_customer_file(&path) {
+            out.push(path);
+        }
+    }
+}
+
+fn scan_wifi_networks() -> Vec<WifiNetwork> {
+    #[cfg(target_os = "windows")]
+    {
+        if let Ok(out) = Command::new("netsh")
+            .args(["wlan", "show", "networks", "mode=bssid"])
+            .output()
+        {
+            let text = String::from_utf8_lossy(&out.stdout);
+            let mut list = Vec::new();
+            let mut cur_ssid = String::new();
+            let mut cur_auth = String::new();
+            for line in text.lines() {
+                let t = line.trim();
+                if t.starts_with("SSID ") && t.contains(':') {
+                    cur_ssid = t.split_once(':').map(|x| x.1.trim()).unwrap_or("").to_string();
+                } else if t.starts_with("Authentication") && t.contains(':') {
+                    cur_auth = t.split_once(':').map(|x| x.1.trim()).unwrap_or("").to_string();
+                } else if t.starts_with("Signal") && t.contains(':') && !cur_ssid.is_empty() {
+                    let sig = t.split_once(':').map(|x| x.1.trim()).unwrap_or("").to_string();
+                    if !list.iter().any(|w: &WifiNetwork| w.ssid == cur_ssid) {
+                        list.push(WifiNetwork {
+                            ssid: cur_ssid.clone(),
+                            signal: sig,
+                            auth: cur_auth.clone(),
+                        });
+                    }
+                }
+            }
+            return list;
+        }
+    }
+    Vec::new()
+}
+
+fn connect_windows_wifi(ssid: &str, password: &str) -> String {
+    #[cfg(target_os = "windows")]
+    {
+        let xml = generate_wifi_profile_xml(ssid, password);
+        let xml_path = std::env::temp_dir().join("khc_wifi_profile.xml");
+        if let Err(e) = fs::write(&xml_path, xml) {
+            return format!("Lỗi ghi hồ sơ Wi-Fi: {e}");
+        }
+        let add = Command::new("netsh")
+            .args([
+                "wlan",
+                "add",
+                "profile",
+                &format!("filename={}", xml_path.display()),
+            ])
+            .status();
+        let _ = fs::remove_file(&xml_path);
+        if !matches!(add, Ok(s) if s.success()) {
+            return format!("Không nạp được hồ sơ Wi-Fi '{ssid}' (kiểm tra dịch vụ WLAN).");
+        }
+        match Command::new("netsh")
+            .args(["wlan", "connect", &format!("name={ssid}")])
+            .output()
+        {
+            Ok(o) if o.status.success() => format!("Đã gửi lệnh kết nối Wi-Fi '{ssid}'!"),
+            Ok(o) => format!(
+                "Kết nối Wi-Fi '{ssid}' thất bại: {}",
+                String::from_utf8_lossy(&o.stdout).trim()
+            ),
+            Err(e) => format!("Lỗi netsh wlan connect: {e}"),
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = (ssid, password);
+        "Kết nối Wi-Fi qua netsh chỉ hỗ trợ trên Windows / KHC-WinPE.".to_string()
+    }
+}
+
+fn run_hot_load_drivers() -> String {
+    #[cfg(target_os = "windows")]
+    {
+        let mut loaded_from = Vec::new();
+        let mut dirs = vec![PathBuf::from("X:\\KHC\\Drivers")];
+        for c in b'C'..=b'Z' {
+            let p = PathBuf::from(format!("{}:\\Drivers", c as char));
+            if p.is_dir() {
+                dirs.push(p);
+            }
+        }
+        for d in dirs {
+            if d.is_dir() {
+                let pattern = format!("{}\\*.inf", d.display());
+                let _ = Command::new("pnputil")
+                    .args(["/add-driver", &pattern, "/subdirs", "/install"])
+                    .status();
+                loaded_from.push(d.display().to_string());
+            }
+        }
+        let _ = Command::new("pnputil").args(["/scan-devices"]).status();
+        if loaded_from.is_empty() {
+            "Đã quét lại PnP (không thấy thư mục Drivers\\ trên USB hay X:\\KHC\\Drivers).".to_string()
+        } else {
+            format!("Đã nạp nóng Driver từ: {}", loaded_from.join(", "))
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        "Nạp nóng driver pnputil chỉ hỗ trợ trên Windows / KHC-WinPE.".to_string()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn wifi_profile_xml_escapes_special_chars_and_sets_wpa2() {
+        let xml = generate_wifi_profile_xml("KHC&Lab", "p@ss<123>");
+        assert!(xml.contains("KHC&amp;Lab"));
+        assert!(xml.contains("p@ss&lt;123&gt;"));
+        assert!(xml.contains("<authentication>WPA2PSK</authentication>"));
+    }
+
+    #[test]
+    fn important_customer_file_filter_matches_docs_and_photos() {
+        assert!(is_important_customer_file(Path::new("hop_dong.DOCX")));
+        assert!(is_important_customer_file(Path::new("anh_cuoi.jpg")));
+        assert!(!is_important_customer_file(Path::new("temp.tmp")));
+    }
+}
