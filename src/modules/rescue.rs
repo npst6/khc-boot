@@ -1,6 +1,6 @@
+use crate::modules::platform::silent_cmd;
 use std::fs;
-use std::path::PathBuf;
-use std::process::Command;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::thread;
 
@@ -51,7 +51,7 @@ impl RescueState {
     }
 
     pub fn open_tool(&self, program: &str, args: &[&str]) {
-        let msg = match Command::new(program).args(args).spawn() {
+        let msg = match silent_cmd(program).args(args).spawn() {
             Ok(_) => format!("Đã mở: {} {}", program, args.join(" ")),
             Err(e) => format!("Không mở được {}: {}", program, e),
         };
@@ -168,9 +168,11 @@ impl RescueState {
             }
             return;
         };
-        if drv == 'C' {
+        if is_protected_format_drive(drv) {
             if let Ok(mut g) = self.shared.lock() {
-                g.last_output = "CHẶN AN TOÀN: Không cho phép Format ổ hệ thống C:!".to_string();
+                g.last_output = format!(
+                    "CHẶN AN TOÀN: Không cho phép Format ổ {drv}: (ổ hệ thống Windows hoặc ổ đang chạy TechKit Pro)!"
+                );
             }
             return;
         }
@@ -220,14 +222,33 @@ pub fn build_bcdboot_args(win_drive: char, efi_drive: Option<char>) -> Vec<Strin
     args
 }
 
+pub fn is_protected_format_drive(drv: char) -> bool {
+    let up = drv.to_ascii_uppercase();
+    if up == 'C' || up == 'X' {
+        return true;
+    }
+    if Path::new(&format!("{up}:\\Windows\\System32")).exists() {
+        return true;
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(first) = exe.to_string_lossy().chars().next() {
+            if first.to_ascii_uppercase() == up {
+                return true;
+            }
+        }
+    }
+    false
+}
+
 fn run_windows_profile_backup(dest: &str) -> String {
     #[cfg(target_os = "windows")]
     {
+        // WinPE-aware backup: if running from X:\ (WinPE), auto-locate customer C:\Users\* or D:\Users\*
         let cmd = format!(
-            "$u=$env:USERPROFILE; foreach($f in @('Desktop','Documents','Downloads')){{ $s=Join-Path $u $f; if(Test-Path $s){{ robocopy $s (Join-Path '{}' $f) /E /R:1 /W:1 /MT:8 /NFL /NDL /NJH /NJS | Out-Null }} }}; Write-Output 'Sao lưu Desktop/Documents/Downloads HOÀN TẤT!'",
+            "$dest='{}'; $roots=@(); if ($env:SystemDrive -eq 'X:') {{ foreach($d in @('C','D','E')){{ if(Test-Path \"$d`:\\Users\"){{ $roots += Get-ChildItem \"$d`:\\Users\" -Directory | Where-Object {{ $_.Name -notin @('Default','Default User','Public','All Users') }} | Select-Object -ExpandProperty FullName; break }} }} }} else {{ $roots=@($env:USERPROFILE) }}; if($roots.Count -eq 0){{ Write-Output 'Khong tim thay thu muc nguoi dung de sao luu!'; exit }}; foreach($u in $roots){{ $uname=Split-Path $u -Leaf; foreach($f in @('Desktop','Documents','Downloads')){{ $s=Join-Path $u $f; if(Test-Path $s){{ robocopy $s (Join-Path (Join-Path $dest $uname) $f) /E /R:1 /W:1 /MT:8 /NFL /NDL /NJH /NJS | Out-Null }} }} }}; Write-Output \"Sao luu Desktop/Documents/Downloads ($($roots.Count) tai khoan) HOAN TAT!\"",
             dest.replace('\'', "''")
         );
-        match Command::new("powershell")
+        match silent_cmd("powershell")
             .args(["-NoProfile", "-Command", &cmd])
             .output()
         {
@@ -263,7 +284,7 @@ if (-not $profiles) {
   }
 }
 "#;
-        match Command::new("powershell")
+        match silent_cmd("powershell")
             .args(["-NoProfile", "-Command", script])
             .output()
         {
@@ -294,7 +315,7 @@ fn run_boot_repair(win_drive: char, efi_drive: Option<char>) -> String {
     #[cfg(target_os = "windows")]
     {
         let args = build_bcdboot_args(win_drive, efi_drive);
-        let out = Command::new("bcdboot").args(&args).output();
+        let out = silent_cmd("bcdboot").args(&args).output();
         match out {
             Ok(o) => {
                 let body = format!(
@@ -323,10 +344,10 @@ fn run_boot_repair(win_drive: char, efi_drive: Option<char>) -> String {
 fn run_sfc_and_dism() -> String {
     #[cfg(target_os = "windows")]
     {
-        let d = Command::new("dism")
+        let d = silent_cmd("dism")
             .args(["/Online", "/Cleanup-Image", "/RestoreHealth"])
             .status();
-        let s = Command::new("sfc").args(["/scannow"]).status();
+        let s = silent_cmd("sfc").args(["/scannow"]).status();
         format!(
             "DISM RestoreHealth: {:?}\nSFC /scannow: {:?}\n(Khởi động lại máy nếu có tệp hệ thống vừa được sửa.)",
             d.map(|x| x.code()),
@@ -352,7 +373,7 @@ Get-Disk | Sort-Object Number | ForEach-Object {
   }
 }
 "#;
-        match Command::new("powershell")
+        match silent_cmd("powershell")
             .args(["-NoProfile", "-Command", script])
             .output()
         {
@@ -370,7 +391,7 @@ fn run_mbr2gpt(disk: u32, convert: bool) -> String {
     #[cfg(target_os = "windows")]
     {
         let mode = if convert { "/convert" } else { "/validate" };
-        match Command::new("mbr2gpt")
+        match silent_cmd("mbr2gpt")
             .args([mode, &format!("/disk:{disk}"), "/allowFullOS"])
             .output()
         {
@@ -404,7 +425,7 @@ fn run_quick_format(drive: char, fs_kind: &str) -> String {
         let script = format!(
             "Format-Volume -DriveLetter '{drive}' -FileSystem '{fs_kind}' -NewFileSystemLabel 'DATA' -Confirm:$false | Out-String"
         );
-        match Command::new("powershell")
+        match silent_cmd("powershell")
             .args(["-NoProfile", "-Command", &script])
             .output()
         {
@@ -440,7 +461,7 @@ Set-ItemProperty -Path $desk -Name "{20D04FE0-3AEA-1069-A2D8-08002B30309D}" -Val
 Remove-Item "$env:TEMP\*" -Recurse -Force -ErrorAction SilentlyContinue
 Write-Output "HOAN TAT TOI UU SAU CAI WIN: Hieu nang cao (High Performance) · Mui gio VN · Hien This PC · Hien duoi file · Don Temp!"
 "#;
-        match Command::new("powershell")
+        match silent_cmd("powershell")
             .args(["-NoProfile", "-Command", script])
             .output()
         {

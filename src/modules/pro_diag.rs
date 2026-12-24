@@ -1,5 +1,6 @@
 use crate::modules::platform::silent_cmd;
 use serde::{Deserialize, Serialize};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Instant;
@@ -65,6 +66,7 @@ pub struct ProDiagState {
     pub psu_combo_active: bool,
     pub psu_combo_start: Option<Instant>,
     last_thermal_poll: Instant,
+    thermal_polling: Arc<AtomicBool>,
 
     shared: Arc<Mutex<SharedProDiag>>,
 }
@@ -82,6 +84,7 @@ impl Default for ProDiagState {
             psu_combo_active: false,
             psu_combo_start: None,
             last_thermal_poll: Instant::now(),
+            thermal_polling: Arc::new(AtomicBool::new(false)),
             shared: Arc::new(Mutex::new(SharedProDiag {
                 main_report: "Bấm 'Quét MAIN · Driver lỗi · TPM · USB · Camera/Mic' để kiểm tra toàn diện."
                     .to_string(),
@@ -144,8 +147,17 @@ impl ProDiagState {
         if self.last_thermal_poll.elapsed().as_secs() < 2 {
             return;
         }
+        // Prevent overlapping PowerShell/nvidia-smi threads if WMI hangs
+        if self
+            .thermal_polling
+            .compare_exchange(false, true, Ordering::SeqCst, Ordering::Relaxed)
+            .is_err()
+        {
+            return;
+        }
         self.last_thermal_poll = Instant::now();
         let shared = Arc::clone(&self.shared);
+        let busy_flag = Arc::clone(&self.thermal_polling);
         thread::spawn(move || {
             let reading = read_system_temp_celsius();
             let gpu = query_nvidia_smi();
@@ -171,6 +183,7 @@ impl ProDiagState {
                     g.gpu_telem = gt;
                 }
             }
+            busy_flag.store(false, Ordering::SeqCst);
         });
     }
 
@@ -391,19 +404,39 @@ pub fn run_cpu_ram_benchmark(threads: usize) -> CpuRamBenchResult {
     let m_sec = t1.elapsed().as_secs_f64().max(0.001);
     let multi_score = (((single_iters as f64 * t_count as f64) / m_sec) / 100_000.0).round() as u64;
 
-    // 3) RAM sequential copy bandwidth (64 MB buffer x 6 passes = 384 MB copied)
-    let buf_bytes = 64 * 1024 * 1024;
-    let src = vec![0xA5u8; buf_bytes];
-    let mut dst = vec![0x00u8; buf_bytes];
+    // 3) Multi-thread RAM bandwidth with pre-fault warm-up (avoids lazy zero-page distortion & measures Dual-Channel)
+    let ram_threads = t_count.clamp(1, 4);
+    let per_thread_bytes = 32 * 1024 * 1024;
+    let passes = 6usize;
+    let mut ram_handles = Vec::with_capacity(ram_threads);
     let t2 = Instant::now();
-    for _ in 0..6 {
-        dst.copy_from_slice(&src);
-        std::hint::black_box(dst[0]);
+    for _ in 0..ram_threads {
+        ram_handles.push(thread::spawn(move || {
+            let src = vec![0xA5u8; per_thread_bytes];
+            let mut dst = vec![0x5Au8; per_thread_bytes];
+            // Warm-up pass to fault all physical pages before measuring
+            dst.copy_from_slice(&src);
+            std::hint::black_box(dst[0]);
+            let t_local = Instant::now();
+            for _ in 0..passes {
+                dst.copy_from_slice(&src);
+                std::hint::black_box(dst[0]);
+            }
+            t_local.elapsed().as_secs_f64()
+        }));
     }
-    let ram_sec = t2.elapsed().as_secs_f64().max(0.001);
-    // Read + Write = 2x buffer size per pass
-    let total_gb = (buf_bytes as f64 * 2.0 * 6.0) / (1024.0 * 1024.0 * 1024.0);
-    let ram_bw = total_gb / ram_sec;
+    let mut max_thread_sec = 0.001_f64;
+    for h in ram_handles {
+        let s = h.join().unwrap_or(0.001);
+        if s > max_thread_sec {
+            max_thread_sec = s;
+        }
+    }
+    let _ = t2;
+    let total_gb =
+        (per_thread_bytes as f64 * 2.0 * passes as f64 * ram_threads as f64)
+            / (1024.0 * 1024.0 * 1024.0);
+    let ram_bw = total_gb / max_thread_sec.max(0.001);
 
     CpuRamBenchResult {
         single_core_score: single_score,

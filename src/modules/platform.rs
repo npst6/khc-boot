@@ -1,3 +1,4 @@
+#[cfg(not(target_os = "windows"))]
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;

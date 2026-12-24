@@ -729,6 +729,19 @@ pub fn parse_http_range(header_val: &str, total_len: u64) -> Result<(u64, u64), 
     Ok((start, end))
 }
 
+fn encode_uri_segment(name: &str) -> String {
+    let mut out = String::with_capacity(name.len());
+    for b in name.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(b as char);
+            }
+            _ => out.push_str(&format!("%{b:02X}")),
+        }
+    }
+    out
+}
+
 fn safe_join_rel(root: &Path, req_path: &str) -> Option<PathBuf> {
     let decoded = percent_decode(req_path);
     let trimmed = decoded.trim_start_matches('/').trim_start_matches('\\');
@@ -741,7 +754,14 @@ fn safe_join_rel(root: &Path, req_path: &str) -> Option<PathBuf> {
             _ => return None,
         }
     }
-    Some(root.join(clean))
+    let joined = root.join(clean);
+    // Symlink / Junction escape guard: canonical target must stay inside canonical root
+    if let (Ok(c_root), Ok(c_target)) = (fs::canonicalize(root), fs::canonicalize(&joined)) {
+        if !c_target.starts_with(&c_root) {
+            return None;
+        }
+    }
+    Some(joined)
 }
 
 const MAX_CONCURRENT_HTTP: usize = 32;
@@ -865,10 +885,11 @@ fn handle_http_client(mut stream: TcpStream, root: &Path) -> std::io::Result<()>
             for (name, is_dir, len) in names {
                 let slash = if is_dir { "/" } else { "" };
                 let size_mb = (len as f64) / (1024.0 * 1024.0);
+                let enc_name = encode_uri_segment(&name);
                 let href = if path_only.ends_with('/') {
-                    format!("{}{}{}", path_only, name.replace(' ', "%20"), slash)
+                    format!("{path_only}{enc_name}{slash}")
                 } else {
-                    format!("{}/{}{}", path_only, name.replace(' ', "%20"), slash)
+                    format!("{path_only}/{enc_name}{slash}")
                 };
                 let esc_href = escape_html(&href);
                 let esc_name = escape_html(&name);

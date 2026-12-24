@@ -16,6 +16,8 @@ pub struct ProDiagReportSummary {
     pub gpu_fps: f32,
     pub gpu_telemetry: GpuTelemetry,
     pub peak_cpu_temp_c: f32,
+    pub driver_error_count: usize,
+    pub bitlocker_active: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -33,7 +35,8 @@ pub struct InspectionReport {
 }
 
 pub fn compute_verdict(r: &InspectionReport) -> (&'static str, &'static str) {
-    let has_driver_err = r.pro_diag.main_driver_report.contains("[LOI Code");
+    let has_driver_err = r.pro_diag.driver_error_count > 0
+        || r.pro_diag.main_driver_report.contains("[LOI Code");
     let overheat = r.pro_diag.peak_cpu_temp_c >= 90.0 || r.pro_diag.gpu_telemetry.peak_temp_c >= 90.0;
     if r.ram_test_result.contains("LỖI")
         || r.ram_test_result.contains("LOI")
@@ -42,10 +45,19 @@ pub fn compute_verdict(r: &InspectionReport) -> (&'static str, &'static str) {
         || overheat
     {
         ("CẦN XỬ LÝ / CÓ LỖI", "#dc2626")
-    } else if r.hardware.deep_wmi_report.contains("CANH BAO") {
+    } else if r.pro_diag.bitlocker_active || r.hardware.deep_wmi_report.contains("CANH BAO") {
         ("ĐẠT (CÓ CẢNH BÁO BITLOCKER)", "#d97706")
     } else {
         ("ĐẠT TIÊU CHUẨN", "#30d158")
+    }
+}
+
+fn clean_report_block(raw: &str) -> &str {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.starts_with("Bấm '") {
+        "(Chưa kiểm tra)"
+    } else {
+        trimmed
     }
 }
 
@@ -189,9 +201,9 @@ pre{{background:#f8fafc;border:1px solid #e2e8f0;padding:10px;font-size:12px;whi
         } else {
             &r.hardware.deep_wmi_report
         }),
-        pro_main = escape_html(&r.pro_diag.main_driver_report),
-        pro_smart = escape_html(&r.pro_diag.smart_report),
-        pro_net = escape_html(&r.pro_diag.net_report)
+        pro_main = escape_html(clean_report_block(&r.pro_diag.main_driver_report)),
+        pro_smart = escape_html(clean_report_block(&r.pro_diag.smart_report)),
+        pro_net = escape_html(clean_report_block(&r.pro_diag.net_report))
     )
 }
 

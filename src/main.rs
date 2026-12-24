@@ -439,7 +439,7 @@ impl eframe::App for TechKitApp {
                 );
                 ui.horizontal(|ui| {
                     ui.label(
-                        egui::RichText::new("v1.5.0 · Cross-Platform Rust")
+                        egui::RichText::new("v1.5.1 · Cross-Platform Rust")
                             .small()
                             .weak(),
                     );
@@ -1231,14 +1231,21 @@ impl TechKitApp {
                 ram_test_result: self.stress.last_ram_result(),
                 disk_bench: self.disk_bench.last_result(),
                 peripherals: self.peripherals.summary(),
-                pro_diag: ProDiagReportSummary {
-                    main_driver_report: self.pro_diag.main_report(),
-                    smart_report: self.pro_diag.smart_report(),
-                    net_report: self.pro_diag.net_report(),
-                    cpu_ram_bench: self.pro_diag.bench_result(),
-                    gpu_fps: self.pro_diag.gpu_fps,
-                    gpu_telemetry: self.pro_diag.gpu_telemetry(),
-                    peak_cpu_temp_c: self.pro_diag.thermal_snapshot().peak_c,
+                pro_diag: {
+                    let main_rep = self.pro_diag.main_report();
+                    let driver_err_cnt = main_rep.matches("[LOI Code").count();
+                    let bl_on = self.probe.snapshot.deep_wmi_report.contains("CANH BAO");
+                    ProDiagReportSummary {
+                        main_driver_report: main_rep,
+                        smart_report: self.pro_diag.smart_report(),
+                        net_report: self.pro_diag.net_report(),
+                        cpu_ram_bench: self.pro_diag.bench_result(),
+                        gpu_fps: self.pro_diag.gpu_fps,
+                        gpu_telemetry: self.pro_diag.gpu_telemetry(),
+                        peak_cpu_temp_c: self.pro_diag.thermal_snapshot().peak_c,
+                        driver_error_count: driver_err_cnt,
+                        bitlocker_active: bl_on,
+                    }
                 },
             };
             match export_report(&self.report_dir, &report) {
@@ -1974,7 +1981,7 @@ fn main() -> eframe::Result<()> {
         ..Default::default()
     };
     eframe::run_native(
-        "TechKit Pro v1.5.0 – Cross-Platform Hardware Lab (Win · Linux · macOS)",
+        "TechKit Pro v1.5.1 – Cross-Platform Hardware Lab (Win · Linux · macOS)",
         options,
         Box::new(|cc| Ok(Box::new(TechKitApp::new(cc)))),
     )

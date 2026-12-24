@@ -27,7 +27,7 @@ jobs:
             target: x86_64-unknown-linux-gnu
             bin: techkit-pro
             asset: techkit-pro-linux-x64
-          - os: macos-14
+          - os: macos-15
             target: aarch64-apple-darwin
             bin: techkit-pro
             asset: techkit-pro-macos-arm64
@@ -56,7 +56,7 @@ jobs:
 
   publish:
     needs: build
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: always() && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4

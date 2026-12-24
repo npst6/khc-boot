@@ -1,6 +1,5 @@
 use crate::modules::platform::{make_executable, silent_cmd};
 use serde::Deserialize;
-use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::thread;
 
