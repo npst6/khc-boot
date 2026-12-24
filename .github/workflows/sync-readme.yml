@@ -1,4 +1,4 @@
-name: Auto-Update README
+name: Sync README
 
 on:
   push:

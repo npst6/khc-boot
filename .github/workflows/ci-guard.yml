@@ -1,4 +1,4 @@
-name: CI · Guard (Hygiene & Manifest)
+name: Guard
 
 on:
   push:
@@ -13,7 +13,7 @@ concurrency:
 
 jobs:
   hygiene:
-    name: Personal Paths & Branding Check
+    name: Hygiene
     runs-on: ubuntu-22.04
     timeout-minutes: 5
     steps:

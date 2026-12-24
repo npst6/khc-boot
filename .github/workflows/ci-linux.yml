@@ -1,4 +1,4 @@
-name: CI · Linux (Test · Clippy)
+name: Linux CI
 
 on:
   push:
@@ -19,7 +19,7 @@ concurrency:
 
 jobs:
   test:
-    name: Linux · Unit Tests (ubuntu-22.04)
+    name: Test
     runs-on: ubuntu-22.04
     timeout-minutes: 15
     steps:
@@ -31,7 +31,7 @@ jobs:
       - run: cargo test --locked
 
   clippy:
-    name: Linux · Clippy (-D warnings)
+    name: Clippy
     runs-on: ubuntu-22.04
     timeout-minutes: 15
     steps:
