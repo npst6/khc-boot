@@ -439,7 +439,7 @@ impl eframe::App for TechKitApp {
                 );
                 ui.horizontal(|ui| {
                     ui.label(
-                        egui::RichText::new("v1.5.1 · Cross-Platform Rust")
+                        egui::RichText::new("v1.6.0 · Win · Linux · macOS")
                             .small()
                             .weak(),
                     );
@@ -1528,8 +1528,17 @@ impl TechKitApp {
         ui.group(|ui| {
             ui.strong("4. Trình quản lý Tệp (Thuần Rust – Mở/Chép/Dán/Tạo thư mục ngay trong WinPE)");
             ui.horizontal(|ui| {
-                for drv in ["C:\\", "D:\\", "H:\\", "X:\\"] {
-                    if std::path::Path::new(drv).exists() && ui.button(drv).clicked() {
+                let quick_roots: Vec<String> = if cfg!(target_os = "windows") {
+                    vec!["C:\\".into(), "D:\\".into(), "H:\\".into(), "X:\\".into()]
+                } else if cfg!(target_os = "macos") {
+                    let h = std::env::var("HOME").unwrap_or_else(|_| "/Users".into());
+                    vec!["/".into(), h, "/Volumes".into()]
+                } else {
+                    let h = std::env::var("HOME").unwrap_or_else(|_| "/home".into());
+                    vec!["/".into(), h, "/media".into(), "/mnt".into()]
+                };
+                for drv in quick_roots {
+                    if std::path::Path::new(&drv).exists() && ui.button(&drv).clicked() {
                         self.winpe_shell.navigate_to(std::path::PathBuf::from(drv));
                     }
                 }
@@ -1574,7 +1583,7 @@ impl TechKitApp {
                             if ui.button(format!("{tag} {}{size_str}", ent.name)).clicked() {
                                 self.winpe_shell.open_entry(ent);
                             }
-                            if !ent.is_dir && ui.small_button("Chép").clicked() {
+                            if ui.small_button("Chép").clicked() {
                                 self.winpe_shell.copy_source = Some(ent.path.clone());
                             }
                         });
@@ -1981,7 +1990,7 @@ fn main() -> eframe::Result<()> {
         ..Default::default()
     };
     eframe::run_native(
-        "TechKit Pro v1.5.1 – Cross-Platform Hardware Lab (Win · Linux · macOS)",
+        "TechKit Pro v1.6.0 – Cross-Platform Hardware Lab (Win · Linux · macOS)",
         options,
         Box::new(|cc| Ok(Box::new(TechKitApp::new(cc)))),
     )

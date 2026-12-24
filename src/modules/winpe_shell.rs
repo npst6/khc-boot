@@ -153,8 +153,15 @@ impl WinPeShellState {
                 ),
                 Err(e) => format!("Lỗi dán tệp: {e}"),
             }
+        } else if src.is_dir() {
+            let n = copy_folder_recursive(&src, &dst, 0, 8);
+            format!(
+                "Đã dán thư mục {} ({n} tệp) -> {}",
+                fname.to_string_lossy(),
+                dst.display()
+            )
         } else {
-            format!("Chỉ hỗ trợ dán trực tiếp tệp tin đơn lẻ (chọn tệp cần chép).")
+            "Nguồn sao chép không còn tồn tại.".to_string()
         };
         if let Ok(mut g) = self.shared.lock() {
             g.status = msg;
@@ -457,6 +464,26 @@ fn collect_important_files(
     }
 }
 
+fn copy_folder_recursive(src: &Path, dst: &Path, depth: usize, max_depth: usize) -> usize {
+    if depth > max_depth || fs::create_dir_all(dst).is_err() {
+        return 0;
+    }
+    let Ok(rd) = fs::read_dir(src) else {
+        return 0;
+    };
+    let mut count = 0usize;
+    for entry in rd.flatten() {
+        let p = entry.path();
+        let target = dst.join(entry.file_name());
+        if p.is_dir() {
+            count += copy_folder_recursive(&p, &target, depth + 1, max_depth);
+        } else if p.is_file() && fs::copy(&p, &target).is_ok() {
+            count += 1;
+        }
+    }
+    count
+}
+
 fn scan_wifi_networks() -> Vec<WifiNetwork> {
     #[cfg(target_os = "windows")]
     {
@@ -486,6 +513,28 @@ fn scan_wifi_networks() -> Vec<WifiNetwork> {
                 }
             }
             return list;
+        }
+    }
+    #[cfg(target_os = "linux")]
+    {
+        if let Ok(out) = silent_cmd("nmcli")
+            .args(["-t", "-f", "SSID,SIGNAL,SECURITY", "dev", "wifi", "list"])
+            .output()
+        {
+            return String::from_utf8_lossy(&out.stdout)
+                .lines()
+                .filter_map(|line| {
+                    let p: Vec<&str> = line.split(':').collect();
+                    if p.len() < 3 || p[0].trim().is_empty() {
+                        return None;
+                    }
+                    Some(WifiNetwork {
+                        ssid: p[0].trim().to_string(),
+                        signal: format!("{}%", p[1].trim()),
+                        auth: p[2].trim().to_string(),
+                    })
+                })
+                .collect();
         }
     }
     Vec::new()
@@ -523,10 +572,37 @@ fn connect_windows_wifi(ssid: &str, password: &str) -> String {
             Err(e) => format!("Lỗi netsh wlan connect: {e}"),
         }
     }
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(target_os = "linux")]
+    {
+        let mut args = vec!["dev", "wifi", "connect", ssid];
+        if !password.is_empty() {
+            args.push("password");
+            args.push(password);
+        }
+        match silent_cmd("nmcli").args(&args).output() {
+            Ok(o) if o.status.success() => format!("Đã kết nối Wi-Fi '{ssid}' (nmcli)!"),
+            Ok(o) => format!("Lỗi nmcli: {}", String::from_utf8_lossy(&o.stderr).trim()),
+            Err(e) => format!("Lỗi gọi nmcli: {e}"),
+        }
+    }
+    #[cfg(target_os = "macos")]
+    {
+        match silent_cmd("networksetup")
+            .args(["-setairportnetwork", "en0", ssid, password])
+            .output()
+        {
+            Ok(o) if o.status.success() => format!("Đã kết nối Wi-Fi '{ssid}' (en0)!"),
+            Ok(o) => format!(
+                "Lỗi kết nối Wi-Fi macOS: {}",
+                String::from_utf8_lossy(&o.stderr).trim()
+            ),
+            Err(e) => format!("Lỗi gọi networksetup: {e}"),
+        }
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
     {
         let _ = (ssid, password);
-        "Kết nối Wi-Fi qua netsh chỉ hỗ trợ trên Windows / WinPE.".to_string()
+        "Kết nối Wi-Fi chưa hỗ trợ hệ điều hành này.".to_string()
     }
 }
 

@@ -258,9 +258,39 @@ fn run_windows_profile_backup(dest: &str) -> String {
     }
     #[cfg(not(target_os = "windows"))]
     {
-        let _ = dest;
-        "Sao lưu hồ sơ người dùng chỉ hỗ trợ trên Windows.".to_string()
+        let home = std::env::var("HOME").unwrap_or_else(|_| ".".to_string());
+        let dst_root = PathBuf::from(dest);
+        let mut copied = 0usize;
+        for sub in ["Desktop", "Documents", "Downloads"] {
+            let src = PathBuf::from(&home).join(sub);
+            if src.is_dir() {
+                let dst = dst_root.join(sub);
+                copied += copy_dir_recursive(&src, &dst, 0, 5);
+            }
+        }
+        format!("Sao lưu Desktop/Documents/Downloads ({copied} tệp) -> {dest} HOÀN TẤT!")
     }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn copy_dir_recursive(src: &Path, dst: &Path, depth: usize, max_depth: usize) -> usize {
+    if depth > max_depth || fs::create_dir_all(dst).is_err() {
+        return 0;
+    }
+    let Ok(rd) = fs::read_dir(src) else {
+        return 0;
+    };
+    let mut count = 0usize;
+    for entry in rd.flatten() {
+        let p = entry.path();
+        let target = dst.join(entry.file_name());
+        if p.is_dir() {
+            count += copy_dir_recursive(&p, &target, depth + 1, max_depth);
+        } else if p.is_file() && fs::copy(&p, &target).is_ok() {
+            count += 1;
+        }
+    }
+    count
 }
 
 fn run_export_oem_key_and_wifi(dest_dir: &str) -> String {
@@ -381,9 +411,26 @@ Get-Disk | Sort-Object Number | ForEach-Object {
             Err(e) => format!("Lỗi quét phân vùng: {e}"),
         }
     }
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(target_os = "linux")]
     {
-        "Quét phân vùng Get-Disk/Get-Partition tối ưu trên Windows / WinPE.".to_string()
+        match silent_cmd("lsblk")
+            .args(["-o", "NAME,SIZE,FSTYPE,MOUNTPOINT,MODEL"])
+            .output()
+        {
+            Ok(out) => String::from_utf8_lossy(&out.stdout).trim().to_string(),
+            Err(e) => format!("Lỗi chạy lsblk: {e}"),
+        }
+    }
+    #[cfg(target_os = "macos")]
+    {
+        match silent_cmd("diskutil").arg("list").output() {
+            Ok(out) => String::from_utf8_lossy(&out.stdout).trim().to_string(),
+            Err(e) => format!("Lỗi chạy diskutil list: {e}"),
+        }
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
+    {
+        "Quét phân vùng chưa hỗ trợ hệ điều hành này.".to_string()
     }
 }
 

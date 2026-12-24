@@ -596,9 +596,46 @@ if ($badDevs) {
             Err(e) => format!("Lỗi quét Mainboard/Driver: {e}"),
         }
     }
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(target_os = "linux")]
     {
-        "Quét sâu Mainboard/Driver PnP chi tiết hiện tối ưu cho Windows/WinPE.".to_string()
+        let script = r#"
+echo "Mainboard   : $(cat /sys/class/dmi/id/board_vendor 2>/dev/null) $(cat /sys/class/dmi/id/board_name 2>/dev/null)"
+echo "BIOS        : $(cat /sys/class/dmi/id/bios_version 2>/dev/null) | Date: $(cat /sys/class/dmi/id/bios_date 2>/dev/null)"
+echo "TPM 2.0     : $(if [ -e /dev/tpm0 ] || [ -e /dev/tpmrm0 ]; then echo 'San sang (OK)'; else echo 'Khong co / Tat'; fi)"
+echo "USB Devices : $(lsusb 2>/dev/null | wc -l) thiet bi USB"
+echo "Webcam      : $(ls /dev/video* 2>/dev/null | tr '\n' ' ' || echo 'Khong co')"
+echo "Audio/PCI   : $(lspci 2>/dev/null | grep -iE 'audio|vga|3d|network|ethernet' | cut -d: -f3 | head -n 6 | tr '\n' ';')"
+"#;
+        match silent_cmd("sh").args(["-c", script]).output() {
+            Ok(out) => String::from_utf8_lossy(&out.stdout).trim().to_string(),
+            Err(e) => format!("Lỗi quét phần cứng Linux: {e}"),
+        }
+    }
+    #[cfg(target_os = "macos")]
+    {
+        match silent_cmd("system_profiler")
+            .args(["SPHardwareDataType", "SPCameraDataType", "SPAudioDataType"])
+            .output()
+        {
+            Ok(out) => String::from_utf8_lossy(&out.stdout)
+                .lines()
+                .filter(|l| {
+                    l.contains("Model")
+                        || l.contains("Chip")
+                        || l.contains("Serial")
+                        || l.contains("Memory")
+                        || l.contains("Camera")
+                        || l.contains("Audio")
+                })
+                .take(18)
+                .collect::<Vec<_>>()
+                .join("\n"),
+            Err(e) => format!("Lỗi quét phần cứng macOS: {e}"),
+        }
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
+    {
+        "Quét sâu phần cứng chưa hỗ trợ hệ điều hành này.".to_string()
     }
 }
 
@@ -634,9 +671,43 @@ foreach ($d in $disks) {
             Err(e) => format!("Lỗi đọc SMART: {e}"),
         }
     }
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(target_os = "linux")]
     {
-        "Đọc SMART StorageWMI hiện tối ưu cho Windows/WinPE.".to_string()
+        let script = r#"
+if command -v lsblk >/dev/null 2>&1; then
+  lsblk -dn -o NAME,SIZE,MODEL,TRAN,ROTA
+fi
+if command -v smartctl >/dev/null 2>&1; then
+  for d in /dev/nvme*n1 /dev/sd?; do
+    [ -e "$d" ] && echo "=== $d ===" && smartctl -H "$d" 2>/dev/null | grep -iE 'result|health|temperature|percentage'
+  done
+fi
+"#;
+        match silent_cmd("sh").args(["-c", script]).output() {
+            Ok(out) => String::from_utf8_lossy(&out.stdout).trim().to_string(),
+            Err(e) => format!("Lỗi đọc ổ đĩa/SMART Linux: {e}"),
+        }
+    }
+    #[cfg(target_os = "macos")]
+    {
+        match silent_cmd("diskutil").args(["info", "/"]).output() {
+            Ok(out) => String::from_utf8_lossy(&out.stdout)
+                .lines()
+                .filter(|l| {
+                    l.contains("Device / Media Name")
+                        || l.contains("Protocol")
+                        || l.contains("Disk Size")
+                        || l.contains("Solid State")
+                        || l.contains("SMART Status")
+                })
+                .collect::<Vec<_>>()
+                .join("\n"),
+            Err(e) => format!("Lỗi đọc SMART macOS: {e}"),
+        }
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
+    {
+        "Đọc SMART chưa hỗ trợ hệ điều hành này.".to_string()
     }
 }
 
