@@ -1,0 +1,67 @@
+﻿<#
+.SYNOPSIS
+  KHC Delta Updater (sieu nhe ~3.7 MB): Chi tai duy nhat file khc-techkit.exe moi nhat tu GitHub Release
+  va tu dong cap nhat vao tat ca USB ky thuat (K:\, H:\) + o T5 (D:\) ma KHONG can build lai ISO WinPE!
+#>
+param(
+  [string]$Repo = "KH-Company/khc-techkit"
+)
+$ErrorActionPreference = 'Stop'
+
+Write-Host "=== KHC TechKit – Cap nhat nhanh sieu nhe (~3.7 MB, 0 can build lai ISO) ===" -ForegroundColor Cyan
+
+$tmpExe = Join-Path $env:TEMP "khc-techkit-latest.exe"
+if (Get-Command gh -ErrorAction SilentlyContinue) {
+  $tag = (gh release view --repo $Repo --json tagName --jq ".tagName").Trim()
+  Write-Host "[1/2] Phien ban moi nhat tren GitHub: $tag -> dang tai file .exe (~3.7 MB)..." -ForegroundColor Cyan
+  $tmpDir = Join-Path $env:TEMP "khc_delta_dl"
+  if (Test-Path $tmpDir) { Remove-Item $tmpDir -Recurse -Force }
+  New-Item -ItemType Directory -Force -Path $tmpDir | Out-Null
+  gh release download $tag --repo $Repo --pattern "*.exe" --dir $tmpDir
+  $dl = Get-ChildItem $tmpDir -Filter "*.exe" | Select-Object -First 1
+  if (-not $dl) { throw "Khong tim thay file .exe trong Release $tag!" }
+  Copy-Item $dl.FullName $tmpExe -Force
+} else {
+  $api = Invoke-RestMethod "https://api.github.com/repos/$Repo/releases/latest"
+  $asset = $api.assets | Where-Object { $_.name -like "*.exe" } | Select-Object -First 1
+  if (-not $asset) { throw "Khong tim thay tep .exe trong ban phat hanh moi nhat!" }
+  Write-Host "[1/2] Dang tai $($api.tag_name) ($($asset.name))..." -ForegroundColor Cyan
+  Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $tmpExe
+}
+
+$mb = [math]::Round((Get-Item $tmpExe).Length / 1MB, 2)
+Write-Host "[2/2] Tai xong ($mb MB). Dang cap nhat dong loat vao T5 & moi USB ky thuat..." -ForegroundColor Cyan
+
+$updated = 0
+# Update D:\05_Portable-Tools if present
+foreach ($fixed in @(
+  "D:\05_Portable-Tools\khc-techkit.exe",
+  "D:\05_Portable-Tools\02_Ky-Thuat-PC\Test-Phan-Cung\khc-techkit.exe"
+)) {
+  if (Test-Path (Split-Path $fixed -Parent)) {
+    Copy-Item $tmpExe $fixed -Force
+    Unblock-File $fixed -ErrorAction SilentlyContinue
+    Write-Host "  + Da cap nhat: $fixed" -ForegroundColor Green
+    $updated++
+  }
+}
+
+# Auto-detect every mounted USB drive containing KHC-WINPE or 05_Portable-Tools
+Get-Volume | Where-Object { $_.DriveLetter -and ($_.DriveType -eq 'Removable' -or $_.FileSystemLabel -eq 'KHC-WINPE') } | ForEach-Object {
+  $dl = $_.DriveLetter
+  if (Test-Path "${dl}:\khc-techkit.exe" -or (Test-Path "${dl}:\sources\boot.wim")) {
+    Copy-Item $tmpExe "${dl}:\khc-techkit.exe" -Force
+    Unblock-File "${dl}:\khc-techkit.exe" -ErrorAction SilentlyContinue
+    Write-Host "  + Da cap nhat USB Boot: ${dl}:\khc-techkit.exe" -ForegroundColor Green
+    $updated++
+  }
+  if (Test-Path "${dl}:\05_Portable-Tools") {
+    Copy-Item $tmpExe "${dl}:\05_Portable-Tools\khc-techkit.exe" -Force
+    Unblock-File "${dl}:\05_Portable-Tools\khc-techkit.exe" -ErrorAction SilentlyContinue
+    Write-Host "  + Da cap nhat USB Tools: ${dl}:\05_Portable-Tools\khc-techkit.exe" -ForegroundColor Green
+    $updated++
+  }
+}
+
+Remove-Item $tmpExe -Force -ErrorAction SilentlyContinue
+Write-Host "HOAN TAT! Da cap nhat nhanh $updated vi tri chi voi $mb MB (khong mat du lieu, khong can tao lai USB)!" -ForegroundColor Green

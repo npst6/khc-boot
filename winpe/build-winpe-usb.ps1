@@ -122,7 +122,7 @@ try {
     robocopy $ToolsSource $khcDir /E /MT:16 /R:1 /W:1 /NFL /NDL /NJH /NJS | Out-Null
   }
 
-  # Configure WinPE auto-launch (startnet.cmd): auto-load extra USB/local drivers + launch KHC TechKit
+  # Configure WinPE auto-launch (startnet.cmd): auto-load USB drivers + prefer newer USB khc-techkit.exe (Delta Update!)
   & $adkDism /Image:"$mnt" /Set-ScratchSpace:512 | Out-Null
   $startnet = Join-Path $mnt "Windows\System32\startnet.cmd"
   $startBody = @"
@@ -130,10 +130,13 @@ try {
 wpeinit
 set "PATH=X:\KHC\01_Dev-Rust;%PATH%"
 if exist "X:\KHC\Drivers" pnputil /add-driver "X:\KHC\Drivers\*.inf" /subdirs /install >nul 2>&1
+set "KHC_APP=X:\KHC\khc-techkit.exe"
 for %%D in (C D E F G H I J K L M N O P Q R S T U V W Y Z) do (
   if exist "%%D:\Drivers" pnputil /add-driver "%%D:\Drivers\*.inf" /subdirs /install >nul 2>&1
+  if exist "%%D:\khc-techkit.exe" set "KHC_APP=%%D:\khc-techkit.exe"
+  if exist "%%D:\05_Portable-Tools\khc-techkit.exe" set "KHC_APP=%%D:\05_Portable-Tools\khc-techkit.exe"
 )
-start "" "X:\KHC\khc-techkit.exe"
+start "" "%KHC_APP%"
 "@
   [System.IO.File]::WriteAllText($startnet, $startBody, (New-Object System.Text.UTF8Encoding $false))
 

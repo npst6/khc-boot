@@ -298,7 +298,7 @@ impl eframe::App for KhcTechKitApp {
                         .color(egui::Color32::from_rgb(59, 130, 246)),
                 );
                 ui.label(
-                    egui::RichText::new("v1.1 · WinPE Shell · Full Lab")
+                    egui::RichText::new("v1.2 · Delta-Update · WinPE Shell")
                         .small()
                         .weak(),
                 );
@@ -372,9 +372,24 @@ impl eframe::App for KhcTechKitApp {
                     } else {
                         "Chuyển nền Tối"
                     };
-                    if ui.add_sized([192.0, 30.0], egui::Button::new(theme_lbl)).clicked() {
+                    if ui.add_sized([192.0, 28.0], egui::Button::new(theme_lbl)).clicked() {
                         self.dark_mode = !self.dark_mode;
                         apply_khc_style(ctx, self.dark_mode);
+                    }
+                    if ui
+                        .add_sized([192.0, 28.0], egui::Button::new("Cập nhật nhanh (~3.7 MB)"))
+                        .clicked()
+                    {
+                        self.rescue.open_tool(
+                            "powershell",
+                            &[
+                                "-NoExit",
+                                "-ExecutionPolicy",
+                                "Bypass",
+                                "-File",
+                                "D:\\Dev-Data\\repos\\khc-techkit\\scripts\\KHC-Update-USB.ps1",
+                            ],
+                        );
                     }
                     ui.separator();
                     let s = &self.probe.snapshot;
@@ -1312,7 +1327,7 @@ impl KhcTechKitApp {
             if !wifis.is_empty() {
                 ui.horizontal_wrapped(|ui| {
                     for w in wifis {
-                        let lbl = format!("{} ({})", w.ssid, w.signal);
+                        let lbl = format!("{} ({} · {})", w.ssid, w.signal, w.auth);
                         if ui.button(lbl).clicked() {
                             self.winpe_shell.selected_ssid = w.ssid;
                         }
@@ -1800,7 +1815,7 @@ fn main() -> eframe::Result<()> {
         ..Default::default()
     };
     eframe::run_native(
-        "KHC TechKit v1.1 – WinPE Shell · Full Hardware Lab · Online OS Deploy",
+        "KHC TechKit v1.2 – WinPE Shell · Delta Update · Full Hardware Lab",
         options,
         Box::new(|cc| Ok(Box::new(KhcTechKitApp::new(cc)))),
     )
