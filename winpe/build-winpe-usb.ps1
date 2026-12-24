@@ -71,7 +71,6 @@ try {
   $ocDir = Join-Path $winpeRoot "amd64\WinPE_OCs"
   $cabs = @(
     "WinPE-WMI.cab", "en-us\WinPE-WMI_en-us.cab",
-    "WinPE-NetFX.cab", "en-us\WinPE-NetFX_en-us.cab",
     "WinPE-Scripting.cab", "en-us\WinPE-Scripting_en-us.cab",
     "WinPE-PowerShell.cab", "en-us\WinPE-PowerShell_en-us.cab",
     "WinPE-StorageWMI.cab", "en-us\WinPE-StorageWMI_en-us.cab",
@@ -81,6 +80,11 @@ try {
     "WinPE-Dot3Svc.cab", "en-us\WinPE-Dot3Svc_en-us.cab",
     "WinPE-WiFi.cab", "en-us\WinPE-WiFi_en-us.cab"
   )
+  if (-not $LiteMode) {
+    $cabs = @("WinPE-NetFX.cab", "en-us\WinPE-NetFX_en-us.cab") + $cabs
+  } else {
+    Write-Host "  + LiteMode: bo qua WinPE-NetFX (~150 MB) vi KHC TechKit 100% thuan Rust"
+  }
   foreach ($c in $cabs) {
     $p = Join-Path $ocDir $c
     if (Test-Path $p) {
@@ -140,9 +144,19 @@ start "" "%KHC_APP%"
 "@
   [System.IO.File]::WriteAllText($startnet, $startBody, (New-Object System.Text.UTF8Encoding $false))
 
-  Write-Host "[5/6] Luu & dong goi boot.wim..." -ForegroundColor Cyan
+  Write-Host "[5/6] Luu & nen toi da boot.wim (DISM /Export-Image /Compress:max)..." -ForegroundColor Cyan
   & $adkDism /Unmount-Image /MountDir:"$mnt" /Commit
   if ($LASTEXITCODE -ne 0) { throw "Unmount-Image /Commit that bai (exit $LASTEXITCODE)" }
+
+  # Re-export boot.wim with maximum LZX compression to strip dead blocks & shrink ISO by 20-35%
+  $wimOpt = Join-Path $WorkDir "media\sources\boot_opt.wim"
+  & $adkDism /Export-Image /SourceImageFile:"$wim" /SourceIndex:1 /DestinationImageFile:"$wimOpt" /Compress:max /Bootable
+  if ($LASTEXITCODE -eq 0 -and (Test-Path $wimOpt)) {
+    Remove-Item $wim -Force
+    Rename-Item $wimOpt "boot.wim"
+    $wimMb = [math]::Round((Get-Item $wim).Length / 1MB, 1)
+    Write-Host "  + Da toi uu nen boot.wim -> $wimMb MB" -ForegroundColor Green
+  }
 } catch {
   Write-Host "Co loi xay ra, dang dismount bo thay doi de tranh hong mount..." -ForegroundColor Red
   & $adkDism /Unmount-Image /MountDir:"$mnt" /Discard | Out-Null

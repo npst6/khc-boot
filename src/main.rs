@@ -46,6 +46,7 @@ enum QuickPassStage {
 struct KhcTechKitApp {
     active_tab: Tab,
     dark_mode: bool,
+    is_admin: bool,
     launcher: ToolLauncher,
     downloader: DownloaderState,
     usb_boot: UsbBootState,
@@ -66,6 +67,25 @@ struct KhcTechKitApp {
     report_notes: String,
     report_dir: String,
     report_status: String,
+}
+
+fn detect_admin_privileges() -> bool {
+    #[cfg(target_os = "windows")]
+    {
+        std::process::Command::new("net")
+            .args(["session"])
+            .output()
+            .map(|o| o.status.success())
+            .unwrap_or(false)
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        std::process::Command::new("id")
+            .arg("-u")
+            .output()
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim() == "0")
+            .unwrap_or(false)
+    }
 }
 
 fn load_vietnamese_fonts(ctx: &egui::Context) {
@@ -153,6 +173,7 @@ impl KhcTechKitApp {
         Self {
             active_tab: Tab::Launcher,
             dark_mode: true,
+            is_admin: detect_admin_privileges(),
             launcher: ToolLauncher::discover(),
             downloader: DownloaderState::default(),
             usb_boot: UsbBootState::default(),
@@ -297,11 +318,19 @@ impl eframe::App for KhcTechKitApp {
                         .size(20.0)
                         .color(egui::Color32::from_rgb(59, 130, 246)),
                 );
-                ui.label(
-                    egui::RichText::new("v1.2 · Delta-Update · WinPE Shell")
-                        .small()
-                        .weak(),
-                );
+                ui.horizontal(|ui| {
+                    ui.label(
+                        egui::RichText::new("v1.2.1 · Pure Rust")
+                            .small()
+                            .weak(),
+                    );
+                    let (badge, col) = if self.is_admin {
+                        ("[ADMIN]", egui::Color32::from_rgb(34, 197, 94))
+                    } else {
+                        ("[USER]", egui::Color32::from_rgb(245, 158, 11))
+                    };
+                    ui.label(egui::RichText::new(badge).small().strong().color(col));
+                });
                 ui.add_space(10.0);
 
                 // Big 1-Click Quick Pass CTA

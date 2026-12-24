@@ -11,13 +11,15 @@ $ErrorActionPreference = 'Stop'
 Write-Host "=== KHC TechKit – Cap nhat nhanh sieu nhe (~3.7 MB, 0 can build lai ISO) ===" -ForegroundColor Cyan
 
 $tmpExe = Join-Path $env:TEMP "khc-techkit-latest.exe"
+$tmpDir = Join-Path $env:TEMP "khc_delta_dl"
+if (Test-Path $tmpDir) { Remove-Item $tmpDir -Recurse -Force }
+New-Item -ItemType Directory -Force -Path $tmpDir | Out-Null
+
 if (Get-Command gh -ErrorAction SilentlyContinue) {
   $tag = (gh release view --repo $Repo --json tagName --jq ".tagName").Trim()
-  Write-Host "[1/2] Phien ban moi nhat tren GitHub: $tag -> dang tai file .exe (~3.7 MB)..." -ForegroundColor Cyan
-  $tmpDir = Join-Path $env:TEMP "khc_delta_dl"
-  if (Test-Path $tmpDir) { Remove-Item $tmpDir -Recurse -Force }
-  New-Item -ItemType Directory -Force -Path $tmpDir | Out-Null
+  Write-Host "[1/2] Phien ban moi nhat tren GitHub: $tag -> dang tai file .exe (~3.6 MB) + SHA256SUMS..." -ForegroundColor Cyan
   gh release download $tag --repo $Repo --pattern "*.exe" --dir $tmpDir
+  gh release download $tag --repo $Repo --pattern "SHA256SUMS.txt" --dir $tmpDir 2>$null
   $dl = Get-ChildItem $tmpDir -Filter "*.exe" | Select-Object -First 1
   if (-not $dl) { throw "Khong tim thay file .exe trong Release $tag!" }
   Copy-Item $dl.FullName $tmpExe -Force
@@ -27,6 +29,21 @@ if (Get-Command gh -ErrorAction SilentlyContinue) {
   if (-not $asset) { throw "Khong tim thay tep .exe trong ban phat hanh moi nhat!" }
   Write-Host "[1/2] Dang tai $($api.tag_name) ($($asset.name))..." -ForegroundColor Cyan
   Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $tmpExe
+  $shaAsset = $api.assets | Where-Object { $_.name -eq "SHA256SUMS.txt" } | Select-Object -First 1
+  if ($shaAsset) {
+    Invoke-WebRequest -Uri $shaAsset.browser_download_url -OutFile (Join-Path $tmpDir "SHA256SUMS.txt")
+  }
+}
+
+# Verify SHA-256 integrity if SHA256SUMS.txt is present in the release
+$shaFile = Join-Path $tmpDir "SHA256SUMS.txt"
+if (Test-Path $shaFile) {
+  $actualHash = (Get-FileHash $tmpExe -Algorithm SHA256).Hash.ToUpper()
+  $expectedText = (Get-Content $shaFile -Raw).ToUpper()
+  if ($expectedText -notmatch $actualHash) {
+    throw "CANH BAO: Ma bam SHA-256 KHONG KHOP ($actualHash)! Huy cap nhat de bao ve USB."
+  }
+  Write-Host "  + Xac minh SHA-256 HOP LE ($($actualHash.Substring(0,16))...)" -ForegroundColor Green
 }
 
 $mb = [math]::Round((Get-Item $tmpExe).Length / 1MB, 2)

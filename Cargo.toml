@@ -1,6 +1,6 @@
 [package]
 name = "khc-techkit"
-version = "1.2.0"
+version = "1.2.1"
 edition = "2021"
 description = "KHC TechKit - Pure Rust Cross-Platform PC Diagnostics, Online OS Deploy & LAN Boot Suite (Windows, WinPE, Linux, macOS)"
 authors = ["KHC Company"]
@@ -17,7 +17,7 @@ winresource = "0.1"
 
 [profile.release]
 opt-level = "z"
-lto = "thin"
+lto = "fat"
 codegen-units = 1
 strip = true
 panic = "abort"
