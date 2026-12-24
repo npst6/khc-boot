@@ -149,6 +149,20 @@ struct AlignedBuf {
     len: usize,
 }
 
+#[cfg(target_os = "macos")]
+use std::os::unix::io::AsRawFd;
+
+#[cfg(target_os = "macos")]
+extern "C" {
+    fn fcntl(fd: i32, cmd: i32, ...) -> i32;
+}
+
+#[cfg(target_os = "macos")]
+fn enable_macos_nocache(f: &File) -> bool {
+    const F_NOCACHE: i32 = 48;
+    unsafe { fcntl(f.as_raw_fd(), F_NOCACHE, 1) == 0 }
+}
+
 impl AlignedBuf {
     fn new(len: usize, fill: u8) -> Self {
         let align = 4096usize;
@@ -157,6 +171,20 @@ impl AlignedBuf {
         let rem = ptr % align;
         let offset = if rem == 0 { 0 } else { align - rem };
         Self { raw, offset, len }
+    }
+
+    /// Fills aligned buffer with incompressible xorshift64 pseudo-random data so SSD hardware
+    /// compression / deduplication cannot inflate sequential or 4K benchmark numbers.
+    fn new_incompressible(len: usize, mut seed: u64) -> Self {
+        let mut buf = Self::new(len, 0);
+        for chunk in buf.as_mut_slice().chunks_mut(8) {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            let bytes = seed.to_le_bytes();
+            chunk.copy_from_slice(&bytes[..chunk.len()]);
+        }
+        buf
     }
 
     fn as_slice(&self) -> &[u8] {
@@ -198,6 +226,12 @@ fn open_write_unbuffered(path: &PathBuf) -> Result<(File, bool), String> {
         }
     }
     let f = File::create(path).map_err(|e| e.to_string())?;
+    #[cfg(target_os = "macos")]
+    {
+        let ok = enable_macos_nocache(&f);
+        return Ok((f, ok));
+    }
+    #[cfg(not(target_os = "macos"))]
     Ok((f, false))
 }
 
@@ -224,8 +258,13 @@ fn open_read_unbuffered(path: &PathBuf, unbuffered: bool) -> Result<File, String
             return Ok(f);
         }
     }
+    let f = File::open(path).map_err(|e| e.to_string())?;
+    #[cfg(target_os = "macos")]
+    if unbuffered {
+        let _ = enable_macos_nocache(&f);
+    }
     let _ = unbuffered;
-    File::open(path).map_err(|e| e.to_string())
+    Ok(f)
 }
 
 fn open_rw_unbuffered(path: &PathBuf, unbuffered: bool) -> Result<File, String> {
@@ -271,7 +310,7 @@ pub fn benchmark_full(dir: &str, size_mb: usize) -> Result<DiskBenchResult, Stri
     file_path.push(format!("khc_bench_{}.tmp", std::process::id()));
     let _guard = TempFileGuard(file_path.clone());
 
-    let chunk = AlignedBuf::new(1024 * 1024, 0x5A);
+    let chunk = AlignedBuf::new_incompressible(1024 * 1024, 0x9E37_79B9_7F4A_7C15);
     let mut read_buf = AlignedBuf::new(1024 * 1024, 0);
 
     // 1. Sequential Write (Unbuffered on Windows — bypasses OS RAM cache)
@@ -303,7 +342,7 @@ pub fn benchmark_full(dir: &str, size_mb: usize) -> Result<DiskBenchResult, Stri
     let blocks_4k: usize = 512;
     let max_offset_blocks = (size_mb * 256).max(1);
     let mut rng: u64 = 0x1234_5678_9abc_def0;
-    let block_w = AlignedBuf::new(4096, 0xA5);
+    let block_w = AlignedBuf::new_incompressible(4096, 0xCAFE_BABE_1234_5678);
     let mut block_r = AlignedBuf::new(4096, 0);
 
     let t_r4w = Instant::now();

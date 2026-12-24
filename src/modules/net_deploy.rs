@@ -3,7 +3,7 @@ use std::io::{Read, Seek, SeekFrom, Write};
 use std::net::{TcpListener, TcpStream, UdpSocket};
 use std::path::{Component, Path, PathBuf};
 use std::process::Command;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
@@ -199,6 +199,19 @@ impl NetDeployState {
                     .to_string();
             }
             return;
+        }
+        // Hard safety lock: refuse to wipe any disk flagged as Boot or USB
+        if !dry_run {
+            let disks = self.physical_disks();
+            if is_disk_protected(self.target_disk, &disks) {
+                if let Ok(mut g) = self.deploy_shared.lock() {
+                    g.status = format!(
+                        "CHẶN AN TOÀN TUYỆT ĐỐI: Disk {} là ổ USB hoặc đang Boot Windows! Không cho phép xóa.",
+                        self.target_disk
+                    );
+                }
+                return;
+            }
         }
         {
             let Ok(mut g) = self.deploy_shared.lock() else {
@@ -657,8 +670,68 @@ fn detect_local_ipv4s() -> Vec<String> {
     vec!["127.0.0.1".to_string()]
 }
 
+pub fn is_disk_protected(disk_num: u32, disks: &[PhysicalDiskInfo]) -> bool {
+    disks
+        .iter()
+        .any(|d| d.number == disk_num && d.is_boot_or_usb)
+}
+
+pub fn percent_decode(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            if let Ok(hex) = std::str::from_utf8(&bytes[i + 1..i + 3]) {
+                if let Ok(val) = u8::from_str_radix(hex, 16) {
+                    out.push(val);
+                    i += 3;
+                    continue;
+                }
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn escape_html(input: &str) -> String {
+    input
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+}
+
+pub fn parse_http_range(header_val: &str, total_len: u64) -> Result<(u64, u64), ()> {
+    if total_len == 0 {
+        return Err(());
+    }
+    let spec = header_val.trim();
+    let (s_str, e_str) = spec.split_once('-').ok_or(())?;
+    let start = s_str.trim().parse::<u64>().map_err(|_| ())?;
+    if start >= total_len {
+        return Err(());
+    }
+    let end = if e_str.trim().is_empty() {
+        total_len - 1
+    } else {
+        e_str
+            .trim()
+            .parse::<u64>()
+            .map_err(|_| ())?
+            .min(total_len - 1)
+    };
+    if end < start {
+        return Err(());
+    }
+    Ok((start, end))
+}
+
 fn safe_join_rel(root: &Path, req_path: &str) -> Option<PathBuf> {
-    let trimmed = req_path.trim_start_matches('/').trim_start_matches('\\');
+    let decoded = percent_decode(req_path);
+    let trimmed = decoded.trim_start_matches('/').trim_start_matches('\\');
     let rel = Path::new(trimmed);
     let mut clean = PathBuf::new();
     for comp in rel.components() {
@@ -671,6 +744,8 @@ fn safe_join_rel(root: &Path, req_path: &str) -> Option<PathBuf> {
     Some(root.join(clean))
 }
 
+const MAX_CONCURRENT_HTTP: usize = 32;
+
 fn run_http_loop(
     listener: TcpListener,
     root: PathBuf,
@@ -678,16 +753,26 @@ fn run_http_loop(
     hits: Arc<AtomicU64>,
     status: Arc<Mutex<String>>,
 ) {
+    let active = Arc::new(AtomicUsize::new(0));
     while running.load(Ordering::Relaxed) {
         match listener.accept() {
-            Ok((stream, _addr)) => {
+            Ok((mut stream, _addr)) => {
                 if !running.load(Ordering::Relaxed) {
                     break;
                 }
+                if active.load(Ordering::Relaxed) >= MAX_CONCURRENT_HTTP {
+                    let _ = stream.write_all(
+                        b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                    );
+                    continue;
+                }
                 hits.fetch_add(1, Ordering::Relaxed);
+                active.fetch_add(1, Ordering::Relaxed);
                 let root_clone = root.clone();
+                let act_clone = Arc::clone(&active);
                 thread::spawn(move || {
                     let _ = handle_http_client(stream, &root_clone);
+                    act_clone.fetch_sub(1, Ordering::Relaxed);
                 });
             }
             Err(_) => break,
@@ -735,16 +820,14 @@ fn handle_http_client(mut stream: TcpStream, root: &Path) -> std::io::Result<()>
     let Some(req_line) = lines.next() else {
         return Ok(());
     };
-    let mut range_start: Option<u64> = None;
+    let mut range_hdr: Option<String> = None;
     for hdr in lines {
         if hdr.is_empty() {
             break;
         }
         let lower = hdr.to_ascii_lowercase();
         if let Some(rest) = lower.strip_prefix("range: bytes=") {
-            if let Some(start_str) = rest.trim().split('-').next() {
-                range_start = start_str.parse::<u64>().ok();
-            }
+            range_hdr = Some(rest.trim().to_string());
         }
     }
     let mut parts = req_line.split_whitespace();
@@ -756,8 +839,7 @@ fn handle_http_client(mut stream: TcpStream, root: &Path) -> std::io::Result<()>
     }
 
     let path_only = raw_path.split('?').next().unwrap_or("/");
-    let decoded = path_only.replace("%20", " ");
-    let Some(target) = safe_join_rel(root, &decoded) else {
+    let Some(target) = safe_join_rel(root, path_only) else {
         let resp = "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
         return stream.write_all(resp.as_bytes());
     };
@@ -788,8 +870,10 @@ fn handle_http_client(mut stream: TcpStream, root: &Path) -> std::io::Result<()>
                 } else {
                     format!("{}/{}{}", path_only, name.replace(' ', "%20"), slash)
                 };
+                let esc_href = escape_html(&href);
+                let esc_name = escape_html(&name);
                 html.push_str(&format!(
-                    "<li><a href=\"{href}\">{name}{slash}</a> ({size_mb:.1} MB)</li>"
+                    "<li><a href=\"{esc_href}\">{esc_name}{slash}</a> ({size_mb:.1} MB)</li>"
                 ));
             }
         }
@@ -812,34 +896,44 @@ fn handle_http_client(mut stream: TcpStream, root: &Path) -> std::io::Result<()>
 
     let mut file = File::open(&target)?;
     let total_len = file.metadata()?.len();
-    let start = range_start.unwrap_or(0).min(total_len);
-    let send_len = total_len - start;
 
-    let header = if range_start.is_some() && total_len > 0 {
-        file.seek(SeekFrom::Start(start))?;
-        format!(
-            "HTTP/1.1 206 Partial Content\r\nContent-Type: application/octet-stream\r\nAccept-Ranges: bytes\r\nContent-Range: bytes {}-{}/{}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-            start,
-            total_len - 1,
-            total_len,
-            send_len
-        )
+    let (start, send_len, header) = if let Some(ref rh) = range_hdr {
+        match parse_http_range(rh, total_len) {
+            Ok((s, e)) => {
+                file.seek(SeekFrom::Start(s))?;
+                let len = e - s + 1;
+                let h = format!(
+                    "HTTP/1.1 206 Partial Content\r\nContent-Type: application/octet-stream\r\nAccept-Ranges: bytes\r\nContent-Range: bytes {s}-{e}/{total_len}\r\nContent-Length: {len}\r\nConnection: close\r\n\r\n"
+                );
+                (s, len, h)
+            }
+            Err(()) => {
+                let resp = format!(
+                    "HTTP/1.1 416 Range Not Satisfiable\r\nContent-Range: bytes */{total_len}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                );
+                return stream.write_all(resp.as_bytes());
+            }
+        }
     } else {
-        format!(
-            "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nAccept-Ranges: bytes\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-            total_len
-        )
+        let h = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nAccept-Ranges: bytes\r\nContent-Length: {total_len}\r\nConnection: close\r\n\r\n"
+        );
+        (0, total_len, h)
     };
+    let _ = start;
     stream.write_all(header.as_bytes())?;
 
     if method == "GET" {
+        let mut remaining = send_len;
         let mut buf = vec![0u8; 64 * 1024];
-        loop {
-            let n = file.read(&mut buf)?;
+        while remaining > 0 {
+            let to_read = (remaining as usize).min(buf.len());
+            let n = file.read(&mut buf[..to_read])?;
             if n == 0 {
                 break;
             }
             stream.write_all(&buf[..n])?;
+            remaining -= n as u64;
         }
     }
     stream.flush()?;
@@ -1029,5 +1123,36 @@ mod tests {
         assert!(ps.contains("Microsoft.Update.Session"));
         assert!(ps.contains("Type='Driver'"));
         assert!(ps.contains("pnputil /scan-devices"));
+    }
+
+    #[test]
+    fn http_range_and_url_encoded_traversal_and_disk_guard_work() {
+        assert_eq!(parse_http_range("0-3", 10), Ok((0, 3)));
+        assert_eq!(parse_http_range("5-", 10), Ok((5, 9)));
+        assert!(parse_http_range("10-12", 10).is_err());
+        assert!(parse_http_range("5-2", 10).is_err());
+
+        let root = Path::new("/srv");
+        assert!(safe_join_rel(root, "/%2e%2e/etc/passwd").is_none());
+        assert!(safe_join_rel(root, "/subdir/file%201.iso").is_some());
+
+        let disks = vec![
+            PhysicalDiskInfo {
+                number: 0,
+                name: "NVMe".into(),
+                size_gb: 512.0,
+                bus_type: "NVMe".into(),
+                is_boot_or_usb: true,
+            },
+            PhysicalDiskInfo {
+                number: 1,
+                name: "SSD".into(),
+                size_gb: 256.0,
+                bus_type: "SATA".into(),
+                is_boot_or_usb: false,
+            },
+        ];
+        assert!(is_disk_protected(0, &disks));
+        assert!(!is_disk_protected(1, &disks));
     }
 }

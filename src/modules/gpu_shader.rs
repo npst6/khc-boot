@@ -1,10 +1,16 @@
 use eframe::glow::{self, HasContext};
 
-/// True GPU Hardware Stress Engine using an OpenGL GLSL Fragment Shader (Raymarching Mandelbulb/Torus).
-/// Runs 100% on GPU shader cores to drive discrete GPUs (RTX / RX / Arc) toward peak TDP load.
+/// True GPU Hardware Stress Engine using an OpenGL GLSL 330 Fragment Shader (Raymarching Mandelbulb + ALU)
+/// with cached uniform locations, optional VRAM texture pressure (multi-16MB RGBA8 textures),
+/// and high-density shader passes to saturate discrete GPUs toward peak TDP.
 pub struct GpuShaderRenderer {
     program: glow::Program,
     vao: glow::VertexArray,
+    u_time: Option<glow::UniformLocation>,
+    u_extreme: Option<glow::UniformLocation>,
+    u_vram_tex: Option<glow::UniformLocation>,
+    vram_textures: Vec<glow::Texture>,
+    pub vram_allocated_mb: usize,
 }
 
 const VERT_SRC_330: &str = r#"#version 330 core
@@ -21,13 +27,14 @@ in vec2 v_uv;
 out vec4 frag_color;
 uniform float u_time;
 uniform int u_extreme;
+uniform sampler2D u_vram_tex;
 
 float sdMandelbulb(vec3 p) {
     vec3 z = p;
     float dr = 1.0;
     float r = 0.0;
-    int max_iter = u_extreme != 0 ? 10 : 5;
-    for (int i = 0; i < 10; i++) {
+    int max_iter = u_extreme != 0 ? 12 : 5;
+    for (int i = 0; i < 12; i++) {
         if (i >= max_iter) break;
         r = length(z);
         if (r > 2.2) break;
@@ -56,8 +63,8 @@ void main() {
 
     float t = 0.0;
     float glow_acc = 0.0;
-    int steps = u_extreme != 0 ? 110 : 42;
-    for (int i = 0; i < 110; i++) {
+    int steps = u_extreme != 0 ? 140 : 42;
+    for (int i = 0; i < 140; i++) {
         if (i >= steps) break;
         vec3 p = ro + rd * t;
         float d = sdMandelbulb(p);
@@ -68,13 +75,16 @@ void main() {
 
     vec3 col = 0.5 + 0.5 * cos(u_time * 0.8 + vec3(0.0, 2.1, 4.2) + glow_acc * 0.22);
     col *= clamp(glow_acc * 0.085, 0.0, 1.6);
-    // Extra ALU stress pass in extreme mode to saturate shader pipelines
+
+    // Extra ALU + VRAM bandwidth sampling in extreme mode to stress shader & VRAM controllers
     if (u_extreme != 0) {
-        vec3 acc = col;
-        for (int k = 0; k < 24; k++) {
+        vec2 tex_uv = fract(v_uv * 0.5 + 0.5 + vec2(u_time * 0.17, u_time * 0.11));
+        vec3 vram_sample = texture(u_vram_tex, tex_uv).rgb;
+        vec3 acc = col + vram_sample * 0.05;
+        for (int k = 0; k < 48; k++) {
             acc = sin(acc * 3.14159 + vec3(float(k) * 0.13 + u_time));
         }
-        col = mix(col, abs(acc) * 0.35 + col, 0.12);
+        col = mix(col, abs(acc) * 0.35 + col, 0.14);
     }
     frag_color = vec4(col, 1.0);
 }
@@ -100,31 +110,103 @@ impl GpuShaderRenderer {
                 return Err(format!("GLSL link failed: {log}"));
             }
             let vao = gl.create_vertex_array().map_err(|e| e.to_string())?;
-            Ok(Self { program, vao })
+            let u_time = gl.get_uniform_location(program, "u_time");
+            let u_extreme = gl.get_uniform_location(program, "u_extreme");
+            let u_vram_tex = gl.get_uniform_location(program, "u_vram_tex");
+            Ok(Self {
+                program,
+                vao,
+                u_time,
+                u_extreme,
+                u_vram_tex,
+                vram_textures: Vec::new(),
+                vram_allocated_mb: 0,
+            })
         }
     }
 
-    pub fn paint(&self, gl: &glow::Context, time_secs: f32, extreme: bool) {
+    /// Allocates or frees real 2048x2048 RGBA8 textures (16 MB each) in GPU VRAM to test VRAM stability.
+    fn sync_vram_pressure(&mut self, gl: &glow::Context, target_mb: usize) {
+        let target_slots = (target_mb / 16).min(64); // up to 1024 MB safe cap
+        unsafe {
+            while self.vram_textures.len() > target_slots {
+                if let Some(tex) = self.vram_textures.pop() {
+                    gl.delete_texture(tex);
+                }
+            }
+            if self.vram_textures.len() < target_slots {
+                // Single 16 MB pattern buffer reused to upload each GPU texture
+                let mut pattern = vec![0u8; 2048 * 2048 * 4];
+                for (i, b) in pattern.iter_mut().enumerate() {
+                    *b = ((i.wrapping_mul(31) ^ (i >> 7)) & 0xFF) as u8;
+                }
+                while self.vram_textures.len() < target_slots {
+                    let Ok(tex) = gl.create_texture() else { break };
+                    gl.bind_texture(glow::TEXTURE_2D, Some(tex));
+                    gl.tex_parameter_i32(
+                        glow::TEXTURE_2D,
+                        glow::TEXTURE_MIN_FILTER,
+                        glow::LINEAR as i32,
+                    );
+                    gl.tex_parameter_i32(
+                        glow::TEXTURE_2D,
+                        glow::TEXTURE_MAG_FILTER,
+                        glow::LINEAR as i32,
+                    );
+                    gl.tex_image_2d(
+                        glow::TEXTURE_2D,
+                        0,
+                        glow::RGBA8 as i32,
+                        2048,
+                        2048,
+                        0,
+                        glow::RGBA,
+                        glow::UNSIGNED_BYTE,
+                        Some(&pattern),
+                    );
+                    self.vram_textures.push(tex);
+                }
+                gl.bind_texture(glow::TEXTURE_2D, None);
+            }
+        }
+        self.vram_allocated_mb = self.vram_textures.len() * 16;
+    }
+
+    pub fn paint(&mut self, gl: &glow::Context, time_secs: f32, extreme: bool, vram_target_mb: usize) {
+        self.sync_vram_pressure(gl, if extreme { vram_target_mb } else { 0 });
         unsafe {
             gl.use_program(Some(self.program));
-            if let Some(loc) = gl.get_uniform_location(self.program, "u_time") {
-                gl.uniform_1_f32(Some(&loc), time_secs);
+            if let Some(ref loc) = self.u_time {
+                gl.uniform_1_f32(Some(loc), time_secs);
             }
-            if let Some(loc) = gl.get_uniform_location(self.program, "u_extreme") {
-                gl.uniform_1_i32(Some(&loc), if extreme { 1 } else { 0 });
+            if let Some(ref loc) = self.u_extreme {
+                gl.uniform_1_i32(Some(loc), if extreme { 1 } else { 0 });
+            }
+            if !self.vram_textures.is_empty() {
+                let idx = ((time_secs * 10.0) as usize) % self.vram_textures.len();
+                gl.active_texture(glow::TEXTURE0);
+                gl.bind_texture(glow::TEXTURE_2D, Some(self.vram_textures[idx]));
+                if let Some(ref loc) = self.u_vram_tex {
+                    gl.uniform_1_i32(Some(loc), 0);
+                }
             }
             gl.bind_vertex_array(Some(self.vao));
             gl.draw_arrays(glow::TRIANGLES, 0, 3);
             gl.bind_vertex_array(None);
+            gl.bind_texture(glow::TEXTURE_2D, None);
             gl.use_program(None);
         }
     }
 
-    pub fn destroy(&self, gl: &glow::Context) {
+    pub fn destroy(&mut self, gl: &glow::Context) {
         unsafe {
+            for tex in self.vram_textures.drain(..) {
+                gl.delete_texture(tex);
+            }
             gl.delete_program(self.program);
             gl.delete_vertex_array(self.vao);
         }
+        self.vram_allocated_mb = 0;
     }
 }
 

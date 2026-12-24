@@ -15,6 +15,7 @@ use modules::report::{export_report, InspectionReport, ProDiagReportSummary};
 use modules::rescue::RescueState;
 use modules::stress::StressController;
 use modules::sysinfo_probe::HardwareProbe;
+use modules::updater::SelfUpdater;
 use modules::usb_boot::UsbBootState;
 use modules::winpe_shell::WinPeShellState;
 use std::sync::{Arc, Mutex};
@@ -53,6 +54,8 @@ struct KhcTechKitApp {
     net_deploy: NetDeployState,
     pro_diag: ProDiagState,
     winpe_shell: WinPeShellState,
+    updater: SelfUpdater,
+    gpu_vram_target_mb: usize,
     gpu_shader: Option<Arc<Mutex<GpuShaderRenderer>>>,
     probe: HardwareProbe,
     last_refresh: Instant,
@@ -309,6 +312,8 @@ impl KhcTechKitApp {
             net_deploy: NetDeployState::default(),
             pro_diag: ProDiagState::default(),
             winpe_shell: WinPeShellState::default(),
+            updater: SelfUpdater::default(),
+            gpu_vram_target_mb: 256,
             gpu_shader,
             probe,
             last_refresh: Instant::now(),
@@ -407,7 +412,7 @@ impl KhcTechKitApp {
 impl eframe::App for KhcTechKitApp {
     fn on_exit(&mut self, gl: Option<&eframe::glow::Context>) {
         if let (Some(gl), Some(shader)) = (gl, self.gpu_shader.take()) {
-            if let Ok(r) = shader.lock() {
+            if let Ok(mut r) = shader.lock() {
                 r.destroy(gl);
             }
         }
@@ -449,7 +454,7 @@ impl eframe::App for KhcTechKitApp {
                 );
                 ui.horizontal(|ui| {
                     ui.label(
-                        egui::RichText::new("v1.3.0 · Ultra-Slim Rust")
+                        egui::RichText::new("v1.4.0 · Ultra-Slim Rust")
                             .small()
                             .weak(),
                     );
@@ -534,20 +539,20 @@ impl eframe::App for KhcTechKitApp {
                         self.dark_mode = !self.dark_mode;
                         apply_app_style(ctx, self.dark_mode);
                     }
-                    if ui
-                        .add_sized([192.0, 28.0], egui::Button::new("Cập nhật nhanh (~3.7 MB)"))
+                    let upd_status = self.updater.status();
+                    if !upd_status.is_empty() {
+                        ui.label(egui::RichText::new(upd_status).small().weak());
+                    }
+                    if self.updater.is_busy() {
+                        ui.horizontal(|ui| {
+                            ui.spinner();
+                            ui.label("Đang kiểm tra...");
+                        });
+                    } else if ui
+                        .add_sized([192.0, 28.0], egui::Button::new("Cập nhật nhanh (~2 MB)"))
                         .clicked()
                     {
-                        self.rescue.open_tool(
-                            "powershell",
-                            &[
-                                "-NoExit",
-                                "-ExecutionPolicy",
-                                "Bypass",
-                                "-File",
-                                "D:\\Dev-Data\\repos\\khc-techkit\\scripts\\KHC-Update-USB.ps1",
-                            ],
-                        );
+                        self.updater.check_and_download_async();
                     }
                     ui.separator();
                     let s = &self.probe.snapshot;
@@ -1690,8 +1695,17 @@ impl KhcTechKitApp {
                 }
                 ui.checkbox(
                     &mut self.pro_diag.gpu_extreme_mode,
-                    "Tải Cực Đại 100% TDP (110-step Raymarching + ALU)",
+                    "Tải Cực Đại 100% TDP (140-step Raymarching + VRAM)",
                 );
+                if self.pro_diag.gpu_extreme_mode {
+                    ui.label("VRAM:");
+                    ui.add(
+                        egui::DragValue::new(&mut self.gpu_vram_target_mb)
+                            .range(0..=1024)
+                            .speed(16)
+                            .suffix(" MB"),
+                    );
+                }
                 if self.pro_diag.gpu_stress_active {
                     ui.strong(format!(
                         "FPS: {:.1}  ·  Frame: {:.2} ms",
@@ -1707,11 +1721,12 @@ impl KhcTechKitApp {
                     let shader_arc = Arc::clone(shader);
                     let time_secs = self.pro_diag.gpu_phase;
                     let extreme = self.pro_diag.gpu_extreme_mode;
+                    let vram_mb = self.gpu_vram_target_mb;
                     let cb = egui::PaintCallback {
                         rect,
                         callback: Arc::new(egui_glow::CallbackFn::new(move |_info, painter| {
-                            if let Ok(r) = shader_arc.lock() {
-                                r.paint(painter.gl(), time_secs, extreme);
+                            if let Ok(mut r) = shader_arc.lock() {
+                                r.paint(painter.gl(), time_secs, extreme, vram_mb);
                             }
                         })),
                     };
@@ -1974,7 +1989,7 @@ fn main() -> eframe::Result<()> {
         ..Default::default()
     };
     eframe::run_native(
-        "TechKit Pro v1.3.0 – Ultra-Slim Hardware Lab · WinPE Shell",
+        "TechKit Pro v1.4.0 – Ultra-Slim Hardware Lab · WinPE Shell",
         options,
         Box::new(|cc| Ok(Box::new(KhcTechKitApp::new(cc)))),
     )

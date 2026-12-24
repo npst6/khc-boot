@@ -95,19 +95,34 @@ impl StressController {
         self.ops.store(0, Ordering::SeqCst);
         self.started_at = Some(Instant::now());
 
-        for _ in 0..self.target_threads.max(1) {
+        for tid in 0..self.target_threads.max(1) {
             let flag = Arc::clone(&self.running);
             let counter = Arc::clone(&self.ops);
             thread::spawn(move || {
-                let mut acc: u64 = 0x9e37_79b9_7f4a_7c15;
+                // Vectorizable FPU / FMA [f64; 8] kernel + L1/L2 cache touch for true high-TDP load
+                let mut v = [
+                    1.000_001 + (tid as f64) * 0.013,
+                    1.000_003,
+                    1.000_007,
+                    1.000_011,
+                    1.000_013,
+                    1.000_017,
+                    1.000_019,
+                    1.000_023,
+                ];
+                let mut scratch = vec![0.0_f64; 4096];
+                let mut idx: usize = 0;
                 while flag.load(Ordering::Relaxed) {
-                    for _ in 0..50_000 {
-                        acc = acc.wrapping_mul(6364136223846793005).wrapping_add(1);
-                        acc ^= acc >> 33;
+                    for _ in 0..20_000 {
+                        for lane in &mut v {
+                            *lane = lane.mul_add(1.000_000_1, 0.000_000_3).sin().abs() + 0.5;
+                        }
+                        scratch[idx] = v[0] + v[7];
+                        idx = (idx + 8) & 4095;
                     }
-                    counter.fetch_add(50_000, Ordering::Relaxed);
+                    counter.fetch_add(160_000, Ordering::Relaxed);
                 }
-                std::hint::black_box(acc);
+                std::hint::black_box((v, scratch[0]));
             });
         }
     }

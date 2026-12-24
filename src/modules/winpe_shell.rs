@@ -284,8 +284,10 @@ impl WinPeShellState {
             let mut copied = 0usize;
             if copy_immediately && fs::create_dir_all(&dest).is_ok() {
                 for src in &found {
-                    if let Some(fname) = src.file_name() {
-                        let out = dest.join(fname);
+                    if let Some(out) = compute_safe_recovery_path(&root, src, &dest) {
+                        if let Some(parent) = out.parent() {
+                            let _ = fs::create_dir_all(parent);
+                        }
                         if fs::copy(src, &out).is_ok() {
                             copied += 1;
                         }
@@ -382,6 +384,34 @@ pub fn generate_wifi_profile_xml(ssid: &str, password: &str) -> String {
 </WLANProfile>"#
         )
     }
+}
+
+pub fn compute_safe_recovery_path(root: &Path, src: &Path, dest: &Path) -> Option<PathBuf> {
+    let rel = src.strip_prefix(root).ok().unwrap_or_else(|| {
+        src.file_name()
+            .map(Path::new)
+            .unwrap_or_else(|| Path::new("file"))
+    });
+    let candidate = dest.join(rel);
+    if !candidate.exists() {
+        return Some(candidate);
+    }
+    let stem = candidate
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "file".to_string());
+    let ext = candidate
+        .extension()
+        .map(|e| format!(".{}", e.to_string_lossy()))
+        .unwrap_or_default();
+    let parent = candidate.parent().unwrap_or(dest);
+    for i in 1..10_000 {
+        let alt = parent.join(format!("{stem}_{i}{ext}"));
+        if !alt.exists() {
+            return Some(alt);
+        }
+    }
+    None
 }
 
 pub fn is_important_customer_file(path: &Path) -> bool {
@@ -561,5 +591,25 @@ mod tests {
         assert!(is_important_customer_file(Path::new("hop_dong.DOCX")));
         assert!(is_important_customer_file(Path::new("anh_cuoi.jpg")));
         assert!(!is_important_customer_file(Path::new("temp.tmp")));
+    }
+
+    #[test]
+    fn recovery_path_preserves_subfolders_and_prevents_overwrite() {
+        let tmp = std::env::temp_dir().join("techkit_rec_test_v14");
+        let _ = fs::remove_dir_all(&tmp);
+        let root = tmp.join("Users");
+        let dest = tmp.join("Out");
+        let a = root.join("Desktop").join("report.docx");
+        let b = root.join("Documents").join("report.docx");
+        let p_a = compute_safe_recovery_path(&root, &a, &dest).unwrap();
+        let p_b = compute_safe_recovery_path(&root, &b, &dest).unwrap();
+        assert_ne!(p_a, p_b);
+        assert!(p_a.ends_with(Path::new("Desktop").join("report.docx")));
+        assert!(p_b.ends_with(Path::new("Documents").join("report.docx")));
+        fs::create_dir_all(p_a.parent().unwrap()).unwrap();
+        fs::write(&p_a, b"v1").unwrap();
+        let p_a2 = compute_safe_recovery_path(&root, &a, &dest).unwrap();
+        assert!(p_a2.ends_with(Path::new("Desktop").join("report_1.docx")));
+        let _ = fs::remove_dir_all(&tmp);
     }
 }

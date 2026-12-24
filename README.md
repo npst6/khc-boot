@@ -3,7 +3,7 @@
 **Bộ công cụ Kỹ thuật Máy tính Mã nguồn mở (MIT License) viết 100% bằng Rust (`egui / eframe + GLSL`)** — 1 tệp duy nhất (~2.0 MB), 0 phụ thuộc, chạy trên **Windows 10/11, WinPE, Linux và macOS**.
 
 <!-- AUTO:META:START -->
-**Version:** `v1.3.1` · **Binary:** `~2.0 MB` · **Tests:** `25` unit tests · **Modules:** `13` Rust modules
+**Version:** `v1.4.0` · **Binary:** `2.05 MB` · **Tests:** `28` unit tests · **Modules:** `14` Rust modules
 <!-- AUTO:META:END -->
 
 ---
@@ -87,8 +87,9 @@ khc-techkit/
 |       |-- rescue.rs            # Quick Customer Data Backup & Rescue Shortcuts
 |       |-- stress.rs            # Multi-thread CPU Stress + 3-pass KHC RAM Test
 |       |-- sysinfo_probe.rs     # Cross-Platform Hardware Probe (Windows / Linux / macOS)
+|       |-- updater.rs           # Pure Rust Self-Updater (GitHub Releases API, 0 local hardcoded paths)
 |       |-- usb_boot.rs          # USB Boot Scanner & Fast ISO Copy
-|       \-- winpe_shell.rs       # WinPE Desktop Shell, Wi-Fi GUI, File Manager & Customer File Recovery
+|       \-- winpe_shell.rs       # WinPE Desktop Shell, Wi-Fi GUI, File Manager & Safe Customer Recovery
 |-- scripts/update-readme.ps1    # Auto-sync version, tests & module tree into README.md
 |-- scripts/setup-skills.ps1     # Auto-install Git hooks & AI Skills (Windows)
 |-- winpe/build-winpe-usb.ps1    # Build KHC-WinPE-Pro / -LiteMode ISO from Microsoft ADK
