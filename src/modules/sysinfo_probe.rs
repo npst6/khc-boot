@@ -213,17 +213,18 @@ else
   echo "Battery   : Desktop / No BAT0"
 fi
 "#;
-        match silent_cmd("sh").args(["-c", script]).output() {
+        let mut cmd = silent_cmd("sh");
+        cmd.args(["-c", script]);
+        match run_cmd_with_timeout(cmd, Duration::from_secs(15)) {
             Ok(out) => String::from_utf8_lossy(&out.stdout).trim().to_string(),
             Err(e) => format!("Lỗi quét phần cứng Linux: {e}"),
         }
     }
     #[cfg(target_os = "macos")]
     {
-        match silent_cmd("system_profiler")
-            .args(["SPHardwareDataType", "SPDisplaysDataType", "SPPowerDataType"])
-            .output()
-        {
+        let mut cmd = silent_cmd("system_profiler");
+        cmd.args(["SPHardwareDataType", "SPDisplaysDataType", "SPPowerDataType"]);
+        match run_cmd_with_timeout(cmd, Duration::from_secs(15)) {
             Ok(out) => String::from_utf8_lossy(&out.stdout)
                 .lines()
                 .filter(|l| {

@@ -81,6 +81,28 @@ pub fn default_user_dir(sub: &str) -> String {
     }
 }
 
+/// Appends a timestamped diagnostic entry to `~/.techkit-pro/techkit.log` (capped at 1 MB).
+#[allow(dead_code)]
+pub fn append_app_log(category: &str, message: &str) {
+    use std::io::Write;
+    let dir = PathBuf::from(default_user_dir(".techkit-pro"));
+    let _ = std::fs::create_dir_all(&dir);
+    let path = dir.join("techkit.log");
+    if let Ok(meta) = std::fs::metadata(&path) {
+        if meta.len() > 1024 * 1024 {
+            let _ = std::fs::remove_file(&path);
+        }
+    }
+    if let Ok(mut f) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&path)
+    {
+        let ts = chrono::Local::now().format("%Y-%m-%d %H:%M:%S");
+        let _ = writeln!(f, "[{ts}] [{category}] {message}");
+    }
+}
+
 /// Cross-platform open URL or local file/directory in the OS default handler.
 /// On Windows, uses Win32 ShellExecuteW directly (zero CMD flash, zero command injection).
 pub fn open_target(target: &str) -> Result<(), String> {

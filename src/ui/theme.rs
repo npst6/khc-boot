@@ -56,11 +56,11 @@ pub fn apple_card(dark: bool) -> egui::Frame {
 }
 
 /// Renders a monospace diagnostic block with a 1-click Copy button and 2-second "Đã sao chép ✓" toast.
-pub fn copyable_log(ui: &mut egui::Ui, text: &str) {
+pub fn copyable_log(ui: &mut egui::Ui, id_salt: &str, text: &str) {
     if text.trim().is_empty() {
         return;
     }
-    let id = ui.make_persistent_id(text.len().wrapping_mul(31) ^ text.as_bytes().first().copied().unwrap_or(0) as usize);
+    let id = ui.make_persistent_id(id_salt);
     let now = ui.ctx().input(|i| i.time);
     let copied_until: f64 = ui
         .ctx()

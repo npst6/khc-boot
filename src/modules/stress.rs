@@ -19,6 +19,8 @@ pub struct StressController {
     pub duration_limit_secs: u64, // 0 = unlimited
     pub ram_test_mb: usize,
     pub cpu_history: VecDeque<f32>,
+    pub peak_freq_mhz: u64,
+    pub throttling_detected: bool,
     ram_cancel: Arc<AtomicBool>,
     ram_shared: Arc<Mutex<SharedRamState>>,
 }
@@ -34,12 +36,27 @@ impl StressController {
             duration_limit_secs: 60,
             ram_test_mb: 256,
             cpu_history: VecDeque::with_capacity(60),
+            peak_freq_mhz: 0,
+            throttling_detected: false,
             ram_cancel: Arc::new(AtomicBool::new(false)),
             ram_shared: Arc::new(Mutex::new(SharedRamState {
                 running: false,
                 progress_pct: 0.0,
                 result_msg: "Chưa chạy kiểm tra RAM (3 vòng chuẩn).".to_string(),
             })),
+        }
+    }
+
+    pub fn push_freq_sample(&mut self, freq_mhz: u64) {
+        if freq_mhz > self.peak_freq_mhz {
+            self.peak_freq_mhz = freq_mhz;
+        }
+        if self.is_running()
+            && self.peak_freq_mhz >= 1500
+            && freq_mhz > 0
+            && (freq_mhz as f32) < (self.peak_freq_mhz as f32) * 0.72
+        {
+            self.throttling_detected = true;
         }
     }
 
@@ -107,12 +124,14 @@ impl StressController {
         self.running = Arc::new(AtomicBool::new(true));
         self.ops.store(0, Ordering::SeqCst);
         self.frozen_elapsed_secs = 0.0;
+        self.throttling_detected = false;
         self.started_at = Some(Instant::now());
 
         for tid in 0..self.target_threads.max(1) {
             let flag = Arc::clone(&self.running);
             let counter = Arc::clone(&self.ops);
             thread::spawn(move || {
+                // Pure branchless 8-lane FMA (mul_add) kernel — saturates execution ports toward peak TDP
                 let mut v = [
                     1.000_001 + (tid as f64) * 0.013,
                     1.000_003,
@@ -123,17 +142,20 @@ impl StressController {
                     1.000_019,
                     1.000_023,
                 ];
+                let a = 0.999_999_97_f64;
+                let b = 0.000_000_05_f64;
                 let mut scratch = vec![0.0_f64; 4096];
                 let mut idx: usize = 0;
                 while flag.load(Ordering::Relaxed) {
-                    for _ in 0..20_000 {
+                    for _ in 0..50_000 {
                         for lane in &mut v {
-                            *lane = lane.mul_add(1.000_000_1, 0.000_000_3).sin().abs() + 0.5;
+                            *lane = lane.mul_add(a, b);
+                            *lane = lane.mul_add(a, b);
                         }
                         scratch[idx] = v[0] + v[7];
                         idx = (idx + 8) & 4095;
                     }
-                    counter.fetch_add(160_000, Ordering::Relaxed);
+                    counter.fetch_add(800_000, Ordering::Relaxed);
                 }
                 std::hint::black_box((v, scratch[0]));
             });

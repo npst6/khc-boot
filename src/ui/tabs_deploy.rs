@@ -351,16 +351,17 @@ impl TechKitApp {
         });
 
         ui.add_space(8.0);
-        copyable_log(ui, &self.rescue.last_output());
+        copyable_log(ui, "rescue_log", &self.rescue.last_output());
     }
 
     pub fn ui_net_deploy(&mut self, ui: &mut egui::Ui) {
         let p = palette(self.dark_mode);
         ui.heading("Cài Windows Online & Máy chủ Boot LAN (Thuần Rust)");
+        let ips = self.net_deploy.local_ips();
         ui.label(
             egui::RichText::new(format!(
                 "IP LAN máy này: {}  ·  Hỗ trợ HTTP Range + PXE TFTP (RFC 2348 blksize/tsize).",
-                self.net_deploy.local_ips.join(", ")
+                ips.join(", ")
             ))
             .weak(),
         );
@@ -372,8 +373,13 @@ impl TechKitApp {
             ui.horizontal(|ui| {
                 ui.label("Thư mục chia sẻ HTTP:");
                 ui.add_sized(
-                    [280.0, 24.0],
+                    [220.0, 24.0],
                     egui::TextEdit::singleline(&mut self.net_deploy.http_root),
+                );
+                ui.label("IP nghe:");
+                ui.add_sized(
+                    [105.0, 24.0],
+                    egui::TextEdit::singleline(&mut self.net_deploy.http_bind_ip),
                 );
                 ui.label("Cổng:");
                 ui.add(egui::DragValue::new(&mut self.net_deploy.http_port).range(1024..=65535));

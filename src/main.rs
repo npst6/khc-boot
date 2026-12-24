@@ -201,22 +201,64 @@ impl TechKitApp {
     }
 
     fn render_screen_overlay(&mut self, ctx: &egui::Context) {
-        let (label, color) = SCREEN_COLORS[self.peripherals.screen_color_idx];
+        let idx = self.peripherals.screen_color_idx;
+        let (label, color) = SCREEN_COLORS[idx];
         egui::CentralPanel::default()
             .frame(egui::Frame::none().fill(color))
             .show(ctx, |ui| {
+                let rect = ui.max_rect();
                 let resp = ui.allocate_response(ui.available_size(), egui::Sense::click());
                 if resp.clicked() {
                     self.peripherals.next_screen_color();
                 }
+                // Mode 6: 256-step RGB + Grayscale banding gradient
+                if idx == 6 {
+                    let painter = ui.painter();
+                    let band_h = rect.height() / 4.0;
+                    for step in 0..64 {
+                        let v = (step * 4) as u8;
+                        let x0 = rect.left() + (step as f32 / 64.0) * rect.width();
+                        let x1 = rect.left() + ((step + 1) as f32 / 64.0) * rect.width();
+                        let rows = [
+                            egui::Color32::from_rgb(v, v, v),
+                            egui::Color32::from_rgb(v, 0, 0),
+                            egui::Color32::from_rgb(0, v, 0),
+                            egui::Color32::from_rgb(0, 0, v),
+                        ];
+                        for (r_i, col) in rows.into_iter().enumerate() {
+                            let y0 = rect.top() + r_i as f32 * band_h;
+                            painter.rect_filled(
+                                egui::Rect::from_min_max(egui::pos2(x0, y0), egui::pos2(x1 + 1.0, y0 + band_h)),
+                                0.0,
+                                col,
+                            );
+                        }
+                    }
+                }
+                // Mode 7: Smooth moving ghosting / refresh-rate bar
+                if idx == 7 {
+                    ctx.request_repaint();
+                    let t = ctx.input(|i| i.time) as f32;
+                    let painter = ui.painter();
+                    let speeds = [0.45_f32, 0.85_f32, 1.35_f32];
+                    let row_h = rect.height() / 3.0;
+                    for (r_i, spd) in speeds.into_iter().enumerate() {
+                        let frac = (t * spd).fract();
+                        let x = rect.left() + frac * (rect.width() - 90.0);
+                        let y = rect.top() + r_i as f32 * row_h + row_h * 0.28;
+                        let bar = egui::Rect::from_min_size(egui::pos2(x, y), egui::vec2(88.0, row_h * 0.44));
+                        painter.rect_filled(bar, 8.0, egui::Color32::from_rgb(10, 132, 255));
+                        painter.rect_filled(bar.shrink(14.0), 4.0, egui::Color32::WHITE);
+                    }
+                }
                 ui.put(
                     egui::Rect::from_min_size(
                         egui::pos2(24.0, 24.0),
-                        egui::vec2(520.0, 36.0),
+                        egui::vec2(580.0, 36.0),
                     ),
                     egui::Label::new(
                         egui::RichText::new(format!(
-                            "{}  |  Click / Space: đổi màu  |  ESC: thoát",
+                            "{}  |  Click / Space: đổi chế độ  |  ESC: thoát",
                             label
                         ))
                         .background_color(egui::Color32::from_black_alpha(165))
@@ -336,6 +378,7 @@ impl eframe::App for TechKitApp {
         if self.last_refresh.elapsed() >= Duration::from_secs(1) {
             self.probe.refresh_fast();
             self.stress.push_cpu_sample(self.probe.snapshot.cpu_usage_pct);
+            self.stress.push_freq_sample(self.probe.snapshot.cpu_freq_mhz);
             self.stress.tick_auto_stop();
             self.tick_quick_pass();
             if self.pro_diag.psu_combo_active || self.active_tab == Tab::ProDiag {

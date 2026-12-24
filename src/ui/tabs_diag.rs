@@ -387,8 +387,9 @@ impl TechKitApp {
 
             if self.pro_diag.gpu_stress_active {
                 self.pro_diag.tick_gpu_frame();
+                let gpu_w = ui.available_width().clamp(320.0, 760.0);
                 let (rect, _) =
-                    ui.allocate_exact_size(egui::vec2(680.0, 230.0), egui::Sense::hover());
+                    ui.allocate_exact_size(egui::vec2(gpu_w, 230.0), egui::Sense::hover());
                 if let Some(shader) = &self.gpu_shader {
                     let shader_arc = Arc::clone(shader);
                     let time_secs = self.pro_diag.gpu_phase;
@@ -470,7 +471,7 @@ impl TechKitApp {
                 }
             });
             ui.label(self.pro_diag.driver_install_status());
-            copyable_log(ui, &self.pro_diag.main_report());
+            copyable_log(ui, "main_log", &self.pro_diag.main_report());
         });
 
         ui.add_space(8.0);
@@ -483,7 +484,7 @@ impl TechKitApp {
                 } else if ui.button("Quét SMART SSD/HDD").clicked() {
                     self.pro_diag.start_smart_scan();
                 }
-                copyable_log(ui, &self.pro_diag.smart_report());
+                copyable_log(ui, "smart_log", &self.pro_diag.smart_report());
             });
             apple_card(self.dark_mode).show(&mut cols[1], |ui| {
                 ui.strong("6. Test Mạng LAN / Wi-Fi (Link Speed · Ping · Jitter)");
@@ -492,7 +493,7 @@ impl TechKitApp {
                 } else if ui.button("Kiểm tra Mạng LAN/Wi-Fi").clicked() {
                     self.pro_diag.start_network_test();
                 }
-                copyable_log(ui, &self.pro_diag.net_report());
+                copyable_log(ui, "net_log", &self.pro_diag.net_report());
             });
         });
     }

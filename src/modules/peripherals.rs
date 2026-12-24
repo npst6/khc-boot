@@ -8,13 +8,15 @@ use std::time::Instant;
 
 static TONE_SEQ: AtomicU64 = AtomicU64::new(0);
 
-pub const SCREEN_COLORS: [(&str, Color32); 6] = [
+pub const SCREEN_COLORS: [(&str, Color32); 8] = [
     ("Đỏ (Red)", Color32::from_rgb(255, 0, 0)),
     ("Xanh lá (Green)", Color32::from_rgb(0, 255, 0)),
     ("Xanh dương (Blue)", Color32::from_rgb(0, 0, 255)),
     ("Trắng (White - Kiểm ám màu)", Color32::from_rgb(255, 255, 255)),
     ("Đen (Black - Kiểm hở sáng)", Color32::from_rgb(0, 0, 0)),
     ("Xám 50% (Gray)", Color32::from_rgb(128, 128, 128)),
+    ("Gradient 256 mức (Kiểm Banding 6-bit/8-bit)", Color32::from_rgb(24, 24, 28)),
+    ("Thanh chuyển động (Kiểm Ghosting 144Hz–360Hz)", Color32::from_rgb(18, 18, 22)),
 ];
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

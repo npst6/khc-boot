@@ -548,7 +548,13 @@ fn run_post_install_optimize() -> String {
     {
         let script = r#"
 $ErrorActionPreference='SilentlyContinue'
-powercfg /setactive 8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c | Out-Null
+# Support both Desktop High Performance and Win11 Modern Standby (S0ix) laptops
+powercfg /setactive 8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c 2>$null
+if ($LASTEXITCODE -ne 0) {
+  powercfg /setactive SCHEME_BALANCED | Out-Null
+  powercfg /setacvalueindex SCHEME_CURRENT SUB_PROCESSOR PROCTHROTTLEMIN 100 | Out-Null
+  powercfg /setactive SCHEME_CURRENT | Out-Null
+}
 tzutil /s "SE Asia Standard Time" | Out-Null
 $adv = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced"
 Set-ItemProperty -Path $adv -Name "HideFileExt" -Value 0 -Type DWord
@@ -556,7 +562,7 @@ $desk = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\HideDesktopIco
 if (!(Test-Path $desk)) { New-Item -Path $desk -Force | Out-Null }
 Set-ItemProperty -Path $desk -Name "{20D04FE0-3AEA-1069-A2D8-08002B30309D}" -Value 0 -Type DWord
 Remove-Item "$env:TEMP\*" -Recurse -Force -ErrorAction SilentlyContinue
-Write-Output "HOAN TAT TOI UU SAU CAI WIN: Hieu nang cao (High Performance) · Mui gio VN · Hien This PC · Hien duoi file · Don Temp!"
+Write-Output "HOAN TAT TOI UU SAU CAI WIN: Hieu nang cao (Desktop + S0ix) · Mui gio VN · Hien This PC · Hien duoi file · Don Temp!"
 "#;
         match silent_cmd("powershell")
             .args(["-NoProfile", "-Command", script])

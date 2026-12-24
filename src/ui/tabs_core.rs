@@ -250,7 +250,7 @@ impl TechKitApp {
         });
         if !self.probe.snapshot.deep_wmi_report.is_empty() {
             ui.add_space(6.0);
-            copyable_log(ui, &self.probe.snapshot.deep_wmi_report);
+            copyable_log(ui, "wmi_log", &self.probe.snapshot.deep_wmi_report);
         }
     }
 
@@ -301,15 +301,27 @@ impl TechKitApp {
                     self.stress.stop_cpu();
                 }
                 ui.label(format!(
-                    "Tải CPU: {:.1}%  |  Thời gian: {:.1}s  |  Phép tính: {:.2}M",
+                    "Tải CPU: {:.1}%  |  Xung: {} MHz (Đỉnh {} MHz)  |  Thời gian: {:.1}s  |  FMA: {:.2}M",
                     self.probe.snapshot.cpu_usage_pct,
+                    self.probe.snapshot.cpu_freq_mhz,
+                    self.stress.peak_freq_mhz,
                     self.stress.elapsed_secs(),
                     (self.stress.total_ops() as f64) / 1_000_000.0
                 ));
             });
+            if self.stress.throttling_detected {
+                ui.label(
+                    egui::RichText::new(
+                        "⚠ CẢNH BÁO BÓP XUNG (THERMAL THROTTLING): Xung CPU tụt >28% so với đỉnh — kiểm tra tản nhiệt / VRM!",
+                    )
+                    .strong()
+                    .color(p.red),
+                );
+            }
 
             ui.add_space(6.0);
-            let (rect, _) = ui.allocate_exact_size(egui::vec2(560.0, 72.0), egui::Sense::hover());
+            let chart_w = ui.available_width().clamp(320.0, 740.0);
+            let (rect, _) = ui.allocate_exact_size(egui::vec2(chart_w, 72.0), egui::Sense::hover());
             let painter = ui.painter();
             painter.rect_filled(rect, 8.0, p.canvas_bg);
             painter.rect_stroke(rect, 8.0, p.card_stroke);
@@ -398,9 +410,9 @@ impl TechKitApp {
         ui.add_space(8.0);
 
         apple_card(self.dark_mode).show(ui, |ui| {
-            ui.strong("1. Test Màn hình (Điểm chết / Hở sáng)");
+            ui.strong("1. Test Màn hình (6 màu đơn sắc · Gradient 256 Banding · Thanh Ghosting 144Hz–360Hz)");
             if ui
-                .button("Mở Full-Screen Test (Click/Space đổi màu, ESC thoát)")
+                .button("Mở Full-Screen Test (Click/Space đổi 8 chế độ, ESC thoát)")
                 .clicked()
             {
                 self.peripherals.screen_color_idx = 0;
@@ -478,6 +490,7 @@ impl TechKitApp {
                 &[
                     ("Ctrl", "Ctrl"), ("Alt", "Alt"), ("Space", "Space"), ("Cmd", "Cmd"),
                     ("+", "Plus"), ("←", "ArrowLeft"), ("↓", "ArrowDown"), ("→", "ArrowRight"),
+                    ("F13", "F13"), ("F14", "F14"), ("F15", "F15"),
                 ],
             ];
             let idle_text = if self.dark_mode {
@@ -511,8 +524,9 @@ impl TechKitApp {
         ui.add_space(8.0);
         apple_card(self.dark_mode).show(ui, |ui| {
             ui.strong("3. Test Chuột (Double-Click lỗi <80ms · Polling Rate Hz · Mắt đọc Sensor Pad)");
+            let pad_w = ui.available_width().clamp(320.0, 740.0);
             let (rect, resp) =
-                ui.allocate_exact_size(egui::vec2(580.0, 110.0), egui::Sense::click());
+                ui.allocate_exact_size(egui::vec2(pad_w, 110.0), egui::Sense::click());
             ui.painter().rect_filled(rect, 10.0, p.canvas_bg);
             ui.painter()
                 .rect_stroke(rect, 10.0, egui::Stroke::new(1.2_f32, p.blue));

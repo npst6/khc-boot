@@ -279,9 +279,9 @@ impl WinPeShellState {
         });
     }
 
-    pub fn connect_wifi_async(&self) {
+    pub fn connect_wifi_async(&mut self) {
         let ssid = self.selected_ssid.trim().to_string();
-        let pass = self.wifi_password.clone();
+        let pass = std::mem::take(&mut self.wifi_password); // Clear plaintext password from UI memory immediately
         if ssid.is_empty() {
             if let Ok(mut g) = self.shared.lock() {
                 g.status = "Hãy chọn hoặc nhập tên Wi-Fi (SSID) trước khi kết nối.".to_string();

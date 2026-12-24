@@ -39,6 +39,7 @@ pub struct NetDeployState {
 
     // LAN HTTP ISO/Image Server
     pub http_root: String,
+    pub http_bind_ip: String,
     pub http_port: u16,
     http_running: Arc<AtomicBool>,
     http_hits: Arc<AtomicU64>,
@@ -51,7 +52,7 @@ pub struct NetDeployState {
     tftp_hits: Arc<AtomicU64>,
     tftp_status: Arc<Mutex<String>>,
 
-    pub local_ips: Vec<String>,
+    local_ips: Arc<Mutex<Vec<String>>>,
 }
 
 impl Drop for NetDeployState {
@@ -68,11 +69,16 @@ impl Default for NetDeployState {
         let default_iso_dir = default_user_dir("TechKit-ISOs");
         let default_tftp_dir = default_iso_dir.clone();
 
-        let local_ips = detect_local_ipv4s();
-        let sample_ip = local_ips
-            .first()
-            .cloned()
-            .unwrap_or_else(|| "192.168.1.10".to_string());
+        let fast_ip = detect_fast_primary_ip();
+        let ips_arc = Arc::new(Mutex::new(vec![fast_ip.clone()]));
+        let ips_bg = Arc::clone(&ips_arc);
+        // Non-blocking background enumeration of all LAN + Wi-Fi IPv4s (0ms startup delay)
+        thread::spawn(move || {
+            let all = detect_local_ipv4s();
+            if let Ok(mut g) = ips_bg.lock() {
+                *g = all;
+            }
+        });
 
         let default_drv_dir = if PathBuf::from("X:\\TechKit\\Drivers").exists() {
             "X:\\TechKit\\Drivers".to_string()
@@ -83,7 +89,7 @@ impl Default for NetDeployState {
         };
 
         Self {
-            image_source: format!("http://{}:8090/install.esd", sample_ip),
+            image_source: format!("http://{}:8090/install.esd", fast_ip),
             driver_dir: default_drv_dir,
             target_disk: 0,
             edition_index: 6, // Windows 11 Pro default in official ESD/WIM
@@ -99,6 +105,7 @@ impl Default for NetDeployState {
                 disks: Vec::new(),
             })),
             http_root: default_iso_dir,
+            http_bind_ip: "0.0.0.0".to_string(),
             http_port: 8090,
             http_running: Arc::new(AtomicBool::new(false)),
             http_hits: Arc::new(AtomicU64::new(0)),
@@ -110,12 +117,19 @@ impl Default for NetDeployState {
             tftp_status: Arc::new(Mutex::new(
                 "Máy chủ PXE TFTP (UDP 69) đang tắt.".to_string(),
             )),
-            local_ips,
+            local_ips: ips_arc,
         }
     }
 }
 
 impl NetDeployState {
+    pub fn local_ips(&self) -> Vec<String> {
+        self.local_ips
+            .lock()
+            .map(|g| g.clone())
+            .unwrap_or_else(|_| vec!["127.0.0.1".to_string()])
+    }
+
     pub fn is_deploy_running(&self) -> bool {
         self.deploy_shared
             .lock()
@@ -392,18 +406,36 @@ impl NetDeployState {
             }
             return;
         }
+        if is_dangerous_root_share(&root) {
+            if let Ok(mut s) = self.http_status.lock() {
+                *s = format!(
+                    "CHẶN AN TOÀN: Không chia sẻ toàn bộ ổ gốc ({}) qua HTTP! Hãy chọn một thư mục ISO riêng.",
+                    root.display()
+                );
+            }
+            return;
+        }
 
         let port = self.http_port;
+        let bind_ip = self.http_bind_ip.trim().to_string();
+        let bind_addr = if bind_ip.is_empty() {
+            "0.0.0.0".to_string()
+        } else {
+            bind_ip
+        };
         let running = Arc::clone(&self.http_running);
         let hits = Arc::clone(&self.http_hits);
         let status = Arc::clone(&self.http_status);
-        let ip_hint = self
-            .local_ips
-            .first()
-            .cloned()
-            .unwrap_or_else(|| "127.0.0.1".to_string());
+        let ip_hint = if bind_addr != "0.0.0.0" {
+            bind_addr.clone()
+        } else {
+            self.local_ips()
+                .first()
+                .cloned()
+                .unwrap_or_else(|| "127.0.0.1".to_string())
+        };
 
-        match TcpListener::bind(("0.0.0.0", port)) {
+        match TcpListener::bind((bind_addr.as_str(), port)) {
             Ok(listener) => {
                 running.store(true, Ordering::SeqCst);
                 if let Ok(mut s) = status.lock() {
@@ -827,6 +859,22 @@ Get-Disk | Sort-Object Number | ForEach-Object {
         }
     }
     Vec::new()
+}
+
+pub fn is_dangerous_root_share(path: &Path) -> bool {
+    // Reject filesystem root ("/", "C:\", "D:\") to prevent accidentally exposing entire OS/data drives
+    path.parent().is_none()
+}
+
+fn detect_fast_primary_ip() -> String {
+    if let Ok(sock) = UdpSocket::bind("0.0.0.0:0") {
+        if sock.connect("8.8.8.8:80").is_ok() {
+            if let Ok(addr) = sock.local_addr() {
+                return addr.ip().to_string();
+            }
+        }
+    }
+    "127.0.0.1".to_string()
 }
 
 fn detect_local_ipv4s() -> Vec<String> {

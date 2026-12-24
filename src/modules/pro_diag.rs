@@ -10,6 +10,8 @@ pub struct CpuRamBenchResult {
     pub single_core_score: u64,
     pub multi_core_score: u64,
     pub ram_bandwidth_gb_s: f64,
+    #[serde(default)]
+    pub ram_latency_ns: f64,
     pub threads_used: usize,
 }
 
@@ -355,11 +357,12 @@ impl ProDiagState {
             if let Ok(mut g) = shared.lock() {
                 g.benching_cpu_ram = false;
                 g.bench_status = format!(
-                    "HOÀN TẤT — CPU Đơn nhân: {} điểm · Đa nhân ({} luồng): {} điểm · Băng thông RAM: {:.1} GB/s",
+                    "HOÀN TẤT — CPU Đơn nhân: {} · Đa nhân ({} luồng): {} · Băng thông RAM: {:.1} GB/s · Độ trễ RAM: {:.1} ns",
                     res.single_core_score,
                     res.threads_used,
                     res.multi_core_score,
-                    res.ram_bandwidth_gb_s
+                    res.ram_bandwidth_gb_s,
+                    res.ram_latency_ns
                 );
                 g.bench_result = Some(res);
             }
@@ -450,12 +453,48 @@ pub fn run_cpu_ram_benchmark(threads: usize) -> CpuRamBenchResult {
     let total_gb = (total_bytes_moved as f64) / (1024.0 * 1024.0 * 1024.0);
     let ram_bw = total_gb / max_thread_sec.max(0.001);
 
+    // 4) Random pointer-chasing RAM latency (16 MB buffer > typical L2/L3 cache to measure true DRAM ns)
+    let ram_latency_ns = measure_ram_latency_ns();
+
     CpuRamBenchResult {
         single_core_score: single_score,
         multi_core_score: multi_score,
         ram_bandwidth_gb_s: ram_bw,
+        ram_latency_ns,
         threads_used: t_count,
     }
+}
+
+fn measure_ram_latency_ns() -> f64 {
+    // 262_144 cache-line strides (64 bytes each) = 16 MB working set
+    const SLOTS: usize = 262_144;
+    const STRIDE: usize = 16; // 16 * u32 = 64 bytes
+    let mut buf: Vec<u32> = Vec::new();
+    if buf.try_reserve_exact(SLOTS * STRIDE).is_err() {
+        return 0.0;
+    }
+    buf.resize(SLOTS * STRIDE, 0);
+    // Build a single full-period Sattolo random cycle across cache lines
+    let mut perm: Vec<usize> = (0..SLOTS).collect();
+    let mut rng: u64 = 0xD1B5_4A32_D192_ED03;
+    for i in (1..SLOTS).rev() {
+        rng = rng.wrapping_mul(6364136223846793005).wrapping_add(1);
+        let j = (rng as usize) % i;
+        perm.swap(i, j);
+    }
+    for i in 0..SLOTS {
+        let next = perm[(i + 1) % SLOTS];
+        buf[perm[i] * STRIDE] = (next * STRIDE) as u32;
+    }
+    let hops = 500_000usize;
+    let mut cur = 0usize;
+    let t0 = Instant::now();
+    for _ in 0..hops {
+        cur = buf[cur] as usize;
+    }
+    let elapsed_ns = t0.elapsed().as_nanos() as f64;
+    std::hint::black_box(cur);
+    elapsed_ns / (hops as f64)
 }
 
 fn read_system_temp_celsius() -> Option<f32> {
@@ -714,17 +753,18 @@ echo "USB Devices : $(lsusb 2>/dev/null | wc -l) thiet bi USB"
 echo "Webcam      : $(ls /dev/video* 2>/dev/null | tr '\n' ' ' || echo 'Khong co')"
 echo "Audio/PCI   : $(lspci 2>/dev/null | grep -iE 'audio|vga|3d|network|ethernet' | cut -d: -f3 | head -n 6 | tr '\n' ';')"
 "#;
-        match silent_cmd("sh").args(["-c", script]).output() {
+        let mut cmd = silent_cmd("sh");
+        cmd.args(["-c", script]);
+        match run_cmd_with_timeout(cmd, Duration::from_secs(15)) {
             Ok(out) => String::from_utf8_lossy(&out.stdout).trim().to_string(),
             Err(e) => format!("Lỗi quét phần cứng Linux: {e}"),
         }
     }
     #[cfg(target_os = "macos")]
     {
-        match silent_cmd("system_profiler")
-            .args(["SPHardwareDataType", "SPCameraDataType", "SPAudioDataType"])
-            .output()
-        {
+        let mut cmd = silent_cmd("system_profiler");
+        cmd.args(["SPHardwareDataType", "SPCameraDataType", "SPAudioDataType"]);
+        match run_cmd_with_timeout(cmd, Duration::from_secs(15)) {
             Ok(out) => String::from_utf8_lossy(&out.stdout)
                 .lines()
                 .filter(|l| {
@@ -790,14 +830,18 @@ if command -v smartctl >/dev/null 2>&1; then
   done
 fi
 "#;
-        match silent_cmd("sh").args(["-c", script]).output() {
+        let mut cmd = silent_cmd("sh");
+        cmd.args(["-c", script]);
+        match run_cmd_with_timeout(cmd, Duration::from_secs(15)) {
             Ok(out) => String::from_utf8_lossy(&out.stdout).trim().to_string(),
             Err(e) => format!("Lỗi đọc ổ đĩa/SMART Linux: {e}"),
         }
     }
     #[cfg(target_os = "macos")]
     {
-        match silent_cmd("diskutil").args(["info", "/"]).output() {
+        let mut cmd = silent_cmd("diskutil");
+        cmd.args(["info", "/"]);
+        match run_cmd_with_timeout(cmd, Duration::from_secs(15)) {
             Ok(out) => String::from_utf8_lossy(&out.stdout)
                 .lines()
                 .filter(|l| {

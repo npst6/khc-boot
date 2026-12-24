@@ -1,9 +1,13 @@
 [package]
 name = "techkit-pro"
-version = "1.9.0"
+version = "2.0.0"
 edition = "2021"
 license = "MIT"
 repository = "https://github.com/npst6/techkit-pro"
+homepage = "https://github.com/npst6/techkit-pro"
+readme = "README.md"
+keywords = ["hardware", "diagnostics", "benchmark", "winpe", "cross-platform"]
+categories = ["hardware-support", "gui", "os"]
 description = "TechKit Pro - Open-Source Pure Rust Cross-Platform PC Diagnostics, Online OS Deploy & LAN Boot Suite (Windows, WinPE, Linux, macOS)"
 authors = ["npst6"]
 
