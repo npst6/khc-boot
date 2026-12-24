@@ -49,7 +49,7 @@ foreach ($fixed in @(
 # Auto-detect every mounted USB drive containing KHC-WINPE or 05_Portable-Tools
 Get-Volume | Where-Object { $_.DriveLetter -and ($_.DriveType -eq 'Removable' -or $_.FileSystemLabel -eq 'KHC-WINPE') } | ForEach-Object {
   $dl = $_.DriveLetter
-  if (Test-Path "${dl}:\khc-techkit.exe" -or (Test-Path "${dl}:\sources\boot.wim")) {
+  if ((Test-Path "${dl}:\khc-techkit.exe") -or (Test-Path "${dl}:\sources\boot.wim")) {
     Copy-Item $tmpExe "${dl}:\khc-techkit.exe" -Force
     Unblock-File "${dl}:\khc-techkit.exe" -ErrorAction SilentlyContinue
     Write-Host "  + Da cap nhat USB Boot: ${dl}:\khc-techkit.exe" -ForegroundColor Green
