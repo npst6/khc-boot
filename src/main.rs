@@ -113,6 +113,12 @@ fn load_vietnamese_fonts(ctx: &egui::Context) {
         "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
         "/System/Library/Fonts/Menlo.ttc",
     ];
+    let symbol_candidates = [
+        "C:\\Windows\\Fonts\\seguisym.ttf",
+        "X:\\Windows\\Fonts\\seguisym.ttf",
+        "/System/Library/Fonts/Apple Symbols.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+    ];
 
     let mut loaded_prop = false;
     for path in prop_candidates {
@@ -147,6 +153,25 @@ fn load_vietnamese_fonts(ctx: &egui::Context) {
     }
 
     if loaded_prop {
+        // Load symbol fallback (seguisym.ttf / Apple Symbols) so icons like ⚡ ✓ ⊞ ← ↑ ↓ → render crisp on Windows & WinPE
+        for path in symbol_candidates {
+            if let Ok(bytes) = std::fs::read(path) {
+                fonts
+                    .font_data
+                    .insert("khc_sym".to_owned(), egui::FontData::from_owned(bytes));
+                fonts
+                    .families
+                    .entry(egui::FontFamily::Proportional)
+                    .or_default()
+                    .push("khc_sym".to_owned());
+                fonts
+                    .families
+                    .entry(egui::FontFamily::Monospace)
+                    .or_default()
+                    .push("khc_sym".to_owned());
+                break;
+            }
+        }
         // Fallback: ensure Monospace also renders Vietnamese glyphs cleanly
         fonts
             .families
@@ -164,6 +189,65 @@ fn load_vietnamese_fonts(ctx: &egui::Context) {
     }
 }
 
+fn build_khc_window_icon() -> egui::IconData {
+    let size = 32usize;
+    let mut rgba = vec![0u8; size * size * 4];
+    for y in 0..size {
+        for x in 0..size {
+            let fx = x as f32 - 15.5;
+            let fy = y as f32 - 15.5;
+            // Rounded squircle SDF
+            let qx = fx.abs() - 9.5;
+            let qy = fy.abs() - 9.5;
+            let dist = (qx.max(0.0).powi(2) + qy.max(0.0).powi(2)).sqrt()
+                + qx.max(qy).min(0.0)
+                - 5.5;
+            if dist <= 0.0 {
+                let idx = (y * size + x) * 4;
+                // KHC Blue vertical gradient (#2563EB -> #0958D9)
+                let t = y as f32 / size as f32;
+                let mut r = (37.0 * (1.0 - t) + 9.0 * t) as u8;
+                let mut g = (99.0 * (1.0 - t) + 88.0 * t) as u8;
+                let mut b = (235.0 * (1.0 - t) + 217.0 * t) as u8;
+                // Top specular rim highlight
+                if dist > -1.2 && y < 16 {
+                    r = r.saturating_add(45);
+                    g = g.saturating_add(45);
+                    b = b.saturating_add(20);
+                }
+                // Crisp geometric white "K"
+                let stem = (9..=12).contains(&x) && (7..=23).contains(&y);
+                let upper = (12..=22).contains(&x)
+                    && (7..=16).contains(&y)
+                    && ((x as i32 - 12) + (y as i32 - 7) >= 7)
+                    && ((x as i32 - 12) + (y as i32 - 7) <= 10);
+                let lower = (13..=23).contains(&x)
+                    && (15..=23).contains(&y)
+                    && ((x as i32 - y as i32).abs() <= 2);
+                let accent = (10..=21).contains(&x) && (25..=26).contains(&y);
+                if stem || upper || lower {
+                    r = 255;
+                    g = 255;
+                    b = 255;
+                } else if accent {
+                    r = 56;
+                    g = 189;
+                    b = 248;
+                }
+                rgba[idx] = r;
+                rgba[idx + 1] = g;
+                rgba[idx + 2] = b;
+                rgba[idx + 3] = 255;
+            }
+        }
+    }
+    egui::IconData {
+        rgba,
+        width: size as u32,
+        height: size as u32,
+    }
+}
+
 fn apply_khc_style(ctx: &egui::Context, dark: bool) {
     let mut visuals = if dark {
         egui::Visuals::dark()
@@ -178,11 +262,19 @@ fn apply_khc_style(ctx: &egui::Context, dark: bool) {
     visuals.selection.bg_fill = egui::Color32::from_rgb(9, 88, 217); // KHC brand blue #0958d9
     visuals.selection.stroke = egui::Stroke::new(1.0_f32, egui::Color32::WHITE);
     if dark {
-        visuals.panel_fill = egui::Color32::from_rgb(17, 24, 39);
-        visuals.extreme_bg_color = egui::Color32::from_rgb(11, 15, 25);
+        visuals.panel_fill = egui::Color32::from_rgb(15, 23, 42);
+        visuals.window_fill = egui::Color32::from_rgb(15, 23, 42);
+        visuals.extreme_bg_color = egui::Color32::from_rgb(10, 15, 28);
+        visuals.widgets.noninteractive.bg_fill = egui::Color32::from_rgb(24, 34, 54);
+        visuals.widgets.noninteractive.bg_stroke =
+            egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(45, 58, 82));
+        visuals.widgets.inactive.bg_fill = egui::Color32::from_rgb(30, 41, 59);
+        visuals.widgets.hovered.bg_fill = egui::Color32::from_rgb(42, 56, 78);
     } else {
         visuals.panel_fill = egui::Color32::from_rgb(245, 247, 250);
         visuals.extreme_bg_color = egui::Color32::WHITE;
+        visuals.widgets.noninteractive.bg_stroke =
+            egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(220, 226, 234));
     }
     ctx.set_visuals(visuals);
 
@@ -359,7 +451,7 @@ impl eframe::App for KhcTechKitApp {
                 );
                 ui.horizontal(|ui| {
                     ui.label(
-                        egui::RichText::new("v1.2.2 · Ultra-Slim Rust")
+                        egui::RichText::new("v1.2.3 · Ultra-Slim Rust")
                             .small()
                             .weak(),
                     );
@@ -398,18 +490,18 @@ impl eframe::App for KhcTechKitApp {
                 ui.add_space(6.0);
 
                 let nav_items = [
-                    (Tab::Launcher, "Trung tâm KHC"),
-                    (Tab::WinPeShell, "WinPE Shell · Wi-Fi · Tệp"),
-                    (Tab::ProDiag, "MAIN · VGA · PSU · Tản"),
-                    (Tab::Hardware, "Thông số Phần cứng"),
-                    (Tab::Stress, "Stress CPU & RAM 3 vòng"),
-                    (Tab::Disk, "Đo tốc độ SSD (Thật)"),
-                    (Tab::Peripherals, "Màn · Phím · Chuột · Loa"),
-                    (Tab::Report, "Xuất Biên bản KHC"),
-                    (Tab::NetDeploy, "Cài Win Online & LAN"),
-                    (Tab::Downloader, "Tải Hệ điều hành"),
-                    (Tab::UsbBoot, "Quản lý USB Boot"),
-                    (Tab::Rescue, "Cứu hộ & Sửa Boot"),
+                    (Tab::Launcher, "⊞  Trung tâm KHC"),
+                    (Tab::WinPeShell, "▤  WinPE Shell · Wi-Fi · Tệp"),
+                    (Tab::ProDiag, "◈  MAIN · VGA · PSU · Tản"),
+                    (Tab::Hardware, "◉  Thông số Phần cứng"),
+                    (Tab::Stress, "⚡  Stress CPU & RAM 3 vòng"),
+                    (Tab::Disk, "▦  Đo tốc độ SSD (Thật)"),
+                    (Tab::Peripherals, "⌨  Màn · Phím · Chuột · Loa"),
+                    (Tab::Report, "☰  Xuất Biên bản KHC"),
+                    (Tab::NetDeploy, "☁  Cài Win Online & LAN"),
+                    (Tab::Downloader, "↓  Tải Hệ điều hành"),
+                    (Tab::UsbBoot, "▣  Quản lý USB Boot"),
+                    (Tab::Rescue, "✚  Cứu hộ & Sửa Boot"),
                 ];
 
                 for (tab, label) in nav_items {
@@ -1878,12 +1970,13 @@ impl KhcTechKitApp {
 fn main() -> eframe::Result<()> {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_inner_size([1140.0, 740.0])
-            .with_min_inner_size([920.0, 600.0]),
+            .with_inner_size([1160.0, 750.0])
+            .with_min_inner_size([920.0, 600.0])
+            .with_icon(Arc::new(build_khc_window_icon())),
         ..Default::default()
     };
     eframe::run_native(
-        "KHC TechKit v1.2 – WinPE Shell · Delta Update · Full Hardware Lab",
+        "KHC TechKit v1.2.3 – Ultra-Slim Hardware Lab · WinPE Shell",
         options,
         Box::new(|cc| Ok(Box::new(KhcTechKitApp::new(cc)))),
     )

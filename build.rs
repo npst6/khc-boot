@@ -2,6 +2,9 @@ fn main() {
     #[cfg(windows)]
     {
         let mut res = winresource::WindowsResource::new();
+        if std::path::Path::new("assets/khc-icon.ico").exists() {
+            res.set_icon("assets/khc-icon.ico");
+        }
         res.set("ProductName", "KHC TechKit");
         res.set("FileDescription", "KHC TechKit - Hardware Diagnostics & Rescue");
         res.set("CompanyName", "Cong Ty TNHH Thuong Mai va Dich Vu KHC");
