@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
   Auto-sync version, unit test count, release binary size, and module tree into README.md
   from Cargo.toml and src/modules/*.rs (pure ASCII script for Windows PowerShell 5.1 + pwsh).
@@ -22,11 +22,11 @@ foreach ($f in $rsFiles) {
 }
 
 # 3) Check release binary size if present
-$exePath = Join-Path $repoRoot 'target\release\khc-techkit.exe'
+$exePath = Join-Path $repoRoot 'target\release\techkit-pro.exe'
 $sizeStr = if (Test-Path $exePath) {
   "{0:N2} MB" -f ((Get-Item $exePath).Length / 1MB)
 } else {
-  "~3.6 MB"
+  "~2.0 MB"
 }
 
 # 4) Build module tree automatically from src/modules/*.rs

@@ -1,9 +1,9 @@
-# KHC TechKit
+# TechKit Pro
 
-**Bộ công cụ Kỹ thuật Máy tính thuần Rust (`egui / eframe + GLSL`)** — 1 tệp duy nhất (~3.6 MB), 0 phụ thuộc, chạy trên **Windows 10/11, KHC-WinPE-Pro, Linux và macOS**.
+**Bộ công cụ Kỹ thuật Máy tính Mã nguồn mở (MIT License) viết 100% bằng Rust (`egui / eframe + GLSL`)** — 1 tệp duy nhất (~2.0 MB), 0 phụ thuộc, chạy trên **Windows 10/11, WinPE, Linux và macOS**.
 
 <!-- AUTO:META:START -->
-**Version:** `v1.3.0` Â· **Binary:** `2.01 MB` Â· **Tests:** `25` unit tests Â· **Modules:** `13` Rust modules
+**Version:** `v1.3.1` · **Binary:** `2.01 MB` · **Tests:** `25` unit tests · **Modules:** `13` Rust modules
 <!-- AUTO:META:END -->
 
 ---
@@ -100,4 +100,4 @@ khc-techkit/
 ```bash
 cargo test && cargo build --release
 ```
-Cài tự động Git hooks (auto-update README) & AI Skills trên máy mới: `.\scripts\setup-skills.ps1` (Windows) hoặc `./scripts/setup-skills.sh` (macOS/Linux).
+Giấy phép: **[MIT License](LICENSE)** · Kho mã nguồn: https://github.com/npst6/techkit-pro

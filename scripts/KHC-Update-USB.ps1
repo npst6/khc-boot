@@ -4,11 +4,11 @@
   va tu dong cap nhat vao tat ca USB ky thuat (K:\, H:\) + o T5 (D:\) ma KHONG can build lai ISO WinPE!
 #>
 param(
-  [string]$Repo = "KH-Company/khc-techkit"
+  [string]$Repo = "npst6/techkit-pro"
 )
 $ErrorActionPreference = 'Stop'
 
-Write-Host "=== KHC TechKit - Cap nhat nhanh sieu nhe (~2 MB, 0 can build lai ISO) ===" -ForegroundColor Cyan
+Write-Host "=== TechKit Pro - Cap nhat nhanh sieu nhe (~2 MB, 0 can build lai ISO) ===" -ForegroundColor Cyan
 
 $tmpExe = Join-Path $env:TEMP "khc-techkit-latest.exe"
 $tmpDir = Join-Path $env:TEMP "khc_delta_dl"

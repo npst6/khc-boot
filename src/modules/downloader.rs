@@ -44,7 +44,7 @@ impl Default for DownloaderState {
                 category: "Bộ công cụ Đa nền tảng",
                 desc: "Mở trang phát hành chính thức tải bản Windows (.exe), Linux (x64) và macOS",
                 kind: DownloadKind::OpenBrowser,
-                url: "https://github.com/KH-Company/khc-techkit/releases/latest",
+                url: "https://github.com/npst6/techkit-pro/releases/latest",
                 out_filename: "",
             },
             DownloadItem {
