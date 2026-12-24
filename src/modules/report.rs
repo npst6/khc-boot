@@ -45,7 +45,7 @@ pub fn compute_verdict(r: &InspectionReport) -> (&'static str, &'static str) {
     } else if r.hardware.deep_wmi_report.contains("CANH BAO") {
         ("ĐẠT (CÓ CẢNH BÁO BITLOCKER)", "#d97706")
     } else {
-        ("ĐẠT TIÊU CHUẨN KHC", "#16a34a")
+        ("ĐẠT TIÊU CHUẨN", "#30d158")
     }
 }
 
@@ -117,7 +117,7 @@ pub fn render_html_report(r: &InspectionReport) -> String {
 
     format!(
         r#"<!doctype html>
-<html lang="vi"><head><meta charset="utf-8"><title>Biên bản kiểm tra máy - KHC</title>
+<html lang="vi"><head><meta charset="utf-8"><title>Biên bản kiểm tra phần cứng</title>
 <style>
 body{{font-family:Segoe UI,Arial,sans-serif;max-width:840px;margin:24px auto;color:#111;line-height:1.5}}
 h1{{margin:0 0 6px;color:#0958d9}} .meta{{color:#555;font-size:13px;margin-bottom:14px}}
@@ -128,7 +128,7 @@ pre{{background:#f8fafc;border:1px solid #e2e8f0;padding:10px;font-size:12px;whi
 .sign{{display:flex;justify-content:space-between;margin-top:32px;text-align:center;font-size:13px}}
 @media print{{button{{display:none}}}}
 </style></head><body>
-<h1>BIÊN BẢN KIỂM TRA PHẦN CỨNG – KHC</h1>
+<h1>BIÊN BẢN KIỂM TRA PHẦN CỨNG</h1>
 <div class="badge" style="background:{vcolor}">KẾT LUẬN: {vtext}</div>
 <div class="meta">Ngày lập: {created} · Kỹ thuật viên: <b>{tech}</b> · Khách hàng: <b>{cust}</b> · Serial/Mã máy: <b>{serial}</b></div>
 <button onclick="window.print()">In / Lưu PDF</button>
@@ -156,7 +156,7 @@ pre{{background:#f8fafc;border:1px solid #e2e8f0;padding:10px;font-size:12px;whi
 <pre>{pro_net}</pre>
 <div class="sign">
   <div><b>Khách hàng xác nhận</b><br><br><br>(Ký, ghi rõ họ tên)</div>
-  <div><b>Kỹ thuật viên KHC</b><br><br><br>{tech}</div>
+  <div><b>Kỹ thuật viên</b><br><br><br>{tech}</div>
 </div>
 </body></html>"#,
         vcolor = verdict_color,
@@ -202,8 +202,8 @@ pub fn export_report(
     let dir = PathBuf::from(output_dir);
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let stamp = Local::now().format("%Y%m%d_%H%M%S");
-    let html_path = dir.join(format!("KHC_BienBan_{stamp}.html"));
-    let json_path = dir.join(format!("KHC_BienBan_{stamp}.json"));
+    let html_path = dir.join(format!("BienBan_KiemTra_{stamp}.html"));
+    let json_path = dir.join(format!("BienBan_KiemTra_{stamp}.json"));
 
     fs::write(&html_path, render_html_report(report)).map_err(|e| e.to_string())?;
     let json = serde_json::to_string_pretty(report).map_err(|e| e.to_string())?;

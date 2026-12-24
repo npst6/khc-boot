@@ -23,7 +23,7 @@ pub struct RescueState {
 impl Default for RescueState {
     fn default() -> Self {
         Self {
-            backup_dest: "D:\\KHC-Customer-Backup".to_string(),
+            backup_dest: "D:\\Customer-Backup".to_string(),
             boot_win_drive: "C".to_string(),
             boot_efi_drive: "S".to_string(),
             mbr2gpt_disk: 0,
@@ -272,7 +272,7 @@ if (-not $profiles) {
                 if !dest_dir.is_empty() {
                     let dir = PathBuf::from(dest_dir);
                     if fs::create_dir_all(&dir).is_ok() {
-                        let f = dir.join("KHC-Key-WiFi.txt");
+                        let f = dir.join("Key-WiFi.txt");
                         if fs::write(&f, &text).is_ok() {
                             return format!("{text}\n\n[Đã lưu ra tệp: {}]", f.display());
                         }
@@ -316,7 +316,7 @@ fn run_boot_repair(win_drive: char, efi_drive: Option<char>) -> String {
     #[cfg(not(target_os = "windows"))]
     {
         let _ = (win_drive, efi_drive);
-        "Sửa khởi động Windows chỉ hỗ trợ trên Windows / KHC-WinPE.".to_string()
+        "Sửa khởi động Windows chỉ hỗ trợ trên Windows / WinPE.".to_string()
     }
 }
 
@@ -362,7 +362,7 @@ Get-Disk | Sort-Object Number | ForEach-Object {
     }
     #[cfg(not(target_os = "windows"))]
     {
-        "Quét phân vùng Get-Disk/Get-Partition tối ưu trên Windows / KHC-WinPE.".to_string()
+        "Quét phân vùng Get-Disk/Get-Partition tối ưu trên Windows / WinPE.".to_string()
     }
 }
 
@@ -394,7 +394,7 @@ fn run_mbr2gpt(disk: u32, convert: bool) -> String {
     #[cfg(not(target_os = "windows"))]
     {
         let _ = (disk, convert);
-        "MBR2GPT chỉ hỗ trợ trên Windows / KHC-WinPE.".to_string()
+        "MBR2GPT chỉ hỗ trợ trên Windows / WinPE.".to_string()
     }
 }
 
@@ -402,7 +402,7 @@ fn run_quick_format(drive: char, fs_kind: &str) -> String {
     #[cfg(target_os = "windows")]
     {
         let script = format!(
-            "Format-Volume -DriveLetter '{drive}' -FileSystem '{fs_kind}' -NewFileSystemLabel 'KHC-DATA' -Confirm:$false | Out-String"
+            "Format-Volume -DriveLetter '{drive}' -FileSystem '{fs_kind}' -NewFileSystemLabel 'DATA' -Confirm:$false | Out-String"
         );
         match Command::new("powershell")
             .args(["-NoProfile", "-Command", &script])
@@ -421,7 +421,7 @@ fn run_quick_format(drive: char, fs_kind: &str) -> String {
     #[cfg(not(target_os = "windows"))]
     {
         let _ = (drive, fs_kind);
-        "Format-Volume chỉ hỗ trợ trên Windows / KHC-WinPE.".to_string()
+        "Format-Volume chỉ hỗ trợ trên Windows / WinPE.".to_string()
     }
 }
 

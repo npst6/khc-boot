@@ -189,14 +189,14 @@ fn load_vietnamese_fonts(ctx: &egui::Context) {
     }
 }
 
-fn build_khc_window_icon() -> egui::IconData {
+fn build_app_window_icon() -> egui::IconData {
     let size = 32usize;
     let mut rgba = vec![0u8; size * size * 4];
     for y in 0..size {
         for x in 0..size {
             let fx = x as f32 - 15.5;
             let fy = y as f32 - 15.5;
-            // Rounded squircle SDF
+            // macOS squircle SDF
             let qx = fx.abs() - 9.5;
             let qy = fy.abs() - 9.5;
             let dist = (qx.max(0.0).powi(2) + qy.max(0.0).powi(2)).sqrt()
@@ -204,35 +204,33 @@ fn build_khc_window_icon() -> egui::IconData {
                 - 5.5;
             if dist <= 0.0 {
                 let idx = (y * size + x) * 4;
-                // KHC Blue vertical gradient (#2563EB -> #0958D9)
+                // Apple System Blue gradient (#0A84FF -> #0055D4)
                 let t = y as f32 / size as f32;
-                let mut r = (37.0 * (1.0 - t) + 9.0 * t) as u8;
-                let mut g = (99.0 * (1.0 - t) + 88.0 * t) as u8;
-                let mut b = (235.0 * (1.0 - t) + 217.0 * t) as u8;
-                // Top specular rim highlight
-                if dist > -1.2 && y < 16 {
-                    r = r.saturating_add(45);
-                    g = g.saturating_add(45);
-                    b = b.saturating_add(20);
+                let mut r = (10.0 * (1.0 - t) + 0.0 * t) as u8;
+                let mut g = (132.0 * (1.0 - t) + 85.0 * t) as u8;
+                let mut b = (255.0 * (1.0 - t) + 212.0 * t) as u8;
+                // Specular top glass rim
+                if dist > -1.3 && y < 16 {
+                    r = r.saturating_add(55);
+                    g = g.saturating_add(55);
+                    b = b.saturating_add(25);
                 }
-                // Crisp geometric white "K"
-                let stem = (9..=12).contains(&x) && (7..=23).contains(&y);
-                let upper = (12..=22).contains(&x)
-                    && (7..=16).contains(&y)
-                    && ((x as i32 - 12) + (y as i32 - 7) >= 7)
-                    && ((x as i32 - 12) + (y as i32 - 7) <= 10);
-                let lower = (13..=23).contains(&x)
-                    && (15..=23).contains(&y)
-                    && ((x as i32 - y as i32).abs() <= 2);
-                let accent = (10..=21).contains(&x) && (25..=26).contains(&y);
-                if stem || upper || lower {
+                // Pure geometric microchip + core dot (0 letters)
+                let in_box = (9..=22).contains(&x) && (9..=22).contains(&y);
+                let border = in_box && (x <= 10 || x >= 21 || y <= 10 || y >= 21);
+                let pin_h = ((6..=8).contains(&x) || (23..=25).contains(&x))
+                    && (y == 12 || y == 16 || y == 19);
+                let pin_v = ((6..=8).contains(&y) || (23..=25).contains(&y))
+                    && (x == 12 || x == 16 || x == 19);
+                let core = (fx * fx + fy * fy) <= 10.5;
+                if border || pin_h || pin_v {
                     r = 255;
                     g = 255;
                     b = 255;
-                } else if accent {
-                    r = 56;
-                    g = 189;
-                    b = 248;
+                } else if core {
+                    r = 100;
+                    g = 210;
+                    b = 255;
                 }
                 rgba[idx] = r;
                 rgba[idx + 1] = g;
@@ -248,33 +246,33 @@ fn build_khc_window_icon() -> egui::IconData {
     }
 }
 
-fn apply_khc_style(ctx: &egui::Context, dark: bool) {
+fn apply_app_style(ctx: &egui::Context, dark: bool) {
     let mut visuals = if dark {
         egui::Visuals::dark()
     } else {
         egui::Visuals::light()
     };
-    visuals.window_rounding = egui::Rounding::same(10.0);
-    visuals.widgets.noninteractive.rounding = egui::Rounding::same(8.0);
+    visuals.window_rounding = egui::Rounding::same(12.0);
+    visuals.widgets.noninteractive.rounding = egui::Rounding::same(10.0);
     visuals.widgets.inactive.rounding = egui::Rounding::same(8.0);
     visuals.widgets.hovered.rounding = egui::Rounding::same(8.0);
     visuals.widgets.active.rounding = egui::Rounding::same(8.0);
-    visuals.selection.bg_fill = egui::Color32::from_rgb(9, 88, 217); // KHC brand blue #0958d9
+    visuals.selection.bg_fill = egui::Color32::from_rgb(10, 132, 255); // Apple System Blue
     visuals.selection.stroke = egui::Stroke::new(1.0_f32, egui::Color32::WHITE);
     if dark {
-        visuals.panel_fill = egui::Color32::from_rgb(15, 23, 42);
-        visuals.window_fill = egui::Color32::from_rgb(15, 23, 42);
-        visuals.extreme_bg_color = egui::Color32::from_rgb(10, 15, 28);
-        visuals.widgets.noninteractive.bg_fill = egui::Color32::from_rgb(24, 34, 54);
+        visuals.panel_fill = egui::Color32::from_rgb(28, 28, 30); // macOS #1C1C1E
+        visuals.window_fill = egui::Color32::from_rgb(28, 28, 30);
+        visuals.extreme_bg_color = egui::Color32::from_rgb(18, 18, 20);
+        visuals.widgets.noninteractive.bg_fill = egui::Color32::from_rgb(38, 38, 42);
         visuals.widgets.noninteractive.bg_stroke =
-            egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(45, 58, 82));
-        visuals.widgets.inactive.bg_fill = egui::Color32::from_rgb(30, 41, 59);
-        visuals.widgets.hovered.bg_fill = egui::Color32::from_rgb(42, 56, 78);
+            egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(58, 58, 62));
+        visuals.widgets.inactive.bg_fill = egui::Color32::from_rgb(44, 44, 46);
+        visuals.widgets.hovered.bg_fill = egui::Color32::from_rgb(58, 58, 62);
     } else {
-        visuals.panel_fill = egui::Color32::from_rgb(245, 247, 250);
+        visuals.panel_fill = egui::Color32::from_rgb(245, 245, 247); // macOS #F5F5F7
         visuals.extreme_bg_color = egui::Color32::WHITE;
         visuals.widgets.noninteractive.bg_stroke =
-            egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(220, 226, 234));
+            egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(218, 218, 224));
     }
     ctx.set_visuals(visuals);
 
@@ -287,13 +285,13 @@ fn apply_khc_style(ctx: &egui::Context, dark: bool) {
 impl KhcTechKitApp {
     fn new(cc: &eframe::CreationContext<'_>) -> Self {
         load_vietnamese_fonts(&cc.egui_ctx);
-        apply_khc_style(&cc.egui_ctx, true);
+        apply_app_style(&cc.egui_ctx, true);
 
         let probe = HardwareProbe::new();
         let threads = probe.snapshot.cpu_threads.max(1);
         let default_report_dir = std::env::current_dir()
-            .map(|p| p.join("KHC-Reports").to_string_lossy().to_string())
-            .unwrap_or_else(|_| "KHC-Reports".to_string());
+            .map(|p| p.join("TechKit-Reports").to_string_lossy().to_string())
+            .unwrap_or_else(|_| "TechKit-Reports".to_string());
 
         let gpu_shader = cc.gl.as_ref().and_then(|gl| {
             GpuShaderRenderer::new(gl)
@@ -320,7 +318,7 @@ impl KhcTechKitApp {
             rescue: RescueState::default(),
             quick_pass: QuickPassStage::Idle,
             customer_name: String::new(),
-            technician_name: "KHC Tech".to_string(),
+            technician_name: "Kỹ thuật viên".to_string(),
             device_serial: String::new(),
             report_notes: String::new(),
             report_dir: default_report_dir,
@@ -350,7 +348,7 @@ impl KhcTechKitApp {
                 self.quick_pass = QuickPassStage::Done;
                 self.active_tab = Tab::Report;
                 self.report_status =
-                    "KHC Quick Pass HOÀN TẤT! Kiểm tra thông tin bên dưới rồi bấm Xuất Biên Bản."
+                    "Quick Pass HOÀN TẤT! Kiểm tra thông tin bên dưới rồi bấm Xuất Biên Bản."
                         .to_string();
             }
         }
@@ -444,14 +442,14 @@ impl eframe::App for KhcTechKitApp {
             .show(ctx, |ui| {
                 ui.add_space(10.0);
                 ui.label(
-                    egui::RichText::new("KHC TECHKIT")
+                    egui::RichText::new("TECHKIT PRO")
                         .strong()
                         .size(20.0)
-                        .color(egui::Color32::from_rgb(59, 130, 246)),
+                        .color(egui::Color32::from_rgb(10, 132, 255)),
                 );
                 ui.horizontal(|ui| {
                     ui.label(
-                        egui::RichText::new("v1.2.3 · Ultra-Slim Rust")
+                        egui::RichText::new("v1.3.0 · Ultra-Slim Rust")
                             .small()
                             .weak(),
                     );
@@ -490,14 +488,14 @@ impl eframe::App for KhcTechKitApp {
                 ui.add_space(6.0);
 
                 let nav_items = [
-                    (Tab::Launcher, "⊞  Trung tâm KHC"),
+                    (Tab::Launcher, "⊞  Tổng quan"),
                     (Tab::WinPeShell, "▤  WinPE Shell · Wi-Fi · Tệp"),
                     (Tab::ProDiag, "◈  MAIN · VGA · PSU · Tản"),
                     (Tab::Hardware, "◉  Thông số Phần cứng"),
                     (Tab::Stress, "⚡  Stress CPU & RAM 3 vòng"),
                     (Tab::Disk, "▦  Đo tốc độ SSD (Thật)"),
                     (Tab::Peripherals, "⌨  Màn · Phím · Chuột · Loa"),
-                    (Tab::Report, "☰  Xuất Biên bản KHC"),
+                    (Tab::Report, "☰  Xuất Biên bản"),
                     (Tab::NetDeploy, "☁  Cài Win Online & LAN"),
                     (Tab::Downloader, "↓  Tải Hệ điều hành"),
                     (Tab::UsbBoot, "▣  Quản lý USB Boot"),
@@ -534,7 +532,7 @@ impl eframe::App for KhcTechKitApp {
                     };
                     if ui.add_sized([192.0, 28.0], egui::Button::new(theme_lbl)).clicked() {
                         self.dark_mode = !self.dark_mode;
-                        apply_khc_style(ctx, self.dark_mode);
+                        apply_app_style(ctx, self.dark_mode);
                     }
                     if ui
                         .add_sized([192.0, 28.0], egui::Button::new("Cập nhật nhanh (~3.7 MB)"))
@@ -586,22 +584,22 @@ impl eframe::App for KhcTechKitApp {
 impl KhcTechKitApp {
     fn ui_launcher(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
-            ui.heading("Trung tâm Điều khiển Kỹ thuật – KHC TechKit");
+            ui.heading("Trung tâm Điều khiển Kỹ thuật – TechKit Pro");
             if ui.button("Quét lại thư mục Tools").clicked() {
                 self.launcher = ToolLauncher::discover();
             }
         });
         ui.label(
-            egui::RichText::new("Bộ công cụ chẩn đoán phần cứng, tải hệ điều hành, quản lý USB Boot & cứu hộ độc quyền của KHC.")
+            egui::RichText::new("Bộ công cụ chẩn đoán phần cứng, tải hệ điều hành, quản lý USB Boot & cứu hộ thuần Rust.")
                 .weak(),
         );
         ui.add_space(10.0);
 
         ui.label(
-            egui::RichText::new("Chức năng tích hợp sẵn (100% thuần Rust – KHC)")
+            egui::RichText::new("Chức năng tích hợp sẵn (100% thuần Rust)")
                 .strong()
                 .size(15.0)
-                .color(egui::Color32::from_rgb(96, 165, 250)),
+                .color(egui::Color32::from_rgb(10, 132, 255)),
         );
         ui.add_space(6.0);
 
@@ -612,8 +610,8 @@ impl KhcTechKitApp {
             (Tab::Peripherals, "Test Ngoại vi Offline", "Màn hình 6 màu, Bàn phím, Chuột (Hz & double-click), Loa Trái/Phải"),
             (Tab::Downloader, "Tải Hệ điều hành", "Tải bộ cài Windows 10/11, Office, Ubuntu, Fedora chính chủ"),
             (Tab::UsbBoot, "Quản lý USB Boot", "Nhận diện USB, quản lý & chép nhanh file ISO vào USB Boot"),
-            (Tab::Report, "Xuất Biên bản KHC", "Tự chấm ĐẠT/LỖI, xuất biên bản HTML in A4/PDF + JSON"),
-            (Tab::Rescue, "Cứu hộ & Sao lưu", "Sao lưu dữ liệu khách trước cài Win & mở nhanh công cụ quản trị"),
+            (Tab::Report, "Xuất Biên bản", "Tự chấm ĐẠT/LỖI, xuất biên bản HTML in A4/PDF + JSON"),
+            (Tab::Rescue, "Cứu hộ & Sửa Boot", "Sao lưu dữ liệu khách, sửa Boot, Key/Wi-Fi, MBR→GPT"),
         ];
 
         let mut next_tab: Option<Tab> = None;
@@ -1212,7 +1210,7 @@ impl KhcTechKitApp {
     }
 
     fn ui_report(&mut self, ui: &mut egui::Ui) {
-        ui.heading("Xuất Biên Bản Kiểm Tra Máy – KHC");
+        ui.heading("Xuất Biên Bản Kiểm Tra Phần Cứng");
         ui.add_space(8.0);
         egui::Grid::new("rep_form").show(ui, |ui| {
             ui.label("Khách hàng:");
@@ -1531,7 +1529,7 @@ impl KhcTechKitApp {
 
         // 4) Built-in Rust File Manager (Replaces Explorer in WinPE)
         ui.group(|ui| {
-            ui.strong("4. Trình quản lý Tệp KHC (Thuần Rust – Mở/Chép/Dán/Tạo thư mục ngay trong WinPE)");
+            ui.strong("4. Trình quản lý Tệp (Thuần Rust – Mở/Chép/Dán/Tạo thư mục ngay trong WinPE)");
             ui.horizontal(|ui| {
                 for drv in ["C:\\", "D:\\", "H:\\", "X:\\"] {
                     if std::path::Path::new(drv).exists() && ui.button(drv).clicked() {
@@ -1815,7 +1813,7 @@ impl KhcTechKitApp {
     }
 
     fn ui_net_deploy(&mut self, ui: &mut egui::Ui) {
-        ui.heading("Cài Windows Online & Máy chủ Boot LAN (Thuần Rust KHC)");
+        ui.heading("Cài Windows Online & Máy chủ Boot LAN (Thuần Rust)");
         ui.label(
             egui::RichText::new(format!(
                 "IP LAN máy này: {}  ·  Hỗ trợ cài Windows qua mạng từ WinPE hoặc chia sẻ ISO/PXE cho nhiều máy khách cùng lúc.",
@@ -1825,9 +1823,9 @@ impl KhcTechKitApp {
         );
         ui.add_space(10.0);
 
-        // Section 1: KHC LAN HTTP & PXE TFTP Server
+        // Section 1: LAN HTTP & PXE TFTP Server
         ui.group(|ui| {
-            ui.strong("1. Máy chủ KHC LAN (Phát ISO/WinPE cho máy khác tải hoặc boot qua dây mạng)");
+            ui.strong("1. Máy chủ LAN (Phát ISO/WinPE cho máy khác tải hoặc boot qua dây mạng)");
             ui.add_space(6.0);
             ui.horizontal(|ui| {
                 ui.label("Thư mục chia sẻ HTTP:");
@@ -1875,7 +1873,7 @@ impl KhcTechKitApp {
 
         // Section 2: Online Windows Deploy (WinPE / Technician)
         ui.group(|ui| {
-            ui.strong("2. Cài Windows Online trực tiếp lên ổ cứng (Chạy trong KHC-WinPE-Pro)");
+            ui.strong("2. Cài Windows Online trực tiếp lên ổ cứng (Chạy trong WinPE Pro)");
             ui.add_space(6.0);
             ui.horizontal(|ui| {
                 ui.label("Nguồn ảnh (URL HTTP/HTTPS hoặc đường dẫn .esd/.wim):");
@@ -1972,11 +1970,11 @@ fn main() -> eframe::Result<()> {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([1160.0, 750.0])
             .with_min_inner_size([920.0, 600.0])
-            .with_icon(Arc::new(build_khc_window_icon())),
+            .with_icon(Arc::new(build_app_window_icon())),
         ..Default::default()
     };
     eframe::run_native(
-        "KHC TechKit v1.2.3 – Ultra-Slim Hardware Lab · WinPE Shell",
+        "TechKit Pro v1.3.0 – Ultra-Slim Hardware Lab · WinPE Shell",
         options,
         Box::new(|cc| Ok(Box::new(KhcTechKitApp::new(cc)))),
     )

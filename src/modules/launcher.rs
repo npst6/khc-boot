@@ -27,7 +27,7 @@ impl ToolLauncher {
 
         let last_status = if tools.is_empty() {
             format!(
-                "Thư mục công cụ mở rộng: {} (thả thêm tệp .exe của KHC vào đây để hiện nút mở nhanh).",
+                "Thư mục công cụ mở rộng: {} (thả thêm tệp .exe vào đây để hiện nút mở nhanh).",
                 tools_dir.display()
             )
         } else {

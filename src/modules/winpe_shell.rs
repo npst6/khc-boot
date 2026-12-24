@@ -58,11 +58,11 @@ impl Default for WinPeShellState {
             current_dir: start_dir,
             entries: Vec::new(),
             copy_source: None,
-            new_folder_name: "KHC-NewFolder".to_string(),
+            new_folder_name: "NewFolder".to_string(),
             selected_ssid: String::new(),
             wifi_password: String::new(),
             scan_root: "C:\\Users".to_string(),
-            recover_dest: "H:\\KHC-Recovered".to_string(),
+            recover_dest: "H:\\Recovered-Data".to_string(),
             shared: Arc::new(Mutex::new(SharedShell {
                 busy: false,
                 status: "Sẵn sàng quản lý tệp, kết nối Wi-Fi, nạp nóng Driver và quét cứu dữ liệu."
@@ -244,7 +244,7 @@ impl WinPeShellState {
                 return;
             }
             g.busy = true;
-            g.status = "Đang quét & nạp nóng toàn bộ driver từ USB:\\Drivers và X:\\KHC\\Drivers..."
+            g.status = "Đang quét & nạp nóng toàn bộ driver từ USB:\\Drivers..."
                 .to_string();
         }
         let shared = Arc::clone(&self.shared);
@@ -507,7 +507,7 @@ fn connect_windows_wifi(ssid: &str, password: &str) -> String {
     #[cfg(not(target_os = "windows"))]
     {
         let _ = (ssid, password);
-        "Kết nối Wi-Fi qua netsh chỉ hỗ trợ trên Windows / KHC-WinPE.".to_string()
+        "Kết nối Wi-Fi qua netsh chỉ hỗ trợ trên Windows / WinPE.".to_string()
     }
 }
 
@@ -533,14 +533,14 @@ fn run_hot_load_drivers() -> String {
         }
         let _ = Command::new("pnputil").args(["/scan-devices"]).status();
         if loaded_from.is_empty() {
-            "Đã quét lại PnP (không thấy thư mục Drivers\\ trên USB hay X:\\KHC\\Drivers).".to_string()
+            "Đã quét lại PnP (không thấy thư mục Drivers\\ trên USB).".to_string()
         } else {
             format!("Đã nạp nóng Driver từ: {}", loaded_from.join(", "))
         }
     }
     #[cfg(not(target_os = "windows"))]
     {
-        "Nạp nóng driver pnputil chỉ hỗ trợ trên Windows / KHC-WinPE.".to_string()
+        "Nạp nóng driver pnputil chỉ hỗ trợ trên Windows / WinPE.".to_string()
     }
 }
 

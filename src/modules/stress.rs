@@ -34,7 +34,7 @@ impl StressController {
             ram_shared: Arc::new(Mutex::new(SharedRamState {
                 running: false,
                 progress_pct: 0.0,
-                result_msg: "Chưa chạy kiểm tra RAM (3 vòng KHC).".to_string(),
+                result_msg: "Chưa chạy kiểm tra RAM (3 vòng chuẩn).".to_string(),
             })),
         }
     }

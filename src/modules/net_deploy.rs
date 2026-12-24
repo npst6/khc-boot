@@ -90,13 +90,13 @@ impl Default for NetDeployState {
             driver_dir: default_drv_dir,
             target_disk: 0,
             edition_index: 6, // Windows 11 Pro default in official ESD/WIM
-            computer_name: "KHC-PC".to_string(),
+            computer_name: "TECH-PC".to_string(),
             enable_unattend: true,
             enable_auto_driver: true,
             confirm_wipe: false,
             deploy_shared: Arc::new(Mutex::new(SharedDeploy {
                 running: false,
-                status: "Sẵn sàng quét ổ đĩa hoặc cài Windows Online (khuyên chạy trong KHC-WinPE-Pro)."
+                status: "Sẵn sàng quét ổ đĩa hoặc cài Windows Online (khuyên chạy trong WinPE Pro)."
                     .to_string(),
                 log: Vec::new(),
                 disks: Vec::new(),
@@ -286,10 +286,10 @@ impl NetDeployState {
             #[cfg(not(target_os = "windows"))]
             {
                 let _ = unattend_xml;
-                push_log("Cài Windows trực tiếp (DISM/diskpart) chỉ chạy trên Windows / KHC-WinPE-Pro.".to_string());
+                push_log("Cài Windows trực tiếp (DISM/diskpart) chỉ chạy trên Windows / WinPE Pro.".to_string());
                 if let Ok(mut g) = shared.lock() {
                     g.running = false;
-                    g.status = "Hãy boot máy khách vào KHC-WinPE-Pro để cài thật.".to_string();
+                    g.status = "Hãy boot máy khách vào WinPE Pro để cài thật.".to_string();
                 }
             }
 
@@ -448,7 +448,7 @@ pub fn generate_unattend_xml(computer_name: &str) -> String {
         .take(15)
         .collect();
     let final_name = if clean_name.is_empty() {
-        "KHC-PC".to_string()
+        "TECH-PC".to_string()
     } else {
         clean_name
     };
@@ -764,10 +764,10 @@ fn handle_http_client(mut stream: TcpStream, root: &Path) -> std::io::Result<()>
 
     if target.is_dir() {
         let mut html = String::from(
-            "<!doctype html><html lang='vi'><head><meta charset='utf-8'><title>KHC LAN Boot & ISO Server</title>\
-            <style>body{font-family:Segoe UI,Arial,sans-serif;background:#0f172a;color:#e2e8f0;padding:24px}\
-            a{color:#60a5fa;text-decoration:none}li{margin:8px 0}</style></head><body>\
-            <h2>KHC TechKit – Máy chủ chia sẻ ISO / WinPE nội bộ</h2><ul>",
+            "<!doctype html><html lang='vi'><head><meta charset='utf-8'><title>LAN Boot & ISO Server</title>\
+            <style>body{font-family:Segoe UI,Arial,sans-serif;background:#1c1c1e;color:#f2f2f7;padding:24px}\
+            a{color:#0a84ff;text-decoration:none}li{margin:8px 0}</style></head><body>\
+            <h2>TechKit Pro – Máy chủ chia sẻ ISO / WinPE nội bộ</h2><ul>",
         );
         if let Ok(entries) = fs::read_dir(&target) {
             let mut names: Vec<(String, bool, u64)> = entries

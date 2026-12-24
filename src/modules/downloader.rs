@@ -40,8 +40,8 @@ impl Default for DownloaderState {
 
         let items = vec![
             DownloadItem {
-                name: "KHC TechKit – Tải bản đa nền tảng (Windows / Linux / macOS)",
-                category: "Bộ công cụ KHC TechKit (Đa nền tảng)",
+                name: "TechKit Pro – Tải bản đa nền tảng (Windows / Linux / macOS)",
+                category: "Bộ công cụ Đa nền tảng",
                 desc: "Mở trang phát hành chính thức tải bản Windows (.exe), Linux (x64) và macOS",
                 kind: DownloadKind::OpenBrowser,
                 url: "https://github.com/KH-Company/khc-techkit/releases/latest",
