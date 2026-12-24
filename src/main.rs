@@ -659,7 +659,58 @@ impl eframe::App for RigKitApp {
     }
 }
 
+fn run_headless_self_test() -> Result<(), String> {
+    let t0 = Instant::now();
+    // 1) Hardware probe smoke test
+    let probe = HardwareProbe::new();
+    if probe.snapshot.ram_total_gb <= 0.0 || probe.snapshot.cpu_threads == 0 {
+        return Err("HardwareProbe returned invalid CPU/RAM snapshot".to_string());
+    }
+    // 2) RAM 3-pass verification (4 MB fast automated check)
+    let cancel = std::sync::atomic::AtomicBool::new(false);
+    let (ram_errs, _) =
+        modules::stress::verify_ram_3pass_cancellable(4, &cancel, |_| {})?;
+    if ram_errs != 0 {
+        return Err(format!("RAM 3-pass check failed with {ram_errs} errors"));
+    }
+    // 3) Unbuffered SSD benchmark (4 MB temp check + RAII cleanup)
+    let tmp = std::env::temp_dir().to_string_lossy().into_owned();
+    let disk = modules::disk_bench::benchmark_full(&tmp, 4)?;
+    if disk.seq_write_mb_s <= 0.0 || disk.seq_read_mb_s <= 0.0 {
+        return Err("Disk benchmark returned non-positive throughput".to_string());
+    }
+    // 4) Safety guards smoke check
+    if !modules::net_deploy::is_dangerous_root_share(std::path::Path::new("/")) {
+        return Err("Root share safety guard failed".to_string());
+    }
+    let ms = t0.elapsed().as_millis();
+    println!(
+        "RIGKIT SELF-TEST PASS ({ms}ms) | v{} | CPU: {}T | RAM: {:.1} GB | SeqW: {:.0} MB/s | SeqR: {:.0} MB/s",
+        env!("CARGO_PKG_VERSION"),
+        probe.snapshot.cpu_threads,
+        probe.snapshot.ram_total_gb,
+        disk.seq_write_mb_s,
+        disk.seq_read_mb_s
+    );
+    Ok(())
+}
+
 fn main() -> eframe::Result<()> {
+    let args: Vec<String> = std::env::args().collect();
+    if args.iter().any(|a| a == "--version" || a == "-V") {
+        println!("RigKit v{}", env!("CARGO_PKG_VERSION"));
+        return Ok(());
+    }
+    if args.iter().any(|a| a == "--self-test") {
+        match run_headless_self_test() {
+            Ok(()) => return Ok(()),
+            Err(e) => {
+                eprintln!("RIGKIT SELF-TEST FAIL: {e}");
+                std::process::exit(1);
+            }
+        }
+    }
+
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([1160.0, 750.0])
@@ -706,5 +757,10 @@ mod tests {
             longest_matching_disk_free_gb("/Volumes/USB/test.tmp", &disks),
             Some(12.5)
         );
+    }
+
+    #[test]
+    fn headless_self_test_passes_cleanly() {
+        run_headless_self_test().expect("headless self-test should pass");
     }
 }

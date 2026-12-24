@@ -1,35 +1,33 @@
 name: macOS CI
 
 on:
+  pull_request:
+    branches: [main]
   push:
     branches: [main]
     paths:
       - 'Cargo.toml'
       - 'Cargo.lock'
-      - 'build.rs'
-      - 'src/**'
+      - 'src/modules/platform.rs'
+      - 'src/modules/disk_bench.rs'
+      - 'src/modules/pro_diag.rs'
+      - 'src/modules/usb_boot.rs'
+      - 'src/modules/winpe_shell.rs'
       - '.github/workflows/ci-macos.yml'
-  pull_request:
-    branches: [main]
   workflow_dispatch:
 
 concurrency:
   group: ci-macos-${{ github.ref }}
   cancel-in-progress: true
 
-jobs:
-  test:
-    name: Test
-    runs-on: macos-15
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-      - run: cargo test --locked
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: always
 
-  clippy:
-    name: Clippy
+jobs:
+  # Single macOS job avoids GitHub free-tier macOS ARM64 runner starvation
+  check:
+    name: Test · Clippy · Smoke
     runs-on: macos-15
     timeout-minutes: 20
     steps:
@@ -38,4 +36,9 @@ jobs:
         with:
           components: clippy
       - uses: Swatinem/rust-cache@v2
-      - run: cargo clippy --locked --all-targets -- -D warnings
+      - name: Unit tests
+        run: cargo test --locked
+      - name: Clippy (-D warnings)
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - name: Headless CLI smoke test
+        run: cargo run --locked -- --self-test
