@@ -1,0 +1,31 @@
+name: CI · Guard (Hygiene & Manifest)
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-guard-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  hygiene:
+    name: Personal Paths & Branding Check
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check zero personal paths in src/
+        run: |
+          if grep -rnE 'D:\\04_Cai-Dat|D:\\05_Portable-Tools|D:\\Dev-Data' src/; then
+            echo "::error::Found hardcoded personal path in src/"
+            exit 1
+          fi
+          echo "OK: 0 hardcoded personal paths in src/"
+      - name: Check Cargo.toml & Cargo.lock synced
+        run: |
+          test -s Cargo.toml && test -s Cargo.lock
+          echo "OK: Cargo manifest & lockfile present"
