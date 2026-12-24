@@ -109,6 +109,11 @@ impl RigKitApp {
                 "Nhận diện USB (Win/Linux/macOS), quản lý & chép nhanh file ISO vào USB",
             ),
             (
+                Tab::Partition,
+                "Phân Vùng & Clone OS",
+                "Sơ đồ Disk Utility trực quan, Resize NTFS 0 mất dữ liệu & chuyển Windows sang SSD mới",
+            ),
+            (
                 Tab::Forensics,
                 "Cứu Dữ Liệu & Bad Sector",
                 "Quét bề mặt ổ đĩa heatmap độ trễ, Carving cứu file đã xóa & sao ảnh .img SHA-256",

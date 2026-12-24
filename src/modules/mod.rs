@@ -5,6 +5,7 @@ pub mod gpu_shader;
 pub mod launcher;
 pub mod net_deploy;
 pub mod offline_win;
+pub mod partition_pro;
 pub mod peripherals;
 pub mod platform;
 pub mod pro_diag;

@@ -38,6 +38,7 @@ $descriptions = @{
   'launcher.rs'       = 'Cross-Platform Tools/ Folder Scanner (.exe / .app / .sh / exec)'
   'net_deploy.rs'     = 'Online OS Deploy (GPT/DISM/Unattend) + HTTP Range & PXE TFTP RFC 2348'
   'offline_win.rs'    = 'BitLocker 48-Digit Unlock, BCD Backup/Restore, WIM Partition Backup & Driver Harvester'
+  'partition_pro.rs'  = 'Visual Disk Utility Map, Non-Destructive NTFS Resize & 1-Click Windows OS Migration'
   'peripherals.rs'   = 'Screen 6-color, 104-key, Mouse Hz/Sensor Pad/Double-click, Audio'
   'platform.rs'      = 'Cross-Platform OS Layer (ShellExecuteW, PlaySoundW, silent_cmd, power)'
   'pro_diag.rs'      = 'MAIN/Driver Code 43, SMART, CPU/RAM Bench, Multi-GPU Telemetry, Net'

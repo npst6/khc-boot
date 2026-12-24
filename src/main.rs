@@ -11,6 +11,7 @@ use modules::gpu_shader::GpuShaderRenderer;
 use modules::launcher::ToolLauncher;
 use modules::net_deploy::NetDeployState;
 use modules::offline_win::OfflineWinState;
+use modules::partition_pro::PartitionProState;
 use modules::peripherals::{PeripheralTester, SCREEN_COLORS};
 use modules::platform::{default_user_dir, is_elevated};
 use serde::{Deserialize, Serialize};
@@ -41,6 +42,7 @@ pub enum Tab {
     Rescue,
     Forensics,
     OfflineWin,
+    Partition,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -96,6 +98,7 @@ pub struct RigKitApp {
     pub disk_bench: DiskBenchState,
     pub forensics: DiskForensicsState,
     pub offline_win: OfflineWinState,
+    pub partition_pro: PartitionProState,
     pub peripherals: PeripheralTester,
     pub rescue: RescueState,
     quick_pass: QuickPassStage,
@@ -161,6 +164,7 @@ impl RigKitApp {
             disk_bench: DiskBenchState::default(),
             forensics: DiskForensicsState::default(),
             offline_win: OfflineWinState::default(),
+            partition_pro: PartitionProState::default(),
             peripherals: PeripheralTester::default(),
             rescue: RescueState::default(),
             quick_pass: QuickPassStage::Idle,
@@ -494,6 +498,7 @@ impl eframe::App for RigKitApp {
                     (
                         "TRIỂN KHAI & CỨU HỘ",
                         &[
+                            (Tab::Partition, "◫  Phân Vùng & Clone OS"),
                             (Tab::Forensics, "⛨  Cứu Dữ Liệu · Bad Sector"),
                             (Tab::OfflineWin, "⚙  BitLocker · BCD · WIM"),
                             (Tab::NetDeploy, "☁  Cài Win Online & LAN"),
@@ -669,6 +674,7 @@ impl eframe::App for RigKitApp {
                     Tab::Rescue => self.ui_rescue(ui),
                     Tab::Forensics => self.ui_forensics(ui),
                     Tab::OfflineWin => self.ui_offline_win(ui),
+                    Tab::Partition => self.ui_partition(ui),
                 });
             });
     }
