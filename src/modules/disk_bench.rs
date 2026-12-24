@@ -235,7 +235,7 @@ fn open_write_unbuffered(path: &PathBuf) -> Result<(File, bool), String> {
     #[cfg(target_os = "macos")]
     {
         let ok = enable_macos_nocache(&f);
-        return Ok((f, ok));
+        Ok((f, ok))
     }
     #[cfg(not(target_os = "macos"))]
     Ok((f, false))

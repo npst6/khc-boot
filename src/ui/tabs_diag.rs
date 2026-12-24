@@ -1,4 +1,4 @@
-use crate::ui::theme::{apple_card, palette};
+use crate::ui::theme::{apple_card, copyable_log, palette};
 use crate::TechKitApp;
 use eframe::{egui, egui_glow};
 use std::sync::Arc;
@@ -174,20 +174,42 @@ impl TechKitApp {
             ui.horizontal(|ui| {
                 ui.label("Tạo thư mục mới:");
                 ui.add_sized(
-                    [180.0, 24.0],
+                    [150.0, 24.0],
                     egui::TextEdit::singleline(&mut self.winpe_shell.new_folder_name),
                 );
                 if ui.button("Tạo").clicked() {
                     self.winpe_shell.create_folder();
                 }
+                ui.label("Lọc tên:");
+                ui.add_sized(
+                    [150.0, 24.0],
+                    egui::TextEdit::singleline(&mut self.winpe_shell.filter_query),
+                );
             });
             ui.separator();
-            let entries = self.winpe_shell.entries.clone();
+            let q = self.winpe_shell.filter_query.trim().to_ascii_lowercase();
+            let entries: Vec<_> = self
+                .winpe_shell
+                .entries
+                .iter()
+                .filter(|e| q.is_empty() || e.name.to_ascii_lowercase().contains(&q))
+                .cloned()
+                .collect();
+            if entries.len() > 200 {
+                ui.label(
+                    egui::RichText::new(format!(
+                        "Đang hiển thị 200 / {} mục — nhập ô 'Lọc tên' để tìm nhanh.",
+                        entries.len()
+                    ))
+                    .small()
+                    .weak(),
+                );
+            }
             egui::ScrollArea::vertical()
                 .id_salt("tk_fm_scroll")
                 .max_height(210.0)
                 .show(ui, |ui| {
-                    for ent in entries.iter().take(150) {
+                    for ent in entries.iter().take(200) {
                         ui.horizontal(|ui| {
                             let tag = if ent.is_dir { "[DIR]" } else { "[FILE]" };
                             let size_str = if ent.is_dir {
@@ -410,7 +432,7 @@ impl TechKitApp {
                 }
             });
             ui.label(self.pro_diag.driver_install_status());
-            ui.monospace(self.pro_diag.main_report());
+            copyable_log(ui, &self.pro_diag.main_report());
         });
 
         ui.add_space(8.0);
@@ -423,7 +445,7 @@ impl TechKitApp {
                 } else if ui.button("Quét SMART SSD/HDD").clicked() {
                     self.pro_diag.start_smart_scan();
                 }
-                ui.monospace(self.pro_diag.smart_report());
+                copyable_log(ui, &self.pro_diag.smart_report());
             });
             apple_card(self.dark_mode).show(&mut cols[1], |ui| {
                 ui.strong("6. Test Mạng LAN / Wi-Fi (Link Speed · Ping · Jitter)");
@@ -432,7 +454,7 @@ impl TechKitApp {
                 } else if ui.button("Kiểm tra Mạng LAN/Wi-Fi").clicked() {
                     self.pro_diag.start_network_test();
                 }
-                ui.monospace(self.pro_diag.net_report());
+                copyable_log(ui, &self.pro_diag.net_report());
             });
         });
     }

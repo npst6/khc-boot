@@ -1,6 +1,7 @@
 use crate::modules::launcher::ToolLauncher;
+use crate::modules::platform::open_target;
 use crate::modules::report::{export_report, InspectionReport, ProDiagReportSummary};
-use crate::ui::theme::{apple_card, palette};
+use crate::ui::theme::{apple_card, copyable_log, palette};
 use crate::{Tab, TechKitApp};
 use chrono::Local;
 use eframe::egui;
@@ -242,7 +243,7 @@ impl TechKitApp {
         });
         if !self.probe.snapshot.deep_wmi_report.is_empty() {
             ui.add_space(6.0);
-            ui.code(&self.probe.snapshot.deep_wmi_report);
+            copyable_log(ui, &self.probe.snapshot.deep_wmi_report);
         }
     }
 
@@ -505,8 +506,17 @@ impl TechKitApp {
                 egui::Color32::GRAY,
             );
             if resp.hovered() {
+                ctx.request_repaint();
                 ctx.input(|i| {
-                    if i.pointer.delta().length_sq() > 0.0 {
+                    let mut counted_raw = false;
+                    for ev in &i.events {
+                        if let egui::Event::PointerMoved(pos) = ev {
+                            self.peripherals.record_mouse_move();
+                            self.peripherals.record_trail_point(*pos);
+                            counted_raw = true;
+                        }
+                    }
+                    if !counted_raw && i.pointer.delta().length_sq() > 0.0 {
                         self.peripherals.record_mouse_move();
                         if let Some(pos) = i.pointer.hover_pos() {
                             self.peripherals.record_trail_point(pos);
@@ -626,6 +636,7 @@ impl TechKitApp {
                 };
                 match export_report(&self.report_dir, &report) {
                     Ok((html, json)) => {
+                        self.last_report_html = Some(html.to_string_lossy().into_owned());
                         self.report_status = format!(
                             "Đã xuất thành công:\n- {}\n- {}",
                             html.display(),
@@ -633,6 +644,21 @@ impl TechKitApp {
                         );
                     }
                     Err(e) => self.report_status = format!("Lỗi xuất biên bản: {e}"),
+                }
+            }
+            if let Some(ref html_path) = self.last_report_html {
+                ui.add_space(4.0);
+                if ui
+                    .add(
+                        egui::Button::new(
+                            egui::RichText::new("Mở Biên Bản HTML (In / Lưu PDF)")
+                                .color(egui::Color32::WHITE),
+                        )
+                        .fill(p.green),
+                    )
+                    .clicked()
+                {
+                    let _ = open_target(html_path);
                 }
             }
             ui.add_space(6.0);

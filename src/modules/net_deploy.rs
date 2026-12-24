@@ -1,4 +1,6 @@
-use crate::modules::platform::{default_user_dir, silent_cmd};
+use crate::modules::platform::default_user_dir;
+#[cfg(target_os = "windows")]
+use crate::modules::platform::silent_cmd;
 use std::fs::{self, File};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::net::{TcpListener, TcpStream, UdpSocket};
@@ -496,6 +498,7 @@ pub fn generate_unattend_xml(computer_name: &str) -> String {
     )
 }
 
+#[cfg(any(target_os = "windows", test))]
 pub fn generate_auto_driver_ps1() -> &'static str {
     r#"$ErrorActionPreference = 'SilentlyContinue'
 Start-Transcript -Path 'C:\Windows\Setup\Scripts\TechKit-AutoDriver.log' -Force | Out-Null
@@ -1019,6 +1022,17 @@ pub fn parse_tftp_rrq(packet: &[u8]) -> Option<String> {
     parse_tftp_rrq_full(packet).map(|r| r.filename)
 }
 
+const MAX_CONCURRENT_TFTP: usize = 16;
+
+fn send_tftp_error(socket: &UdpSocket, peer: std::net::SocketAddr, code: u16, msg: &str) {
+    let mut pkt = Vec::with_capacity(5 + msg.len());
+    pkt.extend_from_slice(&[0, 5]); // ERROR opcode
+    pkt.extend_from_slice(&code.to_be_bytes());
+    pkt.extend_from_slice(msg.as_bytes());
+    pkt.push(0);
+    let _ = socket.send_to(&pkt, peer);
+}
+
 fn run_tftp_loop(
     socket: UdpSocket,
     root: PathBuf,
@@ -1026,18 +1040,27 @@ fn run_tftp_loop(
     hits: Arc<AtomicU64>,
     status: Arc<Mutex<String>>,
 ) {
+    let active = Arc::new(AtomicUsize::new(0));
     let mut buf = [0u8; 1024];
     while running.load(Ordering::Relaxed) {
         match socket.recv_from(&mut buf) {
             Ok((n, peer)) => {
                 if let Some(req) = parse_tftp_rrq_full(&buf[..n]) {
-                    if let Some(path) = safe_join_rel(&root, &req.filename) {
-                        if path.is_file() {
+                    if active.load(Ordering::Relaxed) >= MAX_CONCURRENT_TFTP {
+                        send_tftp_error(&socket, peer, 0, "Server busy");
+                        continue;
+                    }
+                    match safe_join_rel(&root, &req.filename) {
+                        Some(path) if path.is_file() => {
                             hits.fetch_add(1, Ordering::Relaxed);
+                            active.fetch_add(1, Ordering::Relaxed);
+                            let act = Arc::clone(&active);
                             thread::spawn(move || {
                                 let _ = serve_tftp_file(path, peer, req.blksize, req.want_tsize);
+                                act.fetch_sub(1, Ordering::Relaxed);
                             });
                         }
+                        _ => send_tftp_error(&socket, peer, 1, "File not found"),
                     }
                 }
             }

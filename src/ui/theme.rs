@@ -55,6 +55,20 @@ pub fn apple_card(dark: bool) -> egui::Frame {
         .inner_margin(egui::Margin::symmetric(14.0, 11.0))
 }
 
+/// Renders a monospace diagnostic block with a 1-click Copy button so technicians can paste
+/// OEM keys, Wi-Fi passwords, SMART or Driver Code 43 logs directly into messages/tickets.
+pub fn copyable_log(ui: &mut egui::Ui, text: &str) {
+    if text.trim().is_empty() {
+        return;
+    }
+    ui.horizontal(|ui| {
+        if ui.small_button("Sao chép kết quả").clicked() {
+            ui.ctx().copy_text(text.to_string());
+        }
+    });
+    ui.monospace(text);
+}
+
 pub fn load_vietnamese_fonts(ctx: &egui::Context) {
     let mut fonts = egui::FontDefinitions::empty();
     let prop_candidates = [

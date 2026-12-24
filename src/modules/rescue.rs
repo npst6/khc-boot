@@ -212,6 +212,7 @@ pub fn sanitize_drive_letter(input: &str) -> Option<char> {
     }
 }
 
+#[cfg(any(target_os = "windows", test))]
 pub fn build_bcdboot_args(win_drive: char, efi_drive: Option<char>) -> Vec<String> {
     let mut args = vec![format!("{win_drive}:\\Windows")];
     if let Some(efi) = efi_drive {

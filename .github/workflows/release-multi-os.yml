@@ -79,5 +79,6 @@ jobs:
         run: |
           TAG="${GITHUB_REF_NAME}"
           gh release create "$TAG" dist/* \
+            --repo "${GITHUB_REPOSITORY}" \
             --title "TechKit Pro $TAG (Windows · Linux · macOS)" \
-            --generate-notes || gh release upload "$TAG" dist/* --clobber
+            --generate-notes || gh release upload "$TAG" dist/* --repo "${GITHUB_REPOSITORY}" --clobber

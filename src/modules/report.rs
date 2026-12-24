@@ -38,15 +38,20 @@ pub fn compute_verdict(r: &InspectionReport) -> (&'static str, &'static str) {
     let has_driver_err = r.pro_diag.driver_error_count > 0
         || r.pro_diag.main_driver_report.contains("[LOI Code");
     let overheat = r.pro_diag.peak_cpu_temp_c >= 90.0 || r.pro_diag.gpu_telemetry.peak_temp_c >= 90.0;
-    if r.ram_test_result.contains("LỖI")
-        || r.ram_test_result.contains("LOI")
-        || r.peripherals.double_click_faults > 0
-        || has_driver_err
-        || overheat
-    {
+    let smart_lower = r.pro_diag.smart_report.to_ascii_lowercase();
+    let smart_unhealthy = smart_lower.contains("unhealthy")
+        || smart_lower.contains("failed")
+        || smart_lower.contains("failing");
+    let ram_failed = r.ram_test_result.contains("LỖI") || r.ram_test_result.contains("LOI");
+    let ram_oom = r.ram_test_result.contains("KHÔNG ĐỦ RAM");
+    if ram_failed || r.peripherals.double_click_faults > 0 || has_driver_err || overheat || smart_unhealthy {
         ("CẦN XỬ LÝ / CÓ LỖI", "#dc2626")
-    } else if r.pro_diag.bitlocker_active || r.hardware.deep_wmi_report.contains("CANH BAO") {
-        ("ĐẠT (CÓ CẢNH BÁO BITLOCKER)", "#d97706")
+    } else if r.pro_diag.bitlocker_active
+        || r.hardware.deep_wmi_report.contains("CANH BAO")
+        || smart_lower.contains("warning")
+        || ram_oom
+    {
+        ("ĐẠT (CÓ CẢNH BÁO)", "#d97706")
     } else {
         ("ĐẠT TIÊU CHUẨN", "#30d158")
     }

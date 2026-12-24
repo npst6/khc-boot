@@ -97,7 +97,8 @@ impl StressController {
         if self.is_running() {
             return;
         }
-        self.running.store(true, Ordering::SeqCst);
+        // Allocate a brand-new cancellation token per run so rapid stop->start never overlaps old workers
+        self.running = Arc::new(AtomicBool::new(true));
         self.ops.store(0, Ordering::SeqCst);
         self.frozen_elapsed_secs = 0.0;
         self.started_at = Some(Instant::now());

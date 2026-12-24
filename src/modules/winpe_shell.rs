@@ -34,6 +34,7 @@ pub struct WinPeShellState {
     pub entries: Vec<FileEntry>,
     pub copy_source: Option<PathBuf>,
     pub new_folder_name: String,
+    pub filter_query: String,
 
     // Built-in Wi-Fi Connector GUI
     pub selected_ssid: String,
@@ -65,6 +66,7 @@ impl Default for WinPeShellState {
             entries: Vec::new(),
             copy_source: None,
             new_folder_name: "NewFolder".to_string(),
+            filter_query: String::new(),
             selected_ssid: String::new(),
             wifi_password: String::new(),
             scan_root,
@@ -135,7 +137,14 @@ impl WinPeShellState {
 
     pub fn create_folder(&mut self) {
         let name = self.new_folder_name.trim();
-        if name.is_empty() {
+        if name.is_empty()
+            || name.contains("..")
+            || name.contains('/')
+            || name.contains('\\')
+        {
+            if let Ok(mut g) = self.shared.lock() {
+                g.status = "Tên thư mục không hợp lệ (không dùng .. / \\).".to_string();
+            }
             return;
         }
         let target = PathBuf::from(&self.current_dir).join(name);
@@ -390,6 +399,7 @@ pub fn list_directory_entries(dir: &Path) -> Vec<FileEntry> {
     out
 }
 
+#[cfg(any(target_os = "windows", test))]
 pub fn generate_wifi_profile_xml(ssid: &str, password: &str) -> String {
     let esc = |s: &str| {
         s.replace('&', "&amp;")
@@ -610,16 +620,20 @@ fn scan_wifi_networks() -> Vec<WifiNetwork> {
                     in_other = true;
                     continue;
                 }
-                if in_other {
-                    if t.ends_with(':') && !t.contains("PHY Mode") && !t.contains("Channel") && !t.contains("Security") && !t.contains("Signal") {
-                        let ssid = t.trim_end_matches(':').trim().to_string();
-                        if !ssid.is_empty() && !list.iter().any(|w: &WifiNetwork| w.ssid == ssid) {
-                            list.push(WifiNetwork {
-                                ssid,
-                                signal: "macOS".to_string(),
-                                auth: "Wi-Fi".to_string(),
-                            });
-                        }
+                if in_other
+                    && t.ends_with(':')
+                    && !t.contains("PHY Mode")
+                    && !t.contains("Channel")
+                    && !t.contains("Security")
+                    && !t.contains("Signal")
+                {
+                    let ssid = t.trim_end_matches(':').trim().to_string();
+                    if !ssid.is_empty() && !list.iter().any(|w: &WifiNetwork| w.ssid == ssid) {
+                        list.push(WifiNetwork {
+                            ssid,
+                            signal: "macOS".to_string(),
+                            auth: "Wi-Fi".to_string(),
+                        });
                     }
                 }
             }

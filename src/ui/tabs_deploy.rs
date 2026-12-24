@@ -1,5 +1,5 @@
 use crate::modules::downloader::DownloadKind;
-use crate::ui::theme::{apple_card, palette};
+use crate::ui::theme::{apple_card, copyable_log, palette};
 use crate::TechKitApp;
 use eframe::egui;
 
@@ -344,7 +344,7 @@ impl TechKitApp {
         });
 
         ui.add_space(8.0);
-        ui.monospace(self.rescue.last_output());
+        copyable_log(ui, &self.rescue.last_output());
     }
 
     pub fn ui_net_deploy(&mut self, ui: &mut egui::Ui) {

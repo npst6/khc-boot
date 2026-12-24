@@ -10,7 +10,8 @@ use modules::gpu_shader::GpuShaderRenderer;
 use modules::launcher::ToolLauncher;
 use modules::net_deploy::NetDeployState;
 use modules::peripherals::{PeripheralTester, SCREEN_COLORS};
-use modules::platform::is_elevated;
+use modules::platform::{default_user_dir, is_elevated};
+use serde::{Deserialize, Serialize};
 use modules::pro_diag::ProDiagState;
 use modules::rescue::RescueState;
 use modules::stress::StressController;
@@ -45,6 +46,33 @@ enum QuickPassStage {
     Done,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct AppSettings {
+    dark_mode: bool,
+    technician_name: String,
+    report_dir: String,
+    iso_repo_dir: String,
+}
+
+fn settings_file_path() -> std::path::PathBuf {
+    std::path::PathBuf::from(default_user_dir(".techkit-pro")).join("settings.json")
+}
+
+fn load_settings() -> Option<AppSettings> {
+    let text = std::fs::read_to_string(settings_file_path()).ok()?;
+    serde_json::from_str(&text).ok()
+}
+
+fn save_settings(s: &AppSettings) {
+    let path = settings_file_path();
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    if let Ok(json) = serde_json::to_string_pretty(s) {
+        let _ = std::fs::write(path, json);
+    }
+}
+
 pub struct TechKitApp {
     pub active_tab: Tab,
     pub dark_mode: bool,
@@ -71,18 +99,36 @@ pub struct TechKitApp {
     pub report_notes: String,
     pub report_dir: String,
     pub report_status: String,
+    pub last_report_html: Option<String>,
 }
 
 impl TechKitApp {
     fn new(cc: &eframe::CreationContext<'_>) -> Self {
+        let saved = load_settings();
+        let dark_mode = saved.as_ref().map(|s| s.dark_mode).unwrap_or(true);
         load_vietnamese_fonts(&cc.egui_ctx);
-        apply_app_style(&cc.egui_ctx, true);
+        apply_app_style(&cc.egui_ctx, dark_mode);
 
         let probe = HardwareProbe::new();
         let threads = probe.snapshot.cpu_threads.max(1);
-        let default_report_dir = std::env::current_dir()
-            .map(|p| p.join("TechKit-Reports").to_string_lossy().to_string())
-            .unwrap_or_else(|_| "TechKit-Reports".to_string());
+        let default_report_dir = saved
+            .as_ref()
+            .map(|s| s.report_dir.clone())
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| default_user_dir("TechKit-Reports"));
+        let technician_name = saved
+            .as_ref()
+            .map(|s| s.technician_name.clone())
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| "Kỹ thuật viên".to_string());
+        let mut usb_boot = UsbBootState::default();
+        if let Some(iso_dir) = saved
+            .as_ref()
+            .map(|s| s.iso_repo_dir.clone())
+            .filter(|s| !s.trim().is_empty())
+        {
+            usb_boot.iso_repo_dir = iso_dir;
+        }
 
         let gpu_shader = cc.gl.as_ref().and_then(|gl| {
             GpuShaderRenderer::new(gl)
@@ -92,11 +138,11 @@ impl TechKitApp {
 
         Self {
             active_tab: Tab::Launcher,
-            dark_mode: true,
+            dark_mode,
             is_admin: is_elevated(),
             launcher: ToolLauncher::discover(),
             downloader: DownloaderState::default(),
-            usb_boot: UsbBootState::default(),
+            usb_boot,
             net_deploy: NetDeployState::default(),
             pro_diag: ProDiagState::default(),
             winpe_shell: WinPeShellState::default(),
@@ -111,11 +157,12 @@ impl TechKitApp {
             rescue: RescueState::default(),
             quick_pass: QuickPassStage::Idle,
             customer_name: String::new(),
-            technician_name: "Kỹ thuật viên".to_string(),
+            technician_name,
             device_serial: String::new(),
             report_notes: String::new(),
             report_dir: default_report_dir,
             report_status: "Điền thông tin rồi bấm Xuất Biên Bản (HTML in PDF + JSON).".to_string(),
+            last_report_html: None,
         }
     }
 
@@ -190,21 +237,29 @@ impl TechKitApp {
     }
 
     pub fn free_gb_for_path(&self, path: &str) -> Option<f64> {
+        // Choose the LONGEST matching mount point so Linux/macOS "/" never shadows "/Volumes/USB" or "/mnt/ssd"
         let norm = path.to_uppercase();
         self.probe
             .snapshot
             .disks
             .iter()
-            .find(|d| {
+            .filter(|d| {
                 let mp = d.mount_point.to_uppercase();
                 !mp.is_empty() && norm.starts_with(&mp)
             })
+            .max_by_key(|d| d.mount_point.len())
             .map(|d| d.free_gb)
     }
 }
 
 impl eframe::App for TechKitApp {
     fn on_exit(&mut self, gl: Option<&eframe::glow::Context>) {
+        save_settings(&AppSettings {
+            dark_mode: self.dark_mode,
+            technician_name: self.technician_name.clone(),
+            report_dir: self.report_dir.clone(),
+            iso_repo_dir: self.usb_boot.iso_repo_dir.clone(),
+        });
         if let (Some(gl), Some(shader)) = (gl, self.gpu_shader.take()) {
             if let Ok(mut r) = shader.lock() {
                 r.destroy(gl);
