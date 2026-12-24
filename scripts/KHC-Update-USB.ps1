@@ -8,7 +8,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 
-Write-Host "=== KHC TechKit – Cap nhat nhanh sieu nhe (~3.7 MB, 0 can build lai ISO) ===" -ForegroundColor Cyan
+Write-Host "=== KHC TechKit - Cap nhat nhanh sieu nhe (~2 MB, 0 can build lai ISO) ===" -ForegroundColor Cyan
 
 $tmpExe = Join-Path $env:TEMP "khc-techkit-latest.exe"
 $tmpDir = Join-Path $env:TEMP "khc_delta_dl"
