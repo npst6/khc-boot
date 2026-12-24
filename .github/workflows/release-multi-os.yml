@@ -57,11 +57,11 @@ jobs:
         run: cargo build --release --locked --target x86_64-pc-windows-msvc
       - name: Rename artifact
         shell: bash
-        run: cp target/x86_64-pc-windows-msvc/release/techkit-pro.exe techkit-pro-windows-x64.exe
+        run: cp target/x86_64-pc-windows-msvc/release/rigkit.exe rigkit-windows-x64.exe
       - uses: actions/upload-artifact@v4
         with:
-          name: techkit-pro-windows-x64.exe
-          path: techkit-pro-windows-x64.exe
+          name: rigkit-windows-x64.exe
+          path: rigkit-windows-x64.exe
 
   build-linux:
     name: Build Linux x64
@@ -79,11 +79,11 @@ jobs:
       - name: Build Linux release
         run: cargo build --release --locked --target x86_64-unknown-linux-gnu
       - name: Rename artifact
-        run: cp target/x86_64-unknown-linux-gnu/release/techkit-pro techkit-pro-linux-x64
+        run: cp target/x86_64-unknown-linux-gnu/release/rigkit rigkit-linux-x64
       - uses: actions/upload-artifact@v4
         with:
-          name: techkit-pro-linux-x64
-          path: techkit-pro-linux-x64
+          name: rigkit-linux-x64
+          path: rigkit-linux-x64
 
   build-macos-arm64:
     name: Build macOS ARM64
@@ -102,29 +102,29 @@ jobs:
       - name: Build & package macOS ARM64
         run: |
           cargo build --release --locked --target aarch64-apple-darwin
-          cp target/aarch64-apple-darwin/release/techkit-pro techkit-pro-macos-arm64
-          APP="TechKit Pro.app"
+          cp target/aarch64-apple-darwin/release/rigkit rigkit-macos-arm64
+          APP="RigKit.app"
           mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-          cp techkit-pro-macos-arm64 "$APP/Contents/MacOS/techkit-pro"
-          chmod +x "$APP/Contents/MacOS/techkit-pro"
+          cp rigkit-macos-arm64 "$APP/Contents/MacOS/rigkit"
+          chmod +x "$APP/Contents/MacOS/rigkit"
           cat > "$APP/Contents/Info.plist" <<'PLIST'
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
           <plist version="1.0"><dict>
-            <key>CFBundleName</key><string>TechKit Pro</string>
-            <key>CFBundleExecutable</key><string>techkit-pro</string>
-            <key>CFBundleIdentifier</key><string>io.github.npst6.techkit-pro</string>
+            <key>CFBundleName</key><string>RigKit</string>
+            <key>CFBundleExecutable</key><string>rigkit</string>
+            <key>CFBundleIdentifier</key><string>io.github.npst6.rigkit</string>
             <key>CFBundlePackageType</key><string>APPL</string>
             <key>NSHighResolutionCapable</key><true/>
           </dict></plist>
           PLIST
-          tar -czf techkit-pro-macos-arm64.app.tar.gz "$APP"
+          tar -czf rigkit-macos-arm64.app.tar.gz "$APP"
       - uses: actions/upload-artifact@v4
         with:
-          name: techkit-pro-macos-arm64
+          name: rigkit-macos-arm64
           path: |
-            techkit-pro-macos-arm64
-            techkit-pro-macos-arm64.app.tar.gz
+            rigkit-macos-arm64
+            rigkit-macos-arm64.app.tar.gz
 
   build-macos-x64:
     name: Build macOS x64
@@ -140,29 +140,29 @@ jobs:
       - name: Build & package macOS Intel x64
         run: |
           cargo build --release --locked --target x86_64-apple-darwin
-          cp target/x86_64-apple-darwin/release/techkit-pro techkit-pro-macos-x64
-          APP="TechKit Pro.app"
+          cp target/x86_64-apple-darwin/release/rigkit rigkit-macos-x64
+          APP="RigKit.app"
           mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-          cp techkit-pro-macos-x64 "$APP/Contents/MacOS/techkit-pro"
-          chmod +x "$APP/Contents/MacOS/techkit-pro"
+          cp rigkit-macos-x64 "$APP/Contents/MacOS/rigkit"
+          chmod +x "$APP/Contents/MacOS/rigkit"
           cat > "$APP/Contents/Info.plist" <<'PLIST'
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
           <plist version="1.0"><dict>
-            <key>CFBundleName</key><string>TechKit Pro</string>
-            <key>CFBundleExecutable</key><string>techkit-pro</string>
-            <key>CFBundleIdentifier</key><string>io.github.npst6.techkit-pro</string>
+            <key>CFBundleName</key><string>RigKit</string>
+            <key>CFBundleExecutable</key><string>rigkit</string>
+            <key>CFBundleIdentifier</key><string>io.github.npst6.rigkit</string>
             <key>CFBundlePackageType</key><string>APPL</string>
             <key>NSHighResolutionCapable</key><true/>
           </dict></plist>
           PLIST
-          tar -czf techkit-pro-macos-x64.app.tar.gz "$APP"
+          tar -czf rigkit-macos-x64.app.tar.gz "$APP"
       - uses: actions/upload-artifact@v4
         with:
-          name: techkit-pro-macos-x64
+          name: rigkit-macos-x64
           path: |
-            techkit-pro-macos-x64
-            techkit-pro-macos-x64.app.tar.gz
+            rigkit-macos-x64
+            rigkit-macos-x64.app.tar.gz
 
   # Stage 3: Publish verified release + SHA256SUMS.txt
   publish:
@@ -179,10 +179,10 @@ jobs:
         working-directory: dist
         run: |
           ls -lh
-          for f in techkit-pro-windows-x64.exe techkit-pro-linux-x64 techkit-pro-macos-arm64 techkit-pro-macos-x64; do
+          for f in rigkit-windows-x64.exe rigkit-linux-x64 rigkit-macos-arm64 rigkit-macos-x64; do
             test -s "$f" || { echo "::error::Missing or empty $f"; exit 1; }
           done
-          sha256sum techkit-pro-* > SHA256SUMS.txt
+          sha256sum rigkit-* > SHA256SUMS.txt
           cat SHA256SUMS.txt
       - name: Publish GitHub Release
         env:
@@ -191,5 +191,5 @@ jobs:
           TAG="${GITHUB_REF_NAME}"
           gh release create "$TAG" dist/* \
             --repo "${GITHUB_REPOSITORY}" \
-            --title "TechKit Pro $TAG (Windows · Linux · macOS)" \
+            --title "RigKit $TAG (Windows · Linux · macOS)" \
             --generate-notes || gh release upload "$TAG" dist/* --repo "${GITHUB_REPOSITORY}" --clobber

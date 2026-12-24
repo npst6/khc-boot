@@ -315,7 +315,7 @@ pub fn benchmark_full(dir: &str, size_mb: usize) -> Result<DiskBenchResult, Stri
     if !file_path.exists() {
         return Err(format!("Thư mục không tồn tại: {dir}"));
     }
-    file_path.push(format!("techkit_bench_{}.tmp", std::process::id()));
+    file_path.push(format!("rigkit_bench_{}.tmp", std::process::id()));
     let _guard = TempFileGuard(file_path.clone());
 
     let chunk = AlignedBuf::new_incompressible(1024 * 1024, 0x9E37_79B9_7F4A_7C15);

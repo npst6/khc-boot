@@ -1,19 +1,19 @@
 <#
 .SYNOPSIS
-  TechKit Pro Delta Updater (~2 MB): Downloads only the latest techkit-pro-windows-x64.exe
-  from GitHub Releases, verifies SHA-256, and updates all mounted TechKit USB drives
+  RigKit Delta Updater (~2 MB): Downloads only the latest rigkit-windows-x64.exe
+  from GitHub Releases, verifies SHA-256, and updates all mounted RigKit USB drives
   without rebuilding the WinPE ISO!
 #>
 param(
-  [string]$Repo = "npst6/techkit-pro",
+  [string]$Repo = "npst6/rigkit",
   [string]$LocalToolsDir = ""
 )
 $ErrorActionPreference = 'Stop'
 
-Write-Host "=== TechKit Pro - Cap nhat nhanh sieu nhe (~2 MB, 0 can build lai ISO) ===" -ForegroundColor Cyan
+Write-Host "=== RigKit - Cap nhat nhanh sieu nhe (~2 MB, 0 can build lai ISO) ===" -ForegroundColor Cyan
 
-$tmpExe = Join-Path $env:TEMP "techkit-pro-latest.exe"
-$tmpDir = Join-Path $env:TEMP "techkit_delta_dl"
+$tmpExe = Join-Path $env:TEMP "rigkit-latest.exe"
+$tmpDir = Join-Path $env:TEMP "rigkit_delta_dl"
 if (Test-Path $tmpDir) { Remove-Item $tmpDir -Recurse -Force }
 New-Item -ItemType Directory -Force -Path $tmpDir | Out-Null
 
@@ -54,26 +54,26 @@ Write-Host "[2/2] Tai xong ($mb MB). Dang cap nhat dong loat vao T5 & moi USB ky
 
 $updated = 0
 if ($LocalToolsDir -and (Test-Path $LocalToolsDir)) {
-  $dst = Join-Path $LocalToolsDir "techkit-pro.exe"
+  $dst = Join-Path $LocalToolsDir "rigkit.exe"
   Copy-Item $tmpExe $dst -Force
   Unblock-File $dst -ErrorAction SilentlyContinue
   Write-Host "  + Da cap nhat: $dst" -ForegroundColor Green
   $updated++
 }
 
-# Auto-detect every mounted USB drive containing TechKit WinPE or 05_Portable-Tools
+# Auto-detect every mounted USB drive containing RigKit WinPE or 05_Portable-Tools
 Get-Volume | Where-Object { $_.DriveLetter -and ($_.DriveType -eq 'Removable' -or $_.FileSystemLabel -match 'WINPE|BOOT') } | ForEach-Object {
   $dl = $_.DriveLetter
-  if ((Test-Path "${dl}:\techkit-pro.exe") -or (Test-Path "${dl}:\khc-techkit.exe") -or (Test-Path "${dl}:\sources\boot.wim")) {
-    Copy-Item $tmpExe "${dl}:\techkit-pro.exe" -Force
-    Unblock-File "${dl}:\techkit-pro.exe" -ErrorAction SilentlyContinue
-    Write-Host "  + Da cap nhat USB Boot: ${dl}:\techkit-pro.exe" -ForegroundColor Green
+  if ((Test-Path "${dl}:\rigkit.exe") -or (Test-Path "${dl}:\khc-techkit.exe") -or (Test-Path "${dl}:\sources\boot.wim")) {
+    Copy-Item $tmpExe "${dl}:\rigkit.exe" -Force
+    Unblock-File "${dl}:\rigkit.exe" -ErrorAction SilentlyContinue
+    Write-Host "  + Da cap nhat USB Boot: ${dl}:\rigkit.exe" -ForegroundColor Green
     $updated++
   }
   if (Test-Path "${dl}:\05_Portable-Tools") {
-    Copy-Item $tmpExe "${dl}:\05_Portable-Tools\techkit-pro.exe" -Force
-    Unblock-File "${dl}:\05_Portable-Tools\techkit-pro.exe" -ErrorAction SilentlyContinue
-    Write-Host "  + Da cap nhat USB Tools: ${dl}:\05_Portable-Tools\techkit-pro.exe" -ForegroundColor Green
+    Copy-Item $tmpExe "${dl}:\05_Portable-Tools\rigkit.exe" -Force
+    Unblock-File "${dl}:\05_Portable-Tools\rigkit.exe" -ErrorAction SilentlyContinue
+    Write-Host "  + Da cap nhat USB Tools: ${dl}:\05_Portable-Tools\rigkit.exe" -ForegroundColor Green
     $updated++
   }
 }

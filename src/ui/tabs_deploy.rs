@@ -1,9 +1,9 @@
 use crate::modules::downloader::DownloadKind;
 use crate::ui::theme::{apple_card, copyable_log, palette};
-use crate::TechKitApp;
+use crate::RigKitApp;
 use eframe::egui;
 
-impl TechKitApp {
+impl RigKitApp {
     pub fn ui_downloader(&mut self, ui: &mut egui::Ui) {
         let p = palette(self.dark_mode);
         ui.heading("Tải Hệ điều hành & Bản Đa nền tảng chính chủ");
@@ -455,7 +455,7 @@ impl TechKitApp {
                 }
             });
             ui.horizontal(|ui| {
-                ui.label("Thư mục Driver offline (tùy chọn, VD X:\\TechKit\\Drivers):");
+                ui.label("Thư mục Driver offline (tùy chọn, VD X:\\RigKit\\Drivers):");
                 ui.add_sized(
                     [340.0, 24.0],
                     egui::TextEdit::singleline(&mut self.net_deploy.driver_dir),

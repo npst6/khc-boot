@@ -1,11 +1,11 @@
 <#
 .SYNOPSIS
-  Flashes TechKit-WinPE-Lite.iso + Drivers + techkit-pro.exe onto a 2 GB USB (< 4 GB safety lock).
+  Flashes RigKit-WinPE-Lite.iso + Drivers + rigkit.exe onto a 2 GB USB (< 4 GB safety lock).
 #>
 param(
-  [string]$IsoPath      = (Join-Path $env:TEMP "TechKit-WinPE-Lite.iso"),
-  [string]$DriverDir    = (Join-Path $env:TEMP "TechKit-Drivers-WinPE"),
-  [string]$ExePath      = (Join-Path (Split-Path -Parent $PSScriptRoot) "target\release\techkit-pro.exe"),
+  [string]$IsoPath      = (Join-Path $env:TEMP "RigKit-WinPE-Lite.iso"),
+  [string]$DriverDir    = (Join-Path $env:TEMP "RigKit-Drivers-WinPE"),
+  [string]$ExePath      = (Join-Path (Split-Path -Parent $PSScriptRoot) "target\release\rigkit.exe"),
   [string]$TargetLetter = "K"
 )
 $ErrorActionPreference = 'Stop'
@@ -29,13 +29,13 @@ try {
 
   # Format FAT32 + Active (boots both UEFI and Legacy BIOS)
   Write-Host "[2/4] Dang tao phan vung FAT32 bootable (UEFI + Legacy) -> ${TargetLetter}: ..." -ForegroundColor Cyan
-  $dpFile = Join-Path $env:TEMP "techkit_flash_2gb.txt"
+  $dpFile = Join-Path $env:TEMP "rigkit_flash_2gb.txt"
 @"
 select disk $diskNum
 clean
 convert mbr
 create partition primary
-format fs=fat32 quick label="TECHKIT-PE"
+format fs=fat32 quick label="RIGKIT-PE"
 active
 assign letter=$TargetLetter
 exit
@@ -55,10 +55,10 @@ exit
     Dismount-DiskImage -ImagePath $IsoPath | Out-Null
   }
 
-  # Copy techkit-pro.exe + driver packages onto USB 2 GB
-  Write-Host "[4/4] Dang chep techkit-pro.exe + Driver VMD/LAN/Wi-Fi vao ${TargetLetter}:\ ..." -ForegroundColor Cyan
+  # Copy rigkit.exe + driver packages onto USB 2 GB
+  Write-Host "[4/4] Dang chep rigkit.exe + Driver VMD/LAN/Wi-Fi vao ${TargetLetter}:\ ..." -ForegroundColor Cyan
   if (Test-Path $ExePath) {
-    Copy-Item $ExePath "${TargetLetter}:\techkit-pro.exe" -Force
+    Copy-Item $ExePath "${TargetLetter}:\rigkit.exe" -Force
   }
   if (Test-Path $DriverDir) {
     New-Item -ItemType Directory -Force -Path "${TargetLetter}:\Drivers" | Out-Null

@@ -2,16 +2,16 @@ use crate::modules::launcher::ToolLauncher;
 use crate::modules::platform::open_target;
 use crate::modules::report::{export_report, InspectionReport, ProDiagReportSummary};
 use crate::ui::theme::{apple_card, copyable_log, palette};
-use crate::{Tab, TechKitApp};
+use crate::{Tab, RigKitApp};
 use chrono::Local;
 use eframe::egui;
 
-impl TechKitApp {
+impl RigKitApp {
     pub fn ui_launcher(&mut self, ui: &mut egui::Ui) {
         let p = palette(self.dark_mode);
         ui.horizontal(|ui| {
             ui.label(
-                egui::RichText::new("Bảng điều khiển TechKit Pro")
+                egui::RichText::new("Bảng điều khiển RigKit")
                     .size(22.0)
                     .strong(),
             );
@@ -97,7 +97,7 @@ impl TechKitApp {
             (
                 Tab::Downloader,
                 "Tải Hệ điều hành",
-                "Tải TechKit Pro đa nền tảng, Windows 10/11, Office, Ubuntu, Fedora chính chủ",
+                "Tải RigKit đa nền tảng, Windows 10/11, Office, Ubuntu, Fedora chính chủ",
             ),
             (
                 Tab::UsbBoot,

@@ -32,15 +32,15 @@ pub struct DownloaderState {
 
 impl Default for DownloaderState {
     fn default() -> Self {
-        let default_dir = default_user_dir("TechKit-ISOs");
+        let default_dir = default_user_dir("RigKit-ISOs");
 
         let items = vec![
             DownloadItem {
-                name: "TechKit Pro – Tải bản đa nền tảng (Windows / Linux / macOS)",
+                name: "RigKit – Tải bản đa nền tảng (Windows / Linux / macOS)",
                 category: "Bộ công cụ Đa nền tảng",
                 desc: "Mở trang phát hành chính thức tải bản Windows (.exe), Linux (x64) và macOS",
                 kind: DownloadKind::OpenBrowser,
-                url: "https://github.com/npst6/techkit-pro/releases/latest",
+                url: "https://github.com/npst6/rigkit/releases/latest",
                 out_filename: "",
             },
             DownloadItem {

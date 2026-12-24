@@ -55,7 +55,7 @@ struct AppSettings {
 }
 
 fn settings_file_path() -> std::path::PathBuf {
-    std::path::PathBuf::from(default_user_dir(".techkit-pro")).join("settings.json")
+    std::path::PathBuf::from(default_user_dir(".rigkit")).join("settings.json")
 }
 
 fn load_settings() -> Option<AppSettings> {
@@ -73,7 +73,7 @@ fn save_settings(s: &AppSettings) {
     }
 }
 
-pub struct TechKitApp {
+pub struct RigKitApp {
     pub active_tab: Tab,
     pub dark_mode: bool,
     pub is_admin: bool,
@@ -102,7 +102,7 @@ pub struct TechKitApp {
     pub last_report_html: Option<String>,
 }
 
-impl TechKitApp {
+impl RigKitApp {
     fn new(cc: &eframe::CreationContext<'_>) -> Self {
         let saved = load_settings();
         let dark_mode = saved.as_ref().map(|s| s.dark_mode).unwrap_or(true);
@@ -115,7 +115,7 @@ impl TechKitApp {
             .as_ref()
             .map(|s| s.report_dir.clone())
             .filter(|s| !s.trim().is_empty())
-            .unwrap_or_else(|| default_user_dir("TechKit-Reports"));
+            .unwrap_or_else(|| default_user_dir("RigKit-Reports"));
         let technician_name = saved
             .as_ref()
             .map(|s| s.technician_name.clone())
@@ -353,7 +353,7 @@ pub fn longest_matching_disk_free_gb(
         .map(|d| d.free_gb)
 }
 
-impl eframe::App for TechKitApp {
+impl eframe::App for RigKitApp {
     fn on_exit(&mut self, gl: Option<&eframe::glow::Context>) {
         save_settings(&AppSettings {
             dark_mode: self.dark_mode,
@@ -394,7 +394,7 @@ impl eframe::App for TechKitApp {
 
         let p = palette(self.dark_mode);
 
-        egui::SidePanel::left("techkit_sidebar")
+        egui::SidePanel::left("rigkit_sidebar")
             .resizable(false)
             .exact_width(232.0)
             .frame(
@@ -405,7 +405,7 @@ impl eframe::App for TechKitApp {
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
                     ui.label(
-                        egui::RichText::new("TechKit Pro")
+                        egui::RichText::new("RigKit")
                             .strong()
                             .size(19.0)
                             .color(if self.dark_mode {
@@ -669,11 +669,11 @@ fn main() -> eframe::Result<()> {
     };
     eframe::run_native(
         &format!(
-            "TechKit Pro v{} – Cross-Platform Hardware Lab",
+            "RigKit v{} – Cross-Platform Hardware Lab",
             env!("CARGO_PKG_VERSION")
         ),
         options,
-        Box::new(|cc| Ok(Box::new(TechKitApp::new(cc)))),
+        Box::new(|cc| Ok(Box::new(RigKitApp::new(cc)))),
     )
 }
 

@@ -5,11 +5,11 @@ fn main() {
         if std::path::Path::new("assets/app-icon.ico").exists() {
             res.set_icon("assets/app-icon.ico");
         }
-        res.set("ProductName", "TechKit Pro");
-        res.set("FileDescription", "TechKit Pro - Hardware Diagnostics, OS Deploy & Rescue");
-        res.set("CompanyName", "TechKit Pro");
-        res.set("LegalCopyright", "Copyright (c) 2026 TechKit Pro");
-        res.set("OriginalFilename", "techkit-pro.exe");
+        res.set("ProductName", "RigKit");
+        res.set("FileDescription", "RigKit - Hardware Diagnostics, OS Deploy & Rescue");
+        res.set("CompanyName", "RigKit");
+        res.set("LegalCopyright", "Copyright (c) 2026 RigKit");
+        res.set("OriginalFilename", "rigkit.exe");
         let level = if std::env::var("PROFILE").as_deref() == Ok("release") {
             "requireAdministrator"
         } else {

@@ -1,13 +1,13 @@
 [package]
-name = "techkit-pro"
-version = "2.0.0"
+name = "rigkit"
+version = "2.0.1"
 edition = "2021"
 license = "MIT"
-repository = "https://github.com/npst6/techkit-pro"
+repository = "https://github.com/npst6/rigkit"
 readme = "README.md"
 keywords = ["hardware", "diagnostics", "benchmark", "winpe", "cross-platform"]
 categories = ["hardware-support", "gui", "os"]
-description = "TechKit Pro - Open-Source Pure Rust Cross-Platform PC Diagnostics, Online OS Deploy & LAN Boot Suite (Windows, WinPE, Linux, macOS)"
+description = "RigKit - Open-Source Pure Rust Cross-Platform PC Diagnostics, Online OS Deploy & LAN Boot Suite (Windows, WinPE, Linux, macOS)"
 authors = ["npst6"]
 
 [dependencies]

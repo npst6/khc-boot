@@ -1,4 +1,4 @@
-# AGENTS.md – TechKit Pro (Open-Source Pure Rust)
+# AGENTS.md – RigKit (Open-Source Pure Rust)
 1. **100% trung lập & mã nguồn mở (MIT):** Tuyệt đối không đưa tên phần mềm bên thứ 3 hay tên thương hiệu nội bộ vào UI, mã nguồn, tài liệu hay script.
 2. **1 codebase Rust đa nền tảng, 0 phụ thuộc nặng:** Giữ binary ~2.0 MB, chạy không cần WebView2/.NET trên Windows 10/11, WinPE, Linux và macOS.
 3. **Cài tự động hooks & skills trên máy mới:** Chạy `.\scripts\setup-skills.ps1` (Windows) hoặc `./scripts/setup-skills.sh` (macOS/Linux).

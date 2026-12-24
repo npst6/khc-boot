@@ -1,13 +1,13 @@
 <#
 .SYNOPSIS
-  TechKit-WinPE-Pro Builder: Builds a clean Win11PE amd64 ISO from Microsoft ADK
-  with WMI/PowerShell/StorageWMI/Wi-Fi + Vietnamese Fonts + Drivers + techkit-pro.exe.
+  RigKit-WinPE-Pro Builder: Builds a clean Win11PE amd64 ISO from Microsoft ADK
+  with WMI/PowerShell/StorageWMI/Wi-Fi + Vietnamese Fonts + Drivers + rigkit.exe.
 #>
 param(
-  [string]$WorkDir     = (Join-Path $env:TEMP "TechKit-WinPE-Work"),
+  [string]$WorkDir     = (Join-Path $env:TEMP "RigKit-WinPE-Work"),
   [string]$ToolsSource = (Join-Path (Split-Path -Parent $PSScriptRoot) "target\release"),
-  [string]$DriverDir   = (Join-Path $env:TEMP "TechKit-Drivers-WinPE"),
-  [string]$OutIso      = (Join-Path $env:TEMP "TechKit-WinPE-Pro.iso"),
+  [string]$DriverDir   = (Join-Path $env:TEMP "RigKit-Drivers-WinPE"),
+  [string]$OutIso      = (Join-Path $env:TEMP "RigKit-WinPE-Pro.iso"),
   [string]$UsbLetter   = "",
   [switch]$LiteMode,
   [switch]$ExportHostDrivers
@@ -45,7 +45,7 @@ if (Test-Path $staleMnt) {
   & $adkDism /Cleanup-Wim | Out-Null
 }
 if (Test-Path $WorkDir) { Remove-Item $WorkDir -Recurse -Force }
-$copyCmd = Join-Path $env:TEMP "techkit_copype.cmd"
+$copyCmd = Join-Path $env:TEMP "rigkit_copype.cmd"
 @"
 @echo off
 call "$adkRoot\Deployment Tools\DandISetEnv.bat"
@@ -78,7 +78,7 @@ try {
   if (-not $LiteMode) {
     $cabs = @("WinPE-NetFX.cab", "en-us\WinPE-NetFX_en-us.cab") + $cabs
   } else {
-    Write-Host "  + LiteMode: bo qua WinPE-NetFX (~150 MB) vi TechKit Pro 100% thuan Rust"
+    Write-Host "  + LiteMode: bo qua WinPE-NetFX (~150 MB) vi RigKit 100% thuan Rust"
   }
   foreach ($c in $cabs) {
     $p = Join-Path $ocDir $c
@@ -101,8 +101,8 @@ try {
     & $adkDism /Image:"$mnt" /Add-Driver /Driver:"$DriverDir" /Recurse /ForceUnsigned | Out-Null
   }
 
-  # 5) Embed Vietnamese system fonts + TechKit Pro into X:\TechKit\
-  Write-Host "[4/6] Nhung Font Tieng Viet & TechKit Pro vao X:\TechKit\..." -ForegroundColor Cyan
+  # 5) Embed Vietnamese system fonts + RigKit into X:\TechKit\
+  Write-Host "[4/6] Nhung Font Tieng Viet & RigKit vao X:\TechKit\..." -ForegroundColor Cyan
   foreach ($f in @("segoeui.ttf","segoeuib.ttf","seguisym.ttf","consola.ttf","tahoma.ttf","arial.ttf")) {
     $srcFont = Join-Path "C:\Windows\Fonts" $f
     $dstFont = Join-Path $mnt "Windows\Fonts\$f"
@@ -114,29 +114,29 @@ try {
   $tkDir = Join-Path $mnt "TechKit"
   New-Item -ItemType Directory -Force -Path $tkDir | Out-Null
   if ($LiteMode) {
-    $exeOnly = Join-Path $ToolsSource "techkit-pro.exe"
+    $exeOnly = Join-Path $ToolsSource "rigkit.exe"
     if (Test-Path $exeOnly) {
-      Copy-Item $exeOnly (Join-Path $tkDir "techkit-pro.exe") -Force
+      Copy-Item $exeOnly (Join-Path $tkDir "rigkit.exe") -Force
     }
-    Write-Host "  + Che do LiteMode (~500 MB cho USB 2 GB): chi nhung techkit-pro.exe"
+    Write-Host "  + Che do LiteMode (~500 MB cho USB 2 GB): chi nhung rigkit.exe"
   } else {
     robocopy $ToolsSource $tkDir /E /MT:16 /R:1 /W:1 /NFL /NDL /NJH /NJS | Out-Null
   }
 
-  # Configure WinPE auto-launch (startnet.cmd): auto-load USB drivers + prefer newer USB techkit-pro.exe (Delta Update!)
+  # Configure WinPE auto-launch (startnet.cmd): auto-load USB drivers + prefer newer USB rigkit.exe (Delta Update!)
   & $adkDism /Image:"$mnt" /Set-ScratchSpace:512 | Out-Null
   $startnet = Join-Path $mnt "Windows\System32\startnet.cmd"
   $startBody = @"
 @echo off
 wpeinit
 if exist "X:\TechKit\Drivers" pnputil /add-driver "X:\TechKit\Drivers\*.inf" /subdirs /install >nul 2>&1
-set "TECHKIT_APP=X:\TechKit\techkit-pro.exe"
+set "RIGKIT_APP=X:\TechKit\rigkit.exe"
 for %%D in (C D E F G H I J K L M N O P Q R S T U V W Y Z) do (
   if exist "%%D:\Drivers" pnputil /add-driver "%%D:\Drivers\*.inf" /subdirs /install >nul 2>&1
-  if exist "%%D:\techkit-pro.exe" set "TECHKIT_APP=%%D:\techkit-pro.exe"
-  if exist "%%D:\05_Portable-Tools\techkit-pro.exe" set "TECHKIT_APP=%%D:\05_Portable-Tools\techkit-pro.exe"
+  if exist "%%D:\rigkit.exe" set "RIGKIT_APP=%%D:\rigkit.exe"
+  if exist "%%D:\05_Portable-Tools\rigkit.exe" set "RIGKIT_APP=%%D:\05_Portable-Tools\rigkit.exe"
 )
-start "" "%TECHKIT_APP%"
+start "" "%RIGKIT_APP%"
 "@
   [System.IO.File]::WriteAllText($startnet, $startBody, (New-Object System.Text.UTF8Encoding $false))
 
@@ -162,7 +162,7 @@ start "" "%TECHKIT_APP%"
 # 6) Build bootable UEFI+Legacy ISO & copy directly to USB Boot
 New-Item -ItemType Directory -Force -Path (Split-Path $OutIso -Parent) | Out-Null
 Write-Host "[6/6] Tao file ISO boot UEFI/Legacy -> $OutIso..." -ForegroundColor Cyan
-$isoCmd = Join-Path $env:TEMP "techkit_makeiso.cmd"
+$isoCmd = Join-Path $env:TEMP "rigkit_makeiso.cmd"
 @"
 @echo off
 call "$adkRoot\Deployment Tools\DandISetEnv.bat"

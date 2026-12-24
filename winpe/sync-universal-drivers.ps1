@@ -4,7 +4,7 @@
   into OutDir and optionally syncs them to a USB drive's Drivers\ folder.
 #>
 param(
-  [string]$OutDir = (Join-Path $env:TEMP "TechKit-Drivers-WinPE"),
+  [string]$OutDir = (Join-Path $env:TEMP "RigKit-Drivers-WinPE"),
   [string]$UsbLetter = ""
 )
 $ErrorActionPreference = 'Stop'

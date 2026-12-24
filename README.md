@@ -1,9 +1,9 @@
-# TechKit Pro
+# RigKit
 
 **Bộ công cụ Kỹ thuật Máy tính Mã nguồn mở (MIT License) viết 100% bằng Rust (`egui / eframe + GLSL`)** — 1 tệp duy nhất (~2.0 MB), 0 phụ thuộc, giao diện chuẩn Apple macOS Sequoia, chạy trên **Windows 10/11, WinPE, Linux và macOS (Apple Silicon & Intel)**.
 
 <!-- AUTO:META:START -->
-**Version:** `v2.0.0` · **Binary:** `~2.0 MB` · **Tests:** `35` unit tests · **Modules:** `15` Rust modules
+**Version:** `v2.0.1` · **Binary:** `2.11 MB` · **Tests:** `35` unit tests · **Modules:** `15` Rust modules
 <!-- AUTO:META:END -->
 
 ---
@@ -12,7 +12,7 @@
 
 | Chế độ sử dụng | Ổ cứng / USB tối thiểu | Khuyên dùng | RAM |
 |---|---|---|---|
-| **Chạy app `techkit-pro` portable** | **20 MB** (1–2 GB nếu đo SSD) | 2 GB trống | 1 GB+ |
+| **Chạy app `rigkit` portable** | **20 MB** (1–2 GB nếu đo SSD) | 2 GB trống | 1 GB+ |
 | **USB 2 GB cài Win dạo (WinPE Lite + tải Win bằng mạng khách)** | **USB 2 GB** (`-LiteMode`, ISO ~500 MB) | USB 4–8 GB | 2 GB+ |
 | **USB cứu hộ `WinPE-Pro` đầy đủ** | **USB 8 GB** | USB 3.0 16 GB | 2 GB+ |
 | **USB kỹ thuật Full (WinPE + ISO Win 10/11 + Linux + Office)** | **USB 32 GB** | **64–128 GB** (USB 3.2) | 4 GB+ |
@@ -24,8 +24,8 @@
 ## 2. Cài đặt & Sử dụng nhanh
 
 ### Windows 10 / 11 (64-bit)
-- Tải `techkit-pro-windows-x64.exe` ở mục **Releases** → nháy đúp chạy thẳng (tự xin quyền Admin + hỗ trợ PerMonitorV2 DPI 4K).
-- Nếu SmartScreen chặn lần đầu: `Unblock-File .\techkit-pro-windows-x64.exe` ([chi tiết ký số](docs/WINDOWS-SIGNING-AND-SMARTSCREEN.md)).
+- Tải `rigkit-windows-x64.exe` ở mục **Releases** → nháy đúp chạy thẳng (tự xin quyền Admin + hỗ trợ PerMonitorV2 DPI 4K).
+- Nếu SmartScreen chặn lần đầu: `Unblock-File .\rigkit-windows-x64.exe` ([chi tiết ký số](docs/WINDOWS-SIGNING-AND-SMARTSCREEN.md)).
 
 ### USB cứu hộ WinPE & Cài Win Online (cả USB 2 GB)
 - Dựng bản **Lite (~500 MB cho USB 2 GB)**:
@@ -37,15 +37,15 @@
 
 ### Linux (Ubuntu / Fedora / Live USB)
 ```bash
-chmod +x ./techkit-pro-linux-x64
-sudo ./techkit-pro-linux-x64
+chmod +x ./rigkit-linux-x64
+sudo ./rigkit-linux-x64
 ```
 
 ### macOS (Apple Silicon & Intel)
 ```bash
-chmod +x ./techkit-pro-macos-arm64   # hoặc techkit-pro-macos-x64 cho Mac Intel
-xattr -d com.apple.quarantine ./techkit-pro-macos-arm64
-./techkit-pro-macos-arm64
+chmod +x ./rigkit-macos-arm64   # hoặc rigkit-macos-x64 cho Mac Intel
+xattr -d com.apple.quarantine ./rigkit-macos-arm64
+./rigkit-macos-arm64
 ```
 
 ---
@@ -72,13 +72,13 @@ xattr -d com.apple.quarantine ./techkit-pro-macos-arm64
 ## 5. Cấu trúc dự án & Tự biên dịch
 <!-- AUTO:TREE:START -->
 ```text
-techkit-pro/
+rigkit/
 |-- src/
 |   |-- main.rs                  # App shell, Apple macOS Sequoia sidebar & event loop
 |   |-- ui/                      # Modular Apple UI (theme, tabs_core, tabs_diag, tabs_deploy)
 |   \-- modules/
 |       |-- disk_bench.rs        # Unbuffered Direct I/O SSD Bench (Sequential + Multi-Thread 4K QD8)
-|       |-- downloader.rs        # Official OS & Cross-Platform TechKit Pro Downloader
+|       |-- downloader.rs        # Official OS & Cross-Platform RigKit Downloader
 |       |-- gpu_shader.rs        # GLSL 330 Hardware GPU Stress Engine (Raymarching + Incremental VRAM)
 |       |-- launcher.rs          # Cross-Platform Tools/ Folder Scanner (.exe / .app / .sh / exec)
 |       |-- net_deploy.rs        # Online OS Deploy (GPT/DISM/Unattend) + HTTP Range & PXE TFTP RFC 2348
@@ -94,7 +94,7 @@ techkit-pro/
 |       \-- winpe_shell.rs       # WinPE Desktop Shell, Multi-OS Wi-Fi GUI, Async File Manager & Recovery
 |-- scripts/update-readme.ps1    # Auto-sync version, tests & module tree into README.md
 |-- scripts/setup-skills.ps1     # Auto-install Git hooks & AI Skills (Windows)
-|-- winpe/build-winpe-usb.ps1    # Build TechKit-WinPE-Pro / -LiteMode ISO from Microsoft ADK
+|-- winpe/build-winpe-usb.ps1    # Build RigKit-WinPE-Pro / -LiteMode ISO from Microsoft ADK
 |-- docs/                        # Official Windows Signing & SmartScreen guide
 \-- .github/workflows/           # Multi-OS build (Win/Linux/macOS ARM+x64) & README sync
 ```
@@ -103,4 +103,4 @@ techkit-pro/
 ```bash
 cargo test && cargo build --release
 ```
-Giấy phép: **[MIT License](LICENSE)** · Kho mã nguồn: https://github.com/npst6/techkit-pro
+Giấy phép: **[MIT License](LICENSE)** · Kho mã nguồn: https://github.com/npst6/rigkit

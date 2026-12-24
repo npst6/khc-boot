@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to **TechKit Pro** are documented in this file.
+All notable changes to **RigKit** are documented in this file.
 
 ## [2.0.0] - 2026-12-24
 ### Added
@@ -10,7 +10,7 @@ All notable changes to **TechKit Pro** are documented in this file.
 - **8-mode Display Test:** adds 256-step RGB/Grayscale Gradient (banding) and smooth moving Ghosting Bar (144Hz–360Hz).
 - **HTTP Server Bind IP selector** & root-drive share protection (`/` / `C:\` blocked).
 - **macOS `.app.tar.gz` bundle** + `ubuntu-22.04` (`glibc 2.35`) Linux binary in GitHub Releases.
-- **Diagnostic log helper** (`~/.techkit-pro/techkit.log`) + `CONTRIBUTING.md`.
+- **Diagnostic log helper** (`~/.rigkit/rigkit.log`) + `CONTRIBUTING.md`.
 
 ### Fixed
 - Eliminated duplicate CI builds on `main` + tag pushes via `concurrency:` and tag-only release trigger.

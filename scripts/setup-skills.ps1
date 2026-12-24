@@ -26,4 +26,4 @@ $readmeScript = Join-Path $repoRoot 'scripts\update-readme.ps1'
 if (Test-Path $readmeScript) {
   & $readmeScript
 }
-Write-Host "[3/3] Hoan tat cai dat tu dong Skills & Hooks cho TechKit Pro!" -ForegroundColor Cyan
+Write-Host "[3/3] Hoan tat cai dat tu dong Skills & Hooks cho RigKit!" -ForegroundColor Cyan

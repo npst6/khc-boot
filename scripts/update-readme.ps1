@@ -22,7 +22,7 @@ foreach ($f in $rsFiles) {
 }
 
 # 3) Check release binary size if present
-$exePath = Join-Path $repoRoot 'target\release\techkit-pro.exe'
+$exePath = Join-Path $repoRoot 'target\release\rigkit.exe'
 $sizeStr = if (Test-Path $exePath) {
   "{0:N2} MB" -f ((Get-Item $exePath).Length / 1MB)
 } else {
@@ -32,7 +32,7 @@ $sizeStr = if (Test-Path $exePath) {
 # 4) Build module tree automatically from src/modules/*.rs
 $descriptions = @{
   'disk_bench.rs'    = 'Unbuffered Direct I/O SSD Bench (Sequential + Multi-Thread 4K QD8)'
-  'downloader.rs'    = 'Official OS & Cross-Platform TechKit Pro Downloader'
+  'downloader.rs'    = 'Official OS & Cross-Platform RigKit Downloader'
   'gpu_shader.rs'    = 'GLSL 330 Hardware GPU Stress Engine (Raymarching + Incremental VRAM)'
   'launcher.rs'      = 'Cross-Platform Tools/ Folder Scanner (.exe / .app / .sh / exec)'
   'net_deploy.rs'    = 'Online OS Deploy (GPT/DISM/Unattend) + HTTP Range & PXE TFTP RFC 2348'
@@ -54,7 +54,7 @@ $modFiles = Get-ChildItem (Join-Path $repoRoot 'src\modules') -Filter '*.rs' |
 
 $treeLines = @(
   '```text',
-  'techkit-pro/',
+  'rigkit/',
   '|-- src/',
   '|   |-- main.rs                  # App shell, Apple macOS Sequoia sidebar & event loop',
   '|   |-- ui/                      # Modular Apple UI (theme, tabs_core, tabs_diag, tabs_deploy)',
@@ -63,14 +63,14 @@ $treeLines = @(
 for ($i = 0; $i -lt $modFiles.Count; $i++) {
   $name = $modFiles[$i].Name
   $branch = if ($i -eq $modFiles.Count - 1) { '\--' } else { '|--' }
-  $desc = if ($descriptions.ContainsKey($name)) { $descriptions[$name] } else { 'TechKit Pro module' }
+  $desc = if ($descriptions.ContainsKey($name)) { $descriptions[$name] } else { 'RigKit module' }
   $padded = $name.PadRight(20)
   $treeLines += "|       $branch $padded # $desc"
 }
 $treeLines += @(
   '|-- scripts/update-readme.ps1    # Auto-sync version, tests & module tree into README.md',
   '|-- scripts/setup-skills.ps1     # Auto-install Git hooks & AI Skills (Windows)',
-  '|-- winpe/build-winpe-usb.ps1    # Build TechKit-WinPE-Pro / -LiteMode ISO from Microsoft ADK',
+  '|-- winpe/build-winpe-usb.ps1    # Build RigKit-WinPE-Pro / -LiteMode ISO from Microsoft ADK',
   '|-- docs/                        # Official Windows Signing & SmartScreen guide',
   '\-- .github/workflows/           # Multi-OS build (Win/Linux/macOS ARM+x64) & README sync',
   '```'

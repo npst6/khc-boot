@@ -165,7 +165,7 @@ impl PeripheralTester {
         let wav = generate_stereo_sine_wav(440.0, 0.8, 44_100, pan);
         let seq = TONE_SEQ.fetch_add(1, Ordering::Relaxed);
         let path = std::env::temp_dir().join(format!(
-            "techkit_tone_{}_{}.wav",
+            "rigkit_tone_{}_{}.wav",
             std::process::id(),
             seq
         ));

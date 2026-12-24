@@ -332,7 +332,7 @@ mod tests {
 
     #[test]
     fn scan_isos_handles_missing_dir_gracefully() {
-        let res = scan_isos("Z:\\techkit_nonexistent_dir_12345", 1);
+        let res = scan_isos("Z:\\rigkit_nonexistent_dir_12345", 1);
         assert!(res.is_empty());
     }
 
