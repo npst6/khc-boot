@@ -89,11 +89,13 @@ fn detect_admin_privileges() -> bool {
 }
 
 fn load_vietnamese_fonts(ctx: &egui::Context) {
-    let mut fonts = egui::FontDefinitions::default();
-    let candidates = [
-        // Windows
+    let mut fonts = egui::FontDefinitions::empty();
+    let prop_candidates = [
+        // Windows & KHC-WinPE
         "C:\\Windows\\Fonts\\segoeui.ttf",
+        "X:\\Windows\\Fonts\\segoeui.ttf",
         "C:\\Windows\\Fonts\\tahoma.ttf",
+        "X:\\Windows\\Fonts\\tahoma.ttf",
         "C:\\Windows\\Fonts\\arial.ttf",
         // Linux
         "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
@@ -104,24 +106,61 @@ fn load_vietnamese_fonts(ctx: &egui::Context) {
         "/System/Library/Fonts/SFNS.ttf",
         "/System/Library/Fonts/Helvetica.ttc",
     ];
-    for path in candidates {
+    let mono_candidates = [
+        "C:\\Windows\\Fonts\\consola.ttf",
+        "X:\\Windows\\Fonts\\consola.ttf",
+        "C:\\Windows\\Fonts\\lucon.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
+        "/System/Library/Fonts/Menlo.ttc",
+    ];
+
+    let mut loaded_prop = false;
+    for path in prop_candidates {
         if let Ok(bytes) = std::fs::read(path) {
             fonts
                 .font_data
-                .insert("vn_sys".to_owned(), egui::FontData::from_owned(bytes));
+                .insert("khc_prop".to_owned(), egui::FontData::from_owned(bytes));
             fonts
                 .families
                 .entry(egui::FontFamily::Proportional)
                 .or_default()
-                .insert(0, "vn_sys".to_owned());
+                .push("khc_prop".to_owned());
+            loaded_prop = true;
+            break;
+        }
+    }
+
+    let mut loaded_mono = false;
+    for path in mono_candidates {
+        if let Ok(bytes) = std::fs::read(path) {
+            fonts
+                .font_data
+                .insert("khc_mono".to_owned(), egui::FontData::from_owned(bytes));
             fonts
                 .families
                 .entry(egui::FontFamily::Monospace)
                 .or_default()
-                .push("vn_sys".to_owned());
-            ctx.set_fonts(fonts);
-            return;
+                .push("khc_mono".to_owned());
+            loaded_mono = true;
+            break;
         }
+    }
+
+    if loaded_prop {
+        // Fallback: ensure Monospace also renders Vietnamese glyphs cleanly
+        fonts
+            .families
+            .entry(egui::FontFamily::Monospace)
+            .or_default()
+            .push("khc_prop".to_owned());
+        if !loaded_mono {
+            fonts
+                .families
+                .entry(egui::FontFamily::Monospace)
+                .or_default()
+                .insert(0, "khc_prop".to_owned());
+        }
+        ctx.set_fonts(fonts);
     }
 }
 
@@ -320,7 +359,7 @@ impl eframe::App for KhcTechKitApp {
                 );
                 ui.horizontal(|ui| {
                     ui.label(
-                        egui::RichText::new("v1.2.1 · Pure Rust")
+                        egui::RichText::new("v1.2.2 · Ultra-Slim Rust")
                             .small()
                             .weak(),
                     );

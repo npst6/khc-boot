@@ -108,7 +108,7 @@ try {
 
   # 5) Embed Vietnamese system fonts (skip existing TrustedInstaller-owned fonts) + KHC Portable Toolkit into X:\KHC\
   Write-Host "[4/6] Nhung Font Tieng Viet & KHC TechKit vao X:\KHC\..." -ForegroundColor Cyan
-  foreach ($f in @("segoeui.ttf","segoeuib.ttf","tahoma.ttf","arial.ttf")) {
+  foreach ($f in @("segoeui.ttf","segoeuib.ttf","consola.ttf","tahoma.ttf","arial.ttf")) {
     $srcFont = Join-Path "C:\Windows\Fonts" $f
     $dstFont = Join-Path $mnt "Windows\Fonts\$f"
     if ((Test-Path $srcFont) -and -not (Test-Path $dstFont)) {
