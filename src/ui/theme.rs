@@ -55,15 +55,27 @@ pub fn apple_card(dark: bool) -> egui::Frame {
         .inner_margin(egui::Margin::symmetric(14.0, 11.0))
 }
 
-/// Renders a monospace diagnostic block with a 1-click Copy button so technicians can paste
-/// OEM keys, Wi-Fi passwords, SMART or Driver Code 43 logs directly into messages/tickets.
+/// Renders a monospace diagnostic block with a 1-click Copy button and 2-second "Đã sao chép ✓" toast.
 pub fn copyable_log(ui: &mut egui::Ui, text: &str) {
     if text.trim().is_empty() {
         return;
     }
+    let id = ui.make_persistent_id(text.len().wrapping_mul(31) ^ text.as_bytes().first().copied().unwrap_or(0) as usize);
+    let now = ui.ctx().input(|i| i.time);
+    let copied_until: f64 = ui
+        .ctx()
+        .data(|d| d.get_temp::<f64>(id))
+        .unwrap_or(0.0);
+    let just_copied = now < copied_until;
     ui.horizontal(|ui| {
-        if ui.small_button("Sao chép kết quả").clicked() {
+        let lbl = if just_copied {
+            "Đã sao chép ✓"
+        } else {
+            "Sao chép kết quả"
+        };
+        if ui.small_button(lbl).clicked() {
             ui.ctx().copy_text(text.to_string());
+            ui.ctx().data_mut(|d| d.insert_temp(id, now + 2.0));
         }
     });
     ui.monospace(text);

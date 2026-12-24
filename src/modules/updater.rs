@@ -206,7 +206,16 @@ fn run_self_update() -> String {
         "curl"
     };
     let out = match silent_cmd(curl)
-        .args(["-fsSL", "-H", "User-Agent: TechKitPro", RELEASE_API])
+        .args([
+            "-fsSL",
+            "--connect-timeout",
+            "15",
+            "--max-time",
+            "30",
+            "-H",
+            "User-Agent: TechKitPro",
+            RELEASE_API,
+        ])
         .output()
     {
         Ok(o) if o.status.success() => o.stdout,
@@ -255,6 +264,10 @@ fn run_self_update() -> String {
     let dl_res = silent_cmd(curl)
         .args([
             "-fsSL",
+            "--connect-timeout",
+            "15",
+            "--max-time",
+            "120",
             "-H",
             "User-Agent: TechKitPro",
             &asset.browser_download_url,
@@ -265,29 +278,34 @@ fn run_self_update() -> String {
 
     match dl_res {
         Ok(s) if s.success() => {
-            // Verify SHA-256 against SHA256SUMS.txt if published in the release
+            // Fail-closed SHA-256 verification: if SHA256SUMS.txt is published, it MUST download and match
             if let Some(sha_asset) = rel.assets.iter().find(|a| a.name == "SHA256SUMS.txt") {
-                if let Ok(sha_out) = silent_cmd(curl)
+                let sha_out = match silent_cmd(curl)
                     .args([
                         "-fsSL",
+                        "--connect-timeout",
+                        "15",
+                        "--max-time",
+                        "30",
                         "-H",
                         "User-Agent: TechKitPro",
                         &sha_asset.browser_download_url,
                     ])
                     .output()
                 {
-                    if sha_out.status.success() {
-                        let manifest = String::from_utf8_lossy(&sha_out.stdout);
-                        match sha256_file_hex(&tmp_path)
-                            .and_then(|h| verify_sha256_manifest(&manifest, &asset.name, &h))
-                        {
-                            Ok(()) => {}
-                            Err(e) => {
-                                let _ = fs::remove_file(&tmp_path);
-                                return e;
-                            }
-                        }
+                    Ok(o) if o.status.success() => o.stdout,
+                    _ => {
+                        let _ = fs::remove_file(&tmp_path);
+                        return "Không tải được SHA256SUMS.txt để xác minh an toàn — đã hủy cập nhật!"
+                            .to_string();
                     }
+                };
+                let manifest = String::from_utf8_lossy(&sha_out);
+                if let Err(e) = sha256_file_hex(&tmp_path)
+                    .and_then(|h| verify_sha256_manifest(&manifest, &asset.name, &h))
+                {
+                    let _ = fs::remove_file(&tmp_path);
+                    return e;
                 }
             }
             let _ = fs::remove_file(&out_path);

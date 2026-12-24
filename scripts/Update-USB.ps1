@@ -1,10 +1,12 @@
 <#
 .SYNOPSIS
-  KHC Delta Updater (sieu nhe ~3.7 MB): Chi tai duy nhat file khc-techkit.exe moi nhat tu GitHub Release
-  va tu dong cap nhat vao tat ca USB ky thuat (K:\, H:\) + o T5 (D:\) ma KHONG can build lai ISO WinPE!
+  TechKit Pro Delta Updater (~2 MB): Downloads only the latest techkit-pro-windows-x64.exe
+  from GitHub Releases, verifies SHA-256, and updates all mounted TechKit USB drives
+  without rebuilding the WinPE ISO!
 #>
 param(
-  [string]$Repo = "npst6/techkit-pro"
+  [string]$Repo = "npst6/techkit-pro",
+  [string]$LocalToolsDir = ""
 )
 $ErrorActionPreference = 'Stop'
 
@@ -51,20 +53,15 @@ $mb = [math]::Round((Get-Item $tmpExe).Length / 1MB, 2)
 Write-Host "[2/2] Tai xong ($mb MB). Dang cap nhat dong loat vao T5 & moi USB ky thuat..." -ForegroundColor Cyan
 
 $updated = 0
-# Update D:\05_Portable-Tools if present
-foreach ($fixed in @(
-  "D:\05_Portable-Tools\techkit-pro.exe",
-  "D:\05_Portable-Tools\02_Ky-Thuat-PC\Test-Phan-Cung\techkit-pro.exe"
-)) {
-  if (Test-Path (Split-Path $fixed -Parent)) {
-    Copy-Item $tmpExe $fixed -Force
-    Unblock-File $fixed -ErrorAction SilentlyContinue
-    Write-Host "  + Da cap nhat: $fixed" -ForegroundColor Green
-    $updated++
-  }
+if ($LocalToolsDir -and (Test-Path $LocalToolsDir)) {
+  $dst = Join-Path $LocalToolsDir "techkit-pro.exe"
+  Copy-Item $tmpExe $dst -Force
+  Unblock-File $dst -ErrorAction SilentlyContinue
+  Write-Host "  + Da cap nhat: $dst" -ForegroundColor Green
+  $updated++
 }
 
-# Auto-detect every mounted USB drive containing KHC-WINPE or 05_Portable-Tools
+# Auto-detect every mounted USB drive containing TechKit WinPE or 05_Portable-Tools
 Get-Volume | Where-Object { $_.DriveLetter -and ($_.DriveType -eq 'Removable' -or $_.FileSystemLabel -match 'WINPE|BOOT') } | ForEach-Object {
   $dl = $_.DriveLetter
   if ((Test-Path "${dl}:\techkit-pro.exe") -or (Test-Path "${dl}:\khc-techkit.exe") -or (Test-Path "${dl}:\sources\boot.wim")) {

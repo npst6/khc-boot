@@ -1,19 +1,14 @@
 <#
 .SYNOPSIS
-  KHC-WinPE-Pro Builder: Tao file KHC-WinPE-Pro.iso (Win11PE amd64 sach tu Microsoft ADK)
-  nhung san WMI/PowerShell/StorageWMI + Font Tieng Viet + Driver + khc-techkit.exe
-  va tu chep thang vao USB Boot (H:\).
-
-.NOTES
-  CHAY BANG POWERSHELL ADMINISTRATOR:
-    powershell -ExecutionPolicy Bypass -File D:\Dev-Data\repos\khc-techkit\winpe\build-winpe-usb.ps1
+  TechKit-WinPE-Pro Builder: Builds a clean Win11PE amd64 ISO from Microsoft ADK
+  with WMI/PowerShell/StorageWMI/Wi-Fi + Vietnamese Fonts + Drivers + techkit-pro.exe.
 #>
 param(
-  [string]$WorkDir     = "D:\Dev-Data\Cache\KHC-WinPE-Work",
-  [string]$ToolsSource = "D:\05_Portable-Tools",
-  [string]$DriverDir   = "D:\04_Cai-Dat\02_Drivers-WinPE",
-  [string]$OutIso      = "D:\04_Cai-Dat\01_OS-ISO\Boot_Rescue\KHC-WinPE-Pro.iso",
-  [string]$UsbLetter   = "H:",
+  [string]$WorkDir     = (Join-Path $env:TEMP "TechKit-WinPE-Work"),
+  [string]$ToolsSource = (Join-Path (Split-Path -Parent $PSScriptRoot) "target\release"),
+  [string]$DriverDir   = (Join-Path $env:TEMP "TechKit-Drivers-WinPE"),
+  [string]$OutIso      = (Join-Path $env:TEMP "TechKit-WinPE-Pro.iso"),
+  [string]$UsbLetter   = "",
   [switch]$LiteMode,
   [switch]$ExportHostDrivers
 )
@@ -50,7 +45,7 @@ if (Test-Path $staleMnt) {
   & $adkDism /Cleanup-Wim | Out-Null
 }
 if (Test-Path $WorkDir) { Remove-Item $WorkDir -Recurse -Force }
-$copyCmd = Join-Path $env:TEMP "khc_copype.cmd"
+$copyCmd = Join-Path $env:TEMP "techkit_copype.cmd"
 @"
 @echo off
 call "$adkRoot\Deployment Tools\DandISetEnv.bat"
@@ -83,7 +78,7 @@ try {
   if (-not $LiteMode) {
     $cabs = @("WinPE-NetFX.cab", "en-us\WinPE-NetFX_en-us.cab") + $cabs
   } else {
-    Write-Host "  + LiteMode: bo qua WinPE-NetFX (~150 MB) vi KHC TechKit 100% thuan Rust"
+    Write-Host "  + LiteMode: bo qua WinPE-NetFX (~150 MB) vi TechKit Pro 100% thuan Rust"
   }
   foreach ($c in $cabs) {
     $p = Join-Path $ocDir $c
@@ -106,8 +101,8 @@ try {
     & $adkDism /Image:"$mnt" /Add-Driver /Driver:"$DriverDir" /Recurse /ForceUnsigned | Out-Null
   }
 
-  # 5) Embed Vietnamese system fonts (skip existing TrustedInstaller-owned fonts) + KHC Portable Toolkit into X:\KHC\
-  Write-Host "[4/6] Nhung Font Tieng Viet & KHC TechKit vao X:\KHC\..." -ForegroundColor Cyan
+  # 5) Embed Vietnamese system fonts + TechKit Pro into X:\TechKit\
+  Write-Host "[4/6] Nhung Font Tieng Viet & TechKit Pro vao X:\TechKit\..." -ForegroundColor Cyan
   foreach ($f in @("segoeui.ttf","segoeuib.ttf","seguisym.ttf","consola.ttf","tahoma.ttf","arial.ttf")) {
     $srcFont = Join-Path "C:\Windows\Fonts" $f
     $dstFont = Join-Path $mnt "Windows\Fonts\$f"
@@ -116,19 +111,16 @@ try {
     }
   }
 
-  $khcDir = Join-Path $mnt "KHC"
-  New-Item -ItemType Directory -Force -Path $khcDir | Out-Null
+  $tkDir = Join-Path $mnt "TechKit"
+  New-Item -ItemType Directory -Force -Path $tkDir | Out-Null
   if ($LiteMode) {
-    foreach ($binName in @("techkit-pro.exe", "khc-techkit.exe")) {
-      $exeOnly = Join-Path $ToolsSource $binName
-      if (Test-Path $exeOnly) {
-        Copy-Item $exeOnly (Join-Path $khcDir "techkit-pro.exe") -Force
-        break
-      }
+    $exeOnly = Join-Path $ToolsSource "techkit-pro.exe"
+    if (Test-Path $exeOnly) {
+      Copy-Item $exeOnly (Join-Path $tkDir "techkit-pro.exe") -Force
     }
-    Write-Host "  + Che do LiteMode (~400 MB cho USB 2 GB): chi nhung techkit-pro.exe"
+    Write-Host "  + Che do LiteMode (~500 MB cho USB 2 GB): chi nhung techkit-pro.exe"
   } else {
-    robocopy $ToolsSource $khcDir /E /MT:16 /R:1 /W:1 /NFL /NDL /NJH /NJS | Out-Null
+    robocopy $ToolsSource $tkDir /E /MT:16 /R:1 /W:1 /NFL /NDL /NJH /NJS | Out-Null
   }
 
   # Configure WinPE auto-launch (startnet.cmd): auto-load USB drivers + prefer newer USB techkit-pro.exe (Delta Update!)
@@ -137,15 +129,12 @@ try {
   $startBody = @"
 @echo off
 wpeinit
-set "PATH=X:\KHC\01_Dev-Rust;%PATH%"
-if exist "X:\KHC\Drivers" pnputil /add-driver "X:\KHC\Drivers\*.inf" /subdirs /install >nul 2>&1
-set "TECHKIT_APP=X:\KHC\techkit-pro.exe"
-if not exist "%TECHKIT_APP%" set "TECHKIT_APP=X:\KHC\khc-techkit.exe"
+if exist "X:\TechKit\Drivers" pnputil /add-driver "X:\TechKit\Drivers\*.inf" /subdirs /install >nul 2>&1
+set "TECHKIT_APP=X:\TechKit\techkit-pro.exe"
 for %%D in (C D E F G H I J K L M N O P Q R S T U V W Y Z) do (
   if exist "%%D:\Drivers" pnputil /add-driver "%%D:\Drivers\*.inf" /subdirs /install >nul 2>&1
   if exist "%%D:\techkit-pro.exe" set "TECHKIT_APP=%%D:\techkit-pro.exe"
   if exist "%%D:\05_Portable-Tools\techkit-pro.exe" set "TECHKIT_APP=%%D:\05_Portable-Tools\techkit-pro.exe"
-  if exist "%%D:\khc-techkit.exe" if not exist "%%D:\techkit-pro.exe" set "TECHKIT_APP=%%D:\khc-techkit.exe"
 )
 start "" "%TECHKIT_APP%"
 "@
@@ -173,7 +162,7 @@ start "" "%TECHKIT_APP%"
 # 6) Build bootable UEFI+Legacy ISO & copy directly to USB Boot
 New-Item -ItemType Directory -Force -Path (Split-Path $OutIso -Parent) | Out-Null
 Write-Host "[6/6] Tao file ISO boot UEFI/Legacy -> $OutIso..." -ForegroundColor Cyan
-$isoCmd = Join-Path $env:TEMP "khc_makeiso.cmd"
+$isoCmd = Join-Path $env:TEMP "techkit_makeiso.cmd"
 @"
 @echo off
 call "$adkRoot\Deployment Tools\DandISetEnv.bat"
@@ -183,9 +172,10 @@ call MakeWinPEMedia /ISO /F "$WorkDir" "$OutIso"
 if ($LASTEXITCODE -ne 0) { throw "MakeWinPEMedia that bai (exit $LASTEXITCODE)" }
 
 if ($UsbLetter -and (Test-Path "$UsbLetter\")) {
-  Write-Host "Dang chep KHC-WinPE-Pro.iso vao USB Boot ($UsbLetter\)..." -ForegroundColor Cyan
-  robocopy (Split-Path $OutIso -Parent) "$UsbLetter\" (Split-Path $OutIso -Leaf) /J /NP /R:1 /W:1 | Out-Null
-  Write-Host "HOAN TAT! Da co $UsbLetter\KHC-WinPE-Pro.iso san sang boot tren moi may khach!" -ForegroundColor Green
+  $isoName = Split-Path $OutIso -Leaf
+  Write-Host "Dang chep $isoName vao USB Boot ($UsbLetter\)..." -ForegroundColor Cyan
+  robocopy (Split-Path $OutIso -Parent) "$UsbLetter\" $isoName /J /NP /R:1 /W:1 | Out-Null
+  Write-Host "HOAN TAT! Da co $UsbLetter\$isoName san sang boot tren moi may khach!" -ForegroundColor Green
 } else {
   Write-Host "HOAN TAT! File ISO tai: $OutIso" -ForegroundColor Green
 }

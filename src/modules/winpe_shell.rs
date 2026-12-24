@@ -26,6 +26,7 @@ struct SharedShell {
     wifi_list: Vec<WifiNetwork>,
     recovered_files: Vec<PathBuf>,
     recovery_truncated: bool,
+    needs_dir_refresh: bool,
 }
 
 pub struct WinPeShellState {
@@ -35,6 +36,7 @@ pub struct WinPeShellState {
     pub copy_source: Option<PathBuf>,
     pub new_folder_name: String,
     pub filter_query: String,
+    pub pending_power_action: Option<bool>, // Some(true)=reboot, Some(false)=shutdown
 
     // Built-in Wi-Fi Connector GUI
     pub selected_ssid: String,
@@ -67,6 +69,7 @@ impl Default for WinPeShellState {
             copy_source: None,
             new_folder_name: "NewFolder".to_string(),
             filter_query: String::new(),
+            pending_power_action: None,
             selected_ssid: String::new(),
             wifi_password: String::new(),
             scan_root,
@@ -78,6 +81,7 @@ impl Default for WinPeShellState {
                 wifi_list: Vec::new(),
                 recovered_files: Vec::new(),
                 recovery_truncated: false,
+                needs_dir_refresh: false,
             })),
         };
         st.refresh_dir();
@@ -116,6 +120,21 @@ impl WinPeShellState {
             .lock()
             .map(|g| g.recovery_truncated)
             .unwrap_or(false)
+    }
+
+    pub fn poll_dir_refresh_if_needed(&mut self) {
+        let should = self
+            .shared
+            .lock()
+            .map(|mut g| {
+                let v = g.needs_dir_refresh;
+                g.needs_dir_refresh = false;
+                v
+            })
+            .unwrap_or(false);
+        if should {
+            self.refresh_dir();
+        }
     }
 
     pub fn refresh_dir(&mut self) {
@@ -195,18 +214,27 @@ impl WinPeShellState {
                     Err(e) => format!("Lỗi dán tệp: {e}"),
                 }
             } else if src.is_dir() {
-                let n = copy_folder_recursive(&src, &dst, 0, 12);
-                format!(
-                    "Đã dán thư mục {} ({n} tệp) -> {} (bấm 'Mở' để làm mới danh sách)",
-                    fname.to_string_lossy(),
-                    dst.display()
-                )
+                let (ok_n, fail_n) = copy_folder_recursive(&src, &dst, 0, 12);
+                if fail_n > 0 {
+                    format!(
+                        "Đã dán thư mục {} ({ok_n} tệp OK, {fail_n} tệp LỖI/bỏ qua) -> {}",
+                        fname.to_string_lossy(),
+                        dst.display()
+                    )
+                } else {
+                    format!(
+                        "Đã dán thư mục {} ({ok_n} tệp) -> {}",
+                        fname.to_string_lossy(),
+                        dst.display()
+                    )
+                }
             } else {
                 "Nguồn sao chép không còn tồn tại.".to_string()
             };
             if let Ok(mut g) = shared.lock() {
                 g.busy = false;
                 g.status = msg;
+                g.needs_dir_refresh = true;
             }
         });
     }
@@ -532,24 +560,34 @@ fn collect_important_files(
     }
 }
 
-fn copy_folder_recursive(src: &Path, dst: &Path, depth: usize, max_depth: usize) -> usize {
-    if depth > max_depth || fs::create_dir_all(dst).is_err() {
-        return 0;
+fn copy_folder_recursive(src: &Path, dst: &Path, depth: usize, max_depth: usize) -> (usize, usize) {
+    if depth > max_depth {
+        return (0, 1);
+    }
+    if fs::create_dir_all(dst).is_err() {
+        return (0, 1);
     }
     let Ok(rd) = fs::read_dir(src) else {
-        return 0;
+        return (0, 1);
     };
-    let mut count = 0usize;
+    let mut ok = 0usize;
+    let mut failed = 0usize;
     for entry in rd.flatten() {
         let p = entry.path();
         let target = dst.join(entry.file_name());
         if p.is_dir() {
-            count += copy_folder_recursive(&p, &target, depth + 1, max_depth);
-        } else if p.is_file() && fs::copy(&p, &target).is_ok() {
-            count += 1;
+            let (c_ok, c_fail) = copy_folder_recursive(&p, &target, depth + 1, max_depth);
+            ok += c_ok;
+            failed += c_fail;
+        } else if p.is_file() {
+            if fs::copy(&p, &target).is_ok() {
+                ok += 1;
+            } else {
+                failed += 1;
+            }
         }
     }
-    count
+    (ok, failed)
 }
 
 fn scan_wifi_networks() -> Vec<WifiNetwork> {
@@ -772,10 +810,16 @@ mod tests {
 
     #[test]
     fn wifi_profile_xml_escapes_special_chars_and_sets_wpa2() {
-        let xml = generate_wifi_profile_xml("KHC&Lab", "p@ss<123>");
-        assert!(xml.contains("KHC&amp;Lab"));
+        let xml = generate_wifi_profile_xml("Tech&Lab", "p@ss<123>");
+        assert!(xml.contains("Tech&amp;Lab"));
         assert!(xml.contains("p@ss&lt;123&gt;"));
         assert!(xml.contains("<authentication>WPA2PSK</authentication>"));
+    }
+
+    #[test]
+    fn self_subpath_blocks_recursive_folder_copy() {
+        assert!(is_self_subpath(Path::new("/tmp/a"), Path::new("/tmp/a/sub")));
+        assert!(!is_self_subpath(Path::new("/tmp/a"), Path::new("/tmp/b")));
     }
 
     #[test]

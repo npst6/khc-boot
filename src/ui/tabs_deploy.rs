@@ -19,6 +19,13 @@ impl TechKitApp {
         ui.add_space(8.0);
 
         let mut trigger_idx: Option<usize> = None;
+        let avail_w = ui.available_width();
+        let cols = if avail_w < 580.0 { 1 } else { 2 };
+        let card_w = if cols == 2 {
+            ((avail_w - 16.0) / 2.0).max(260.0)
+        } else {
+            (avail_w - 8.0).max(260.0)
+        };
         for cat in [
             "Bộ công cụ Đa nền tảng",
             "Hệ điều hành Windows & Office",
@@ -27,7 +34,7 @@ impl TechKitApp {
             ui.label(egui::RichText::new(cat).strong().size(15.0));
             ui.add_space(4.0);
             egui::Grid::new(format!("dl_{cat}"))
-                .num_columns(2)
+                .num_columns(cols)
                 .spacing([10.0, 8.0])
                 .show(ui, |ui| {
                     let mut col = 0;
@@ -36,8 +43,8 @@ impl TechKitApp {
                             continue;
                         }
                         apple_card(self.dark_mode).show(ui, |ui| {
-                            ui.set_min_size(egui::vec2(410.0, 68.0));
-                            ui.set_max_width(410.0);
+                            ui.set_min_size(egui::vec2(card_w - 28.0, 68.0));
+                            ui.set_max_width(card_w - 28.0);
                             ui.horizontal(|ui| {
                                 ui.strong(item.name);
                                 ui.with_layout(
@@ -68,7 +75,7 @@ impl TechKitApp {
                             ui.label(egui::RichText::new(item.desc).small().weak());
                         });
                         col += 1;
-                        if col % 2 == 0 {
+                        if cols == 1 || col % 2 == 0 {
                             ui.end_row();
                         }
                     }
@@ -416,11 +423,16 @@ impl TechKitApp {
             ui.strong("2. Cài Windows Online trực tiếp lên ổ cứng (Chạy trong WinPE Pro)");
             ui.add_space(6.0);
             ui.horizontal(|ui| {
-                ui.label("Nguồn ảnh (URL HTTP/HTTPS hoặc đường dẫn .esd/.wim):");
+                ui.label("Nguồn ảnh (URL HTTP/HTTPS hoặc kéo-thả .iso/.esd/.wim):");
                 ui.add_sized(
-                    [420.0, 24.0],
+                    [360.0, 24.0],
                     egui::TextEdit::singleline(&mut self.net_deploy.image_source),
                 );
+                if !self.net_deploy.is_deploy_running()
+                    && ui.button("Đọc danh sách bản Win").clicked()
+                {
+                    self.net_deploy.inspect_editions_async();
+                }
             });
             ui.horizontal(|ui| {
                 ui.label("Ổ đĩa đích (Disk #):");

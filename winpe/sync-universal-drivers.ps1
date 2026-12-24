@@ -1,11 +1,11 @@
 <#
 .SYNOPSIS
-  Thu thap & cap nhat Kho Driver Pho Thong (Intel VMD/RST NVMe + Realtek/Intel LAN & Wi-Fi + USB)
-  vao D:\04_Cai-Dat\02_Drivers-WinPE va dong bo thang sang USB H:\Drivers.
+  Collects Universal Storage (Intel VMD/RST NVMe), LAN, Wi-Fi & USB drivers from the Windows DriverStore
+  into OutDir and optionally syncs them to a USB drive's Drivers\ folder.
 #>
 param(
-  [string]$OutDir = "D:\04_Cai-Dat\02_Drivers-WinPE",
-  [string]$UsbLetter = "H:"
+  [string]$OutDir = (Join-Path $env:TEMP "TechKit-Drivers-WinPE"),
+  [string]$UsbLetter = ""
 )
 $ErrorActionPreference = 'Stop'
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null

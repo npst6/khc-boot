@@ -114,6 +114,11 @@ pub fn render_html_report(r: &InspectionReport) -> String {
         ),
         None => "Chưa chấm điểm".to_string(),
     };
+    let cpu_temp_line = if r.pro_diag.peak_cpu_temp_c > 0.0 {
+        format!("{:.1}°C", r.pro_diag.peak_cpu_temp_c)
+    } else {
+        "N/A (không đọc được cảm biến ACPI)".to_string()
+    };
     let gpu_line = if r.pro_diag.gpu_telemetry.available {
         let g = &r.pro_diag.gpu_telemetry;
         format!(
@@ -161,6 +166,7 @@ pre{{background:#f8fafc;border:1px solid #e2e8f0;padding:10px;font-size:12px;whi
 <table>
 <tr><th>Kiểm tra RAM</th><td>{ram_res}</td></tr>
 <tr><th>Chấm điểm CPU &amp; RAM</th><td>{cpu_bench}</td></tr>
+<tr><th>Nhiệt độ đỉnh CPU</th><td>{cpu_temp}</td></tr>
 <tr><th>VGA Stress &amp; Nhiệt / Watt</th><td>{gpu_info}</td></tr>
 <tr><th>Tốc độ ổ đĩa (Seq + 4K)</th><td>{bench}</td></tr>
 <tr><th>Bàn phím / Chuột</th><td>Đã test {keys} phím · Chuột trái {ml} / phải {mr} · Polling đỉnh: {hz} Hz · Lỗi double-click: {dbl}</td></tr>
@@ -193,6 +199,7 @@ pre{{background:#f8fafc;border:1px solid #e2e8f0;padding:10px;font-size:12px;whi
         disks = disks_rows,
         ram_res = escape_html(&r.ram_test_result),
         cpu_bench = cpu_bench_line,
+        cpu_temp = cpu_temp_line,
         gpu_info = gpu_line,
         bench = bench_line,
         keys = r.peripherals.keys_tested,
@@ -239,7 +246,7 @@ mod tests {
         let rep = InspectionReport {
             created_at: "2026-12-24 01:40".into(),
             customer_name: "<script>alert(1)</script>".into(),
-            technician_name: "KHC".into(),
+            technician_name: "Tech01".into(),
             device_serial: "SN123".into(),
             notes: "OK".into(),
             hardware: probe.snapshot,
@@ -260,5 +267,32 @@ mod tests {
         let html = render_html_report(&rep);
         assert!(!html.contains("<script>alert(1)</script>"));
         assert!(html.contains("&lt;script&gt;alert(1)&lt;/script&gt;"));
+    }
+
+    #[test]
+    fn verdict_catches_unhealthy_smart_and_ram_oom_warning() {
+        let probe = HardwareProbe::new();
+        let mut rep = InspectionReport {
+            created_at: "2026-12-24 10:00".into(),
+            customer_name: "Test".into(),
+            technician_name: "Tech01".into(),
+            device_serial: "SN1".into(),
+            notes: "".into(),
+            hardware: probe.snapshot,
+            ram_test_result: "KHÔNG ĐỦ RAM TRỐNG".into(),
+            disk_bench: None,
+            peripherals: PeripheralSummary {
+                keys_tested: 10,
+                mouse_left: 2,
+                mouse_right: 1,
+                mouse_middle: 0,
+                double_click_faults: 0,
+                peak_polling_hz: 1000,
+            },
+            pro_diag: ProDiagReportSummary::default(),
+        };
+        assert!(compute_verdict(&rep).0.contains("CẢNH BÁO"));
+        rep.pro_diag.smart_report = "NVMe0 | HealthStatus: Unhealthy".into();
+        assert!(compute_verdict(&rep).0.contains("LỖI"));
     }
 }

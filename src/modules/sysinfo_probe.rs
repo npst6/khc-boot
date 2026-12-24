@@ -1,7 +1,8 @@
-use crate::modules::platform::silent_cmd;
+use crate::modules::platform::{run_cmd_with_timeout, silent_cmd};
 use serde::{Deserialize, Serialize};
 use std::sync::{Arc, Mutex};
 use std::thread;
+use std::time::{Duration, Instant};
 use sysinfo::{CpuRefreshKind, Disks, MemoryRefreshKind, RefreshKind, System};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -38,6 +39,7 @@ struct SharedWmi {
 pub struct HardwareProbe {
     sys: System,
     disks: Disks,
+    last_disk_refresh: Instant,
     pub snapshot: HardwareSnapshot,
     wmi_shared: Arc<Mutex<SharedWmi>>,
 }
@@ -56,6 +58,7 @@ impl HardwareProbe {
         Self {
             sys,
             disks,
+            last_disk_refresh: Instant::now(),
             snapshot,
             wmi_shared: Arc::new(Mutex::new(SharedWmi {
                 running: false,
@@ -71,7 +74,11 @@ impl HardwareProbe {
     pub fn refresh_fast(&mut self) {
         self.sys.refresh_cpu_all();
         self.sys.refresh_memory();
-        self.disks.refresh_list();
+        // Throttle disk enumeration to every 10s so sleeping HDDs & network drives never stutter UI
+        if self.last_disk_refresh.elapsed() >= Duration::from_secs(10) {
+            self.disks.refresh_list();
+            self.last_disk_refresh = Instant::now();
+        }
         let wmi_text = self
             .wmi_shared
             .lock()
@@ -179,10 +186,9 @@ if ($bat) {
 Write-Output ("BitLocker : " + $(if ($bl) { "CANH BAO DANG BAT tren: $bl (luu khoa truoc khi cai Win!)" } else { "Tat (An toan)" }))
 Write-Output ("Internet  : " + $(if ($netOk) { "OK (Ping 1.1.1.1 thanh cong)" } else { "Offline / Khong co mang" }))
 "#;
-        match silent_cmd("powershell")
-            .args(["-NoProfile", "-Command", script])
-            .output()
-        {
+        let mut cmd = silent_cmd("powershell");
+        cmd.args(["-NoProfile", "-Command", script]);
+        match run_cmd_with_timeout(cmd, Duration::from_secs(20)) {
             Ok(out) => {
                 let text = String::from_utf8_lossy(&out.stdout).trim().to_string();
                 if text.is_empty() {

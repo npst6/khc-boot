@@ -1,9 +1,9 @@
-use crate::modules::platform::silent_cmd;
+use crate::modules::platform::{run_cmd_with_timeout, silent_cmd};
 use serde::{Deserialize, Serialize};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CpuRamBenchResult {
@@ -467,10 +467,9 @@ if ($t -and $t.CurrentTemperature -gt 2732) {
   [math]::Round(($t.CurrentTemperature - 2732) / 10.0, 1)
 }
 "#;
-        if let Ok(out) = silent_cmd("powershell")
-            .args(["-NoProfile", "-Command", script])
-            .output()
-        {
+        let mut cmd = silent_cmd("powershell");
+        cmd.args(["-NoProfile", "-Command", script]);
+        if let Ok(out) = run_cmd_with_timeout(cmd, Duration::from_secs(8)) {
             let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
             if let Ok(val) = s.parse::<f32>() {
                 if val > 5.0 && val < 130.0 {
@@ -557,13 +556,12 @@ pub fn parse_nvidia_smi_csv(line: &str) -> Option<GpuTelemetry> {
 }
 
 fn query_nvidia_smi() -> Option<GpuTelemetry> {
-    if let Ok(out) = silent_cmd("nvidia-smi")
-        .args([
-            "--query-gpu=name,temperature.gpu,utilization.gpu,power.draw,power.limit,fan.speed,memory.used,memory.total,clocks.gr",
-            "--format=csv,noheader,nounits",
-        ])
-        .output()
-    {
+    let mut nv_cmd = silent_cmd("nvidia-smi");
+    nv_cmd.args([
+        "--query-gpu=name,temperature.gpu,utilization.gpu,power.draw,power.limit,fan.speed,memory.used,memory.total,clocks.gr",
+        "--format=csv,noheader,nounits",
+    ]);
+    if let Ok(out) = run_cmd_with_timeout(nv_cmd, Duration::from_secs(6)) {
         if out.status.success() {
             let stdout = String::from_utf8_lossy(&out.stdout);
             if let Some(first_line) = stdout.lines().next() {
@@ -699,10 +697,9 @@ if ($badDevs) {
   Write-Output "Driver/PnP  : SACH 100% (0 thiet bi loi, khong co Code 43/28)"
 }
 "#;
-        match silent_cmd("powershell")
-            .args(["-NoProfile", "-Command", script])
-            .output()
-        {
+        let mut cmd = silent_cmd("powershell");
+        cmd.args(["-NoProfile", "-Command", script]);
+        match run_cmd_with_timeout(cmd, Duration::from_secs(20)) {
             Ok(out) => String::from_utf8_lossy(&out.stdout).trim().to_string(),
             Err(e) => format!("Lỗi quét Mainboard/Driver: {e}"),
         }
@@ -767,10 +764,9 @@ foreach ($d in $disks) {
   Write-Output ("   Suc khoe: $($d.HealthStatus) | Nhiet do: $temp | Do mon: $wear | Gio chay: $hrs | Loi: $err")
 }
 "#;
-        match silent_cmd("powershell")
-            .args(["-NoProfile", "-Command", script])
-            .output()
-        {
+        let mut cmd = silent_cmd("powershell");
+        cmd.args(["-NoProfile", "-Command", script]);
+        match run_cmd_with_timeout(cmd, Duration::from_secs(20)) {
             Ok(out) => {
                 let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
                 if s.is_empty() {
@@ -844,10 +840,9 @@ if ($pings) {
   Write-Output "Ping 1.1.1.1 : THAT BAI (Mat mang hoac bi chan ICMP)"
 }
 "#;
-        match silent_cmd("powershell")
-            .args(["-NoProfile", "-Command", script])
-            .output()
-        {
+        let mut cmd = silent_cmd("powershell");
+        cmd.args(["-NoProfile", "-Command", script]);
+        match run_cmd_with_timeout(cmd, Duration::from_secs(20)) {
             Ok(out) => String::from_utf8_lossy(&out.stdout).trim().to_string(),
             Err(e) => format!("Lỗi kiểm tra mạng: {e}"),
         }

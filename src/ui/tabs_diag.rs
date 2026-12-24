@@ -6,6 +6,7 @@ use std::time::Instant;
 
 impl TechKitApp {
     pub fn ui_winpe_shell(&mut self, ui: &mut egui::Ui) {
+        self.winpe_shell.poll_dir_refresh_if_needed();
         let p = palette(self.dark_mode);
         ui.heading("WinPE Desktop Shell · Kết nối Wi-Fi · Quản lý Tệp · Cứu dữ liệu khách");
         ui.add_space(6.0);
@@ -38,11 +39,34 @@ impl TechKitApp {
                         self.rescue.open_tool("taskmgr", &[]);
                     }
                 }
-                if ui.button("Khởi động lại").clicked() {
-                    self.winpe_shell.power_action(true);
-                }
-                if ui.button("Tắt máy").clicked() {
-                    self.winpe_shell.power_action(false);
+                if let Some(is_reboot) = self.winpe_shell.pending_power_action {
+                    let confirm_lbl = if is_reboot {
+                        "Xác nhận KHỞI ĐỘNG LẠI"
+                    } else {
+                        "Xác nhận TẮT MÁY"
+                    };
+                    if ui
+                        .add(
+                            egui::Button::new(
+                                egui::RichText::new(confirm_lbl).color(egui::Color32::WHITE),
+                            )
+                            .fill(p.red),
+                        )
+                        .clicked()
+                    {
+                        self.winpe_shell.pending_power_action = None;
+                        self.winpe_shell.power_action(is_reboot);
+                    }
+                    if ui.button("Hủy").clicked() {
+                        self.winpe_shell.pending_power_action = None;
+                    }
+                } else {
+                    if ui.button("Khởi động lại").clicked() {
+                        self.winpe_shell.pending_power_action = Some(true);
+                    }
+                    if ui.button("Tắt máy").clicked() {
+                        self.winpe_shell.pending_power_action = Some(false);
+                    }
                 }
             });
         });
@@ -141,7 +165,21 @@ impl TechKitApp {
             ui.strong("4. Trình quản lý Tệp (Thuần Rust – Chép/Dán chạy nền không treo UI)");
             ui.horizontal(|ui| {
                 let quick_roots: Vec<String> = if cfg!(target_os = "windows") {
-                    vec!["C:\\".into(), "D:\\".into(), "H:\\".into(), "X:\\".into()]
+                    let mut roots: Vec<String> = self
+                        .probe
+                        .snapshot
+                        .disks
+                        .iter()
+                        .map(|d| d.mount_point.clone())
+                        .filter(|m| !m.is_empty())
+                        .collect();
+                    if std::path::Path::new("X:\\").exists() && !roots.iter().any(|r| r == "X:\\") {
+                        roots.push("X:\\".into());
+                    }
+                    if roots.is_empty() {
+                        roots.push("C:\\".into());
+                    }
+                    roots
                 } else if cfg!(target_os = "macos") {
                     let h = std::env::var("HOME").unwrap_or_else(|_| "/Users".into());
                     vec!["/".into(), h, "/Volumes".into()]

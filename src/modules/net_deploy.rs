@@ -1,6 +1,4 @@
-use crate::modules::platform::default_user_dir;
-#[cfg(target_os = "windows")]
-use crate::modules::platform::silent_cmd;
+use crate::modules::platform::{default_user_dir, silent_cmd};
 use std::fs::{self, File};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::net::{TcpListener, TcpStream, UdpSocket};
@@ -39,14 +37,14 @@ pub struct NetDeployState {
     pub confirm_wipe: bool,
     deploy_shared: Arc<Mutex<SharedDeploy>>,
 
-    // KHC LAN HTTP ISO/Image Server
+    // LAN HTTP ISO/Image Server
     pub http_root: String,
     pub http_port: u16,
     http_running: Arc<AtomicBool>,
     http_hits: Arc<AtomicU64>,
     http_status: Arc<Mutex<String>>,
 
-    // KHC LAN PXE TFTP Boot Server
+    // LAN PXE TFTP Boot Server
     pub tftp_root: String,
     pub tftp_port: u16,
     tftp_running: Arc<AtomicBool>,
@@ -54,6 +52,15 @@ pub struct NetDeployState {
     tftp_status: Arc<Mutex<String>>,
 
     pub local_ips: Vec<String>,
+}
+
+impl Drop for NetDeployState {
+    fn drop(&mut self) {
+        if self.http_running.swap(false, Ordering::SeqCst) {
+            let _ = TcpStream::connect(("127.0.0.1", self.http_port));
+        }
+        self.tftp_running.store(false, Ordering::SeqCst);
+    }
 }
 
 impl Default for NetDeployState {
@@ -178,6 +185,31 @@ impl NetDeployState {
                 let count = disks.len();
                 g.disks = disks;
                 g.status = format!("Đã quét thấy {count} ổ cứng vật lý.");
+            }
+        });
+    }
+
+    /// Reads Edition Index list from a local .wim/.esd/.iso using `dism /Get-WimInfo`
+    /// so the technician never has to guess which Index is Windows 11 Pro.
+    pub fn inspect_editions_async(&self) {
+        let source = self.image_source.trim().to_string();
+        let shared = Arc::clone(&self.deploy_shared);
+        if let Ok(mut g) = shared.lock() {
+            if g.running {
+                return;
+            }
+            g.running = true;
+            g.log.clear();
+            g.status = format!("Đang đọc danh sách Edition Index từ {source}...");
+        }
+        thread::spawn(move || {
+            let msg = inspect_wim_editions(&source);
+            if let Ok(mut g) = shared.lock() {
+                g.running = false;
+                g.status = "Đã đọc xong danh sách phiên bản Windows (xem nhật ký bên dưới).".to_string();
+                for line in msg.lines() {
+                    g.log.push(line.to_string());
+                }
             }
         });
     }
@@ -530,6 +562,88 @@ Stop-Transcript | Out-Null
 }
 
 #[cfg(target_os = "windows")]
+struct IsoMountGuard {
+    iso_path: String,
+}
+
+#[cfg(target_os = "windows")]
+impl Drop for IsoMountGuard {
+    fn drop(&mut self) {
+        let script = format!(
+            "Dismount-DiskImage -ImagePath '{}' -ErrorAction SilentlyContinue | Out-Null",
+            self.iso_path.replace('\'', "''")
+        );
+        let _ = silent_cmd("powershell")
+            .args(["-NoProfile", "-Command", &script])
+            .status();
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn mount_windows_iso(iso_path: &str) -> Result<(PathBuf, IsoMountGuard), String> {
+    let script = format!(
+        "$m = Mount-DiskImage -ImagePath '{}' -PassThru; ($m | Get-Volume).DriveLetter",
+        iso_path.replace('\'', "''")
+    );
+    let out = silent_cmd("powershell")
+        .args(["-NoProfile", "-Command", &script])
+        .output()
+        .map_err(|e| format!("Lỗi mount ISO: {e}"))?;
+    let letter = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    if letter.is_empty() {
+        return Err(format!("Không mount được tệp ISO: {iso_path}"));
+    }
+    let guard = IsoMountGuard {
+        iso_path: iso_path.to_string(),
+    };
+    for rel in ["sources\\install.wim", "sources\\install.esd"] {
+        let cand = PathBuf::from(format!("{letter}:\\{rel}"));
+        if cand.is_file() {
+            return Ok((cand, guard));
+        }
+    }
+    Err(format!(
+        "ISO {iso_path} không chứa sources\\install.wim hoặc sources\\install.esd!"
+    ))
+}
+
+fn inspect_wim_editions(source: &str) -> String {
+    #[cfg(target_os = "windows")]
+    {
+        if source.starts_with("http://") || source.starts_with("https://") {
+            return "Đọc danh sách Edition chỉ áp dụng cho tệp cục bộ (.iso / .wim / .esd).".to_string();
+        }
+        if !Path::new(source).is_file() {
+            return format!("Không tìm thấy tệp ảnh: {source}");
+        }
+        let mut _iso_guard = None;
+        let target = if source.to_ascii_lowercase().ends_with(".iso") {
+            match mount_windows_iso(source) {
+                Ok((p, g)) => {
+                    _iso_guard = Some(g);
+                    p
+                }
+                Err(e) => return e,
+            }
+        } else {
+            PathBuf::from(source)
+        };
+        match silent_cmd("dism")
+            .args(["/Get-WimInfo", &format!("/WimFile:{}", target.display())])
+            .output()
+        {
+            Ok(o) => String::from_utf8_lossy(&o.stdout).trim().to_string(),
+            Err(e) => format!("Lỗi chạy dism /Get-WimInfo: {e}"),
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = source;
+        "Đọc Edition Index bằng DISM chỉ hỗ trợ trên Windows / WinPE.".to_string()
+    }
+}
+
+#[cfg(target_os = "windows")]
 fn execute_windows_online_deploy(
     source: &str,
     driver_dir: &str,
@@ -539,6 +653,44 @@ fn execute_windows_online_deploy(
     enable_auto_driver: bool,
     log: &dyn Fn(String),
 ) -> Result<(), String> {
+    // 0) CRITICAL SAFETY PRE-CHECK: verify image source exists / is reachable BEFORE wiping the customer's disk!
+    let is_http = source.starts_with("http://") || source.starts_with("https://");
+    let mut _iso_guard: Option<IsoMountGuard> = None;
+    let verified_local_image: Option<PathBuf> = if is_http {
+        log(format!("[0/4] Kiểm tra kết nối nguồn ảnh HTTP trước khi xóa ổ: {source}"));
+        let head = silent_cmd("curl.exe")
+            .args([
+                "-fsSI",
+                "--connect-timeout",
+                "15",
+                "--max-time",
+                "30",
+                source,
+            ])
+            .status()
+            .map_err(|e| format!("Không chạy được curl.exe: {e}"))?;
+        if !head.success() {
+            return Err(format!(
+                "CHẶN AN TOÀN: Không truy cập được URL ảnh ({source}) — ĐÃ HỦY TRƯỚC KHI XÓA Ổ ĐĨA!"
+            ));
+        }
+        None
+    } else {
+        if !Path::new(source).is_file() {
+            return Err(format!(
+                "CHẶN AN TOÀN: Không tìm thấy tệp ảnh '{source}' — ĐÃ HỦY TRƯỚC KHI XÓA Ổ ĐĨA!"
+            ));
+        }
+        if source.to_ascii_lowercase().ends_with(".iso") {
+            log(format!("[0/4] Tự động mount ISO Windows: {source}"));
+            let (wim_path, guard) = mount_windows_iso(source)?;
+            _iso_guard = Some(guard);
+            Some(wim_path)
+        } else {
+            Some(PathBuf::from(source))
+        }
+    };
+
     let temp = std::env::temp_dir();
     let dp_file = temp.join("techkit_diskpart.txt");
     fs::write(&dp_file, diskpart_script).map_err(|e| format!("Ghi diskpart script: {e}"))?;
@@ -553,11 +705,18 @@ fn execute_windows_online_deploy(
         return Err(format!("diskpart thất bại (mã thoát {dp_status})"));
     }
 
-    let image_path = if source.starts_with("http://") || source.starts_with("https://") {
+    let image_path = if is_http {
         let dl_path = PathBuf::from("W:\\techkit_install_image.esd");
         log(format!("[2/4] Đang tải ảnh Windows từ {source} về {}...", dl_path.display()));
         let st = silent_cmd("curl.exe")
-            .args(["-fsSL", source, "-o", &dl_path.to_string_lossy()])
+            .args([
+                "-fsSL",
+                "--connect-timeout",
+                "15",
+                source,
+                "-o",
+                &dl_path.to_string_lossy(),
+            ])
             .status()
             .map_err(|e| format!("Chạy curl.exe: {e}"))?;
         if !st.success() {
@@ -565,8 +724,9 @@ fn execute_windows_online_deploy(
         }
         dl_path
     } else {
-        log(format!("[2/4] Dùng ảnh Windows cục bộ/mạng: {source}"));
-        PathBuf::from(source)
+        let p = verified_local_image.unwrap_or_else(|| PathBuf::from(source));
+        log(format!("[2/4] Dùng ảnh Windows đã xác minh: {}", p.display()));
+        p
     };
 
     log(format!(
@@ -670,14 +830,68 @@ Get-Disk | Sort-Object Number | ForEach-Object {
 }
 
 fn detect_local_ipv4s() -> Vec<String> {
-    if let Ok(sock) = UdpSocket::bind("0.0.0.0:0") {
-        if sock.connect("8.8.8.8:80").is_ok() {
-            if let Ok(addr) = sock.local_addr() {
-                return vec![addr.ip().to_string()];
+    let mut ips: Vec<String> = Vec::new();
+    #[cfg(target_os = "windows")]
+    {
+        if let Ok(out) = silent_cmd("powershell")
+            .args([
+                "-NoProfile",
+                "-Command",
+                "(Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue | Where-Object { $_.IPAddress -notlike '127.*' -and $_.IPAddress -notlike '169.254.*' }).IPAddress",
+            ])
+            .output()
+        {
+            for line in String::from_utf8_lossy(&out.stdout).lines() {
+                let ip = line.trim();
+                if !ip.is_empty() && !ips.iter().any(|x| x == ip) {
+                    ips.push(ip.to_string());
+                }
             }
         }
     }
-    vec!["127.0.0.1".to_string()]
+    #[cfg(target_os = "linux")]
+    {
+        if let Ok(out) = silent_cmd("sh")
+            .args(["-c", "hostname -I 2>/dev/null"])
+            .output()
+        {
+            for tok in String::from_utf8_lossy(&out.stdout).split_whitespace() {
+                if !tok.contains(':') && !tok.starts_with("127.") && !ips.iter().any(|x| x == tok) {
+                    ips.push(tok.to_string());
+                }
+            }
+        }
+    }
+    #[cfg(target_os = "macos")]
+    {
+        if let Ok(out) = silent_cmd("sh")
+            .args([
+                "-c",
+                "ifconfig | awk '/inet /{if($2!=\"127.0.0.1\") print $2}'",
+            ])
+            .output()
+        {
+            for line in String::from_utf8_lossy(&out.stdout).lines() {
+                let ip = line.trim();
+                if !ip.is_empty() && !ips.iter().any(|x| x == ip) {
+                    ips.push(ip.to_string());
+                }
+            }
+        }
+    }
+    if ips.is_empty() {
+        if let Ok(sock) = UdpSocket::bind("0.0.0.0:0") {
+            if sock.connect("8.8.8.8:80").is_ok() {
+                if let Ok(addr) = sock.local_addr() {
+                    ips.push(addr.ip().to_string());
+                }
+            }
+        }
+    }
+    if ips.is_empty() {
+        ips.push("127.0.0.1".to_string());
+    }
+    ips
 }
 
 pub fn is_disk_protected(disk_num: u32, disks: &[PhysicalDiskInfo]) -> bool {
@@ -845,6 +1059,7 @@ fn read_http_request_head(stream: &mut TcpStream) -> std::io::Result<String> {
 fn handle_http_client(mut stream: TcpStream, root: &Path) -> std::io::Result<()> {
     let _ = stream.set_nonblocking(false);
     let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+    let _ = stream.set_write_timeout(Some(Duration::from_secs(30)));
     let raw_head = read_http_request_head(&mut stream)?;
     let mut lines = raw_head.lines();
     let Some(req_line) = lines.next() else {
@@ -1163,8 +1378,8 @@ mod tests {
 
     #[test]
     fn unattend_xml_sanitizes_computer_name_and_sets_vn_tz() {
-        let xml = generate_unattend_xml("KHC 01!@#");
-        assert!(xml.contains("<ComputerName>KHC01</ComputerName>"));
+        let xml = generate_unattend_xml("TECH 01!@#");
+        assert!(xml.contains("<ComputerName>TECH01</ComputerName>"));
         assert!(xml.contains("SE Asia Standard Time"));
         assert!(xml.contains("<HideOnlineAccountScreens>true</HideOnlineAccountScreens>"));
     }
@@ -1173,16 +1388,21 @@ mod tests {
     fn tftp_rrq_parser_accepts_valid_and_blocks_traversal() {
         let valid = b"\x00\x01boot/pxe.efi\x00octet\x00";
         assert_eq!(parse_tftp_rrq(valid).as_deref(), Some("boot/pxe.efi"));
+        let rfc2348 = b"\x00\x01boot.wim\x00octet\x00blksize\x001468\x00tsize\x000\x00";
+        let full = parse_tftp_rrq_full(rfc2348).expect("rfc2348");
+        assert_eq!(full.filename, "boot.wim");
+        assert_eq!(full.blksize, 1468);
+        assert!(full.want_tsize);
         let bad = b"\x00\x01../secret.txt\x00octet\x00";
         assert!(parse_tftp_rrq(bad).is_none());
     }
 
     #[test]
     fn http_server_serves_real_file_over_loopback() {
-        let dir = std::env::temp_dir().join("khc_http_test_dir");
+        let dir = std::env::temp_dir().join("techkit_http_test_dir");
         let _ = fs::create_dir_all(&dir);
         let fpath = dir.join("hello.txt");
-        fs::write(&fpath, b"KHC-LAN-OK").unwrap();
+        fs::write(&fpath, b"TECHKIT-OK").unwrap();
 
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap();
@@ -1212,7 +1432,7 @@ mod tests {
                 Ok(0) => break,
                 Ok(n) => {
                     resp_bytes.extend_from_slice(&chunk[..n]);
-                    if resp_bytes.windows(10).any(|w| w == b"KHC-LAN-OK") {
+                    if resp_bytes.windows(10).any(|w| w == b"TECHKIT-OK") {
                         break;
                     }
                 }
@@ -1233,7 +1453,7 @@ mod tests {
             hits.load(Ordering::Relaxed),
             status.lock().ok().map(|s| s.clone())
         );
-        assert!(resp.contains("KHC-LAN-OK"));
+        assert!(resp.contains("TECHKIT-OK"));
         assert_eq!(hits.load(Ordering::Relaxed), 1);
     }
 

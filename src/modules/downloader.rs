@@ -158,7 +158,16 @@ impl DownloaderState {
                     "curl"
                 };
                 match silent_cmd(curl_bin)
-                    .args(["-fsSL", item.url, "-o", &out_str])
+                    .args([
+                        "-fsSL",
+                        "--connect-timeout",
+                        "15",
+                        "--max-time",
+                        "300",
+                        item.url,
+                        "-o",
+                        &out_str,
+                    ])
                     .status()
                 {
                     Ok(s) if s.success() => format!("Tải thành công: {}", out_file.display()),

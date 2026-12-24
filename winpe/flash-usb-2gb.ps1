@@ -1,16 +1,15 @@
 <#
 .SYNOPSIS
-  Nap thang KHC-WinPE-Lite.iso (627 MB) + 32 goi Driver (207 MB) + khc-techkit.exe (3.7 MB)
-  len USB 2 GB (tu khoa an toan: chi chon USB < 4 GB, tuyet doi khong dung C:/D:/H:).
+  Flashes TechKit-WinPE-Lite.iso + Drivers + techkit-pro.exe onto a 2 GB USB (< 4 GB safety lock).
 #>
 param(
-  [string]$IsoPath   = "D:\04_Cai-Dat\01_OS-ISO\Boot_Rescue\KHC-WinPE-Lite.iso",
-  [string]$DriverDir = "D:\04_Cai-Dat\02_Drivers-WinPE",
-  [string]$ExePath   = "D:\05_Portable-Tools\techkit-pro.exe",
+  [string]$IsoPath      = (Join-Path $env:TEMP "TechKit-WinPE-Lite.iso"),
+  [string]$DriverDir    = (Join-Path $env:TEMP "TechKit-Drivers-WinPE"),
+  [string]$ExePath      = (Join-Path (Split-Path -Parent $PSScriptRoot) "target\release\techkit-pro.exe"),
   [string]$TargetLetter = "K"
 )
 $ErrorActionPreference = 'Stop'
-Start-Transcript -Path "D:\Dev-Data\Cache\flash-usb-2gb.log" -Force | Out-Null
+Start-Transcript -Path (Join-Path $env:TEMP "techkit-flash-usb-2gb.log") -Force | Out-Null
 
 try {
   $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
@@ -30,13 +29,13 @@ try {
 
   # Format FAT32 + Active (boots both UEFI and Legacy BIOS)
   Write-Host "[2/4] Dang tao phan vung FAT32 bootable (UEFI + Legacy) -> ${TargetLetter}: ..." -ForegroundColor Cyan
-  $dpFile = Join-Path $env:TEMP "khc_flash_2gb.txt"
+  $dpFile = Join-Path $env:TEMP "techkit_flash_2gb.txt"
 @"
 select disk $diskNum
 clean
 convert mbr
 create partition primary
-format fs=fat32 quick label="KHC-WINPE"
+format fs=fat32 quick label="TECHKIT-PE"
 active
 assign letter=$TargetLetter
 exit

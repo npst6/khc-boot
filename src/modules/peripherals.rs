@@ -3,7 +3,10 @@ use eframe::egui::{Color32, Pos2};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeSet, VecDeque};
 use std::fs;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
+
+static TONE_SEQ: AtomicU64 = AtomicU64::new(0);
 
 pub const SCREEN_COLORS: [(&str, Color32); 6] = [
     ("Đỏ (Red)", Color32::from_rgb(255, 0, 0)),
@@ -39,6 +42,8 @@ pub struct PeripheralTester {
     pub mouse_trail: VecDeque<Pos2>,
     pub audio_status: String,
     last_left_click: Option<Instant>,
+    last_right_click: Option<Instant>,
+    last_middle_click: Option<Instant>,
     move_timestamps: VecDeque<Instant>,
 }
 
@@ -59,6 +64,8 @@ impl Default for PeripheralTester {
             mouse_trail: VecDeque::with_capacity(256),
             audio_status: "Bấm từng kênh để phát âm 440Hz (100% offline).".to_string(),
             last_left_click: None,
+            last_right_click: None,
+            last_middle_click: None,
             move_timestamps: VecDeque::with_capacity(2048),
         }
     }
@@ -79,6 +86,28 @@ impl PeripheralTester {
         }
         self.last_left_click = Some(now);
         self.mouse_left += 1;
+    }
+
+    pub fn record_right_click(&mut self) {
+        let now = Instant::now();
+        if let Some(prev) = self.last_right_click {
+            if now.duration_since(prev).as_millis() < 80 {
+                self.double_click_faults += 1;
+            }
+        }
+        self.last_right_click = Some(now);
+        self.mouse_right += 1;
+    }
+
+    pub fn record_middle_click(&mut self) {
+        let now = Instant::now();
+        if let Some(prev) = self.last_middle_click {
+            if now.duration_since(prev).as_millis() < 80 {
+                self.double_click_faults += 1;
+            }
+        }
+        self.last_middle_click = Some(now);
+        self.mouse_middle += 1;
     }
 
     pub fn record_mouse_move(&mut self) {
@@ -122,6 +151,8 @@ impl PeripheralTester {
         self.current_polling_hz = 0;
         self.peak_polling_hz = 0;
         self.last_left_click = None;
+        self.last_right_click = None;
+        self.last_middle_click = None;
         self.move_timestamps.clear();
         self.mouse_trail.clear();
     }
@@ -130,10 +161,11 @@ impl PeripheralTester {
     /// and plays it offline across Windows, macOS (afplay), and Linux (paplay/aplay) with auto-cleanup.
     pub fn play_stereo_tone(&mut self, pan: i8) {
         let wav = generate_stereo_sine_wav(440.0, 0.8, 44_100, pan);
+        let seq = TONE_SEQ.fetch_add(1, Ordering::Relaxed);
         let path = std::env::temp_dir().join(format!(
             "techkit_tone_{}_{}.wav",
             std::process::id(),
-            pan + 2
+            seq
         ));
         if let Err(e) = fs::write(&path, wav) {
             self.audio_status = format!("Lỗi tạo âm thanh thử: {e}");

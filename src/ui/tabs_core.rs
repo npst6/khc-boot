@@ -117,14 +117,21 @@ impl TechKitApp {
         ];
 
         let mut next_tab: Option<Tab> = None;
+        let avail_w = ui.available_width();
+        let cols = if avail_w < 580.0 { 1 } else { 2 };
+        let card_w = if cols == 2 {
+            ((avail_w - 16.0) / 2.0).max(260.0)
+        } else {
+            (avail_w - 8.0).max(260.0)
+        };
         egui::Grid::new("tk_builtin_grid")
-            .num_columns(2)
+            .num_columns(cols)
             .spacing([12.0, 10.0])
             .show(ui, |ui| {
                 for (i, (tab, title, desc)) in builtin_cards.iter().enumerate() {
                     apple_card(self.dark_mode).show(ui, |ui| {
-                        ui.set_min_size(egui::vec2(410.0, 66.0));
-                        ui.set_max_width(410.0);
+                        ui.set_min_size(egui::vec2(card_w - 28.0, 66.0));
+                        ui.set_max_width(card_w - 28.0);
                         ui.horizontal(|ui| {
                             ui.strong(*title);
                             ui.with_layout(
@@ -148,7 +155,7 @@ impl TechKitApp {
                         });
                         ui.label(egui::RichText::new(*desc).small().weak());
                     });
-                    if i % 2 == 1 {
+                    if cols == 1 || i % 2 == 1 {
                         ui.end_row();
                     }
                 }
@@ -331,6 +338,17 @@ impl TechKitApp {
                 if self.stress.is_ram_running() {
                     ui.spinner();
                     ui.label(format!("{:.0}%", self.stress.ram_progress_pct()));
+                    if ui
+                        .add(
+                            egui::Button::new(
+                                egui::RichText::new("Hủy quét RAM").color(egui::Color32::WHITE),
+                            )
+                            .fill(p.red),
+                        )
+                        .clicked()
+                    {
+                        self.stress.cancel_ram_test();
+                    }
                 } else if ui.button("Chạy quét RAM 3 vòng").clicked() {
                     self.stress.start_ram_test_async();
                 }
@@ -405,6 +423,18 @@ impl TechKitApp {
                         self.peripherals.record_key(format!("{key:?}"));
                     }
                 }
+                if i.modifiers.shift {
+                    self.peripherals.record_key("Shift".to_string());
+                }
+                if i.modifiers.ctrl {
+                    self.peripherals.record_key("Ctrl".to_string());
+                }
+                if i.modifiers.alt {
+                    self.peripherals.record_key("Alt".to_string());
+                }
+                if i.modifiers.mac_cmd {
+                    self.peripherals.record_key("Cmd".to_string());
+                }
             });
             ui.horizontal(|ui| {
                 ui.label(format!(
@@ -433,22 +463,21 @@ impl TechKitApp {
                 &[
                     ("Tab", "Tab"), ("Q", "Q"), ("W", "W"), ("E", "E"), ("R", "R"),
                     ("T", "T"), ("Y", "Y"), ("U", "U"), ("I", "I"), ("O", "O"),
-                    ("P", "P"), ("[", "OpenBracket"), ("]", "CloseBracket"), ("Enter", "Enter"), ("End", "End"),
+                    ("P", "P"), ("[", "OpenBracket"), ("]", "CloseBracket"), ("\\", "Backslash"), ("End", "End"),
                 ],
                 &[
                     ("A", "A"), ("S", "S"), ("D", "D"), ("F", "F"), ("G", "G"),
                     ("H", "H"), ("J", "J"), ("K", "K"), ("L", "L"), (";", "Semicolon"),
-                    ("'", "Quote"), ("PgUp", "PageUp"), ("PgDn", "PageDown"),
+                    ("'", "Quote"), ("Enter", "Enter"), ("PgUp", "PageUp"), ("PgDn", "PageDown"),
                 ],
                 &[
-                    ("Z", "Z"), ("X", "X"), ("C", "C"), ("V", "V"), ("B", "B"),
-                    ("N", "N"), ("M", "M"), (",", "Comma"), (".", "Period"), ("/", "Slash"),
-                    ("Space", "Space"), ("←", "ArrowLeft"), ("↑", "ArrowUp"), ("↓", "ArrowDown"), ("→", "ArrowRight"),
+                    ("Shift", "Shift"), ("Z", "Z"), ("X", "X"), ("C", "C"), ("V", "V"),
+                    ("B", "B"), ("N", "N"), ("M", "M"), (",", "Comma"), (".", "Period"),
+                    ("/", "Slash"), ("↑", "ArrowUp"),
                 ],
                 &[
-                    ("Num7", "Num7"), ("Num8", "Num8"), ("Num9", "Num9"), ("Num4", "Num4"),
-                    ("Num5", "Num5"), ("Num6", "Num6"), ("Num1", "Num1"), ("Num2", "Num2"),
-                    ("Num3", "Num3"), ("Num0", "Num0"), ("+", "Plus"),
+                    ("Ctrl", "Ctrl"), ("Alt", "Alt"), ("Space", "Space"), ("Cmd", "Cmd"),
+                    ("+", "Plus"), ("←", "ArrowLeft"), ("↓", "ArrowDown"), ("→", "ArrowRight"),
                 ],
             ];
             let idle_text = if self.dark_mode {
@@ -533,10 +562,10 @@ impl TechKitApp {
                 self.peripherals.record_left_click();
             }
             if resp.secondary_clicked() {
-                self.peripherals.mouse_right += 1;
+                self.peripherals.record_right_click();
             }
             if resp.middle_clicked() {
-                self.peripherals.mouse_middle += 1;
+                self.peripherals.record_middle_click();
             }
             ui.horizontal(|ui| {
                 ui.label(format!(

@@ -394,7 +394,8 @@ pub fn benchmark_full(dir: &str, size_mb: usize) -> Result<DiskBenchResult, Stri
                     let idx = (rng as usize) % max_offset_blocks;
                     f.seek(SeekFrom::Start((idx * 4096) as u64))
                         .map_err(|e| e.to_string())?;
-                    let _ = f.read(block_r.as_mut_slice()).map_err(|e| e.to_string())?;
+                    f.read_exact(block_r.as_mut_slice())
+                        .map_err(|e| e.to_string())?;
                 }
                 Ok(())
             }));

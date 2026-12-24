@@ -237,19 +237,78 @@ impl TechKitApp {
     }
 
     pub fn free_gb_for_path(&self, path: &str) -> Option<f64> {
-        // Choose the LONGEST matching mount point so Linux/macOS "/" never shadows "/Volumes/USB" or "/mnt/ssd"
-        let norm = path.to_uppercase();
-        self.probe
-            .snapshot
-            .disks
-            .iter()
-            .filter(|d| {
-                let mp = d.mount_point.to_uppercase();
-                !mp.is_empty() && norm.starts_with(&mp)
-            })
-            .max_by_key(|d| d.mount_point.len())
-            .map(|d| d.free_gb)
+        longest_matching_disk_free_gb(path, &self.probe.snapshot.disks)
     }
+
+    fn handle_shortcuts_and_drops(&mut self, ctx: &egui::Context) {
+        // 1) Keyboard shortcuts: Ctrl/Cmd + 1..9 switch primary tabs quickly
+        ctx.input(|i| {
+            if i.modifiers.command {
+                let map = [
+                    (egui::Key::Num1, Tab::Launcher),
+                    (egui::Key::Num2, Tab::WinPeShell),
+                    (egui::Key::Num3, Tab::ProDiag),
+                    (egui::Key::Num4, Tab::Hardware),
+                    (egui::Key::Num5, Tab::Stress),
+                    (egui::Key::Num6, Tab::Disk),
+                    (egui::Key::Num7, Tab::Peripherals),
+                    (egui::Key::Num8, Tab::Report),
+                    (egui::Key::Num9, Tab::NetDeploy),
+                ];
+                for (k, tab) in map {
+                    if i.key_pressed(k) {
+                        self.active_tab = tab;
+                    }
+                }
+            }
+        });
+
+        // 2) Drag & Drop .iso/.wim/.esd or folder directly into the window
+        let dropped: Vec<std::path::PathBuf> = ctx.input(|i| {
+            i.raw
+                .dropped_files
+                .iter()
+                .filter_map(|f| f.path.clone())
+                .collect()
+        });
+        for path in dropped {
+            let p_str = path.to_string_lossy().into_owned();
+            if path.is_dir() {
+                match self.active_tab {
+                    Tab::WinPeShell => self.winpe_shell.navigate_to(path),
+                    Tab::Disk => self.disk_bench.target_dir = p_str,
+                    Tab::UsbBoot => {
+                        self.usb_boot.iso_repo_dir = p_str;
+                        self.usb_boot.refresh_all();
+                    }
+                    Tab::Report => self.report_dir = p_str,
+                    Tab::Rescue => self.rescue.backup_dest = p_str,
+                    _ => self.net_deploy.http_root = p_str,
+                }
+            } else if let Some(ext) = path.extension().and_then(|e| e.to_str()) {
+                let low = ext.to_ascii_lowercase();
+                if matches!(low.as_str(), "iso" | "wim" | "esd") {
+                    self.net_deploy.image_source = p_str;
+                    self.active_tab = Tab::NetDeploy;
+                }
+            }
+        }
+    }
+}
+
+pub fn longest_matching_disk_free_gb(
+    path: &str,
+    disks: &[modules::sysinfo_probe::DiskSnapshot],
+) -> Option<f64> {
+    let norm = path.to_uppercase();
+    disks
+        .iter()
+        .filter(|d| {
+            let mp = d.mount_point.to_uppercase();
+            !mp.is_empty() && norm.starts_with(&mp)
+        })
+        .max_by_key(|d| d.mount_point.len())
+        .map(|d| d.free_gb)
 }
 
 impl eframe::App for TechKitApp {
@@ -272,6 +331,7 @@ impl eframe::App for TechKitApp {
             self.render_screen_overlay(ctx);
             return;
         }
+        self.handle_shortcuts_and_drops(ctx);
 
         if self.last_refresh.elapsed() >= Duration::from_secs(1) {
             self.probe.refresh_fast();
@@ -572,4 +632,36 @@ fn main() -> eframe::Result<()> {
         options,
         Box::new(|cc| Ok(Box::new(TechKitApp::new(cc)))),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use modules::sysinfo_probe::DiskSnapshot;
+
+    #[test]
+    fn longest_matching_disk_prefers_specific_mount_over_root() {
+        let disks = vec![
+            DiskSnapshot {
+                name: "root".into(),
+                mount_point: "/".into(),
+                file_system: "apfs".into(),
+                kind: "SSD".into(),
+                total_gb: 500.0,
+                free_gb: 100.0,
+            },
+            DiskSnapshot {
+                name: "usb".into(),
+                mount_point: "/Volumes/USB".into(),
+                file_system: "exfat".into(),
+                kind: "Removable".into(),
+                total_gb: 64.0,
+                free_gb: 12.5,
+            },
+        ];
+        assert_eq!(
+            longest_matching_disk_free_gb("/Volumes/USB/test.tmp", &disks),
+            Some(12.5)
+        );
+    }
 }

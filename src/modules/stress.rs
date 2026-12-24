@@ -19,6 +19,7 @@ pub struct StressController {
     pub duration_limit_secs: u64, // 0 = unlimited
     pub ram_test_mb: usize,
     pub cpu_history: VecDeque<f32>,
+    ram_cancel: Arc<AtomicBool>,
     ram_shared: Arc<Mutex<SharedRamState>>,
 }
 
@@ -33,12 +34,17 @@ impl StressController {
             duration_limit_secs: 60,
             ram_test_mb: 256,
             cpu_history: VecDeque::with_capacity(60),
+            ram_cancel: Arc::new(AtomicBool::new(false)),
             ram_shared: Arc::new(Mutex::new(SharedRamState {
                 running: false,
                 progress_pct: 0.0,
                 result_msg: "Chưa chạy kiểm tra RAM (3 vòng chuẩn).".to_string(),
             })),
         }
+    }
+
+    pub fn cancel_ram_test(&self) {
+        self.ram_cancel.store(true, Ordering::SeqCst);
     }
 
     pub fn is_ram_running(&self) -> bool {
@@ -157,10 +163,12 @@ impl StressController {
             g.result_msg = format!("Đang quét RAM 3 vòng ({} MB, khóa trang vật lý)...", mb);
         }
 
+        self.ram_cancel.store(false, Ordering::SeqCst);
         let shared = Arc::clone(&self.ram_shared);
+        let cancel = Arc::clone(&self.ram_cancel);
         thread::spawn(move || {
             let t0 = Instant::now();
-            let res = verify_ram_3pass(mb, |pct| {
+            let res = verify_ram_3pass_cancellable(mb, &cancel, |pct| {
                 if let Ok(mut g) = shared.lock() {
                     g.progress_pct = pct;
                 }
@@ -168,9 +176,9 @@ impl StressController {
             let secs = t0.elapsed().as_secs_f64();
             if let Ok(mut g) = shared.lock() {
                 g.running = false;
-                g.progress_pct = 100.0;
                 match res {
                     Ok((0, locked)) => {
+                        g.progress_pct = 100.0;
                         let pin = if locked { " · Pin RAM thật" } else { "" };
                         g.result_msg = format!(
                             "ĐẠT (0 lỗi) — 3 vòng (0xAA/0x55 · Address-XOR · Bit-Flip{pin}) trên {} MB trong {:.2}s",
@@ -178,12 +186,17 @@ impl StressController {
                         );
                     }
                     Ok((errors, _)) => {
+                        g.progress_pct = 100.0;
                         g.result_msg = format!(
                             "LỖI RAM: phát hiện {} lỗi bit trên {} MB ({:.2}s)!",
                             errors, mb, secs
                         );
                     }
+                    Err(e) if e == "CANCELLED" => {
+                        g.result_msg = format!("Đã hủy quét RAM sau {:.1}s.", secs);
+                    }
                     Err(e) => {
+                        g.progress_pct = 100.0;
                         g.result_msg = format!("KHÔNG ĐỦ RAM TRỐNG để cấp phát {} MB: {e}", mb);
                     }
                 }
@@ -269,12 +282,22 @@ fn lock_memory(_ptr: *const u8, _len: usize) -> bool {
 #[cfg(not(any(target_os = "windows", unix)))]
 fn unlock_memory(_ptr: *const u8, _len: usize) {}
 
-/// OOM-safe 3-pass RAM verification with physical page pinning (VirtualLock/mlock):
+#[cfg(test)]
+pub fn verify_ram_3pass<F: FnMut(f32)>(
+    size_mb: usize,
+    on_progress: F,
+) -> Result<(usize, bool), String> {
+    let never = AtomicBool::new(false);
+    verify_ram_3pass_cancellable(size_mb, &never, on_progress)
+}
+
+/// OOM-safe, cancellable 3-pass RAM verification with physical page pinning (VirtualLock/mlock):
 /// Pass 1: Stuck-bit 0xAA then 0x55
 /// Pass 2: Address-line fault detection (u64 index ^ seed)
 /// Pass 3: Bit-flip complement (~expected)
-pub fn verify_ram_3pass<F: FnMut(f32)>(
+pub fn verify_ram_3pass_cancellable<F: FnMut(f32)>(
     size_mb: usize,
+    cancel: &AtomicBool,
     mut on_progress: F,
 ) -> Result<(usize, bool), String> {
     let words = (size_mb * 1024 * 1024) / 8;
@@ -286,22 +309,25 @@ pub fn verify_ram_3pass<F: FnMut(f32)>(
     let was_locked = pin.locked;
     let mut errors = 0usize;
 
-    // Pass 1a: Verify 0xAA, then write 0x55
+    if cancel.load(Ordering::Relaxed) {
+        return Err("CANCELLED".to_string());
+    }
     for slot in &mut buf {
         if *slot != 0xAAAA_AAAA_AAAA_AAAA {
             errors += 1;
         }
         *slot = 0x5555_5555_5555_5555;
     }
-    // Pass 1b: Verify 0x55
     for &w in &buf {
         if w != 0x5555_5555_5555_5555 {
             errors += 1;
         }
     }
     on_progress(33.0);
+    if cancel.load(Ordering::Relaxed) {
+        return Err("CANCELLED".to_string());
+    }
 
-    // Pass 2: Address-mixed XOR pattern (catches address-line faults)
     const SEED: u64 = 0x5555_5555_CAFE_BABE;
     for (i, slot) in buf.iter_mut().enumerate() {
         *slot = (i as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ SEED;
@@ -313,8 +339,10 @@ pub fn verify_ram_3pass<F: FnMut(f32)>(
         }
     }
     on_progress(66.0);
+    if cancel.load(Ordering::Relaxed) {
+        return Err("CANCELLED".to_string());
+    }
 
-    // Pass 3: Bit-flip complement
     for slot in &mut buf {
         *slot = !*slot;
     }
