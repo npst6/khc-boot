@@ -1,6 +1,6 @@
+use crate::modules::platform::{make_executable, silent_cmd};
 use serde::Deserialize;
 use std::path::PathBuf;
-use std::process::Command;
 use std::sync::{Arc, Mutex};
 use std::thread;
 
@@ -96,7 +96,7 @@ fn run_self_update() -> String {
     } else {
         "curl"
     };
-    let out = match Command::new(curl)
+    let out = match silent_cmd(curl)
         .args(["-fsSL", "-H", "User-Agent: TechKitPro", RELEASE_API])
         .output()
     {
@@ -132,10 +132,20 @@ fn run_self_update() -> String {
     let dest_dir = std::env::current_exe()
         .ok()
         .and_then(|p| p.parent().map(|d| d.to_path_buf()))
-        .unwrap_or_else(|| PathBuf::from("."));
-    let out_path = dest_dir.join(&asset.name);
+        .unwrap_or_else(|| std::env::temp_dir());
+    let mut out_path = dest_dir.join(&asset.name);
+    // Fallback to temp/home if current_exe directory is read-only (e.g. Program Files)
+    if std::fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(&out_path)
+        .is_err()
+    {
+        out_path = std::env::temp_dir().join(&asset.name);
+    }
 
-    match Command::new(curl)
+    match silent_cmd(curl)
         .args([
             "-fsSL",
             "-H",
@@ -146,11 +156,14 @@ fn run_self_update() -> String {
         ])
         .status()
     {
-        Ok(s) if s.success() => format!(
-            "Đã tải xong bản mới {} -> {} (mở tệp mới để dùng ngay!)",
-            rel.tag_name,
-            out_path.display()
-        ),
+        Ok(s) if s.success() => {
+            make_executable(&out_path);
+            format!(
+                "Đã tải xong bản mới {} -> {} (mở tệp mới để dùng ngay!)",
+                rel.tag_name,
+                out_path.display()
+            )
+        }
         Ok(s) => format!("Tải {} thất bại (mã thoát {}).", rel.tag_name, s),
         Err(e) => format!("Lỗi tải bản mới: {e}"),
     }

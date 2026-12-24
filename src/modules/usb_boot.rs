@@ -1,6 +1,6 @@
+use crate::modules::platform::{copy_large_file, silent_cmd};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::{Arc, Mutex};
 use std::thread;
 
@@ -37,12 +37,10 @@ pub struct UsbBootState {
 
 impl Default for UsbBootState {
     fn default() -> Self {
-        let iso_repo_dir = if Path::new("D:\\04_Cai-Dat\\01_OS-ISO").exists() {
-            "D:\\04_Cai-Dat\\01_OS-ISO".to_string()
-        } else {
-            ".".to_string()
-        };
-        let mut st = Self {
+        let iso_repo_dir = std::env::current_dir()
+            .map(|p| p.to_string_lossy().to_string())
+            .unwrap_or_else(|_| ".".to_string());
+        Self {
             iso_repo_dir,
             usb_drives: Vec::new(),
             selected_usb_idx: 0,
@@ -50,11 +48,10 @@ impl Default for UsbBootState {
             usb_isos: Vec::new(),
             shared: Arc::new(Mutex::new(SharedUsb {
                 running: false,
-                status: "Quét ổ USB Boot & kho ISO để chép/quản lý 1 chạm.".to_string(),
+                status: "Bấm 'Quét lại USB & ISO' để nhận diện ổ USB (không chặn khởi động app)."
+                    .to_string(),
             })),
-        };
-        st.refresh_all();
-        st
+        }
     }
 }
 
@@ -98,6 +95,15 @@ impl UsbBootState {
         let Some(iso) = self.repo_isos.get(iso_idx).cloned() else {
             return;
         };
+        if usb.fs.eq_ignore_ascii_case("FAT32") && iso.size_gb >= 4.0 {
+            if let Ok(mut g) = self.shared.lock() {
+                g.status = format!(
+                    "CHẶN AN TOÀN: USB {} định dạng FAT32 không thể chứa tệp >= 4 GB ({} = {:.2} GB)! Hãy chuyển USB sang exFAT/NTFS.",
+                    usb.letter, iso.name, iso.size_gb
+                );
+            }
+            return;
+        }
         if usb.free_gb < iso.size_gb + 0.2 {
             if let Ok(mut g) = self.shared.lock() {
                 g.status = format!(
@@ -124,21 +130,17 @@ impl UsbBootState {
 
         let shared = Arc::clone(&self.shared);
         thread::spawn(move || {
-            let src_dir = iso
-                .full_path
-                .parent()
-                .map(|p| p.to_string_lossy().to_string())
-                .unwrap_or_default();
-            let dst_dir = format!("{}\\", usb.letter);
-            let res = Command::new("robocopy")
-                .args([&src_dir, &dst_dir, &iso.name, "/J", "/NP", "/R:1", "/W:1"])
-                .status();
-            let msg = match res {
-                Ok(s) if s.code().unwrap_or(99) < 8 => {
-                    format!("Đã chép xong {} vào USB {}! Bấm Quét lại để cập nhật.", iso.name, usb.letter)
-                }
-                Ok(s) => format!("Lỗi robocopy (mã {:?}) khi chép {}", s.code(), iso.name),
-                Err(e) => format!("Không chạy được robocopy: {e}"),
+            let dst_dir = if cfg!(target_os = "windows") {
+                PathBuf::from(format!("{}\\", usb.letter))
+            } else {
+                PathBuf::from(&usb.letter)
+            };
+            let msg = match copy_large_file(&iso.full_path, &dst_dir) {
+                Ok(_) => format!(
+                    "Đã chép xong {} vào USB {}! Bấm Quét lại để cập nhật.",
+                    iso.name, usb.letter
+                ),
+                Err(e) => format!("Lỗi chép {}: {e}", iso.name),
             };
             if let Ok(mut g) = shared.lock() {
                 g.running = false;
@@ -216,7 +218,7 @@ Get-Volume | Where-Object { $_.DriveLetter -and ($_.DriveType -eq 'Removable' -o
   "$l`:|$($_.FileSystemLabel)|$($_.FileSystem)|$f|$t|$v"
 }
 "#;
-        let Ok(out) = Command::new("powershell")
+        let Ok(out) = silent_cmd("powershell")
             .args(["-NoProfile", "-Command", script])
             .output()
         else {
@@ -240,7 +242,52 @@ Get-Volume | Where-Object { $_.DriveLetter -and ($_.DriveType -eq 'Removable' -o
             })
             .collect()
     }
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(target_os = "macos")]
+    {
+        let Ok(rd) = fs::read_dir("/Volumes") else {
+            return Vec::new();
+        };
+        rd.flatten()
+            .filter_map(|e| {
+                let p = e.path();
+                let name = e.file_name().to_string_lossy().to_string();
+                if !p.is_dir() || name == "Macintosh HD" {
+                    return None;
+                }
+                Some(UsbDriveInfo {
+                    letter: p.to_string_lossy().to_string(),
+                    label: name,
+                    fs: "Volume".to_string(),
+                    free_gb: 0.0,
+                    total_gb: 0.0,
+                    is_boot_usb: false,
+                })
+            })
+            .collect()
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let mut out = Vec::new();
+        for base in ["/media", "/mnt", "/run/media"] {
+            if let Ok(rd) = fs::read_dir(base) {
+                for e in rd.flatten() {
+                    let p = e.path();
+                    if p.is_dir() {
+                        out.push(UsbDriveInfo {
+                            letter: p.to_string_lossy().to_string(),
+                            label: e.file_name().to_string_lossy().to_string(),
+                            fs: "Mount".to_string(),
+                            free_gb: 0.0,
+                            total_gb: 0.0,
+                            is_boot_usb: false,
+                        });
+                    }
+                }
+            }
+        }
+        out
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
     {
         Vec::new()
     }

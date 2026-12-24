@@ -1,5 +1,5 @@
+use crate::modules::platform::silent_cmd;
 use serde::{Deserialize, Serialize};
-use std::process::Command;
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Instant;
@@ -422,7 +422,7 @@ if ($t -and $t.CurrentTemperature -gt 2732) {
   [math]::Round(($t.CurrentTemperature - 2732) / 10.0, 1)
 }
 "#;
-        if let Ok(out) = Command::new("powershell")
+        if let Ok(out) = silent_cmd("powershell")
             .args(["-NoProfile", "-Command", script])
             .output()
         {
@@ -467,7 +467,7 @@ pub fn parse_nvidia_smi_csv(line: &str) -> Option<GpuTelemetry> {
 }
 
 fn query_nvidia_smi() -> Option<GpuTelemetry> {
-    let out = Command::new("nvidia-smi")
+    let out = silent_cmd("nvidia-smi")
         .args([
             "--query-gpu=name,temperature.gpu,utilization.gpu,power.draw,power.limit,fan.speed,memory.used,memory.total,clocks.gr",
             "--format=csv,noheader,nounits",
@@ -506,7 +506,7 @@ try {
 }
 pnputil /scan-devices | Out-Null
 "#;
-        match Command::new("powershell")
+        match silent_cmd("powershell")
             .args(["-NoProfile", "-Command", script])
             .output()
         {
@@ -555,7 +555,7 @@ if ($badDevs) {
   Write-Output "Driver/PnP  : SACH 100% (0 thiet bi loi, khong co Code 43/28)"
 }
 "#;
-        match Command::new("powershell")
+        match silent_cmd("powershell")
             .args(["-NoProfile", "-Command", script])
             .output()
         {
@@ -586,7 +586,7 @@ foreach ($d in $disks) {
   Write-Output ("   Suc khoe: $($d.HealthStatus) | Nhiet do: $temp | Do mon: $wear | Gio chay: $hrs | Loi: $err")
 }
 "#;
-        match Command::new("powershell")
+        match silent_cmd("powershell")
             .args(["-NoProfile", "-Command", script])
             .output()
         {
@@ -629,7 +629,7 @@ if ($pings) {
   Write-Output "Ping 1.1.1.1 : THAT BAI (Mat mang hoac bi chan ICMP)"
 }
 "#;
-        match Command::new("powershell")
+        match silent_cmd("powershell")
             .args(["-NoProfile", "-Command", script])
             .output()
         {
@@ -639,7 +639,7 @@ if ($pings) {
     }
     #[cfg(not(target_os = "windows"))]
     {
-        match Command::new("ping").args(["-c", "4", "1.1.1.1"]).output() {
+        match silent_cmd("ping").args(["-c", "4", "1.1.1.1"]).output() {
             Ok(out) => String::from_utf8_lossy(&out.stdout).trim().to_string(),
             Err(e) => format!("Lỗi chạy ping: {e}"),
         }

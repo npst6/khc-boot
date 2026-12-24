@@ -10,6 +10,7 @@ use modules::gpu_shader::GpuShaderRenderer;
 use modules::launcher::ToolLauncher;
 use modules::net_deploy::NetDeployState;
 use modules::peripherals::{PeripheralTester, SCREEN_COLORS};
+use modules::platform::is_elevated;
 use modules::pro_diag::ProDiagState;
 use modules::report::{export_report, InspectionReport, ProDiagReportSummary};
 use modules::rescue::RescueState;
@@ -44,7 +45,7 @@ enum QuickPassStage {
     Done,
 }
 
-struct KhcTechKitApp {
+struct TechKitApp {
     active_tab: Tab,
     dark_mode: bool,
     is_admin: bool,
@@ -70,25 +71,6 @@ struct KhcTechKitApp {
     report_notes: String,
     report_dir: String,
     report_status: String,
-}
-
-fn detect_admin_privileges() -> bool {
-    #[cfg(target_os = "windows")]
-    {
-        std::process::Command::new("net")
-            .args(["session"])
-            .output()
-            .map(|o| o.status.success())
-            .unwrap_or(false)
-    }
-    #[cfg(not(target_os = "windows"))]
-    {
-        std::process::Command::new("id")
-            .arg("-u")
-            .output()
-            .map(|o| String::from_utf8_lossy(&o.stdout).trim() == "0")
-            .unwrap_or(false)
-    }
 }
 
 fn load_vietnamese_fonts(ctx: &egui::Context) {
@@ -285,7 +267,7 @@ fn apply_app_style(ctx: &egui::Context, dark: bool) {
     ctx.set_style(style);
 }
 
-impl KhcTechKitApp {
+impl TechKitApp {
     fn new(cc: &eframe::CreationContext<'_>) -> Self {
         load_vietnamese_fonts(&cc.egui_ctx);
         apply_app_style(&cc.egui_ctx, true);
@@ -305,7 +287,7 @@ impl KhcTechKitApp {
         Self {
             active_tab: Tab::Launcher,
             dark_mode: true,
-            is_admin: detect_admin_privileges(),
+            is_admin: is_elevated(),
             launcher: ToolLauncher::discover(),
             downloader: DownloaderState::default(),
             usb_boot: UsbBootState::default(),
@@ -334,6 +316,9 @@ impl KhcTechKitApp {
     fn start_quick_pass(&mut self) {
         self.quick_pass = QuickPassStage::RunningAll;
         self.probe.start_deep_wmi_async();
+        self.pro_diag.start_main_driver_scan();
+        self.pro_diag.start_smart_scan();
+        self.pro_diag.start_network_test();
         self.stress.ram_test_mb = 256;
         self.stress.start_ram_test_async();
         self.disk_bench.size_mb = 64;
@@ -409,7 +394,7 @@ impl KhcTechKitApp {
     }
 }
 
-impl eframe::App for KhcTechKitApp {
+impl eframe::App for TechKitApp {
     fn on_exit(&mut self, gl: Option<&eframe::glow::Context>) {
         if let (Some(gl), Some(shader)) = (gl, self.gpu_shader.take()) {
             if let Ok(mut r) = shader.lock() {
@@ -454,7 +439,7 @@ impl eframe::App for KhcTechKitApp {
                 );
                 ui.horizontal(|ui| {
                     ui.label(
-                        egui::RichText::new("v1.4.0 · Ultra-Slim Rust")
+                        egui::RichText::new("v1.5.0 · Cross-Platform Rust")
                             .small()
                             .weak(),
                     );
@@ -586,7 +571,7 @@ impl eframe::App for KhcTechKitApp {
     }
 }
 
-impl KhcTechKitApp {
+impl TechKitApp {
     fn ui_launcher(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
             ui.heading("Trung tâm Điều khiển Kỹ thuật – TechKit Pro");
@@ -1989,8 +1974,8 @@ fn main() -> eframe::Result<()> {
         ..Default::default()
     };
     eframe::run_native(
-        "TechKit Pro v1.4.0 – Ultra-Slim Hardware Lab · WinPE Shell",
+        "TechKit Pro v1.5.0 – Cross-Platform Hardware Lab (Win · Linux · macOS)",
         options,
-        Box::new(|cc| Ok(Box::new(KhcTechKitApp::new(cc)))),
+        Box::new(|cc| Ok(Box::new(TechKitApp::new(cc)))),
     )
 }

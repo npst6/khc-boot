@@ -148,7 +148,7 @@ impl StressController {
         let shared = Arc::clone(&self.ram_shared);
         thread::spawn(move || {
             let t0 = Instant::now();
-            let errors = verify_ram_3pass(mb, |pct| {
+            let res = verify_ram_3pass(mb, |pct| {
                 if let Ok(mut g) = shared.lock() {
                     g.progress_pct = pct;
                 }
@@ -157,16 +157,22 @@ impl StressController {
             if let Ok(mut g) = shared.lock() {
                 g.running = false;
                 g.progress_pct = 100.0;
-                if errors == 0 {
-                    g.result_msg = format!(
-                        "ĐẠT (0 lỗi) — 3 vòng (0xAA/0x55 · Address-XOR · Bit-Flip) trên {} MB trong {:.2}s",
-                        mb, secs
-                    );
-                } else {
-                    g.result_msg = format!(
-                        "LỖI RAM: phát hiện {} lỗi bit trên {} MB ({:.2}s)!",
-                        errors, mb, secs
-                    );
+                match res {
+                    Ok(0) => {
+                        g.result_msg = format!(
+                            "ĐẠT (0 lỗi) — 3 vòng (0xAA/0x55 · Address-XOR · Bit-Flip) trên {} MB trong {:.2}s",
+                            mb, secs
+                        );
+                    }
+                    Ok(errors) => {
+                        g.result_msg = format!(
+                            "LỖI RAM: phát hiện {} lỗi bit trên {} MB ({:.2}s)!",
+                            errors, mb, secs
+                        );
+                    }
+                    Err(e) => {
+                        g.result_msg = format!("KHÔNG ĐỦ RAM TRỐNG để cấp phát {} MB: {e}", mb);
+                    }
                 }
             }
         });
@@ -179,18 +185,28 @@ impl Drop for StressController {
     }
 }
 
-/// 3-pass RAM verification:
-/// Pass 1: Stuck-bit 0xAA / 0x55
+/// OOM-safe 3-pass RAM verification (uses try_reserve_exact so low-RAM WinPE never aborts):
+/// Pass 1: Stuck-bit 0xAA then 0x55
 /// Pass 2: Address-line fault detection (u64 index ^ seed)
 /// Pass 3: Bit-flip complement (~expected)
-pub fn verify_ram_3pass<F: FnMut(f32)>(size_mb: usize, mut on_progress: F) -> usize {
+pub fn verify_ram_3pass<F: FnMut(f32)>(size_mb: usize, mut on_progress: F) -> Result<usize, String> {
     let words = (size_mb * 1024 * 1024) / 8;
-    let mut buf = vec![0xAAAA_AAAA_AAAA_AAAAu64; words];
+    let mut buf: Vec<u64> = Vec::new();
+    buf.try_reserve_exact(words)
+        .map_err(|e| format!("Cấp phát bộ nhớ thất bại: {e}"))?;
+    buf.resize(words, 0xAAAA_AAAA_AAAA_AAAAu64);
     let mut errors = 0usize;
 
-    // Pass 1: 0xAA -> 0x55
+    // Pass 1a: Verify 0xAA, then write 0x55
+    for slot in &mut buf {
+        if *slot != 0xAAAA_AAAA_AAAA_AAAA {
+            errors += 1;
+        }
+        *slot = 0x5555_5555_5555_5555;
+    }
+    // Pass 1b: Verify 0x55
     for &w in &buf {
-        if w != 0xAAAA_AAAA_AAAA_AAAA {
+        if w != 0x5555_5555_5555_5555 {
             errors += 1;
         }
     }
@@ -220,7 +236,7 @@ pub fn verify_ram_3pass<F: FnMut(f32)>(size_mb: usize, mut on_progress: F) -> us
         }
     }
     on_progress(100.0);
-    errors
+    Ok(errors)
 }
 
 #[cfg(test)]
@@ -230,7 +246,7 @@ mod tests {
     #[test]
     fn ram_3pass_verification_passes_cleanly() {
         let mut last = 0.0;
-        let errs = verify_ram_3pass(2, |p| last = p);
+        let errs = verify_ram_3pass(2, |p| last = p).expect("enough ram for 2MB");
         assert_eq!(errs, 0);
         assert!((last - 100.0).abs() < 1e-3);
     }

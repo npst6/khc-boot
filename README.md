@@ -3,7 +3,7 @@
 **Bộ công cụ Kỹ thuật Máy tính Mã nguồn mở (MIT License) viết 100% bằng Rust (`egui / eframe + GLSL`)** — 1 tệp duy nhất (~2.0 MB), 0 phụ thuộc, chạy trên **Windows 10/11, WinPE, Linux và macOS**.
 
 <!-- AUTO:META:START -->
-**Version:** `v1.4.0` · **Binary:** `~2.0 MB` · **Tests:** `28` unit tests · **Modules:** `14` Rust modules
+**Version:** `v1.5.0` Â· **Binary:** `2.04 MB` Â· **Tests:** `29` unit tests Â· **Modules:** `15` Rust modules
 <!-- AUTO:META:END -->
 
 ---
@@ -82,6 +82,7 @@ khc-techkit/
 |       |-- launcher.rs          # Dynamic KHC Tools\ Folder Scanner
 |       |-- net_deploy.rs        # Online OS Deploy (GPT/DISM/Unattend) + HTTP & PXE TFTP Server
 |       |-- peripherals.rs       # Screen 6-color, 104-key, Mouse Hz/Sensor Pad/Double-click, Audio
+|       |-- platform.rs          # KHC TechKit module
 |       |-- pro_diag.rs          # MAIN/Driver Code 43, SMART, CPU/RAM Bench, GPU Telemetry, Net
 |       |-- report.rs            # KHC Inspection Report (HTML PDF + JSON) & Auto Pass/Fail
 |       |-- rescue.rs            # Quick Customer Data Backup & Rescue Shortcuts

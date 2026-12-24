@@ -1,8 +1,8 @@
+use crate::modules::platform::silent_cmd;
 use serde::{Deserialize, Serialize};
-use std::process::Command;
 use std::sync::{Arc, Mutex};
 use std::thread;
-use sysinfo::{Disks, System};
+use sysinfo::{CpuRefreshKind, Disks, MemoryRefreshKind, RefreshKind, System};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DiskSnapshot {
@@ -44,8 +44,13 @@ pub struct HardwareProbe {
 
 impl HardwareProbe {
     pub fn new() -> Self {
-        let mut sys = System::new_all();
-        sys.refresh_all();
+        let mut sys = System::new_with_specifics(
+            RefreshKind::new()
+                .with_cpu(CpuRefreshKind::everything())
+                .with_memory(MemoryRefreshKind::everything()),
+        );
+        sys.refresh_cpu_all();
+        sys.refresh_memory();
         let disks = Disks::new_with_refreshed_list();
         let snapshot = build_snapshot(&sys, &disks, String::new());
         Self {
@@ -174,7 +179,7 @@ if ($bat) {
 Write-Output ("BitLocker : " + $(if ($bl) { "CANH BAO DANG BAT tren: $bl (luu khoa truoc khi cai Win!)" } else { "Tat (An toan)" }))
 Write-Output ("Internet  : " + $(if ($netOk) { "OK (Ping 1.1.1.1 thanh cong)" } else { "Offline / Khong co mang" }))
 "#;
-        match Command::new("powershell")
+        match silent_cmd("powershell")
             .args(["-NoProfile", "-Command", script])
             .output()
         {
@@ -202,14 +207,14 @@ else
   echo "Battery   : Desktop / No BAT0"
 fi
 "#;
-        match Command::new("sh").args(["-c", script]).output() {
+        match silent_cmd("sh").args(["-c", script]).output() {
             Ok(out) => String::from_utf8_lossy(&out.stdout).trim().to_string(),
             Err(e) => format!("Lỗi quét phần cứng Linux: {e}"),
         }
     }
     #[cfg(target_os = "macos")]
     {
-        match Command::new("system_profiler")
+        match silent_cmd("system_profiler")
             .args(["SPHardwareDataType", "SPDisplaysDataType", "SPPowerDataType"])
             .output()
         {

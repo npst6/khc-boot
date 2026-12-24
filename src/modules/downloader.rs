@@ -1,5 +1,5 @@
+use crate::modules::platform::{open_target, silent_cmd};
 use std::path::PathBuf;
-use std::process::Command;
 use std::sync::{Arc, Mutex};
 use std::thread;
 
@@ -80,12 +80,12 @@ impl Default for DownloaderState {
                 out_filename: "",
             },
             DownloadItem {
-                name: "Ubuntu 24.04 LTS Desktop (ISO 64-bit)",
+                name: "Ubuntu 24.04 LTS Desktop (Trang tải chính chủ)",
                 category: "Hệ điều hành Linux",
-                desc: "Tải trực tiếp bản cài đặt Ubuntu 24.04 LTS chính chủ",
-                kind: DownloadKind::DirectUrl,
-                url: "https://releases.ubuntu.com/24.04/ubuntu-24.04.2-desktop-amd64.iso",
-                out_filename: "ubuntu-24.04-desktop-amd64.iso",
+                desc: "Mở trang tải bản cài đặt Ubuntu 24.04 LTS 64-bit mới nhất (không bị lỗi 404)",
+                kind: DownloadKind::OpenBrowser,
+                url: "https://ubuntu.com/download/desktop",
+                out_filename: "",
             },
             DownloadItem {
                 name: "Fedora Workstation (Trang tải chính chủ)",
@@ -126,16 +126,12 @@ impl DownloaderState {
         };
 
         if item.kind == DownloadKind::OpenBrowser {
-            #[cfg(target_os = "windows")]
-            let _ = Command::new("cmd")
-                .args(["/c", "start", "", item.url])
-                .spawn();
-            #[cfg(target_os = "macos")]
-            let _ = Command::new("open").arg(item.url).spawn();
-            #[cfg(target_os = "linux")]
-            let _ = Command::new("xdg-open").arg(item.url).spawn();
+            let msg = match open_target(item.url) {
+                Ok(()) => format!("Đã mở trang tải chính chủ: {}", item.url),
+                Err(e) => format!("Không mở được trình duyệt: {e}"),
+            };
             if let Ok(mut g) = self.shared.lock() {
-                g.status = format!("Đã mở trang tải chính chủ: {}", item.url);
+                g.status = msg;
             }
             return;
         }
@@ -165,12 +161,15 @@ impl DownloaderState {
                 } else {
                     "curl"
                 };
-                match Command::new(curl_bin)
-                    .args(["-sSL", item.url, "-o", &out_str])
+                match silent_cmd(curl_bin)
+                    .args(["-fsSL", item.url, "-o", &out_str])
                     .status()
                 {
                     Ok(s) if s.success() => format!("Tải thành công: {}", out_file.display()),
-                    Ok(s) => format!("Tải thất bại (mã thoát {}): {}", s, item.name),
+                    Ok(s) => {
+                        let _ = std::fs::remove_file(&out_file);
+                        format!("Tải thất bại (HTTP/curl lỗi {}): {}", s, item.name)
+                    }
                     Err(e) => format!("Lỗi chạy {curl_bin}: {e}"),
                 }
             };

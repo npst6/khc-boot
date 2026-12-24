@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
   Auto-sync version, unit test count, release binary size, and module tree into README.md
   from Cargo.toml and src/modules/*.rs (pure ASCII script for Windows PowerShell 5.1 + pwsh).

@@ -1,6 +1,6 @@
+use crate::modules::platform::{open_target, silent_cmd, system_power};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::{Arc, Mutex};
 use std::thread;
 
@@ -166,16 +166,8 @@ impl WinPeShellState {
         if entry.is_dir {
             self.navigate_to(entry.path.clone());
         } else {
-            #[cfg(target_os = "windows")]
-            let res = Command::new("cmd")
-                .args(["/c", "start", "", &entry.path.to_string_lossy()])
-                .spawn();
-            #[cfg(target_os = "macos")]
-            let res = Command::new("open").arg(&entry.path).spawn();
-            #[cfg(target_os = "linux")]
-            let res = Command::new("xdg-open").arg(&entry.path).spawn();
-            let msg = match res {
-                Ok(_) => format!("Đã mở: {}", entry.name),
+            let msg = match open_target(&entry.path.to_string_lossy()) {
+                Ok(()) => format!("Đã mở: {}", entry.name),
                 Err(e) => format!("Không mở được {}: {e}", entry.name),
             };
             if let Ok(mut g) = self.shared.lock() {
@@ -311,21 +303,18 @@ impl WinPeShellState {
     }
 
     pub fn power_action(&self, reboot: bool) {
-        #[cfg(target_os = "windows")]
-        {
-            let flag = if reboot { "/r" } else { "/s" };
-            let _ = Command::new("shutdown").args([flag, "/t", "3"]).spawn();
-            if let Ok(mut g) = self.shared.lock() {
-                g.status = if reboot {
-                    "Đang khởi động lại máy sau 3 giây...".to_string()
+        let msg = match system_power(reboot) {
+            Ok(()) => {
+                if reboot {
+                    "Đang khởi động lại máy...".to_string()
                 } else {
-                    "Đang tắt máy sau 3 giây...".to_string()
-                };
+                    "Đang tắt máy...".to_string()
+                }
             }
-        }
-        #[cfg(not(target_os = "windows"))]
-        {
-            let _ = reboot;
+            Err(e) => format!("Lỗi thực hiện lệnh nguồn: {e}"),
+        };
+        if let Ok(mut g) = self.shared.lock() {
+            g.status = msg;
         }
     }
 }
@@ -471,7 +460,7 @@ fn collect_important_files(
 fn scan_wifi_networks() -> Vec<WifiNetwork> {
     #[cfg(target_os = "windows")]
     {
-        if let Ok(out) = Command::new("netsh")
+        if let Ok(out) = silent_cmd("netsh")
             .args(["wlan", "show", "networks", "mode=bssid"])
             .output()
         {
@@ -510,7 +499,7 @@ fn connect_windows_wifi(ssid: &str, password: &str) -> String {
         if let Err(e) = fs::write(&xml_path, xml) {
             return format!("Lỗi ghi hồ sơ Wi-Fi: {e}");
         }
-        let add = Command::new("netsh")
+        let add = silent_cmd("netsh")
             .args([
                 "wlan",
                 "add",
@@ -522,7 +511,7 @@ fn connect_windows_wifi(ssid: &str, password: &str) -> String {
         if !matches!(add, Ok(s) if s.success()) {
             return format!("Không nạp được hồ sơ Wi-Fi '{ssid}' (kiểm tra dịch vụ WLAN).");
         }
-        match Command::new("netsh")
+        match silent_cmd("netsh")
             .args(["wlan", "connect", &format!("name={ssid}")])
             .output()
         {
@@ -555,13 +544,13 @@ fn run_hot_load_drivers() -> String {
         for d in dirs {
             if d.is_dir() {
                 let pattern = format!("{}\\*.inf", d.display());
-                let _ = Command::new("pnputil")
+                let _ = silent_cmd("pnputil")
                     .args(["/add-driver", &pattern, "/subdirs", "/install"])
                     .status();
                 loaded_from.push(d.display().to_string());
             }
         }
-        let _ = Command::new("pnputil").args(["/scan-devices"]).status();
+        let _ = silent_cmd("pnputil").args(["/scan-devices"]).status();
         if loaded_from.is_empty() {
             "Đã quét lại PnP (không thấy thư mục Drivers\\ trên USB).".to_string()
         } else {

@@ -1,8 +1,8 @@
+use crate::modules::platform::play_wav_async;
 use eframe::egui::{Color32, Pos2};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeSet, VecDeque};
 use std::fs;
-use std::process::Command;
 use std::time::Instant;
 
 pub const SCREEN_COLORS: [(&str, Color32); 6] = [
@@ -126,38 +126,29 @@ impl PeripheralTester {
         self.mouse_trail.clear();
     }
 
-    /// Generates a 440Hz stereo PCM WAV in memory (pan: -1 = Left, 0 = Both, 1 = Right) and plays it offline.
+    /// Generates a 440Hz stereo PCM WAV in memory (pan: -1 = Left, 0 = Both, 1 = Right)
+    /// and plays it offline across Windows, macOS (afplay), and Linux (paplay/aplay) with auto-cleanup.
     pub fn play_stereo_tone(&mut self, pan: i8) {
         let wav = generate_stereo_sine_wav(440.0, 0.8, 44_100, pan);
-        let path = std::env::temp_dir().join(format!("khc_tone_{}.wav", pan + 2));
+        let path = std::env::temp_dir().join(format!(
+            "techkit_tone_{}_{}.wav",
+            std::process::id(),
+            pan + 2
+        ));
         if let Err(e) = fs::write(&path, wav) {
             self.audio_status = format!("Lỗi tạo âm thanh thử: {e}");
             return;
         }
-        #[cfg(target_os = "windows")]
-        {
-            let p_str = path.to_string_lossy().replace('\'', "''");
-            let script = format!(
-                "$p=New-Object System.Media.SoundPlayer '{p_str}'; $p.PlaySync()"
-            );
-            match Command::new("powershell")
-                .args(["-NoProfile", "-WindowStyle", "Hidden", "-Command", &script])
-                .spawn()
-            {
-                Ok(_) => {
-                    let ch = match pan {
-                        -1 => "Kênh TRÁI (Left)",
-                        1 => "Kênh PHẢI (Right)",
-                        _ => "Cả 2 kênh (Stereo)",
-                    };
-                    self.audio_status = format!("Đang phát 440Hz: {ch}");
-                }
-                Err(e) => self.audio_status = format!("Không phát được âm thanh: {e}"),
+        match play_wav_async(path) {
+            Ok(()) => {
+                let ch = match pan {
+                    -1 => "Kênh TRÁI (Left)",
+                    1 => "Kênh PHẢI (Right)",
+                    _ => "Cả 2 kênh (Stereo)",
+                };
+                self.audio_status = format!("Đang phát 440Hz: {ch}");
             }
-        }
-        #[cfg(not(target_os = "windows"))]
-        {
-            self.audio_status = "Phát loa tự động hiện chỉ hỗ trợ Windows.".to_string();
+            Err(e) => self.audio_status = format!("Không phát được âm thanh: {e}"),
         }
     }
 
