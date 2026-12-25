@@ -110,8 +110,14 @@ if ($Win11Iso -and (Test-Path $Win11Iso)) {
   $img = Mount-DiskImage -ImagePath $Win11Iso -PassThru
   $isoLetter = ($img | Get-Volume).DriveLetter
   if ($isoLetter) {
-    Write-Host "  + Windows 11 ISO da mount tai o: ${isoLetter}:\" -ForegroundColor Green
-    Write-Host "  + Trong PEBakery: chon Source Directory = ${isoLetter}:\ -> bam Save -> bam nut Play (Build)!" -ForegroundColor Yellow
+    $cfgScript = Join-Path $projRoot "100-ConfigSource.script"
+    if (Test-Path $cfgScript) {
+      $cfgRaw = Get-Content $cfgScript -Raw
+      $cfgNew = [regex]::Replace($cfgRaw, "(?m)^fb_SrcPath=[^,]*,", "fb_SrcPath=${isoLetter}:\,")
+      [System.IO.File]::WriteAllText($cfgScript, $cfgNew, (New-Object System.Text.UTF8Encoding $false))
+    }
+    Write-Host "  + Windows 11 ISO da mount & dien san tai o: ${isoLetter}:\" -ForegroundColor Green
+    Write-Host "  + Trong PEBakery: bam muc 'Source Config' -> bam nut [Save] (hoac Refresh) -> bam nut [Play (Build)]!" -ForegroundColor Yellow
   }
 } else {
   Write-Host "[5/5] Hay mount file Win11_24H2.iso (hoac truyen -Win11Iso) roi chon o ISO trong PEBakery!" -ForegroundColor Yellow
