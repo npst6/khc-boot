@@ -97,6 +97,7 @@ impl RigKitApp {
     }
 
     pub fn ui_usb_boot(&mut self, ui: &mut egui::Ui) {
+        self.usb_boot.sync_downloaded_iso_path();
         let p = palette(self.dark_mode);
         ui.horizontal(|ui| {
             apple_page_header(
@@ -153,11 +154,40 @@ impl RigKitApp {
             }
             ui.add_space(4.0);
             ui.horizontal(|ui| {
-                ui.label("Tệp WinPE ISO:");
+                ui.label("Link tải Rescue/WinPE ISO:");
+                ui.add_sized(
+                    [360.0, 24.0],
+                    egui::TextEdit::singleline(&mut self.usb_boot.creator_iso_url)
+                        .hint_text("https://... (mặc định RigKit-Rescue-Live.iso hoặc link WinPE riêng)"),
+                );
+                if ui
+                    .add_enabled(
+                        !self.usb_boot.is_running(),
+                        egui::Button::new(
+                            egui::RichText::new("Tải ISO (1 chạm)").color(egui::Color32::WHITE),
+                        )
+                        .fill(p.blue),
+                    )
+                    .clicked()
+                {
+                    self.usb_boot.download_rescue_iso_async();
+                }
+            });
+            ui.horizontal(|ui| {
+                ui.label("SHA-256 (tùy chọn):");
+                ui.add_sized(
+                    [360.0, 22.0],
+                    egui::TextEdit::singleline(&mut self.usb_boot.creator_expected_sha256)
+                        .hint_text("Để trống nếu bỏ qua, hoặc dán SHA-256 để xác thực tệp tải về"),
+                );
+            });
+            ui.add_space(4.0);
+            ui.horizontal(|ui| {
+                ui.label("Tệp ISO sẽ nạp:");
                 ui.add_sized(
                     [420.0, 24.0],
                     egui::TextEdit::singleline(&mut self.usb_boot.creator_iso_path)
-                        .hint_text("Đường dẫn tới RigKit-WinPE-Lite.iso hoặc RigKit-WinPE-Pro.iso"),
+                        .hint_text("Đường dẫn tới RigKit-Rescue-Live.iso hoặc WinPE .iso"),
                 );
             });
             ui.horizontal(|ui| {

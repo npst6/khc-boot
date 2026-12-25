@@ -224,7 +224,7 @@ pub fn sha256_hex(data: &[u8]) -> String {
     hasher.finalize_hex()
 }
 
-fn sha256_file_hex(path: &Path) -> Result<String, String> {
+pub fn sha256_file_hex(path: &Path) -> Result<String, String> {
     let mut f = File::open(path).map_err(|e| e.to_string())?;
     let mut hasher = Sha256Hasher::new();
     let mut chunk = [0u8; 64 * 1024];

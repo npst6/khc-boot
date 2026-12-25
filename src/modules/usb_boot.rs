@@ -1,8 +1,23 @@
-use crate::modules::platform::{copy_large_file, silent_cmd};
+use crate::modules::platform::{copy_large_file, default_user_dir, silent_cmd};
+use crate::modules::updater::sha256_file_hex;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::thread;
+
+pub const OFFICIAL_RESCUE_ISO_URL: &str =
+    "https://github.com/npst6/rigkit/releases/latest/download/RigKit-Rescue-Live.iso";
+
+pub fn validate_iso_download_url(url: &str) -> Result<String, String> {
+    let trimmed = url.trim();
+    if !(trimmed.starts_with("https://") || trimmed.starts_with("http://")) {
+        return Err("Link tải ISO phải bắt đầu bằng https:// hoặc http://".to_string());
+    }
+    if trimmed.chars().any(|c| c.is_whitespace() || "\"'<>|`$".contains(c)) {
+        return Err("Link tải ISO chứa ký tự không hợp lệ!".to_string());
+    }
+    Ok(trimmed.to_string())
+}
 
 #[derive(Debug, Clone)]
 pub struct PhysicalUsbDisk {
@@ -52,12 +67,15 @@ pub struct IsoFileEntry {
 struct SharedUsb {
     running: bool,
     status: String,
+    downloaded_iso: Option<String>,
 }
 
 pub struct UsbBootState {
     pub iso_repo_dir: String,
     pub physical_usbs: Vec<PhysicalUsbDisk>,
     pub selected_phys_idx: usize,
+    pub creator_iso_url: String,
+    pub creator_expected_sha256: String,
     pub creator_iso_path: String,
     pub creator_confirm_wipe: bool,
     pub usb_drives: Vec<UsbDriveInfo>,
@@ -77,6 +95,8 @@ impl Default for UsbBootState {
             iso_repo_dir,
             physical_usbs: Vec::new(),
             selected_phys_idx: 0,
+            creator_iso_url: OFFICIAL_RESCUE_ISO_URL.to_string(),
+            creator_expected_sha256: String::new(),
             creator_iso_path: String::new(),
             creator_confirm_wipe: false,
             usb_drives: Vec::new(),
@@ -86,8 +106,9 @@ impl Default for UsbBootState {
             pending_delete_idx: None,
             shared: Arc::new(Mutex::new(SharedUsb {
                 running: false,
-                status: "Bấm 'Quét lại USB & ISO' để nhận diện ổ USB vật lý (kể cả USB RAW/chưa format) và kho ISO."
+                status: "Bấm 'Quét lại USB & ISO' hoặc 'Tải Rescue ISO (1 chạm)' để bắt đầu tạo USB Boot."
                     .to_string(),
+                downloaded_iso: None,
             })),
         }
     }
@@ -111,6 +132,120 @@ impl UsbBootState {
             .lock()
             .map(|g| g.status.clone())
             .unwrap_or_default()
+    }
+
+    pub fn sync_downloaded_iso_path(&mut self) {
+        if let Ok(mut g) = self.shared.lock() {
+            if let Some(p) = g.downloaded_iso.take() {
+                self.creator_iso_path = p;
+            }
+        }
+    }
+
+    pub fn download_rescue_iso_async(&self) {
+        let url = match validate_iso_download_url(&self.creator_iso_url) {
+            Ok(u) => u,
+            Err(e) => {
+                if let Ok(mut g) = self.shared.lock() {
+                    g.status = e;
+                }
+                return;
+            }
+        };
+        let expected_sha = self.creator_expected_sha256.trim().to_ascii_lowercase();
+        let file_name = url
+            .rsplit('/')
+            .next()
+            .filter(|s| s.to_ascii_lowercase().ends_with(".iso") && s.len() <= 80)
+            .unwrap_or("RigKit-Rescue-Live.iso")
+            .to_string();
+        let dest_dir = PathBuf::from(default_user_dir(".rigkit")).join("iso-cache");
+        let dest_path = dest_dir.join(&file_name);
+
+        {
+            let Ok(mut g) = self.shared.lock() else {
+                return;
+            };
+            if g.running {
+                return;
+            }
+            g.running = true;
+            g.status = format!("Đang tải {file_name} về {}...", dest_path.display());
+        }
+
+        let shared = Arc::clone(&self.shared);
+        thread::spawn(move || {
+            let _ = fs::create_dir_all(&dest_dir);
+            let curl_bin = if cfg!(target_os = "windows") {
+                "curl.exe"
+            } else {
+                "curl"
+            };
+            let res = silent_cmd(curl_bin)
+                .args([
+                    "-fSL",
+                    "--retry",
+                    "2",
+                    "--connect-timeout",
+                    "20",
+                    "-o",
+                    &dest_path.to_string_lossy(),
+                    &url,
+                ])
+                .output();
+
+            let (ok_path, msg) = match res {
+                Ok(o) if o.status.success() && dest_path.is_file() => {
+                    let size_mb = fs::metadata(&dest_path)
+                        .map(|m| m.len() as f64 / (1024.0 * 1024.0))
+                        .unwrap_or(0.0);
+                    if !expected_sha.is_empty() {
+                        match sha256_file_hex(&dest_path) {
+                            Ok(actual) if actual.eq_ignore_ascii_case(&expected_sha) => (
+                                Some(dest_path.to_string_lossy().to_string()),
+                                format!(
+                                    "Tải xong {file_name} ({size_mb:.1} MB) & khớp SHA-256! Sẵn sàng bấm 'Tạo USB Boot ngay'."
+                                ),
+                            ),
+                            Ok(actual) => {
+                                let _ = fs::remove_file(&dest_path);
+                                (
+                                    None,
+                                    format!(
+                                        "CHẶN AN TOÀN: SHA-256 không khớp ({actual} != {expected_sha}), đã xóa file tải về!"
+                                    ),
+                                )
+                            }
+                            Err(e) => (None, format!("Lỗi tính SHA-256: {e}")),
+                        }
+                    } else {
+                        (
+                            Some(dest_path.to_string_lossy().to_string()),
+                            format!(
+                                "Tải xong {file_name} ({size_mb:.1} MB)! Đã tự điền đường dẫn — chọn USB rồi bấm 'Tạo USB Boot ngay'."
+                            ),
+                        )
+                    }
+                }
+                Ok(o) => (
+                    None,
+                    format!(
+                        "Tải ISO thất bại ({:?}): {}",
+                        o.status.code(),
+                        String::from_utf8_lossy(&o.stderr).trim()
+                    ),
+                ),
+                Err(e) => (None, format!("Không chạy được curl để tải ISO: {e}")),
+            };
+
+            if let Ok(mut g) = shared.lock() {
+                g.running = false;
+                g.status = msg;
+                if let Some(p) = ok_path {
+                    g.downloaded_iso = Some(p);
+                }
+            }
+        });
     }
 
     pub fn refresh_all(&mut self) {
@@ -622,6 +757,15 @@ mod tests {
     fn scan_isos_handles_missing_dir_gracefully() {
         let res = scan_isos("Z:\\rigkit_nonexistent_dir_12345", 1);
         assert!(res.is_empty());
+    }
+
+    #[test]
+    fn validate_iso_download_url_blocks_invalid_schemes() {
+        assert!(validate_iso_download_url(OFFICIAL_RESCUE_ISO_URL).is_ok());
+        assert!(validate_iso_download_url("http://192.168.1.10:8080/WinPE-Custom.iso").is_ok());
+        assert!(validate_iso_download_url("file:///C:/test.iso").is_err());
+        assert!(validate_iso_download_url("https://example.com/a.iso;whoami").is_ok());
+        assert!(validate_iso_download_url("https://example.com/a.iso \"bad\"").is_err());
     }
 
     #[test]

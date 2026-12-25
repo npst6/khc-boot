@@ -147,10 +147,34 @@ jobs:
             rigkit-macos-x64
             rigkit-macos-x64.app.tar.gz
 
+  build-rescue-iso:
+    name: Build Rescue Live ISO (UEFI+Legacy)
+    needs: build-linux
+    runs-on: ubuntu-22.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: rigkit-linux-x64
+          path: .
+      - name: Install ISO build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y debootstrap squashfs-tools xorriso grub-pc-bin grub-efi-amd64-bin mtools
+      - name: Build hybrid UEFI+Legacy RigKit-Rescue-Live.iso
+        run: |
+          chmod +x rigkit-linux-x64 scripts/build-rescue-iso.sh
+          ./scripts/build-rescue-iso.sh ./rigkit-linux-x64 RigKit-Rescue-Live.iso
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RigKit-Rescue-Live.iso
+          path: RigKit-Rescue-Live.iso
+
   # Stage 3: Publish verified release + SHA256SUMS.txt
   publish:
     name: Publish
-    needs: [build-windows, build-linux, build-macos]
+    needs: [build-windows, build-linux, build-macos, build-rescue-iso]
     if: success() && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-22.04
     steps:
