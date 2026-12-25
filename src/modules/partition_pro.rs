@@ -102,6 +102,12 @@ pub fn classify_partition_role(part_type: &str, drive_letter: &str, label: &str)
     }
 }
 
+/// Detects Windows Fast Startup / Hibernate dirty NTFS volume (`hiberfil.sys`) so cloning or
+/// offline registry edits warn before risking filesystem corruption.
+pub fn is_windows_hibernated_dirty(mount_root: &std::path::Path) -> bool {
+    mount_root.join("hiberfil.sys").is_file() || mount_root.join("HIBERFIL.SYS").is_file()
+}
+
 pub fn validate_resize_bounds(target_gb: f64, min_gb: f64, max_gb: f64) -> Result<u64, String> {
     if max_gb <= 0.0 {
         return Err("Phân vùng này không hỗ trợ thay đổi kích thước trực tiếp.".to_string());
@@ -304,6 +310,14 @@ impl PartitionProState {
             }
             return;
         };
+        if !dry_run && is_windows_hibernated_dirty(std::path::Path::new(&format!("{src_drv}:\\"))) {
+            if let Ok(mut g) = self.shared.lock() {
+                g.status = format!(
+                    "CHẶN AN TOÀN: Ổ {src_drv}:\\ đang chứa hiberfil.sys (Windows Fast Startup / Hibernate)! Hãy tắt hẳn Windows (shutdown /s /t 0) trước khi Clone để tránh hỏng NTFS."
+                );
+            }
+            return;
+        }
         let dst_disk = self.migrate_dst_disk;
         let disks = self.disks();
         if !dry_run {
@@ -667,6 +681,17 @@ fn run_os_migration(src_drv: char, dst_disk: u32, dry_run: bool) -> (String, Vec
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hibernation_guard_detects_hiberfil_sys() {
+        let tmp = std::env::temp_dir().join("rigkit_hiber_guard_test");
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+        assert!(!is_windows_hibernated_dirty(&tmp));
+        std::fs::write(tmp.join("hiberfil.sys"), b"hibr").unwrap();
+        assert!(is_windows_hibernated_dirty(&tmp));
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
 
     #[test]
     fn classify_partition_role_identifies_all_roles() {

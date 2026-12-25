@@ -106,6 +106,21 @@ impl RescueState {
         );
     }
 
+    pub fn start_harvest_drivers_async(&self) {
+        let dest = self.backup_dest.trim().to_string();
+        if dest.is_empty() {
+            if let Ok(mut g) = self.shared.lock() {
+                g.last_output = "Chưa nhập thư mục đích (USB) để gom kho Driver!".to_string();
+            }
+            return;
+        }
+        let drv_dest = PathBuf::from(&dest).join("Drivers");
+        self.spawn_job(
+            format!("Đang trích xuất kho Driver máy này vào {}...", drv_dest.display()),
+            move || run_harvest_host_drivers(&drv_dest),
+        );
+    }
+
     pub fn start_boot_repair_async(&self) {
         let win = sanitize_drive_letter(&self.boot_win_drive);
         let efi = sanitize_drive_letter(&self.boot_efi_drive);
@@ -293,6 +308,37 @@ fn copy_dir_recursive(src: &Path, dst: &Path, depth: usize, max_depth: usize) ->
         }
     }
     count
+}
+
+fn run_harvest_host_drivers(dest: &Path) -> String {
+    #[cfg(target_os = "windows")]
+    {
+        let _ = fs::create_dir_all(dest);
+        match silent_cmd("dism.exe")
+            .args([
+                "/Online",
+                "/Export-Driver",
+                &format!("/Destination:{}", dest.display()),
+            ])
+            .output()
+        {
+            Ok(out) if out.status.success() => format!(
+                "HOÀN TẤT! Đã trích xuất toàn bộ Driver (LAN/Wi-Fi/NVMe/Chipset) sang {}",
+                dest.display()
+            ),
+            Ok(out) => format!(
+                "DISM Export-Driver báo mã {:?} (cần chạy Administrator): {}",
+                out.status.code(),
+                String::from_utf8_lossy(&out.stdout).trim()
+            ),
+            Err(e) => format!("Không chạy được dism.exe: {e}"),
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = dest;
+        "Trích xuất kho Driver Windows (.inf) chỉ chạy trên Windows (Administrator).".to_string()
+    }
 }
 
 fn run_export_oem_key_and_wifi(dest_dir: &str) -> String {

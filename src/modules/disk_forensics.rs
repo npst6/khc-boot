@@ -59,6 +59,182 @@ pub struct CarvedFile {
     pub saved_path: Option<PathBuf>,
 }
 
+/// Deleted file recovered from NTFS $MFT (preserves original UTF-16 filename).
+#[derive(Debug, Clone)]
+pub struct MftDeletedEntry {
+    pub record_id: u64,
+    pub name: String,
+    pub size_bytes: u64,
+    pub resident_data: Option<Vec<u8>>,
+    pub data_runs: Vec<(i64, u64)>,
+    pub saved_path: Option<PathBuf>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NtfsBootInfo {
+    pub bytes_per_sector: u64,
+    pub sectors_per_cluster: u64,
+    pub cluster_size: u64,
+    pub mft_lcn: u64,
+    pub mft_record_size: usize,
+}
+
+impl NtfsBootInfo {
+    pub fn parse(sector0: &[u8]) -> Result<Self, String> {
+        if sector0.len() < 84 || &sector0[3..11] != b"NTFS    " {
+            return Err("Không phải phân vùng NTFS hợp lệ (thiếu chữ ký OEM 'NTFS    ').".to_string());
+        }
+        let bytes_per_sector = u16::from_le_bytes([sector0[11], sector0[12]]) as u64;
+        let sectors_per_cluster = sector0[13] as u64;
+        if bytes_per_sector == 0 || sectors_per_cluster == 0 {
+            return Err("Thông số sector/cluster NTFS không hợp lệ.".to_string());
+        }
+        let mft_lcn = u64::from_le_bytes(sector0[48..56].try_into().unwrap_or([0; 8]));
+        let raw_rec = sector0[64] as i8;
+        let cluster_size = bytes_per_sector * sectors_per_cluster;
+        let mft_record_size = if raw_rec < 0 {
+            1usize << ((-raw_rec) as u32)
+        } else {
+            (raw_rec as usize) * (cluster_size as usize)
+        };
+        if !(512..=8192).contains(&mft_record_size) {
+            return Err(format!("Kích thước bản ghi $MFT bất thường: {mft_record_size} bytes"));
+        }
+        Ok(Self {
+            bytes_per_sector,
+            sectors_per_cluster,
+            cluster_size,
+            mft_lcn,
+            mft_record_size,
+        })
+    }
+}
+
+/// Decodes NTFS non-resident $DATA runlist into `(lcn_start, cluster_count)` pairs (skips sparse runs).
+pub fn decode_ntfs_runlist(runlist: &[u8]) -> Vec<(i64, u64)> {
+    let mut out = Vec::new();
+    let mut i = 0usize;
+    let mut prev_lcn: i64 = 0;
+    while i < runlist.len() {
+        let header = runlist[i];
+        if header == 0 {
+            break;
+        }
+        let len_sz = (header & 0x0F) as usize;
+        let off_sz = ((header >> 4) & 0x0F) as usize;
+        i += 1;
+        if len_sz == 0 || len_sz > 8 || off_sz > 8 || i + len_sz + off_sz > runlist.len() {
+            break;
+        }
+        let mut count: u64 = 0;
+        for b in 0..len_sz {
+            count |= (runlist[i + b] as u64) << (8 * b);
+        }
+        i += len_sz;
+        if off_sz == 0 {
+            continue;
+        }
+        let mut rel: i64 = 0;
+        for b in 0..off_sz {
+            rel |= (runlist[i + b] as i64) << (8 * b);
+        }
+        if off_sz < 8 && (runlist[i + off_sz - 1] & 0x80) != 0 {
+            rel |= !0i64 << (8 * off_sz);
+        }
+        i += off_sz;
+        prev_lcn = prev_lcn.saturating_add(rel);
+        if prev_lcn > 0 && count > 0 {
+            out.push((prev_lcn, count));
+        }
+    }
+    out
+}
+
+/// Parses a single NTFS $MFT record and returns `Some(MftDeletedEntry)` if it is a deleted regular file.
+pub fn parse_mft_deleted_record(rec: &[u8], record_id: u64) -> Option<MftDeletedEntry> {
+    if rec.len() < 48 || &rec[0..4] != b"FILE" {
+        return None;
+    }
+    let flags = u16::from_le_bytes([rec[22], rec[23]]);
+    if (flags & 0x0001) != 0 || (flags & 0x0002) != 0 {
+        return None;
+    }
+    let mut off = u16::from_le_bytes([rec[20], rec[21]]) as usize;
+    let mut best_name: Option<(u8, String)> = None;
+    let mut size_bytes: u64 = 0;
+    let mut resident_data: Option<Vec<u8>> = None;
+    let mut data_runs: Vec<(i64, u64)> = Vec::new();
+
+    while off + 16 <= rec.len() {
+        let attr_type = u32::from_le_bytes(rec[off..off + 4].try_into().ok()?);
+        if attr_type == 0xFFFF_FFFF {
+            break;
+        }
+        let attr_len = u32::from_le_bytes(rec[off + 4..off + 8].try_into().ok()?) as usize;
+        if attr_len < 16 || off + attr_len > rec.len() {
+            break;
+        }
+        let non_resident = rec[off + 8];
+        let name_len = rec[off + 9];
+
+        if attr_type == 0x30 && non_resident == 0 {
+            let val_off = u16::from_le_bytes([rec[off + 20], rec[off + 21]]) as usize;
+            let body = off + val_off;
+            if body + 66 <= off + attr_len {
+                let fn_len = rec[body + 64] as usize;
+                let ns = rec[body + 65];
+                let str_end = body + 66 + fn_len * 2;
+                if fn_len > 0 && str_end <= off + attr_len {
+                    let mut utf16 = Vec::with_capacity(fn_len);
+                    for j in 0..fn_len {
+                        let p = body + 66 + j * 2;
+                        utf16.push(u16::from_le_bytes([rec[p], rec[p + 1]]));
+                    }
+                    let name = String::from_utf16_lossy(&utf16);
+                    if !name.starts_with('$') {
+                        let prefer = best_name
+                            .as_ref()
+                            .map(|(old_ns, _)| *old_ns == 2 && ns != 2)
+                            .unwrap_or(true);
+                        if prefer {
+                            best_name = Some((ns, name));
+                        }
+                    }
+                }
+            }
+        } else if attr_type == 0x80 && name_len == 0 {
+            if non_resident == 0 && off + 24 <= rec.len() {
+                let val_len = u32::from_le_bytes(rec[off + 16..off + 20].try_into().ok()?) as usize;
+                let val_off = u16::from_le_bytes([rec[off + 20], rec[off + 21]]) as usize;
+                if off + val_off + val_len <= off + attr_len {
+                    size_bytes = val_len as u64;
+                    resident_data = Some(rec[off + val_off..off + val_off + val_len].to_vec());
+                }
+            } else if non_resident == 1 && off + 56 <= rec.len() {
+                let run_off = u16::from_le_bytes([rec[off + 32], rec[off + 33]]) as usize;
+                size_bytes = u64::from_le_bytes(rec[off + 48..off + 56].try_into().ok()?);
+                if off + run_off < off + attr_len {
+                    data_runs = decode_ntfs_runlist(&rec[off + run_off..off + attr_len]);
+                }
+            }
+        }
+        off += attr_len;
+    }
+
+    let (_, name) = best_name?;
+    if size_bytes == 0 || (resident_data.is_none() && data_runs.is_empty()) {
+        return None;
+    }
+    Some(MftDeletedEntry {
+        record_id,
+        name,
+        size_bytes,
+        resident_data,
+        data_runs,
+        saved_path: None,
+    })
+}
+
 #[derive(Default)]
 struct SharedForensics {
     busy: bool,
@@ -66,6 +242,7 @@ struct SharedForensics {
     status: String,
     surface: SurfaceStats,
     carved: Vec<CarvedFile>,
+    mft_recovered: Vec<MftDeletedEntry>,
     image_sha256: String,
 }
 
@@ -79,6 +256,11 @@ pub struct DiskForensicsState {
     pub carve_dest: String,
     pub carve_limit_mb: usize,
     pub carve_max_files: usize,
+
+    // Read-Only NTFS $MFT Undelete (preserves original filename)
+    pub mft_volume: String,
+    pub mft_dest: String,
+    pub mft_max_records: usize,
 
     // Verified Disk/Partition Image (.img + .sha256)
     pub img_source: String,
@@ -106,6 +288,13 @@ impl Default for DiskForensicsState {
             carve_dest: default_user_dir("RigKit-Carved"),
             carve_limit_mb: 256,
             carve_max_files: 200,
+            mft_volume: if cfg!(target_os = "windows") {
+                "\\\\.\\D:".to_string()
+            } else {
+                "/dev/sda2".to_string()
+            },
+            mft_dest: default_user_dir("RigKit-MFT-Undelete"),
+            mft_max_records: 50_000,
             img_source: default_src,
             img_dest: default_user_dir("RigKit-Backup.img"),
             img_limit_mb: 512,
@@ -149,6 +338,45 @@ impl DiskForensicsState {
             .lock()
             .map(|g| g.carved.clone())
             .unwrap_or_default()
+    }
+
+    pub fn mft_snapshot(&self) -> Vec<MftDeletedEntry> {
+        self.shared
+            .lock()
+            .map(|g| g.mft_recovered.clone())
+            .unwrap_or_default()
+    }
+
+    pub fn start_ntfs_mft_undelete(&self) {
+        let vol = self.mft_volume.trim().to_string();
+        let dest = PathBuf::from(self.mft_dest.trim());
+        let max_rec = self.mft_max_records.clamp(100, 500_000);
+        if vol.is_empty() {
+            return;
+        }
+        {
+            let Ok(mut g) = self.shared.lock() else {
+                return;
+            };
+            if g.busy {
+                return;
+            }
+            g.busy = true;
+            g.progress_pct = 0.0;
+            g.mft_recovered.clear();
+            g.status = format!("Đang quét bảng $MFT (chỉ đọc) trên {vol} (tối đa {max_rec} bản ghi)...");
+        }
+        self.cancel.store(false, Ordering::Relaxed);
+        let cancel = Arc::clone(&self.cancel);
+        let shared = Arc::clone(&self.shared);
+        thread::spawn(move || {
+            let msg = run_ntfs_mft_undelete(&vol, &dest, max_rec, &cancel, &shared);
+            if let Ok(mut g) = shared.lock() {
+                g.busy = false;
+                g.progress_pct = 100.0;
+                g.status = msg;
+            }
+        });
     }
 
     pub fn image_sha256(&self) -> String {
@@ -577,6 +805,123 @@ pub fn create_verified_image<F: FnMut(f32)>(
     Ok(((written as f64) / (1024.0 * 1024.0), sha, bad_blocks))
 }
 
+fn run_ntfs_mft_undelete(
+    vol_path: &str,
+    dest_dir: &Path,
+    max_records: usize,
+    cancel: &AtomicBool,
+    shared: &Arc<Mutex<SharedForensics>>,
+) -> String {
+    let mut f = match File::open(vol_path) {
+        Ok(file) => file,
+        Err(e) => {
+            return format!(
+                "Không mở được phân vùng NTFS {vol_path} (cần quyền Administrator/root): {e}"
+            )
+        }
+    };
+    let mut boot = [0u8; 512];
+    if let Err(e) = f.read_exact(&mut boot) {
+        return format!("Không đọc được Boot Sector NTFS: {e}");
+    }
+    let info = match NtfsBootInfo::parse(&boot) {
+        Ok(i) => i,
+        Err(e) => return e,
+    };
+    let mft_offset = info.mft_lcn.saturating_mul(info.cluster_size);
+    if let Err(e) = f.seek(SeekFrom::Start(mft_offset)) {
+        return format!("Không nhảy được tới $MFT (offset {mft_offset}): {e}");
+    }
+    let _ = fs::create_dir_all(dest_dir);
+
+    let mut rec_buf = vec![0u8; info.mft_record_size];
+    let mut recovered = 0usize;
+    let max_single_recover: u64 = 64 * 1024 * 1024;
+
+    for idx in 0..max_records {
+        if cancel.load(Ordering::Relaxed) {
+            return format!("Đã dừng quét $MFT sau {idx} bản ghi — cứu được {recovered} tệp.");
+        }
+        let rec_off = mft_offset + (idx as u64) * (info.mft_record_size as u64);
+        if f.seek(SeekFrom::Start(rec_off)).is_err() || f.read_exact(&mut rec_buf).is_err() {
+            break;
+        }
+        if let Some(mut entry) = parse_mft_deleted_record(&rec_buf, idx as u64) {
+            let safe_name: String = entry
+                .name
+                .chars()
+                .map(|c| if "\\/:*?\"<>|".contains(c) { '_' } else { c })
+                .collect();
+            let out_path = dest_dir.join(format!("{}_{}", entry.record_id, safe_name));
+            let ok = if let Some(ref data) = entry.resident_data {
+                fs::write(&out_path, data).is_ok()
+            } else if entry.size_bytes <= max_single_recover {
+                recover_non_resident_runs(&mut f, &info, &entry.data_runs, entry.size_bytes, &out_path)
+            } else {
+                false
+            };
+            if ok {
+                entry.saved_path = Some(out_path);
+                recovered += 1;
+                if let Ok(mut g) = shared.lock() {
+                    if g.mft_recovered.len() < 500 {
+                        g.mft_recovered.push(entry);
+                    }
+                }
+            }
+        }
+        if idx % 256 == 0 {
+            if let Ok(mut g) = shared.lock() {
+                g.progress_pct = ((idx as f32) / (max_records as f32) * 100.0).min(100.0);
+                g.status = format!(
+                    "Quét $MFT: {idx}/{max_records} bản ghi · Đã cứu {recovered} tệp còn nguyên tên gốc..."
+                );
+            }
+        }
+    }
+    format!(
+        "HOÀN TẤT QUÉT $MFT (chỉ đọc): Đã khôi phục {recovered} tệp còn nguyên tên gốc vào {}",
+        dest_dir.display()
+    )
+}
+
+fn recover_non_resident_runs(
+    vol: &mut File,
+    info: &NtfsBootInfo,
+    runs: &[(i64, u64)],
+    real_size: u64,
+    out_path: &Path,
+) -> bool {
+    let Ok(mut dst) = File::create(out_path) else {
+        return false;
+    };
+    let mut remaining = real_size;
+    let mut chunk = vec![0u8; 256 * 1024];
+    for &(lcn, clusters) in runs {
+        if remaining == 0 {
+            break;
+        }
+        let start = (lcn as u64).saturating_mul(info.cluster_size);
+        let run_bytes = clusters.saturating_mul(info.cluster_size).min(remaining);
+        if vol.seek(SeekFrom::Start(start)).is_err() {
+            return false;
+        }
+        let mut left = run_bytes;
+        while left > 0 {
+            let n = (left as usize).min(chunk.len());
+            if vol.read_exact(&mut chunk[..n]).is_err() {
+                return false;
+            }
+            if dst.write_all(&chunk[..n]).is_err() {
+                return false;
+            }
+            left -= n as u64;
+            remaining -= n as u64;
+        }
+    }
+    true
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -608,6 +953,55 @@ mod tests {
         let found = carve_signatures_in_buffer(&raw, 0, None, 10, &mut seq);
         let kinds: Vec<&str> = found.iter().map(|f| f.kind).collect();
         assert_eq!(kinds, vec!["jpg", "png", "pdf"]);
+    }
+
+    #[test]
+    fn ntfs_mft_parser_recovers_deleted_file_with_original_name_and_runlist() {
+        let mut boot = [0u8; 512];
+        boot[3..11].copy_from_slice(b"NTFS    ");
+        boot[11..13].copy_from_slice(&512u16.to_le_bytes());
+        boot[13] = 8;
+        boot[48..56].copy_from_slice(&100u64.to_le_bytes());
+        boot[64] = (-10i8) as u8;
+        let info = NtfsBootInfo::parse(&boot).expect("valid NTFS boot sector");
+        assert_eq!(info.cluster_size, 4096);
+        assert_eq!(info.mft_record_size, 1024);
+        assert_eq!(info.mft_lcn, 100);
+
+        let runs = decode_ntfs_runlist(&[0x11, 0x02, 0x20, 0x11, 0x04, 0x10, 0x00]);
+        assert_eq!(runs, vec![(0x20, 2), (0x30, 4)]);
+
+        let mut rec = vec![0u8; 1024];
+        rec[0..4].copy_from_slice(b"FILE");
+        rec[20..22].copy_from_slice(&56u16.to_le_bytes());
+        rec[22..24].copy_from_slice(&0u16.to_le_bytes());
+
+        let fn_off = 56;
+        let fname: Vec<u16> = "BaoCao.pdf".encode_utf16().collect();
+        rec[fn_off..fn_off + 4].copy_from_slice(&0x30u32.to_le_bytes());
+        rec[fn_off + 4..fn_off + 8].copy_from_slice(&112u32.to_le_bytes());
+        rec[fn_off + 8] = 0;
+        rec[fn_off + 20..fn_off + 22].copy_from_slice(&24u16.to_le_bytes());
+        let body = fn_off + 24;
+        rec[body + 64] = fname.len() as u8;
+        rec[body + 65] = 1;
+        for (i, ch) in fname.iter().enumerate() {
+            rec[body + 66 + i * 2..body + 68 + i * 2].copy_from_slice(&ch.to_le_bytes());
+        }
+
+        let d_off = 168;
+        let payload = b"HELLO-NTFS";
+        rec[d_off..d_off + 4].copy_from_slice(&0x80u32.to_le_bytes());
+        rec[d_off + 4..d_off + 8].copy_from_slice(&48u32.to_le_bytes());
+        rec[d_off + 8] = 0;
+        rec[d_off + 16..d_off + 20].copy_from_slice(&(payload.len() as u32).to_le_bytes());
+        rec[d_off + 20..d_off + 22].copy_from_slice(&24u16.to_le_bytes());
+        rec[d_off + 24..d_off + 24 + payload.len()].copy_from_slice(payload);
+        rec[d_off + 48..d_off + 52].copy_from_slice(&0xFFFF_FFFFu32.to_le_bytes());
+
+        let parsed = parse_mft_deleted_record(&rec, 42).expect("should parse deleted MFT record");
+        assert_eq!(parsed.name, "BaoCao.pdf");
+        assert_eq!(parsed.resident_data.as_deref(), Some(payload.as_slice()));
     }
 
     #[test]

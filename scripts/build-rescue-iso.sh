@@ -115,6 +115,20 @@ Exec=xfce4-terminal
 Icon=utilities-terminal
 Terminal=false
 EOF
+
+# Optional open-source RustDesk remote rescue client (non-fatal if upstream URL unavailable)
+if curl -fsSL -o /tmp/rustdesk.deb "https://github.com/rustdesk/rustdesk/releases/download/1.3.7/rustdesk-1.3.7-x86_64.deb" 2>/dev/null; then
+  apt-get update && apt-get install -y --no-install-recommends /tmp/rustdesk.deb || true
+  rm -f /tmp/rustdesk.deb
+  cat > /root/Desktop/RustDesk.desktop <<'EOF'
+[Desktop Entry]
+Type=Application
+Name=RustDesk Remote Rescue
+Exec=rustdesk
+Icon=rustdesk
+Terminal=false
+EOF
+fi
 chmod +x /root/Desktop/*.desktop
 
 cat > /root/.profile <<'EOF'

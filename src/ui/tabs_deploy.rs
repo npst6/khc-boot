@@ -360,6 +360,9 @@ impl RigKitApp {
                     if ui.button("Lấy Key OEM & Pass Wi-Fi").clicked() {
                         self.rescue.start_export_key_wifi_async();
                     }
+                    if ui.button("Gom Driver máy này → USB").clicked() {
+                        self.rescue.start_harvest_drivers_async();
+                    }
                 }
             });
         });

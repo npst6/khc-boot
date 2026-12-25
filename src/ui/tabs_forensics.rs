@@ -272,6 +272,67 @@ impl RigKitApp {
                 copyable_log(ui, "img_sha_log", &format!("SHA-256: {sha}"));
             }
         });
+
+        ui.add_space(8.0);
+        // 4) Read-Only NTFS $MFT Undelete (preserves original filename, 0 limit)
+        apple_card(self.dark_mode).show(ui, |ui| {
+            ui.strong("4. Khôi Phục Tệp Đã Xóa Giữ Nguyên Tên Gốc (NTFS $MFT Read-Only · Không Giới Hạn Số Tệp)");
+            ui.add_space(4.0);
+            ui.horizontal(|ui| {
+                ui.label("Phân vùng NTFS:");
+                ui.add_sized(
+                    [120.0, 24.0],
+                    egui::TextEdit::singleline(&mut self.forensics.mft_volume),
+                );
+                ui.label("Lưu ra:");
+                ui.add_sized(
+                    [220.0, 24.0],
+                    egui::TextEdit::singleline(&mut self.forensics.mft_dest),
+                );
+                ui.add(
+                    egui::DragValue::new(&mut self.forensics.mft_max_records)
+                        .range(1_000..=500_000)
+                        .speed(1_000)
+                        .suffix(" MFT"),
+                );
+                if !self.forensics.is_busy()
+                    && ui
+                        .add(
+                            egui::Button::new(
+                                egui::RichText::new("Quét $MFT & Cứu File")
+                                    .color(egui::Color32::WHITE),
+                            )
+                            .fill(p.green),
+                        )
+                        .clicked()
+                {
+                    self.forensics.start_ntfs_mft_undelete();
+                }
+            });
+            let mft_list = self.forensics.mft_snapshot();
+            if !mft_list.is_empty() {
+                ui.add_space(4.0);
+                ui.label(
+                    egui::RichText::new(format!(
+                        "Đã khôi phục {} tệp từ $MFT (hiển thị 15 tệp đầu):",
+                        mft_list.len()
+                    ))
+                    .small()
+                    .color(p.green),
+                );
+                for e in mft_list.iter().take(15) {
+                    ui.label(
+                        egui::RichText::new(format!(
+                            "• #{} {} ({:.1} KB)",
+                            e.record_id,
+                            e.name,
+                            e.size_bytes as f64 / 1024.0
+                        ))
+                        .small(),
+                    );
+                }
+            }
+        });
     }
 
     pub fn ui_offline_win(&mut self, ui: &mut egui::Ui) {
