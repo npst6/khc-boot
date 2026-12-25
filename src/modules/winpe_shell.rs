@@ -845,4 +845,35 @@ mod tests {
         assert!(p_a2.ends_with(Path::new("Desktop").join("report_1.docx")));
         let _ = fs::remove_dir_all(&tmp);
     }
+
+    #[test]
+    fn winpe_shell_file_manager_navigates_creates_folder_and_scans_customer_data() {
+        let tmp = std::env::temp_dir().join(format!("khc_winpe_fm_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(&tmp).unwrap();
+        fs::write(tmp.join("hop_dong.pdf"), b"%PDF-1.4").unwrap();
+        fs::write(tmp.join("ignore.tmp"), b"tmp").unwrap();
+
+        let mut st = WinPeShellState::default();
+        st.navigate_to(tmp.clone());
+        assert!(st.entries.iter().any(|e| e.name == "hop_dong.pdf"));
+
+        st.new_folder_name = "KhachHang".into();
+        st.create_folder();
+        assert!(tmp.join("KhachHang").is_dir());
+
+        st.navigate_up();
+        st.navigate_to(tmp.clone());
+        st.scan_root = tmp.to_string_lossy().into_owned();
+        st.recover_dest = tmp.join("KhachHang").to_string_lossy().into_owned();
+        st.scan_customer_data_async(false);
+        for _ in 0..40 {
+            if !st.is_busy() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(25));
+        }
+        assert!(st.recovered_count() >= 1);
+        let _ = fs::remove_dir_all(&tmp);
+    }
 }

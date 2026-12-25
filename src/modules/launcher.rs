@@ -147,4 +147,36 @@ mod tests {
         scan_custom_tools(Path::new("Z:\\khc_boot_missing_tools_999"), 0, 1, &mut out);
         assert!(out.is_empty());
     }
+
+    #[test]
+    fn launcher_discovers_nested_tools_and_handles_invalid_launch() {
+        let tmp = std::env::temp_dir().join(format!("khc_launch_test_{}", std::process::id()));
+        let sub = tmp.join("sub");
+        let _ = fs::create_dir_all(&sub);
+        let fake_tool = if cfg!(target_os = "windows") {
+            sub.join("DummyTool.exe")
+        } else {
+            sub.join("DummyTool.sh")
+        };
+        fs::write(&fake_tool, b"not a real binary").unwrap();
+        let ignored = tmp.join("readme.txt");
+        fs::write(&ignored, b"ignore").unwrap();
+
+        let mut out = Vec::new();
+        scan_custom_tools(&tmp, 0, 2, &mut out);
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].name, "DummyTool");
+
+        let mut tl = ToolLauncher {
+            tools: out,
+            last_status: String::new(),
+        };
+        // Out-of-bounds launch is a safe no-op
+        tl.launch(99);
+        // Launching non-executable dummy file cleanly records error without panic
+        tl.launch(0);
+        assert!(!tl.last_status.is_empty());
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
 }

@@ -22,10 +22,20 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  coverage:
-    name: Code Coverage (llvm-cov)
-    runs-on: ubuntu-22.04
-    timeout-minutes: 20
+  coverage-matrix:
+    name: Coverage (${{ matrix.label }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: Linux
+            os: ubuntu-22.04
+          - label: Windows
+            os: windows-latest
+          - label: macOS
+            os: macos-15
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
@@ -34,23 +44,57 @@ jobs:
       - uses: taiki-e/install-action@cargo-llvm-cov
       - uses: Swatinem/rust-cache@v2
         with:
-          shared-key: khc-cov
+          shared-key: khc-cov-${{ matrix.label }}
           cache-on-failure: true
       - name: Install Linux GUI dev libs & lld
+        if: runner.os == 'Linux'
         run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends lld libgtk-3-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev libssl-dev
-      - name: Measure full-project test coverage & publish summary
-        env:
-          RUSTFLAGS: "-C link-arg=-fuse-ld=lld"
+      - name: Run cargo-llvm-cov (${{ matrix.label }})
+        shell: bash
         run: |
-          cargo llvm-cov --locked --lcov --output-path lcov.info
-          echo "## KHC Boot Test Coverage (cargo-llvm-cov)" >> "$GITHUB_STEP_SUMMARY"
+          if [ "${{ runner.os }}" = "Linux" ]; then
+            export RUSTFLAGS="-C link-arg=-fuse-ld=lld"
+          fi
+          cargo llvm-cov --locked --lcov --output-path "lcov-${{ matrix.label }}.info"
+          echo "## KHC Boot Coverage – ${{ matrix.label }}" >> "$GITHUB_STEP_SUMMARY"
           echo '```text' >> "$GITHUB_STEP_SUMMARY"
           cargo llvm-cov report --summary-only | tee -a "$GITHUB_STEP_SUMMARY"
           echo '```' >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7
         with:
-          name: lcov-report
-          path: lcov.info
+          name: lcov-${{ matrix.label }}
+          path: lcov-${{ matrix.label }}.info
+          retention-days: 14
+
+  merge-3os-coverage:
+    name: Merge 3-OS Coverage (Win + Linux + macOS)
+    needs: coverage-matrix
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: lcov-all
+          merge-multiple: true
+      - name: Merge Windows + Linux + macOS lcov reports
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends lcov
+          # Normalize Windows backslashes and repo roots so 3-OS lcov paths merge cleanly
+          for f in lcov-all/lcov-*.info; do
+            sed -i 's|\\|/|g; s|SF:.*/src/|SF:src/|g' "$f"
+          done
+          lcov --add-tracefile lcov-all/lcov-Linux.info \
+               --add-tracefile lcov-all/lcov-Windows.info \
+               --add-tracefile lcov-all/lcov-macOS.info \
+               --output-file lcov-merged-3os.info
+          echo "## KHC Boot Unified 3-OS Merged Coverage (Windows + Linux + macOS)" >> "$GITHUB_STEP_SUMMARY"
+          echo '```text' >> "$GITHUB_STEP_SUMMARY"
+          lcov --summary lcov-merged-3os.info | tee -a "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: lcov-merged-3os
+          path: lcov-merged-3os.info
           retention-days: 14
 
   security-audit:

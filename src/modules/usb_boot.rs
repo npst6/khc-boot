@@ -1199,4 +1199,46 @@ mod tests {
         assert!(!cfg.contains("not_an_iso.txt"));
         assert!(!cfg.contains("bad;"));
     }
+
+    #[test]
+    fn usb_boot_guards_block_unconfirmed_wipe_missing_iso_and_fat32_4gb_limit() {
+        let mut st = UsbBootState {
+            creator_confirm_wipe: false,
+            ..Default::default()
+        };
+        st.create_bootable_usb_async();
+        assert!(st.status().contains("tick ô xác nhận"));
+
+        st.creator_confirm_wipe = true;
+        st.create_bootable_usb_async();
+        assert!(st.status().contains("Chưa chọn ổ USB"));
+
+        st.physical_usbs.push(PhysicalUsbDisk {
+            disk_number: 3,
+            name: "Mock USB".into(),
+            size_gb: 16.0,
+            style: "MBR".into(),
+            letters: "E:".into(),
+        });
+        st.creator_iso_path = "Z:\\nonexistent_khc_999.iso".into();
+        st.create_bootable_usb_async();
+        assert!(st.status().contains("Không tìm thấy tệp"));
+
+        // FAT32 >= 4 GB safety block
+        st.usb_drives.push(UsbDriveInfo {
+            letter: "E:".into(),
+            label: "USB".into(),
+            fs: "FAT32".into(),
+            free_gb: 12.0,
+            total_gb: 16.0,
+            is_boot_usb: false,
+        });
+        st.repo_isos.push(IsoFileEntry {
+            name: "Win11_5GB.iso".into(),
+            full_path: PathBuf::from("Win11_5GB.iso"),
+            size_gb: 5.2,
+        });
+        st.copy_iso_to_usb_async(0);
+        assert!(st.status().contains("FAT32"));
+    }
 }

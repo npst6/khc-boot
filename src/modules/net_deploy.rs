@@ -1524,7 +1524,7 @@ mod tests {
 
     #[test]
     fn http_server_serves_real_file_over_loopback() {
-        let dir = std::env::temp_dir().join("khc_boot_http_test_dir");
+        let dir = std::env::temp_dir().join(format!("khc_boot_http_test_{}", std::process::id()));
         let _ = fs::create_dir_all(&dir);
         let fpath = dir.join("hello.txt");
         fs::write(&fpath, b"KHC_BOOT-OK").unwrap();
@@ -1541,6 +1541,7 @@ mod tests {
         let d2 = dir.clone();
 
         let handle = thread::spawn(move || run_http_loop(listener, d2, r2, h2, s2));
+        thread::sleep(Duration::from_millis(25));
 
         let mut client = TcpStream::connect(addr).unwrap();
         client

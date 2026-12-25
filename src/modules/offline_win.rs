@@ -1008,4 +1008,67 @@ mod tests {
             ]
         );
     }
+
+    #[test]
+    fn offline_win_safety_guards_and_mocked_commands_execute_cleanly() {
+        use crate::modules::platform::{clear_test_cmd_mock, make_mock_output, set_test_cmd_mock};
+
+        // Safety guards block dangerous ops without confirmation
+        let mut st = OfflineWinState {
+            confirm_dangerous_op: false,
+            ..Default::default()
+        };
+        st.start_chntpw_unlock_async();
+        assert!(st.output().contains("CHẶN AN TOÀN"));
+        st.start_ddrescue_clone_async();
+        assert!(st.output().contains("CHẶN AN TOÀN"));
+        st.restore_bcd_async();
+        assert!(st.output().contains("CHẶN AN TOÀN"));
+        st.apply_wim_restore_async();
+        assert!(st.output().contains("CHẶN AN TOÀN"));
+        st.repair_windows_boot_async();
+        assert!(st.output().contains("CHẶN AN TOÀN"));
+        st.reboot_to_firmware_async();
+        assert!(st.output().contains("CHẶN AN TOÀN"));
+        st.deploy_windows_wim_async();
+        assert!(st.output().contains("CHẶN AN TOÀN"));
+        st.uefi_bootnext_hex = "ZZ".into();
+        st.set_uefi_bootnext_async();
+        assert!(st.output().contains("4 ký tự hex"));
+        st.recovery_key = "BAD".into();
+        st.unlock_bitlocker_async();
+        assert!(st.output().contains("48 chữ số"));
+
+        // Exercise ALL OS command wrappers safely via thread-local mock (zero real disk/system impact)
+        set_test_cmd_mock(|prog, args| {
+            Ok(make_mock_output(
+                true,
+                &format!("OK:{prog}:{}", args.join(" ")),
+                "",
+            ))
+        });
+        assert!(!run_bitlocker_status().is_empty());
+        assert!(!run_bitlocker_unlock('C', "123456-234567-345678-456789-567890-678901-789012-890123").is_empty());
+        assert!(!run_list_boot_entries().is_empty());
+        assert!(!run_bcd_export("bcd.bak").is_empty());
+        assert!(!run_bcd_import("nonexistent_bcd_999.bak").is_empty());
+        assert!(!run_wim_info("nonexistent_999.wim").is_empty());
+        assert!(!run_boot_repair('C', Some('S'), "ALL").is_empty());
+        assert!(!run_set_uefi_bootnext("0001").is_empty());
+        assert!(!run_reboot_to_firmware().is_empty());
+        assert!(!run_wim_capture('C', "out.wim").is_empty());
+        assert!(!run_wim_apply("nonexistent_999.wim", 'W').is_empty());
+        assert!(!run_export_drivers("drivers_out", false, 'C').is_empty());
+        assert!(!run_export_drivers("drivers_out", true, 'D').is_empty());
+        assert!(!run_list_accounts().is_empty());
+
+        let tmp_wim = std::env::temp_dir().join(format!("khc_mock_{}.wim", std::process::id()));
+        let _ = std::fs::write(&tmp_wim, b"MSWIM");
+        let wim_s = tmp_wim.to_string_lossy().to_string();
+        assert!(!run_wim_info(&wim_s).is_empty());
+        assert!(!run_wim_apply(&wim_s, 'W').is_empty());
+        assert!(!run_win_deploy(&wim_s, 6, 'W', Some('S'), true, None).is_empty());
+        let _ = std::fs::remove_file(&tmp_wim);
+        clear_test_cmd_mock();
+    }
 }

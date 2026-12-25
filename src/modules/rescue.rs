@@ -642,4 +642,34 @@ mod tests {
         let args_no_efi = build_bcdboot_args('C', None);
         assert_eq!(args_no_efi, vec!["C:\\Windows", "/f", "ALL"]);
     }
+
+    #[test]
+    fn rescue_safety_guards_protect_system_drives_and_require_confirmation() {
+        let mut r = RescueState::default();
+        assert!(!r.is_running());
+        assert!(!r.last_output().is_empty());
+
+        r.backup_dest = String::new();
+        r.start_backup_async();
+        assert!(r.last_output().contains("Chưa nhập"));
+        r.start_harvest_drivers_async();
+        assert!(r.last_output().contains("Chưa nhập"));
+
+        r.boot_win_drive = "99".into();
+        r.start_boot_repair_async();
+        assert!(r.last_output().contains("không hợp lệ"));
+
+        r.confirm_disk_op = false;
+        r.start_mbr2gpt_async(true);
+        assert!(r.last_output().contains("CHẶN AN TOÀN"));
+        r.start_quick_format_async();
+        assert!(r.last_output().contains("CHẶN AN TOÀN"));
+
+        r.confirm_disk_op = true;
+        r.format_drive = "C".into();
+        r.start_quick_format_async();
+        assert!(r.last_output().contains("CHẶN AN TOÀN"));
+        assert!(is_protected_format_drive('C'));
+        assert!(is_protected_format_drive('X'));
+    }
 }

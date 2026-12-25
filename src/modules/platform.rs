@@ -16,12 +16,75 @@ pub fn silent_cmd(program: &str) -> Command {
     cmd
 }
 
+#[cfg(test)]
+type CmdMockFn = Box<dyn Fn(&str, &[String]) -> Result<std::process::Output, String>>;
+
+#[cfg(test)]
+thread_local! {
+    static TEST_CMD_MOCK: std::cell::RefCell<Option<CmdMockFn>> = std::cell::RefCell::new(None);
+}
+
+/// Installs a thread-local mock for `run_cmd_with_timeout` under `#[cfg(test)]` only.
+/// Zero bytes and zero runtime overhead in release builds.
+#[cfg(test)]
+pub fn set_test_cmd_mock<F>(f: F)
+where
+    F: Fn(&str, &[String]) -> Result<std::process::Output, String> + 'static,
+{
+    TEST_CMD_MOCK.with(|cell| {
+        *cell.borrow_mut() = Some(Box::new(f));
+    });
+}
+
+#[cfg(test)]
+pub fn clear_test_cmd_mock() {
+    TEST_CMD_MOCK.with(|cell| {
+        *cell.borrow_mut() = None;
+    });
+}
+
+#[cfg(test)]
+pub fn make_mock_output(success: bool, stdout: &str, stderr: &str) -> std::process::Output {
+    #[cfg(target_os = "windows")]
+    let status = {
+        use std::os::windows::process::ExitStatusExt;
+        std::process::ExitStatus::from_raw(if success { 0 } else { 1 })
+    };
+    #[cfg(unix)]
+    let status = {
+        use std::os::unix::process::ExitStatusExt;
+        std::process::ExitStatus::from_raw(if success { 0 } else { 1 << 8 })
+    };
+    std::process::Output {
+        status,
+        stdout: stdout.as_bytes().to_vec(),
+        stderr: stderr.as_bytes().to_vec(),
+    }
+}
+
 /// Runs a command with a hard wall-clock timeout so hung WMI/SMART/network subprocesses
 /// on failing customer hardware can never freeze background scans or Quick Pass forever.
 pub fn run_cmd_with_timeout(
     mut cmd: Command,
     timeout: std::time::Duration,
 ) -> Result<std::process::Output, String> {
+    #[cfg(test)]
+    {
+        let mocked = TEST_CMD_MOCK.with(|cell| {
+            let borrow = cell.borrow();
+            borrow.as_ref().map(|f| {
+                let prog = cmd.get_program().to_string_lossy().into_owned();
+                let args: Vec<String> = cmd
+                    .get_args()
+                    .map(|a| a.to_string_lossy().into_owned())
+                    .collect();
+                f(&prog, &args)
+            })
+        });
+        if let Some(res) = mocked {
+            return res;
+        }
+    }
     use std::io::Read;
     use std::process::Stdio;
     cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
@@ -341,5 +404,42 @@ mod tests {
     fn default_user_dir_returns_non_empty_path() {
         let d = default_user_dir("KHC Boot-Test");
         assert!(d.contains("KHC Boot-Test"));
+        assert!(!default_user_dir("").is_empty());
+    }
+
+    #[test]
+    fn mock_hook_intercepts_run_cmd_with_timeout_safely() {
+        set_test_cmd_mock(|prog, args| {
+            Ok(make_mock_output(
+                true,
+                &format!("MOCK:{prog}:{}", args.join(",")),
+                "",
+            ))
+        });
+        let mut cmd = silent_cmd("bcdboot");
+        cmd.args(["C:\\Windows", "/f", "ALL"]);
+        let out = run_cmd_with_timeout(cmd, std::time::Duration::from_secs(5)).unwrap();
+        clear_test_cmd_mock();
+        assert!(out.status.success());
+        assert_eq!(
+            String::from_utf8_lossy(&out.stdout),
+            "MOCK:bcdboot:C:\\Windows,/f,ALL"
+        );
+    }
+
+    #[test]
+    fn append_app_log_and_copy_large_file_and_make_executable_work() {
+        append_app_log("TEST", "coverage check");
+        let tmp = std::env::temp_dir().join(format!("khc_plat_test_{}", std::process::id()));
+        let dst = tmp.join("dst");
+        let _ = std::fs::create_dir_all(&dst);
+        let src = tmp.join("sample.bin");
+        std::fs::write(&src, b"khc-boot-payload").unwrap();
+        make_executable(&src);
+        let copied = copy_large_file(&src, &dst).expect("copy_large_file should succeed");
+        assert!(copied.is_file());
+        assert_eq!(std::fs::read(&copied).unwrap(), b"khc-boot-payload");
+        let _ = is_elevated();
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 }

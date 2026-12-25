@@ -796,6 +796,7 @@ fn main() -> eframe::Result<()> {
 mod tests {
     use super::*;
     use modules::sysinfo_probe::DiskSnapshot;
+    use std::path::PathBuf;
 
     #[test]
     fn longest_matching_disk_prefers_specific_mount_over_root() {
@@ -826,5 +827,148 @@ mod tests {
     #[test]
     fn headless_self_test_passes_cleanly() {
         run_headless_self_test().expect("headless self-test should pass");
+    }
+
+    fn new_headless_app_for_test() -> KhcBootApp {
+        let probe = HardwareProbe::new();
+        let threads = probe.snapshot.cpu_threads.max(1);
+        let mut usb_boot = UsbBootState::default();
+        usb_boot.physical_usbs.push(modules::usb_boot::PhysicalUsbDisk {
+            disk_number: 2,
+            name: "KHC Test USB 32GB".into(),
+            size_gb: 32.0,
+            style: "MBR".into(),
+            letters: "E:".into(),
+        });
+        usb_boot.usb_drives.push(modules::usb_boot::UsbDriveInfo {
+            letter: "E:".into(),
+            label: "KHC-BOOT-DATA".into(),
+            fs: "NTFS".into(),
+            free_gb: 24.5,
+            total_gb: 30.0,
+            is_boot_usb: true,
+        });
+        usb_boot.usb_isos.push(modules::usb_boot::IsoFileEntry {
+            name: "KHC-Boot-Live.iso".into(),
+            full_path: PathBuf::from("E:\\ISO\\KHC-Boot-Live.iso"),
+            size_gb: 0.74,
+        });
+        usb_boot.repo_isos.push(modules::usb_boot::IsoFileEntry {
+            name: "Win11_24H2.iso".into(),
+            full_path: PathBuf::from("Win11_24H2.iso"),
+            size_gb: 5.4,
+        });
+        let mut offline_win = OfflineWinState::default();
+        offline_win.detected_linux_parts = vec!["/dev/nvme0n1p3 200G ntfs Windows".into()];
+
+        KhcBootApp {
+            active_tab: Tab::Launcher,
+            dark_mode: true,
+            is_admin: true,
+            launcher: ToolLauncher::discover(),
+            downloader: DownloaderState::default(),
+            usb_boot,
+            net_deploy: NetDeployState::default(),
+            pro_diag: ProDiagState::default(),
+            winpe_shell: WinPeShellState::default(),
+            updater: SelfUpdater::default(),
+            gpu_vram_target_mb: 256,
+            gpu_shader: None,
+            probe,
+            last_refresh: Instant::now(),
+            stress: StressController::new(threads),
+            disk_bench: DiskBenchState::default(),
+            forensics: DiskForensicsState::default(),
+            offline_win,
+            partition_pro: PartitionProState::default(),
+            peripherals: PeripheralTester::default(),
+            rescue: RescueState::default(),
+            quick_pass: QuickPassStage::Idle,
+            customer_name: "Khach Test".into(),
+            technician_name: "KTV-01".into(),
+            device_serial: "SN-TEST-001".into(),
+            report_notes: "Headless UI render test".into(),
+            report_dir: std::env::temp_dir().to_string_lossy().into_owned(),
+            report_status: "Ready".into(),
+            last_report_html: None,
+        }
+    }
+
+    #[test]
+    fn headless_egui_renders_all_15_tabs_in_dark_and_light_modes_without_panic() {
+        let icon = build_app_window_icon();
+        assert_eq!(icon.width, 32);
+        assert_eq!(icon.height, 32);
+        assert_eq!(icon.rgba.len(), 32 * 32 * 4);
+
+        let all_tabs = [
+            Tab::Launcher,
+            Tab::WinPeShell,
+            Tab::Report,
+            Tab::ProDiag,
+            Tab::Hardware,
+            Tab::Stress,
+            Tab::Disk,
+            Tab::Peripherals,
+            Tab::Partition,
+            Tab::Forensics,
+            Tab::OfflineWin,
+            Tab::NetDeploy,
+            Tab::Downloader,
+            Tab::UsbBoot,
+            Tab::Rescue,
+        ];
+
+        let mut app = new_headless_app_for_test();
+        let ctx = egui::Context::default();
+        let raw_input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1280.0, 800.0),
+            )),
+            ..Default::default()
+        };
+
+        for dark in [true, false] {
+            app.dark_mode = dark;
+            apply_app_style(&ctx, dark);
+            app.pro_diag.gpu_stress_active = dark;
+            app.usb_boot.pending_delete_idx = if dark { Some(0) } else { None };
+            app.winpe_shell.pending_power_action = if dark { Some(true) } else { None };
+            for tab in all_tabs {
+                app.active_tab = tab;
+                let _ = ctx.run(raw_input.clone(), |ctx| {
+                    egui::CentralPanel::default().show(ctx, |ui| {
+                        match app.active_tab {
+                            Tab::Launcher => app.ui_launcher(ui),
+                            Tab::WinPeShell => app.ui_winpe_shell(ui),
+                            Tab::Report => app.ui_report(ui),
+                            Tab::ProDiag => app.ui_pro_diag(ctx, ui),
+                            Tab::Hardware => app.ui_hardware(ui),
+                            Tab::Stress => app.ui_stress(ui),
+                            Tab::Disk => app.ui_disk(ui),
+                            Tab::Peripherals => app.ui_peripherals(ctx, ui),
+                            Tab::Partition => app.ui_partition(ui),
+                            Tab::Forensics => app.ui_forensics(ui),
+                            Tab::OfflineWin => app.ui_offline_win(ui),
+                            Tab::NetDeploy => app.ui_net_deploy(ui),
+                            Tab::Downloader => app.ui_downloader(ui),
+                            Tab::UsbBoot => app.ui_usb_boot(ui),
+                            Tab::Rescue => app.ui_rescue(ui),
+                        }
+                    });
+                });
+            }
+        }
+
+        // Also render full-screen display tester overlay (Solid, 256-step Gradient, 144Hz Ghosting)
+        app.peripherals.screen_test_active = true;
+        for mode in [0, 6, 7] {
+            app.peripherals.screen_color_idx = mode;
+            let _ = ctx.run(raw_input.clone(), |ctx| {
+                app.render_screen_overlay(ctx);
+            });
+        }
+        app.peripherals.screen_test_active = false;
     }
 }
