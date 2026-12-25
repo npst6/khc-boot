@@ -970,5 +970,18 @@ mod tests {
             });
         }
         app.peripherals.screen_test_active = false;
+
+        // Exercise settings round-trip, free_gb_for_path, tick_quick_pass & shortcuts
+        if let Some(s) = load_settings() {
+            save_settings(&s);
+        }
+        app.quick_pass = QuickPassStage::RunningAll;
+        app.tick_quick_pass();
+        assert_eq!(app.quick_pass, QuickPassStage::Done);
+        assert_eq!(app.active_tab, Tab::Report);
+        let _ = app.free_gb_for_path("C:\\");
+        let _ = ctx.run(raw_input.clone(), |ctx| {
+            app.handle_shortcuts_and_drops(ctx);
+        });
     }
 }

@@ -1148,6 +1148,13 @@ fn read_http_request_head(stream: &mut TcpStream) -> std::io::Result<String> {
     Ok(String::from_utf8_lossy(&buf).into_owned())
 }
 
+fn write_short_http_response(stream: &mut TcpStream, resp: &str) -> std::io::Result<()> {
+    stream.write_all(resp.as_bytes())?;
+    stream.flush()?;
+    let _ = stream.shutdown(std::net::Shutdown::Write);
+    Ok(())
+}
+
 fn handle_http_client(mut stream: TcpStream, root: &Path) -> std::io::Result<()> {
     let _ = stream.set_nonblocking(false);
     let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
@@ -1172,13 +1179,13 @@ fn handle_http_client(mut stream: TcpStream, root: &Path) -> std::io::Result<()>
     let raw_path = parts.next().unwrap_or("/");
     if method != "GET" && method != "HEAD" {
         let resp = "HTTP/1.1 405 Method Not Allowed\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
-        return stream.write_all(resp.as_bytes());
+        return write_short_http_response(&mut stream, resp);
     }
 
     let path_only = raw_path.split('?').next().unwrap_or("/");
     let Some(target) = safe_join_rel(root, path_only) else {
         let resp = "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
-        return stream.write_all(resp.as_bytes());
+        return write_short_http_response(&mut stream, resp);
     };
 
     if target.is_dir() {
@@ -1224,12 +1231,14 @@ fn handle_http_client(mut stream: TcpStream, root: &Path) -> std::io::Result<()>
         if method == "GET" {
             stream.write_all(html.as_bytes())?;
         }
+        stream.flush()?;
+        let _ = stream.shutdown(std::net::Shutdown::Write);
         return Ok(());
     }
 
     if !target.is_file() {
         let resp = "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
-        return stream.write_all(resp.as_bytes());
+        return write_short_http_response(&mut stream, resp);
     }
 
     let mut file = File::open(&target)?;
@@ -1636,5 +1645,85 @@ mod tests {
         assert!(sh.contains("zstd -d -T0 | partclone.ntfs -r -s - -o '/dev/nvme0n1p3'"));
         assert!(generate_lan_partclone_sh("192.168.1.10", 8090, "../evil.zst", "ntfs", "/dev/sda1").is_err());
         assert!(generate_lan_partclone_sh("192.168.1.10", 8090, "ok.zst", "ntfs", "/tmp/notdev").is_err());
+    }
+
+    #[test]
+    fn http_server_handles_dir_listing_head_range_404_403_405_and_lan_clone_export() {
+        let dir = std::env::temp_dir().join(format!("khc_http_full_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("data.bin"), b"0123456789ABCDEF").unwrap();
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let running = Arc::new(AtomicBool::new(true));
+        let hits = Arc::new(AtomicU64::new(0));
+        let status = Arc::new(Mutex::new(String::new()));
+        let handle = thread::spawn({
+            let (d, r, h, s) = (dir.clone(), Arc::clone(&running), Arc::clone(&hits), Arc::clone(&status));
+            move || run_http_loop(listener, d, r, h, s)
+        });
+        thread::sleep(Duration::from_millis(20));
+
+        let send_req = |req: &str| -> String {
+            for _ in 0..3 {
+                let mut c = TcpStream::connect(addr).unwrap();
+                c.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+                c.write_all(req.as_bytes()).unwrap();
+                c.flush().unwrap();
+                let mut buf = Vec::new();
+                let mut ch = [0u8; 1024];
+                loop {
+                    match c.read(&mut ch) {
+                        Ok(0) => break,
+                        Ok(n) => buf.extend_from_slice(&ch[..n]),
+                        Err(_) => break,
+                    }
+                }
+                if !buf.is_empty() {
+                    return String::from_utf8_lossy(&buf).into_owned();
+                }
+                thread::sleep(Duration::from_millis(15));
+            }
+            String::new()
+        };
+
+        // 1) Directory listing
+        let r_dir = send_req("GET / HTTP/1.1\r\nHost: localhost\r\n\r\n");
+        assert!(r_dir.contains("200 OK") && r_dir.contains("data.bin"));
+        // 2) HTTP Range 206 Partial Content
+        let r_206 = send_req("GET /data.bin HTTP/1.1\r\nHost: localhost\r\nRange: bytes=2-5\r\n\r\n");
+        assert!(r_206.contains("206 Partial Content") && r_206.contains("2345"));
+        // 3) HTTP Range 416 Invalid
+        let r_416 = send_req("GET /data.bin HTTP/1.1\r\nHost: localhost\r\nRange: bytes=99-120\r\n\r\n");
+        assert!(r_416.contains("416 Range Not Satisfiable"));
+        // 4) HEAD request
+        let r_head = send_req("HEAD /data.bin HTTP/1.1\r\nHost: localhost\r\n\r\n");
+        assert!(r_head.contains("200 OK") && !r_head.contains("0123456789"));
+        // 5) 404 Not Found
+        let r_404 = send_req("GET /missing.iso HTTP/1.1\r\nHost: localhost\r\n\r\n");
+        assert!(r_404.contains("404 Not Found"));
+        // 6) 403 Path Traversal
+        let r_403 = send_req("GET /../secret.txt HTTP/1.1\r\nHost: localhost\r\n\r\n");
+        assert!(r_403.contains("403 Forbidden"));
+        // 7) 405 Method Not Allowed
+        let r_405 = send_req("POST /data.bin HTTP/1.1\r\nHost: localhost\r\n\r\n");
+        assert!(r_405.contains("405 Method Not Allowed"));
+
+        running.store(false, Ordering::SeqCst);
+        let _ = TcpStream::connect(addr);
+        let _ = handle.join();
+
+        // Exercise NetDeployState::export_lan_clone_scripts & getters
+        #[allow(clippy::field_reassign_with_default)]
+        let mut nd = NetDeployState::default();
+        nd.http_root = dir.to_string_lossy().into_owned();
+        nd.export_lan_clone_scripts();
+        assert!(dir.join("deploy-partclone.sh").is_file());
+        assert!(nd.lan_clone_status.contains("deploy-partclone.sh"));
+        assert!(!nd.local_ips().is_empty());
+        assert!(!nd.deploy_status().is_empty());
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }

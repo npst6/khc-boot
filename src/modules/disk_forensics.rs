@@ -1208,6 +1208,30 @@ mod tests {
         assert!(mft_out.join("0_HoaDon.txt").is_file());
         assert_eq!(fs::read(mft_out.join("0_HoaDon.txt")).unwrap(), payload);
 
+        // Also test non-resident MFT runlist recovery end-to-end!
+        let mut vol_f = File::open(&ntfs_path).unwrap();
+        let mut boot = [0u8; 512];
+        vol_f.read_exact(&mut boot).unwrap();
+        let boot_info = NtfsBootInfo::parse(&boot).unwrap();
+        let nr_out = tmp.join("non_resident.bin");
+        assert!(recover_non_resident_runs(&mut vol_f, &boot_info, &[(1, 1)], 128, &nr_out));
+        assert_eq!(fs::metadata(&nr_out).unwrap().len(), 128);
+
+        // Exercise DiskForensicsState surface scan + getters on real temp file
+        let st = DiskForensicsState {
+            scan_source: ntfs_path.to_string_lossy().into_owned(),
+            scan_limit_mb: 1,
+            ..Default::default()
+        };
+        st.start_surface_scan();
+        for _ in 0..80 {
+            if !st.is_busy() {
+                break;
+            }
+            thread::sleep(std::time::Duration::from_millis(20));
+        }
+        assert!(!st.status().is_empty());
+
         let _ = fs::remove_dir_all(&tmp);
     }
 }

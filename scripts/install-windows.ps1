@@ -1,4 +1,4 @@
-﻿# KHC Boot 1-Line Installer for Windows (SHA-256 Verified · Zero Bloat)
+# KHC Boot 1-Line Installer for Windows (SHA-256 Verified · Zero Bloat)
 # Usage: irm https://raw.githubusercontent.com/npst6/khc-boot/main/scripts/install-windows.ps1 | iex
 $ErrorActionPreference = "Stop"
 $Repo = "npst6/khc-boot"
