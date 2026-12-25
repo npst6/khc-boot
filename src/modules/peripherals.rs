@@ -258,5 +258,41 @@ mod tests {
         assert_eq!(&wav[0..4], b"RIFF");
         assert_eq!(&wav[8..12], b"WAVE");
         assert_eq!(wav.len(), 44 + 4410 * 4);
+        assert_eq!(generate_stereo_sine_wav(440.0, 0.05, 44_100, 0).len(), 44 + 2205 * 4);
+        assert_eq!(generate_stereo_sine_wav(440.0, 0.05, 44_100, 1).len(), 44 + 2205 * 4);
+    }
+
+    #[test]
+    fn peripheral_tester_tracks_keys_clicks_polling_trail_and_resets() {
+        let mut t = PeripheralTester::default();
+        t.record_key("A".into());
+        t.record_key("Enter".into());
+        assert_eq!(t.pressed_keys.len(), 2);
+        assert_eq!(t.last_key, "Enter");
+
+        t.record_right_click();
+        t.record_right_click();
+        t.record_middle_click();
+        t.record_middle_click();
+        assert_eq!(t.mouse_right, 2);
+        assert_eq!(t.mouse_middle, 2);
+        assert!(t.double_click_faults >= 2);
+
+        t.record_mouse_move();
+        t.record_mouse_move();
+        assert!(t.peak_polling_hz >= 2);
+
+        for i in 0..260 {
+            t.record_trail_point(Pos2::new(i as f32, i as f32));
+        }
+        assert_eq!(t.mouse_trail.len(), 240);
+
+        let sum = t.summary();
+        assert_eq!(sum.keys_tested, 2);
+        t.reset_keys();
+        assert!(t.pressed_keys.is_empty());
+        t.reset_mouse();
+        assert_eq!(t.mouse_right, 0);
+        assert!(t.mouse_trail.is_empty());
     }
 }

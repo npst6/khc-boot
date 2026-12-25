@@ -841,4 +841,37 @@ mod tests {
         assert!(validate_migration_target('C', 1, &disks).is_ok());
         assert!(validate_migration_target('C', 9, &disks).is_err());
     }
+
+    #[test]
+    fn partition_pro_state_guards_and_partclone_cmd_cover_all_filesystems() {
+        let mut st = PartitionProState {
+            confirm_destructive: false,
+            ..Default::default()
+        };
+        assert!(!st.is_busy());
+        assert!(!st.status().is_empty());
+        assert!(st.disks().is_empty());
+
+        st.resize_selected_partition_async();
+        assert!(!st.status().is_empty());
+
+        st.confirm_destructive = true;
+        st.resize_selected_partition_async();
+        assert!(!st.status().is_empty());
+
+        for (fs, bin) in [
+            ("ntfs", "partclone.ntfs"),
+            ("ext4", "partclone.extfs"),
+            ("fat32", "partclone.fat"),
+            ("exfat", "partclone.exfat"),
+            ("btrfs", "partclone.btrfs"),
+            ("xfs", "partclone.xfs"),
+            ("unknown", "partclone.dd"),
+        ] {
+            let b = build_smart_partclone_cmd(fs, "/dev/sda1", "/mnt/b.pcl.zst").unwrap();
+            assert!(b.contains(bin));
+            assert!(b.contains("zstd"));
+        }
+        assert!(build_smart_partclone_cmd("ntfs", "/tmp/bad", "/mnt/b.zst").is_err());
+    }
 }

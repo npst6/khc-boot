@@ -1220,4 +1220,37 @@ mod tests {
         assert_eq!(compute_battery_health_pct(50000, 52000), Some(100));
         assert_eq!(compute_battery_health_pct(0, 40000), None);
     }
+
+    #[test]
+    fn smart_card_parser_handles_warning_unhealthy_and_linux_smartctl() {
+        let win_warn = "Old HDD [1000 GB · HDD · SATA]\n   Suc khoe: Warning | Nhiet do: 55 C | Do mon: N/A | Gio chay: 9000 gio | Loi: Doc=12 / Ghi=0\nBad SSD [256 GB · SSD · NVMe]\n   Suc khoe: Unhealthy | Nhiet do: 68 C | Do mon: 95% da mon | Gio chay: 25000 gio | Loi: Doc=50 / Ghi=10";
+        let c1 = parse_smart_cards(win_warn);
+        assert_eq!(c1.len(), 2);
+        assert_eq!(c1[0].health_pct, 55);
+        assert_eq!(c1[1].health_pct, 5);
+
+        let linux_out = "=== /dev/nvme0n1 ===\nSMART overall-health self-assessment test result: PASSED\nTemperature: 39 Celsius\nPercentage Used: 4%\n=== /dev/sda ===\nSMART overall-health self-assessment test result: FAILED\n";
+        let c2 = parse_smart_cards(linux_out);
+        assert_eq!(c2.len(), 2);
+        assert_eq!(c2[0].health_pct, 96);
+        assert_eq!(c2[0].temp_c, Some(39));
+        assert_eq!(c2[1].health_pct, 10);
+        assert_eq!(c2[1].status_label, "FAILED");
+    }
+
+    #[test]
+    fn mocked_pro_diag_probes_execute_without_real_hardware_calls() {
+        use crate::modules::platform::{clear_test_cmd_mock, make_mock_output, set_test_cmd_mock};
+        set_test_cmd_mock(|prog, _args| {
+            Ok(make_mock_output(
+                true,
+                &format!("MOCK-DIAG:{prog}\nSamsung NVMe [500 GB · SSD · NVMe]\n   Suc khoe: Healthy | Nhiet do: 40 C | Do mon: 2% da mon | Gio chay: 500 gio | Loi: 0"),
+                "",
+            ))
+        });
+        assert!(query_ssd_smart().contains("MOCK-DIAG"));
+        assert!(query_battery_health().contains("MOCK-DIAG"));
+        assert!(query_main_and_drivers().contains("MOCK-DIAG"));
+        clear_test_cmd_mock();
+    }
 }

@@ -544,5 +544,18 @@ mod tests {
         let manifest = format!("{digest}  khc-boot-windows-x64.exe\n");
         assert!(verify_sha256_manifest(&manifest, "khc-boot-windows-x64.exe", &digest).is_ok());
         assert!(verify_sha256_manifest(&manifest, "khc-boot-windows-x64.exe", "0000").is_err());
+        assert!(verify_sha256_manifest(&manifest, "missing.bin", &digest).is_err());
+
+        // Exercise select_asset_suffix, multi-block sha256_file_hex, and missing USB dir error
+        assert!(!select_asset_suffix().is_empty());
+        let tmp = std::env::temp_dir().join(format!("khc_sha_{}.bin", std::process::id()));
+        fs::write(&tmp, vec![b'A'; 200]).unwrap();
+        let fh = sha256_file_hex(&tmp).unwrap();
+        assert_eq!(fh.len(), 64);
+        assert_eq!(fh, sha256_hex(&[b'A'; 200]));
+        let _ = fs::remove_file(&tmp);
+
+        let err_usb = run_usb_iso_update(Path::new("Z:\\nonexistent_usb_999"));
+        assert!(err_usb.contains("Không tìm thấy"));
     }
 }

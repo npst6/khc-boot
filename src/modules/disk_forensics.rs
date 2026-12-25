@@ -1109,4 +1109,105 @@ mod tests {
         assert!(PathBuf::from(format!("{}.sha256", dst.display())).is_file());
         let _ = fs::remove_dir_all(&tmp);
     }
+
+    #[test]
+    fn carver_extracts_all_formats_to_disk_and_mft_undeletes_synthetic_volume() {
+        let tmp = std::env::temp_dir().join(format!("khc_for_deep_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(&tmp).unwrap();
+
+        let mut raw = vec![0u8; 8192];
+        // Sector 0: PPTX
+        raw[0..4].copy_from_slice(&[0x50, 0x4B, 0x03, 0x04]);
+        raw[30..34].copy_from_slice(b"ppt/");
+        raw[100..104].copy_from_slice(&[0x50, 0x4B, 0x05, 0x06]);
+        // Sector 2: Generic ZIP
+        raw[1024..1028].copy_from_slice(&[0x50, 0x4B, 0x03, 0x04]);
+        raw[1124..1128].copy_from_slice(&[0x50, 0x4B, 0x05, 0x06]);
+        // Sector 4: GIF89a
+        raw[2048..2054].copy_from_slice(b"GIF89a");
+        raw[2140] = 0x3B;
+        // Sector 6: MP4 ftyp
+        raw[3072..3076].copy_from_slice(&20u32.to_be_bytes());
+        raw[3076..3080].copy_from_slice(b"ftyp");
+
+        let img_path = tmp.join("raw.img");
+        fs::write(&img_path, &raw).unwrap();
+        let out_carve = tmp.join("carved");
+        let cancel = AtomicBool::new(false);
+        let (carved, cancelled) = carve_from_path(
+            &img_path.to_string_lossy(),
+            Some(&out_carve),
+            1,
+            20,
+            &cancel,
+            |_| {},
+        )
+        .unwrap();
+        assert!(!cancelled);
+        let kinds: Vec<&str> = carved.iter().map(|c| c.kind).collect();
+        assert!(kinds.contains(&"pptx"));
+        assert!(kinds.contains(&"zip"));
+        assert!(kinds.contains(&"gif"));
+        assert!(kinds.contains(&"mp4"));
+        assert!(carved
+            .iter()
+            .all(|c| c.saved_path.as_ref().is_some_and(|p| p.is_file())));
+
+        let cancel_img = AtomicBool::new(true);
+        assert!(create_verified_image(
+            &img_path.to_string_lossy(),
+            &tmp.join("aborted.img"),
+            1,
+            &cancel_img,
+            |_| {},
+        )
+        .is_err());
+
+        // Synthetic NTFS volume with 1 deleted resident file -> run_ntfs_mft_undelete end-to-end
+        let mut ntfs = vec![0u8; 64 * 1024];
+        ntfs[3..11].copy_from_slice(b"NTFS    ");
+        ntfs[11..13].copy_from_slice(&512u16.to_le_bytes());
+        ntfs[13] = 8;
+        ntfs[48..56].copy_from_slice(&1u64.to_le_bytes());
+        ntfs[64] = (-10i8) as u8;
+
+        let rec = &mut ntfs[4096..5120];
+        rec[0..4].copy_from_slice(b"FILE");
+        rec[20..22].copy_from_slice(&56u16.to_le_bytes());
+        rec[22..24].copy_from_slice(&0u16.to_le_bytes());
+        let fname: Vec<u16> = "HoaDon.txt".encode_utf16().collect();
+        rec[56..60].copy_from_slice(&0x30u32.to_le_bytes());
+        rec[60..64].copy_from_slice(&112u32.to_le_bytes());
+        rec[76..78].copy_from_slice(&24u16.to_le_bytes());
+        rec[56 + 24 + 64] = fname.len() as u8;
+        rec[56 + 24 + 65] = 1;
+        for (i, ch) in fname.iter().enumerate() {
+            rec[56 + 24 + 66 + i * 2..56 + 24 + 68 + i * 2].copy_from_slice(&ch.to_le_bytes());
+        }
+        let payload = b"KHC-MFT-OK";
+        rec[168..172].copy_from_slice(&0x80u32.to_le_bytes());
+        rec[172..176].copy_from_slice(&48u32.to_le_bytes());
+        rec[184..188].copy_from_slice(&(payload.len() as u32).to_le_bytes());
+        rec[188..190].copy_from_slice(&24u16.to_le_bytes());
+        rec[192..192 + payload.len()].copy_from_slice(payload);
+        rec[216..220].copy_from_slice(&0xFFFF_FFFFu32.to_le_bytes());
+
+        let ntfs_path = tmp.join("ntfs.img");
+        fs::write(&ntfs_path, &ntfs).unwrap();
+        let mft_out = tmp.join("mft_out");
+        let shared = Arc::new(Mutex::new(SharedForensics::default()));
+        let msg = run_ntfs_mft_undelete(
+            &ntfs_path.to_string_lossy(),
+            &mft_out,
+            4,
+            &AtomicBool::new(false),
+            &shared,
+        );
+        assert!(msg.contains("1 tệp"));
+        assert!(mft_out.join("0_HoaDon.txt").is_file());
+        assert_eq!(fs::read(mft_out.join("0_HoaDon.txt")).unwrap(), payload);
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
 }

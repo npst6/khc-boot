@@ -389,6 +389,22 @@ mod tests {
         let (errs, _locked) = verify_ram_3pass(2, |p| last = p).expect("enough ram for 2MB");
         assert_eq!(errs, 0);
         assert!((last - 100.0).abs() < 1e-3);
+        // Cancellation path
+        let c = AtomicBool::new(true);
+        assert!(verify_ram_3pass_cancellable(2, &c, |_| {}).is_err());
+    }
+
+    #[test]
+    fn stress_controller_start_stop_and_freq_history_work() {
+        let mut sc = StressController::new(2);
+        sc.push_freq_sample(3600);
+        sc.push_cpu_sample(50.0);
+        assert_eq!(sc.cpu_history.len(), 1);
+        sc.start_cpu();
+        assert!(sc.is_running());
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        sc.stop_cpu();
+        assert!(!sc.is_running());
     }
 
     #[test]
