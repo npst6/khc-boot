@@ -1,4 +1,4 @@
-use crate::modules::platform::{default_user_dir, open_target, silent_cmd};
+use crate::modules::platform::{default_user_dir, lock_mut, open_target, silent_cmd};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -126,16 +126,12 @@ impl DownloaderState {
                 Ok(()) => format!("Đã mở trang tải chính chủ: {}", item.url),
                 Err(e) => format!("Không mở được trình duyệt: {e}"),
             };
-            if let Ok(mut g) = self.shared.lock() {
-                g.status = msg;
-            }
+            lock_mut(&self.shared).status = msg;
             return;
         }
 
         {
-            let Ok(mut g) = self.shared.lock() else {
-                return;
-            };
+            let mut g = lock_mut(&self.shared);
             if g.running {
                 return;
             }
@@ -152,11 +148,10 @@ impl DownloaderState {
             } else {
                 let out_file = dir.join(item.out_filename);
                 let out_str = out_file.to_string_lossy().to_string();
-                let curl_bin = if cfg!(target_os = "windows") {
-                    "curl.exe"
-                } else {
-                    "curl"
-                };
+                #[cfg(target_os = "windows")]
+                let curl_bin = "curl.exe";
+                #[cfg(not(target_os = "windows"))]
+                let curl_bin = "curl";
                 let mut c = silent_cmd(curl_bin);
                 c.args([
                     "-fsSL",
@@ -180,15 +175,15 @@ impl DownloaderState {
                     Err(e) => format!("Lỗi chạy {curl_bin}: {e}"),
                 }
             };
-            if let Ok(mut g) = shared.lock() {
-                g.running = false;
-                g.status = msg;
-            }
+            let mut g = lock_mut(&shared);
+            g.running = false;
+            g.status = msg;
         });
     }
 }
 
 #[cfg(test)]
+#[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
     use super::*;
 
@@ -232,6 +227,26 @@ mod tests {
                 thread::sleep(std::time::Duration::from_millis(10));
             }
             assert!(d.status().contains("Lỗi chạy"));
+
+            // Exercise re-entrancy guard (running=true) & create_dir_all Err (file-as-dir)
+            lock_mut(&d.shared).running = true;
+            d.trigger_item(idx);
+            lock_mut(&d.shared).running = false;
+
+            let blocker = tmp.join("file_not_dir");
+            std::fs::write(&blocker, b"x").unwrap();
+            let d_bad = DownloaderState {
+                save_dir: blocker.to_string_lossy().into_owned(),
+                ..Default::default()
+            };
+            d_bad.trigger_item(idx);
+            for _ in 0..50 {
+                if !d_bad.is_running() {
+                    break;
+                }
+                thread::sleep(std::time::Duration::from_millis(10));
+            }
+            assert!(d_bad.status().contains("Không tạo được"));
             clear_test_cmd_mock();
         }
         // Exercise out-of-bounds index + OpenBrowser item (both Ok and Err via mock)

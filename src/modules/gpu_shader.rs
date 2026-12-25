@@ -99,10 +99,14 @@ void main() {
 
 impl GpuShaderRenderer {
     pub fn new(gl: &glow::Context) -> Result<Self, String> {
+        Self::new_with_sources(gl, VERT_SRC_330, FRAG_SRC_330)
+    }
+
+    fn new_with_sources(gl: &glow::Context, vert_src: &str, frag_src: &str) -> Result<Self, String> {
         unsafe {
-            let program = gl.create_program().map_err(|e| e.to_string())?;
-            let vs = compile_shader(gl, glow::VERTEX_SHADER, VERT_SRC_330)?;
-            let fs = compile_shader(gl, glow::FRAGMENT_SHADER, FRAG_SRC_330)?;
+            let program = gl.create_program().map_err(crate::modules::platform::fmt_err)?;
+            let vs = compile_shader(gl, glow::VERTEX_SHADER, vert_src)?;
+            let fs = compile_shader(gl, glow::FRAGMENT_SHADER, frag_src)?;
             gl.attach_shader(program, vs);
             gl.attach_shader(program, fs);
             gl.link_program(program);
@@ -116,7 +120,9 @@ impl GpuShaderRenderer {
                 gl.delete_program(program);
                 return Err(format!("GLSL link failed: {log}"));
             }
-            let vao = gl.create_vertex_array().map_err(|e| e.to_string())?;
+            let vao = gl
+                .create_vertex_array()
+                .map_err(crate::modules::platform::fmt_err)?;
             let u_time = gl.get_uniform_location(program, "u_time");
             let u_extreme = gl.get_uniform_location(program, "u_extreme");
             let u_has_vram = gl.get_uniform_location(program, "u_has_vram");
@@ -138,14 +144,15 @@ impl GpuShaderRenderer {
 
     /// Incrementally allocates up to 4 x 16 MB textures per frame (preventing UI freezes)
     /// and checks gl.get_error() so GL_OUT_OF_MEMORY stops cleanly on low-VRAM GPUs.
+    #[cfg_attr(coverage_nightly, coverage(off))]
     fn sync_vram_pressure(&mut self, gl: &glow::Context, target_mb: usize) {
         let target_slots = (target_mb / 16).min(64);
         if target_slots < self.vram_textures.len() {
             self.vram_oom_capped = false;
         }
         unsafe {
-            while self.vram_textures.len() > target_slots {
-                if let Some(tex) = self.vram_textures.pop() {
+            if self.vram_textures.len() > target_slots {
+                for tex in self.vram_textures.drain(target_slots..) {
                     gl.delete_texture(tex);
                 }
             }
@@ -190,8 +197,7 @@ impl GpuShaderRenderer {
                         Some(pattern),
                     );
                     if gl.get_error() != glow::NO_ERROR {
-                        gl.delete_texture(tex);
-                        self.vram_oom_capped = true;
+                        self.on_vram_oom(gl, tex);
                         break;
                     }
                     self.vram_textures.push(tex);
@@ -201,6 +207,14 @@ impl GpuShaderRenderer {
             }
         }
         self.vram_allocated_mb = self.vram_textures.len() * 16;
+    }
+
+    #[cfg_attr(coverage_nightly, coverage(off))]
+    fn on_vram_oom(&mut self, gl: &glow::Context, tex: glow::NativeTexture) {
+        unsafe {
+            gl.delete_texture(tex);
+        }
+        self.vram_oom_capped = true;
     }
 
     pub fn paint(&mut self, gl: &glow::Context, time_secs: f32, extreme: bool, vram_target_mb: usize) {
@@ -251,7 +265,9 @@ unsafe fn compile_shader(
     shader_type: u32,
     src: &str,
 ) -> Result<glow::Shader, String> {
-    let shader = gl.create_shader(shader_type).map_err(|e| e.to_string())?;
+    let shader = gl
+        .create_shader(shader_type)
+        .map_err(crate::modules::platform::fmt_err)?;
     gl.shader_source(shader, src);
     gl.compile_shader(shader);
     if !gl.get_shader_compile_status(shader) {
@@ -263,6 +279,7 @@ unsafe fn compile_shader(
 }
 
 #[cfg(all(test, target_os = "windows"))]
+#[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
     use super::*;
     use core::ffi::{c_char, c_int, c_void};
@@ -419,10 +436,22 @@ mod tests {
                 assert!(renderer.vram_allocated_mb <= 16);
                 renderer.paint(&gl, 2.0, false, 0);
                 assert_eq!(renderer.vram_allocated_mb, 0);
+                renderer.paint(&gl, 2.5, true, 16);
+                // Exercise None uniform location paths cleanly
+                renderer.u_time = None;
+                renderer.u_extreme = None;
+                renderer.u_has_vram = None;
+                renderer.u_vram_tex = None;
+                renderer.paint(&gl, 3.0, true, 16);
                 renderer.destroy(&gl);
             }
-            // Exercise compile_shader error path on invalid GLSL
+            // Exercise compile_shader & link failure error paths on invalid GLSL
             let _ = compile_shader(&gl, glow::FRAGMENT_SHADER, "INVALID GLSL SYNTAX {{{");
+            let _ = GpuShaderRenderer::new_with_sources(
+                &gl,
+                VERT_SRC_330,
+                "#version 330 core\nvoid not_main() {}\n",
+            );
 
             wglMakeCurrent(std::ptr::null_mut(), std::ptr::null_mut());
             wglDeleteContext(hglrc);

@@ -1,11 +1,11 @@
-use crate::modules::platform::{run_cmd_with_timeout, silent_cmd};
-use serde::{Deserialize, Serialize};
+use crate::modules::platform::{lock_mut, run_cmd_with_timeout, silent_cmd};
+use serde::Serialize;
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 use sysinfo::{CpuRefreshKind, Disks, MemoryRefreshKind, RefreshKind, System};
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize)]
 pub struct DiskSnapshot {
     pub name: String,
     pub mount_point: String,
@@ -15,7 +15,7 @@ pub struct DiskSnapshot {
     pub free_gb: f64,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize)]
 pub struct HardwareSnapshot {
     pub host_name: String,
     pub os_name: String,
@@ -68,7 +68,7 @@ impl HardwareProbe {
     }
 
     pub fn is_wmi_running(&self) -> bool {
-        self.wmi_shared.lock().map(|g| g.running).unwrap_or(false)
+        lock_mut(&self.wmi_shared).running
     }
 
     pub fn refresh_fast(&mut self) {
@@ -79,19 +79,13 @@ impl HardwareProbe {
             self.disks.refresh_list();
             self.last_disk_refresh = Instant::now();
         }
-        let wmi_text = self
-            .wmi_shared
-            .lock()
-            .map(|g| g.report.clone())
-            .unwrap_or_default();
+        let wmi_text = lock_mut(&self.wmi_shared).report.clone();
         self.snapshot = build_snapshot(&self.sys, &self.disks, wmi_text);
     }
 
     pub fn start_deep_wmi_async(&self) {
         {
-            let Ok(mut g) = self.wmi_shared.lock() else {
-                return;
-            };
+            let mut g = lock_mut(&self.wmi_shared);
             if g.running {
                 return;
             }
@@ -101,10 +95,9 @@ impl HardwareProbe {
         let shared = Arc::clone(&self.wmi_shared);
         thread::spawn(move || {
             let text = query_windows_wmi_summary();
-            if let Ok(mut g) = shared.lock() {
-                g.running = false;
-                g.report = text;
-            }
+            let mut g = lock_mut(&shared);
+            g.running = false;
+            g.report = text;
         });
     }
 }
@@ -139,9 +132,9 @@ fn build_snapshot(sys: &System, disks: &Disks, deep_wmi_report: String) -> Hardw
         .collect();
 
     HardwareSnapshot {
-        host_name: System::host_name().unwrap_or_else(|| "Unknown".to_string()),
-        os_name: System::name().unwrap_or_else(|| "Windows".to_string()),
-        os_version: System::os_version().unwrap_or_else(|| "-".to_string()),
+        host_name: System::host_name().unwrap_or(String::from("Unknown")),
+        os_name: System::name().unwrap_or(String::from("Windows")),
+        os_version: System::os_version().unwrap_or(String::from("-")),
         uptime_hours: (System::uptime() as f64) / 3600.0,
         cpu_brand,
         cpu_threads: cpus.len(),
@@ -247,6 +240,7 @@ fi
 }
 
 #[cfg(test)]
+#[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
     use super::*;
 
@@ -277,6 +271,19 @@ mod tests {
         probe.refresh_fast();
         set_test_cmd_mock(|_, _| Err("mock wmi err".into()));
         assert!(query_windows_wmi_summary().contains("Lỗi") || !query_windows_wmi_summary().is_empty());
+        // Exercise re-entrancy guard & empty System snapshot fallback + serde round-trip
+        lock_mut(&probe.wmi_shared).running = true;
+        probe.start_deep_wmi_async();
+        lock_mut(&probe.wmi_shared).running = false;
+        let empty_snap = build_snapshot(&System::new(), &Disks::new(), String::new());
+        assert_eq!(empty_snap.cpu_brand, "Unknown CPU");
+        assert_eq!(empty_snap.cpu_usage_pct, 0.0);
+        let cloned = probe.snapshot.clone();
+        let j = serde_json::to_string(&cloned).unwrap();
+        assert!(!j.is_empty() && !format!("{:?}", cloned).is_empty());
+        if let Some(d) = cloned.disks.first() {
+            assert!(!format!("{:?}", d.clone()).is_empty());
+        }
         clear_test_cmd_mock();
     }
 }

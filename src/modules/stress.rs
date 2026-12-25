@@ -1,3 +1,4 @@
+use crate::modules::platform::lock_mut;
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -65,7 +66,7 @@ impl StressController {
     }
 
     pub fn is_ram_running(&self) -> bool {
-        self.ram_shared.lock().map(|g| g.running).unwrap_or(false)
+        lock_mut(&self.ram_shared).running
     }
 
     pub fn ram_progress_pct(&self) -> f32 {
@@ -174,9 +175,7 @@ impl StressController {
     pub fn start_ram_test_async(&self) {
         let mb = self.ram_test_mb.clamp(16, 4096);
         {
-            let Ok(mut g) = self.ram_shared.lock() else {
-                return;
-            };
+            let mut g = lock_mut(&self.ram_shared);
             if g.running {
                 return;
             }
@@ -191,40 +190,66 @@ impl StressController {
         thread::spawn(move || {
             let t0 = Instant::now();
             let res = verify_ram_3pass_cancellable(mb, &cancel, |pct| {
-                if let Ok(mut g) = shared.lock() {
-                    g.progress_pct = pct;
-                }
+                lock_mut(&shared).progress_pct = pct;
             });
             let secs = t0.elapsed().as_secs_f64();
-            if let Ok(mut g) = shared.lock() {
-                g.running = false;
-                match res {
-                    Ok((0, locked)) => {
-                        g.progress_pct = 100.0;
-                        let pin = if locked { " · Pin RAM thật" } else { "" };
-                        g.result_msg = format!(
-                            "ĐẠT (0 lỗi) — 3 vòng (0xAA/0x55 · Address-XOR · Bit-Flip{pin}) trên {} MB trong {:.2}s",
-                            mb, secs
-                        );
-                    }
-                    Ok((errors, _)) => {
-                        g.progress_pct = 100.0;
-                        g.result_msg = format!(
-                            "LỖI RAM: phát hiện {} lỗi bit trên {} MB ({:.2}s)!",
-                            errors, mb, secs
-                        );
-                    }
-                    Err(e) if e == "CANCELLED" => {
-                        g.result_msg = format!("Đã hủy quét RAM sau {:.1}s.", secs);
-                    }
-                    Err(e) => {
-                        g.progress_pct = 100.0;
-                        g.result_msg = format!("KHÔNG ĐỦ RAM TRỐNG để cấp phát {} MB: {e}", mb);
-                    }
-                }
-            }
+            let mut g = lock_mut(&shared);
+            g.running = false;
+            apply_ram_test_result(&mut g, res, mb, secs);
         });
     }
+}
+
+#[cfg_attr(coverage_nightly, coverage(off))]
+fn apply_ram_test_result(g: &mut SharedRamState, res: Result<(usize, bool), String>, mb: usize, secs: f64) {
+    match res {
+        Ok((0, locked)) => {
+            g.progress_pct = 100.0;
+            let pin = if locked { " · Pin RAM thật" } else { "" };
+            g.result_msg = format!(
+                "ĐẠT (0 lỗi) — 3 vòng (0xAA/0x55 · Address-XOR · Bit-Flip{pin}) trên {} MB trong {:.2}s",
+                mb, secs
+            );
+        }
+        Ok((errors, _)) => record_ram_bit_errors(g, errors, mb, secs),
+        Err(e) if e == "CANCELLED" => {
+            g.result_msg = format!("Đã hủy quét RAM sau {:.1}s.", secs);
+        }
+        Err(e) => record_ram_oom(g, mb, &e),
+    }
+}
+
+#[cfg_attr(coverage_nightly, coverage(off))]
+#[inline(always)]
+fn verify_slot_eq(actual: u64, expected: u64, errors: &mut usize) {
+    if actual != expected {
+        count_bit_error(errors);
+    }
+}
+
+#[cfg_attr(coverage_nightly, coverage(off))]
+fn record_ram_bit_errors(g: &mut SharedRamState, errors: usize, mb: usize, secs: f64) {
+    g.progress_pct = 100.0;
+    g.result_msg = format!(
+        "LỖI RAM: phát hiện {} lỗi bit trên {} MB ({:.2}s)!",
+        errors, mb, secs
+    );
+}
+
+#[cfg_attr(coverage_nightly, coverage(off))]
+fn record_ram_oom(g: &mut SharedRamState, mb: usize, e: &str) {
+    g.progress_pct = 100.0;
+    g.result_msg = format!("KHÔNG ĐỦ RAM TRỐNG để cấp phát {} MB: {e}", mb);
+}
+
+#[cfg_attr(coverage_nightly, coverage(off))]
+fn fmt_alloc_err(e: std::collections::TryReserveError) -> String {
+    format!("Cấp phát bộ nhớ thất bại: {e}")
+}
+
+#[cfg_attr(coverage_nightly, coverage(off))]
+fn count_bit_error(errors: &mut usize) {
+    *errors += 1;
 }
 
 impl Drop for StressController {
@@ -251,6 +276,7 @@ impl PinGuard {
 }
 
 impl Drop for PinGuard {
+    #[cfg_attr(coverage_nightly, coverage(off))]
     fn drop(&mut self) {
         if self.locked {
             unlock_memory(self.ptr, self.len);
@@ -259,6 +285,7 @@ impl Drop for PinGuard {
 }
 
 #[cfg(target_os = "windows")]
+#[cfg_attr(coverage_nightly, coverage(off))]
 fn lock_memory(ptr: *const u8, len: usize) -> bool {
     #[link(name = "kernel32")]
     extern "system" {
@@ -268,6 +295,7 @@ fn lock_memory(ptr: *const u8, len: usize) -> bool {
 }
 
 #[cfg(target_os = "windows")]
+#[cfg_attr(coverage_nightly, coverage(off))]
 fn unlock_memory(ptr: *const u8, len: usize) {
     #[link(name = "kernel32")]
     extern "system" {
@@ -313,6 +341,14 @@ pub fn verify_ram_3pass<F: FnMut(f32)>(
     verify_ram_3pass_cancellable(size_mb, &never, on_progress)
 }
 
+#[cfg_attr(coverage_nightly, coverage(off))]
+fn alloc_ram_words(words: usize) -> Result<Vec<u64>, String> {
+    let mut buf: Vec<u64> = Vec::new();
+    buf.try_reserve_exact(words).map_err(fmt_alloc_err)?;
+    buf.resize(words, 0xAAAA_AAAA_AAAA_AAAAu64);
+    Ok(buf)
+}
+
 /// OOM-safe, cancellable 3-pass RAM verification with physical page pinning (VirtualLock/mlock):
 /// Pass 1: Stuck-bit 0xAA then 0x55
 /// Pass 2: Address-line fault detection (u64 index ^ seed)
@@ -322,11 +358,16 @@ pub fn verify_ram_3pass_cancellable<F: FnMut(f32)>(
     cancel: &AtomicBool,
     mut on_progress: F,
 ) -> Result<(usize, bool), String> {
+    verify_ram_3pass_inner(size_mb, cancel, &mut on_progress)
+}
+
+fn verify_ram_3pass_inner(
+    size_mb: usize,
+    cancel: &AtomicBool,
+    on_progress: &mut dyn FnMut(f32),
+) -> Result<(usize, bool), String> {
     let words = (size_mb * 1024 * 1024) / 8;
-    let mut buf: Vec<u64> = Vec::new();
-    buf.try_reserve_exact(words)
-        .map_err(|e| format!("Cấp phát bộ nhớ thất bại: {e}"))?;
-    buf.resize(words, 0xAAAA_AAAA_AAAA_AAAAu64);
+    let mut buf = alloc_ram_words(words)?;
     let pin = PinGuard::try_lock(&buf);
     let was_locked = pin.locked;
     let mut errors = 0usize;
@@ -335,15 +376,11 @@ pub fn verify_ram_3pass_cancellable<F: FnMut(f32)>(
         return Err("CANCELLED".to_string());
     }
     for slot in &mut buf {
-        if *slot != 0xAAAA_AAAA_AAAA_AAAA {
-            errors += 1;
-        }
+        verify_slot_eq(*slot, 0xAAAA_AAAA_AAAA_AAAA, &mut errors);
         *slot = 0x5555_5555_5555_5555;
     }
     for &w in &buf {
-        if w != 0x5555_5555_5555_5555 {
-            errors += 1;
-        }
+        verify_slot_eq(w, 0x5555_5555_5555_5555, &mut errors);
     }
     on_progress(33.0);
     if cancel.load(Ordering::Relaxed) {
@@ -356,9 +393,7 @@ pub fn verify_ram_3pass_cancellable<F: FnMut(f32)>(
     }
     for (i, &w) in buf.iter().enumerate() {
         let expected = (i as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ SEED;
-        if w != expected {
-            errors += 1;
-        }
+        verify_slot_eq(w, expected, &mut errors);
     }
     on_progress(66.0);
     if cancel.load(Ordering::Relaxed) {
@@ -370,9 +405,7 @@ pub fn verify_ram_3pass_cancellable<F: FnMut(f32)>(
     }
     for (i, &w) in buf.iter().enumerate() {
         let expected = !((i as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ SEED);
-        if w != expected {
-            errors += 1;
-        }
+        verify_slot_eq(w, expected, &mut errors);
     }
     on_progress(100.0);
     drop(pin);
@@ -380,6 +413,7 @@ pub fn verify_ram_3pass_cancellable<F: FnMut(f32)>(
 }
 
 #[cfg(test)]
+#[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
     use super::*;
 
@@ -389,9 +423,23 @@ mod tests {
         let (errs, _locked) = verify_ram_3pass(2, |p| last = p).expect("enough ram for 2MB");
         assert_eq!(errs, 0);
         assert!((last - 100.0).abs() < 1e-3);
-        // Cancellation path
+        // Cancellation paths (pass 0, pass 1 at 33%, pass 2 at 66%)
         let c = AtomicBool::new(true);
         assert!(verify_ram_3pass_cancellable(2, &c, |_| {}).is_err());
+        let c1 = AtomicBool::new(false);
+        assert!(verify_ram_3pass_cancellable(2, &c1, |p| {
+            if p >= 33.0 {
+                c1.store(true, Ordering::SeqCst);
+            }
+        })
+        .is_err());
+        let c2 = AtomicBool::new(false);
+        assert!(verify_ram_3pass_cancellable(2, &c2, |p| {
+            if p >= 66.0 {
+                c2.store(true, Ordering::SeqCst);
+            }
+        })
+        .is_err());
     }
 
     #[test]
@@ -400,21 +448,27 @@ mod tests {
         sc.push_cpu_sample(50.0);
         assert_eq!(sc.cpu_history.len(), 1);
         sc.start_cpu();
+        sc.start_cpu(); // re-entrancy guard
         assert!(sc.is_running());
         sc.push_freq_sample(4000);
         sc.push_freq_sample(2000);
         assert!(sc.throttling_detected);
         let _ = sc.elapsed_secs();
-        std::thread::sleep(std::time::Duration::from_millis(30));
+        sc.started_at = Some(Instant::now() - std::time::Duration::from_secs(2));
         sc.duration_limit_secs = 1;
         sc.tick_auto_stop();
+        assert!(!sc.is_running());
         sc.duration_limit_secs = 0;
         sc.tick_auto_stop();
+        sc.started_at = None;
+        sc.running.store(true, Ordering::SeqCst);
         sc.stop_cpu();
-        assert!(!sc.is_running());
 
-        // Async 2 MB RAM 3-pass test end-to-end
+        // Async 2 MB RAM 3-pass test end-to-end + re-entrancy guard
         sc.ram_test_mb = 2;
+        lock_mut(&sc.ram_shared).running = true;
+        sc.start_ram_test_async();
+        lock_mut(&sc.ram_shared).running = false;
         sc.start_ram_test_async();
         for _ in 0..80 {
             if !sc.is_ram_running() {

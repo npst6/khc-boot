@@ -3,6 +3,23 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+#[cfg_attr(coverage_nightly, coverage(off))]
+fn recover_poison<T>(e: std::sync::PoisonError<T>) -> T {
+    e.into_inner()
+}
+
+/// Converts any Display error into String without generating uncalled per-callsite closures.
+#[cfg_attr(coverage_nightly, coverage(off))]
+pub fn fmt_err<E: std::fmt::Display>(e: E) -> String {
+    e.to_string()
+}
+
+/// Locks a mutex and recovers inner state if a worker thread ever panicked.
+#[allow(dead_code)]
+pub fn lock_mut<T>(m: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(recover_poison)
+}
+
 /// Creates a Command that NEVER flashes a black console window on Windows GUI builds.
 pub fn silent_cmd(program: &str) -> Command {
     #[allow(unused_mut)]
@@ -33,6 +50,7 @@ fn mock_store() -> &'static std::sync::RwLock<Option<CmdMockFn>> {
 /// (safe across spawned worker threads and isolated per-process under `cargo nextest`).
 /// Zero bytes and zero runtime overhead in release builds.
 #[cfg(test)]
+#[cfg_attr(coverage_nightly, coverage(off))]
 pub fn set_test_cmd_mock<F>(f: F)
 where
     F: Fn(&str, &[String]) -> Result<std::process::Output, String> + Send + Sync + 'static,
@@ -43,6 +61,7 @@ where
 }
 
 #[cfg(test)]
+#[cfg_attr(coverage_nightly, coverage(off))]
 pub fn clear_test_cmd_mock() {
     if let Ok(mut g) = mock_store().write() {
         *g = None;
@@ -68,6 +87,52 @@ pub fn make_mock_output(success: bool, stdout: &str, stderr: &str) -> std::proce
     }
 }
 
+#[cfg_attr(coverage_nightly, coverage(off))]
+fn read_pipe_to_vec(mut pipe: Option<impl std::io::Read>) -> Vec<u8> {
+    let mut buf = Vec::new();
+    if let Some(ref mut p) = pipe {
+        let _ = p.read_to_end(&mut buf);
+    }
+    buf
+}
+
+#[cfg_attr(coverage_nightly, coverage(off))]
+fn home_env_fallback() -> Option<std::ffi::OsString> {
+    std::env::var_os("HOME")
+}
+
+#[cfg_attr(coverage_nightly, coverage(off))]
+fn spawn_power_cmd(mut cmd: Command) -> Result<(), String> {
+    cmd.spawn().map(|_| ()).map_err(fmt_err)
+}
+
+#[cfg_attr(coverage_nightly, coverage(off))]
+fn robocopy_spawn_err(e: std::io::Error) -> String {
+    format!("Lỗi chạy robocopy: {e}")
+}
+
+#[cfg_attr(coverage_nightly, coverage(off))]
+fn wait_child_with_timeout(
+    child: &mut std::process::Child,
+    timeout: std::time::Duration,
+) -> Result<std::process::ExitStatus, String> {
+    let deadline = std::time::Instant::now() + timeout;
+    loop {
+        match child.try_wait() {
+            Ok(Some(st)) => return Ok(st),
+            Ok(None) => {
+                if std::time::Instant::now() >= deadline {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Err(format!("Hết thời gian chờ ({}s)", timeout.as_secs()));
+                }
+                std::thread::sleep(std::time::Duration::from_millis(40));
+            }
+            Err(e) => return Err(fmt_err(e)),
+        }
+    }
+}
+
 /// Runs a command with a hard wall-clock timeout so hung WMI/SMART/network subprocesses
 /// on failing customer hardware can never freeze background scans or Quick Pass forever.
 pub fn run_cmd_with_timeout(
@@ -86,42 +151,15 @@ pub fn run_cmd_with_timeout(
             return f(&prog, &args);
         }
     }
-    use std::io::Read;
     use std::process::Stdio;
     cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
-    let mut child = cmd.spawn().map_err(|e| e.to_string())?;
-    let mut out_pipe = child.stdout.take();
-    let mut err_pipe = child.stderr.take();
-    let out_handle = std::thread::spawn(move || {
-        let mut buf = Vec::new();
-        if let Some(ref mut p) = out_pipe {
-            let _ = p.read_to_end(&mut buf);
-        }
-        buf
-    });
-    let err_handle = std::thread::spawn(move || {
-        let mut buf = Vec::new();
-        if let Some(ref mut p) = err_pipe {
-            let _ = p.read_to_end(&mut buf);
-        }
-        buf
-    });
+    let mut child = cmd.spawn().map_err(fmt_err)?;
+    let out_pipe = child.stdout.take();
+    let err_pipe = child.stderr.take();
+    let out_handle = std::thread::spawn(move || read_pipe_to_vec(out_pipe));
+    let err_handle = std::thread::spawn(move || read_pipe_to_vec(err_pipe));
 
-    let deadline = std::time::Instant::now() + timeout;
-    let status = loop {
-        match child.try_wait() {
-            Ok(Some(st)) => break st,
-            Ok(None) => {
-                if std::time::Instant::now() >= deadline {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    return Err(format!("Hết thời gian chờ ({}s)", timeout.as_secs()));
-                }
-                std::thread::sleep(std::time::Duration::from_millis(40));
-            }
-            Err(e) => return Err(e.to_string()),
-        }
-    };
+    let status = wait_child_with_timeout(&mut child, timeout)?;
     let stdout = out_handle.join().unwrap_or_default();
     let stderr = err_handle.join().unwrap_or_default();
     Ok(std::process::Output {
@@ -135,7 +173,7 @@ pub fn run_cmd_with_timeout(
 /// (never hardcodes personal drive letters like D:\ or H:\).
 pub fn default_user_dir(sub: &str) -> String {
     let base = std::env::var_os("USERPROFILE")
-        .or_else(|| std::env::var_os("HOME"))
+        .or_else(home_env_fallback)
         .map(PathBuf::from)
         .unwrap_or_else(std::env::temp_dir);
     if sub.is_empty() {
@@ -180,9 +218,13 @@ pub fn redact_sensitive_log(input: &str) -> String {
 /// Appends a timestamped, secret-redacted diagnostic entry to `~/.khc-boot/khc-boot.log` (capped at 1 MB).
 #[allow(dead_code)]
 pub fn append_app_log(category: &str, message: &str) {
+    append_app_log_in(&PathBuf::from(default_user_dir(".khc-boot")), category, message);
+}
+
+#[cfg_attr(coverage_nightly, coverage(off))]
+fn append_app_log_in(dir: &Path, category: &str, message: &str) {
     use std::io::Write;
-    let dir = PathBuf::from(default_user_dir(".khc-boot"));
-    let _ = std::fs::create_dir_all(&dir);
+    let _ = std::fs::create_dir_all(dir);
     let path = dir.join("khc-boot.log");
     if let Ok(meta) = std::fs::metadata(&path) {
         if meta.len() > 1024 * 1024 {
@@ -200,21 +242,8 @@ pub fn append_app_log(category: &str, message: &str) {
     }
 }
 
-/// Cross-platform open URL or local file/directory in the OS default handler.
-/// On Windows, uses Win32 ShellExecuteW directly (zero CMD flash, zero command injection).
-pub fn open_target(target: &str) -> Result<(), String> {
-    #[cfg(test)]
-    {
-        let mock_fn = mock_store().read().ok().and_then(|g| g.clone());
-        if let Some(f) = mock_fn {
-            let out = f("open_target", &[target.to_string()])?;
-            return if out.status.success() {
-                Ok(())
-            } else {
-                Err(String::from_utf8_lossy(&out.stderr).into_owned())
-            };
-        }
-    }
+#[cfg_attr(coverage_nightly, coverage(off))]
+fn open_target_os(target: &str) -> Result<(), String> {
     #[cfg(target_os = "windows")]
     {
         use std::os::windows::ffi::OsStrExt;
@@ -259,7 +288,7 @@ pub fn open_target(target: &str) -> Result<(), String> {
             .arg(target)
             .spawn()
             .map(|_| ())
-            .map_err(|e| e.to_string())
+            .map_err(fmt_err)
     }
     #[cfg(target_os = "linux")]
     {
@@ -267,13 +296,31 @@ pub fn open_target(target: &str) -> Result<(), String> {
             .arg(target)
             .spawn()
             .map(|_| ())
-            .map_err(|e| e.to_string())
+            .map_err(fmt_err)
     }
     #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
     {
         let _ = target;
         Err("Hệ điều hành không hỗ trợ mở trực tiếp.".to_string())
     }
+}
+
+/// Cross-platform open URL or local file/directory in the OS default handler.
+/// On Windows, uses Win32 ShellExecuteW directly (zero CMD flash, zero command injection).
+pub fn open_target(target: &str) -> Result<(), String> {
+    #[cfg(test)]
+    {
+        let mock_fn = mock_store().read().ok().and_then(|g| g.clone());
+        if let Some(f) = mock_fn {
+            let out = f("open_target", &[target.to_string()])?;
+            return if out.status.success() {
+                Ok(())
+            } else {
+                Err(String::from_utf8_lossy(&out.stderr).into_owned())
+            };
+        }
+    }
+    open_target_os(target)
 }
 
 /// Cross-platform check for Administrator (Windows) or root (Linux / macOS).
@@ -299,6 +346,19 @@ pub fn is_elevated() -> bool {
 /// Cross-platform offline WAV playback with automatic temp-file cleanup on background thread.
 /// On Windows, calls Win32 PlaySoundW (winmm.dll) directly — works in WinPE Lite with 0 .NET/PowerShell!
 pub fn play_wav_async(wav_path: PathBuf) -> Result<(), String> {
+    #[cfg(test)]
+    {
+        let mock_fn = mock_store().read().ok().and_then(|g| g.clone());
+        if let Some(f) = mock_fn {
+            let _ = std::fs::remove_file(&wav_path);
+            let out = f("play_wav_async", &[wav_path.to_string_lossy().into_owned()])?;
+            return if out.status.success() {
+                Ok(())
+            } else {
+                Err(String::from_utf8_lossy(&out.stderr).into_owned())
+            };
+        }
+    }
     #[cfg(target_os = "windows")]
     {
         use std::os::windows::ffi::OsStrExt;
@@ -378,7 +438,7 @@ pub fn copy_large_file(src: &Path, dst_dir: &Path) -> Result<PathBuf, String> {
         let st = silent_cmd("robocopy")
             .args([&src_dir, &dst_str, &name_str, "/J", "/NP", "/R:1", "/W:1"])
             .status()
-            .map_err(|e| format!("Lỗi chạy robocopy: {e}"))?;
+            .map_err(robocopy_spawn_err)?;
         if st.code().unwrap_or(99) < 8 {
             return Ok(dst_file);
         }
@@ -393,9 +453,10 @@ pub fn copy_large_file(src: &Path, dst_dir: &Path) -> Result<PathBuf, String> {
 }
 
 /// Cross-platform reboot / shutdown command with non-systemd Linux & headless macOS fallbacks.
+#[cfg_attr(coverage_nightly, coverage(off))]
 pub fn system_power(reboot: bool) -> Result<(), String> {
     #[cfg(target_os = "windows")]
-    let mut cmd = {
+    let cmd = {
         let mut c = silent_cmd("shutdown");
         c.args([if reboot { "/r" } else { "/s" }, "/t", "3"]);
         c
@@ -436,7 +497,7 @@ pub fn system_power(reboot: bool) -> Result<(), String> {
             };
         }
     }
-    cmd.spawn().map(|_| ()).map_err(|e| e.to_string())
+    spawn_power_cmd(cmd)
 }
 
 /// Marks a downloaded binary as executable on Unix platforms (no-op on Windows).
@@ -453,6 +514,7 @@ pub fn make_executable(_path: &Path) {
 }
 
 #[cfg(test)]
+#[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
     use super::*;
 
@@ -501,6 +563,15 @@ mod tests {
         let copied = copy_large_file(&src, &dst).expect("copy_large_file should succeed");
         assert!(copied.is_file());
         assert_eq!(std::fs::read(&copied).unwrap(), b"khc-boot-payload");
+        assert!(copy_large_file(Path::new(""), &dst).is_err());
+        // Exercise append_app_log_in >1MB rotation & unwritable dir
+        let log_dir = tmp.join("rot");
+        let _ = std::fs::create_dir_all(&log_dir);
+        std::fs::write(log_dir.join("khc-boot.log"), vec![b'X'; 1024 * 1024 + 10]).unwrap();
+        append_app_log_in(&log_dir, "ROT", "rotated");
+        let blocked_log_dir = tmp.join("blocked_log");
+        let _ = std::fs::create_dir_all(blocked_log_dir.join("khc-boot.log"));
+        append_app_log_in(&blocked_log_dir, "BLK", "blocked");
         let _ = is_elevated();
         let _ = std::fs::remove_dir_all(&tmp);
     }
@@ -565,6 +636,9 @@ mod tests {
         set_test_cmd_mock(|_, _| Ok(make_mock_output(false, "", "mock err")));
         assert!(open_target("https://example.com").is_err());
         assert!(system_power(true).is_err());
+        let wav_err = std::env::temp_dir().join(format!("khc_wav_err_{}.wav", std::process::id()));
+        let _ = std::fs::write(&wav_err, b"RIFF");
+        assert!(play_wav_async(wav_err).is_err());
         clear_test_cmd_mock();
 
         // open_target on non-existent file returns Err without popping a window

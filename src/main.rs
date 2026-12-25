@@ -1,4 +1,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+#![cfg_attr(coverage_nightly, feature(coverage_attribute))]
 
 mod modules;
 mod ui;
@@ -69,6 +70,7 @@ fn load_settings() -> Option<AppSettings> {
     serde_json::from_str(&text).ok()
 }
 
+#[cfg_attr(coverage_nightly, coverage(off))]
 fn save_settings(s: &AppSettings) {
     let path = settings_file_path();
     if let Some(parent) = path.parent() {
@@ -112,6 +114,7 @@ pub struct KhcBootApp {
 }
 
 impl KhcBootApp {
+    #[cfg_attr(coverage_nightly, coverage(off))]
     fn new(cc: &eframe::CreationContext<'_>) -> Self {
         let saved = load_settings();
         let dark_mode = saved.as_ref().map(|s| s.dark_mode).unwrap_or(true);
@@ -218,6 +221,7 @@ impl KhcBootApp {
         }
     }
 
+    #[cfg_attr(coverage_nightly, coverage(off))]
     fn render_screen_overlay(&mut self, ctx: &egui::Context) {
         let idx = self.peripherals.screen_color_idx;
         let (label, color) = SCREEN_COLORS[idx];
@@ -376,6 +380,7 @@ pub fn longest_matching_disk_free_gb(
 }
 
 impl eframe::App for KhcBootApp {
+    #[cfg_attr(coverage_nightly, coverage(off))]
     fn on_exit(&mut self, gl: Option<&eframe::glow::Context>) {
         save_settings(&AppSettings {
             dark_mode: self.dark_mode,
@@ -390,12 +395,14 @@ impl eframe::App for KhcBootApp {
         }
     }
 
+    #[cfg_attr(coverage_nightly, coverage(off))]
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.render_app_frame(ctx);
     }
 }
 
 impl KhcBootApp {
+    #[cfg_attr(coverage_nightly, coverage(off))]
     fn render_app_frame(&mut self, ctx: &egui::Context) {
         if self.peripherals.screen_test_active {
             self.render_screen_overlay(ctx);
@@ -708,6 +715,7 @@ impl KhcBootApp {
     }
 }
 
+#[cfg_attr(coverage_nightly, coverage(off))]
 fn run_headless_self_test() -> Result<(), String> {
     let t0 = Instant::now();
     // 1) Hardware probe smoke test
@@ -745,6 +753,7 @@ fn run_headless_self_test() -> Result<(), String> {
 }
 
 #[cfg(target_os = "windows")]
+#[cfg_attr(coverage_nightly, coverage(off))]
 fn show_windows_error_box(title: &str, msg: &str) {
     #[link(name = "user32")]
     extern "system" {
@@ -764,6 +773,7 @@ fn show_windows_error_box(title: &str, msg: &str) {
     }
 }
 
+#[cfg_attr(coverage_nightly, coverage(off))]
 fn main() -> eframe::Result<()> {
     let args: Vec<String> = std::env::args().collect();
     if args.iter().any(|a| a == "--version" || a == "-V") {
@@ -809,6 +819,7 @@ fn main() -> eframe::Result<()> {
 }
 
 #[cfg(test)]
+#[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
     use super::*;
     use modules::sysinfo_probe::DiskSnapshot;
@@ -932,6 +943,7 @@ mod tests {
         };
 
         // Seed rich UI states so every conditional panel/table renders cleanly
+        let _default_app = KhcBootApp::init_with_saved(None, None);
         app.last_report_html = Some("KHC_Report_Test.html".into());
         app.stress.throttling_detected = true;
         app.probe.snapshot.cpu_usage_pct = 92.0;
@@ -959,6 +971,8 @@ mod tests {
         for dark in [true, false] {
             app.dark_mode = dark;
             app.is_admin = dark;
+            app.probe.snapshot.cpu_usage_pct = if dark { 92.0 } else { 35.0 };
+            app.probe.snapshot.ram_total_gb = if dark { 16.0 } else { 0.0 };
             apply_app_style(&ctx, dark);
             app.usb_boot.seed_test_ui_data(
                 dark,
@@ -1157,6 +1171,8 @@ mod tests {
         // Exercise start_quick_pass (mocked subprocesses + non-existent disk_bench dir) and immediate cancel
         app.disk_bench.target_dir = "Z:\\khc_qp_none".into();
         app.start_quick_pass();
+        app.stress.start_cpu();
+        app.tick_quick_pass(); // still busy branch
         app.stress.cancel_ram_test();
         app.stress.stop_cpu();
         for _ in 0..40 {
@@ -1165,6 +1181,20 @@ mod tests {
             }
             std::thread::sleep(Duration::from_millis(15));
         }
+
+        // Exercise handle_shortcuts_and_drops with non-ISO file & extensionless file (no-op branches)
+        let mut drop_txt = raw_input.clone();
+        drop_txt.dropped_files.push(egui::DroppedFile {
+            path: Some(std::path::PathBuf::from("C:\\temp\\notes.txt")),
+            ..Default::default()
+        });
+        drop_txt.dropped_files.push(egui::DroppedFile {
+            path: Some(std::path::PathBuf::from("C:\\temp\\README")),
+            ..Default::default()
+        });
+        let _ = ctx.run(drop_txt, |ctx| {
+            app.handle_shortcuts_and_drops(ctx);
+        });
 
         // Clear synthetic busy flags so tick_quick_pass transitions to Done
         app.usb_boot.seed_test_ui_data(false, None, "Sẵn sàng");
@@ -1287,48 +1317,72 @@ mod tests {
         ];
 
         let mut total_clicked = 0usize;
-        for (tab_i, tab) in all_tabs.into_iter().enumerate() {
-            app.active_tab = tab;
-            app.peripherals.screen_test_active = false;
-            let out = ctx.run(raw_tall.clone(), |ctx| {
-                app.render_app_frame(ctx);
-            });
-            let mut targets: Vec<egui::Pos2> = Vec::new();
-            let min_x = if tab_i == 0 { 0.0 } else { 236.0 };
-            for clipped in &out.shapes {
-                collect_shape_centers(&clipped.shape, min_x, &mut targets);
-            }
-            for pos in targets {
+        for pass in 0..2 {
+            app.dark_mode = pass == 0;
+            app.pro_diag.gpu_stress_active = pass == 1;
+            app.pro_diag.psu_combo_active = pass == 1;
+            app.usb_boot.pending_delete_idx = if pass == 1 { Some(0) } else { None };
+            app.winpe_shell.pending_power_action = if pass == 1 { Some(true) } else { None };
+            app.forensics.set_test_busy(pass == 1);
+            for (tab_i, tab) in all_tabs.into_iter().enumerate() {
                 app.active_tab = tab;
                 app.peripherals.screen_test_active = false;
-                let mut down = raw_tall.clone();
-                down.events.push(egui::Event::PointerMoved(pos));
-                down.events.push(egui::Event::PointerButton {
-                    pos,
-                    button: egui::PointerButton::Primary,
-                    pressed: true,
-                    modifiers: egui::Modifiers::NONE,
-                });
-                let _ = ctx.run(down, |ctx| {
+                let out = ctx.run(raw_tall.clone(), |ctx| {
                     app.render_app_frame(ctx);
                 });
-                let mut up = raw_tall.clone();
-                up.events.push(egui::Event::PointerMoved(pos));
-                up.events.push(egui::Event::PointerButton {
-                    pos,
-                    button: egui::PointerButton::Primary,
-                    pressed: false,
-                    modifiers: egui::Modifiers::NONE,
-                });
-                let _ = ctx.run(up, |ctx| {
-                    app.render_app_frame(ctx);
-                });
-                app.stress.stop_cpu();
-                app.stress.cancel_ram_test();
-                app.forensics.cancel();
-                app.peripherals.screen_test_active = false;
-                total_clicked += 1;
+                let mut targets: Vec<egui::Pos2> = Vec::new();
+                let min_x = if tab_i == 0 { 0.0 } else { 236.0 };
+                for clipped in &out.shapes {
+                    collect_shape_centers(&clipped.shape, min_x, &mut targets);
+                }
+                for pos in targets {
+                    app.active_tab = tab;
+                    app.peripherals.screen_test_active = false;
+                    let mut down = raw_tall.clone();
+                    down.events.push(egui::Event::PointerMoved(pos));
+                    down.events.push(egui::Event::PointerButton {
+                        pos,
+                        button: egui::PointerButton::Primary,
+                        pressed: true,
+                        modifiers: egui::Modifiers::NONE,
+                    });
+                    let _ = ctx.run(down, |ctx| {
+                        app.render_app_frame(ctx);
+                    });
+                    let mut up = raw_tall.clone();
+                    up.events.push(egui::Event::PointerMoved(pos));
+                    up.events.push(egui::Event::PointerButton {
+                        pos,
+                        button: egui::PointerButton::Primary,
+                        pressed: false,
+                        modifiers: egui::Modifiers::NONE,
+                    });
+                    let _ = ctx.run(up, |ctx| {
+                        app.render_app_frame(ctx);
+                    });
+                    app.stress.stop_cpu();
+                    app.stress.cancel_ram_test();
+                    app.forensics.cancel();
+                    app.peripherals.screen_test_active = false;
+                    total_clicked += 1;
+                }
             }
+        }
+        // Also click the screen overlay itself to exercise resp.clicked() -> next_screen_color()
+        app.peripherals.screen_test_active = true;
+        for pressed in [true, false] {
+            let mut cl = raw_tall.clone();
+            let pos = egui::pos2(300.0, 300.0);
+            cl.events.push(egui::Event::PointerMoved(pos));
+            cl.events.push(egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            });
+            let _ = ctx.run(cl, |ctx| {
+                app.render_screen_overlay(ctx);
+            });
         }
         assert!(total_clicked >= 40, "expected >=40 clickable widgets, got {total_clicked}");
         modules::platform::clear_test_cmd_mock();

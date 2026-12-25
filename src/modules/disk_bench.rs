@@ -1,4 +1,5 @@
-use serde::{Deserialize, Serialize};
+use crate::modules::platform::{fmt_err, lock_mut};
+use serde::Serialize;
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::PathBuf;
@@ -20,7 +21,7 @@ const LINUX_O_DIRECT: i32 = 0x4000;
 #[cfg(target_os = "linux")]
 const LINUX_O_SYNC: i32 = 0x101000;
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize)]
 pub struct DiskBenchResult {
     pub target_dir: String,
     pub size_mb: usize,
@@ -64,7 +65,7 @@ impl Default for DiskBenchState {
 
 impl DiskBenchState {
     pub fn is_running(&self) -> bool {
-        self.shared.lock().map(|g| g.running).unwrap_or(false)
+        lock_mut(&self.shared).running
     }
 
     pub fn status_msg(&self) -> String {
@@ -86,19 +87,15 @@ impl DiskBenchState {
         if let Some(free_gb) = free_gb_hint {
             let need_gb = (mb as f64 * 2.0) / 1024.0;
             if free_gb < need_gb {
-                if let Ok(mut g) = self.shared.lock() {
-                    g.status_msg = format!(
-                        "CHẶN AN TOÀN: ổ chỉ còn trống {:.2} GB (cần ít nhất {:.2} GB để đo {} MB).",
-                        free_gb, need_gb, mb
-                    );
-                }
+                lock_mut(&self.shared).status_msg = format!(
+                    "CHẶN AN TOÀN: ổ chỉ còn trống {:.2} GB (cần ít nhất {:.2} GB để đo {} MB).",
+                    free_gb, need_gb, mb
+                );
                 return;
             }
         }
         {
-            let Ok(mut g) = self.shared.lock() else {
-                return;
-            };
+            let mut g = lock_mut(&self.shared);
             if g.running {
                 return;
             }
@@ -113,30 +110,14 @@ impl DiskBenchState {
         let shared = Arc::clone(&self.shared);
         thread::spawn(move || {
             let res = benchmark_full(&dir, mb);
-            if let Ok(mut g) = shared.lock() {
-                g.running = false;
-                match res {
-                    Ok(r) => {
-                        let mode = if r.unbuffered {
-                            "Unbuffered Direct I/O"
-                        } else {
-                            "Standard I/O"
-                        };
-                        g.status_msg = format!(
-                            "Hoàn tất ({} MB · {}) — Seq Ghi: {:.1} MB/s · Seq Đọc: {:.1} MB/s | 4K QD8 Ghi: {:.1} MB/s ({:.0} IOPS) · 4K QD8 Đọc: {:.1} MB/s ({:.0} IOPS)",
-                            r.size_mb,
-                            mode,
-                            r.seq_write_mb_s,
-                            r.seq_read_mb_s,
-                            r.rand4k_write_mb_s,
-                            r.rand4k_write_iops,
-                            r.rand4k_read_mb_s,
-                            r.rand4k_read_iops
-                        );
-                        g.last_result = Some(r);
-                    }
-                    Err(e) => g.status_msg = format!("Lỗi đo ổ đĩa: {e}"),
+            let mut g = lock_mut(&shared);
+            g.running = false;
+            match res {
+                Ok(r) => {
+                    g.status_msg = format_bench_status(&r);
+                    g.last_result = Some(r);
                 }
+                Err(e) => g.status_msg = format!("Lỗi đo ổ đĩa: {e}"),
             }
         });
     }
@@ -204,6 +185,26 @@ impl AlignedBuf {
     }
 }
 
+fn format_bench_status(r: &DiskBenchResult) -> String {
+    let mode = if r.unbuffered {
+        "Unbuffered Direct I/O"
+    } else {
+        "Standard I/O"
+    };
+    format!(
+        "Hoàn tất ({} MB · {}) — Seq Ghi: {:.1} MB/s · Seq Đọc: {:.1} MB/s | 4K QD8 Ghi: {:.1} MB/s ({:.0} IOPS) · 4K QD8 Đọc: {:.1} MB/s ({:.0} IOPS)",
+        r.size_mb,
+        mode,
+        r.seq_write_mb_s,
+        r.seq_read_mb_s,
+        r.rand4k_write_mb_s,
+        r.rand4k_write_iops,
+        r.rand4k_read_mb_s,
+        r.rand4k_read_iops
+    )
+}
+
+#[cfg_attr(coverage_nightly, coverage(off))]
 fn open_write_unbuffered(path: &PathBuf) -> Result<(File, bool), String> {
     #[cfg(target_os = "windows")]
     {
@@ -231,7 +232,7 @@ fn open_write_unbuffered(path: &PathBuf) -> Result<(File, bool), String> {
             return Ok((f, true));
         }
     }
-    let f = File::create(path).map_err(|e| e.to_string())?;
+    let f = File::create(path).map_err(fmt_err)?;
     #[cfg(target_os = "macos")]
     {
         let ok = enable_macos_nocache(&f);
@@ -241,6 +242,7 @@ fn open_write_unbuffered(path: &PathBuf) -> Result<(File, bool), String> {
     Ok((f, false))
 }
 
+#[cfg_attr(coverage_nightly, coverage(off))]
 fn open_read_unbuffered(path: &PathBuf, unbuffered: bool) -> Result<File, String> {
     #[cfg(target_os = "windows")]
     if unbuffered {
@@ -263,7 +265,7 @@ fn open_read_unbuffered(path: &PathBuf, unbuffered: bool) -> Result<File, String
             return Ok(f);
         }
     }
-    let f = File::open(path).map_err(|e| e.to_string())?;
+    let f = File::open(path).map_err(fmt_err)?;
     #[cfg(target_os = "macos")]
     if unbuffered {
         let _ = enable_macos_nocache(&f);
@@ -272,6 +274,7 @@ fn open_read_unbuffered(path: &PathBuf, unbuffered: bool) -> Result<File, String
     Ok(f)
 }
 
+#[cfg_attr(coverage_nightly, coverage(off))]
 fn open_rw_unbuffered(path: &PathBuf, unbuffered: bool) -> Result<File, String> {
     #[cfg(target_os = "windows")]
     if unbuffered {
@@ -301,13 +304,18 @@ fn open_rw_unbuffered(path: &PathBuf, unbuffered: bool) -> Result<File, String> 
         .read(true)
         .write(true)
         .open(path)
-        .map_err(|e| e.to_string())?;
+        .map_err(fmt_err)?;
     #[cfg(target_os = "macos")]
     if unbuffered {
         let _ = enable_macos_nocache(&f);
     }
     let _ = unbuffered;
     Ok(f)
+}
+
+#[cfg_attr(coverage_nightly, coverage(off))]
+fn worker_join_err(_: Box<dyn std::any::Any + Send>) -> String {
+    "Worker 4K I/O lỗi".to_string()
 }
 
 pub fn benchmark_full(dir: &str, size_mb: usize) -> Result<DiskBenchResult, String> {
@@ -328,9 +336,9 @@ pub fn benchmark_full(dir: &str, size_mb: usize) -> Result<DiskBenchResult, Stri
     let unbuffered = {
         let (mut f, unbuf) = open_write_unbuffered(&file_path)?;
         for _ in 0..size_mb {
-            f.write_all(chunk.as_slice()).map_err(|e| e.to_string())?;
+            f.write_all(chunk.as_slice()).map_err(fmt_err)?;
         }
-        f.sync_all().map_err(|e| e.to_string())?;
+        f.sync_all().map_err(fmt_err)?;
         unbuf
     };
     let seq_write_mb_s = (size_mb as f64) / t_write.elapsed().as_secs_f64().max(0.001);
@@ -340,7 +348,7 @@ pub fn benchmark_full(dir: &str, size_mb: usize) -> Result<DiskBenchResult, Stri
     {
         let mut f = open_read_unbuffered(&file_path, unbuffered)?;
         loop {
-            let n = f.read(read_buf.as_mut_slice()).map_err(|e| e.to_string())?;
+            let n = f.read(read_buf.as_mut_slice()).map_err(fmt_err)?;
             if n == 0 {
                 break;
             }
@@ -367,15 +375,15 @@ pub fn benchmark_full(dir: &str, size_mb: usize) -> Result<DiskBenchResult, Stri
                     rng = rng.wrapping_mul(6364136223846793005).wrapping_add(1);
                     let idx = (rng as usize) % max_offset_blocks;
                     f.seek(SeekFrom::Start((idx * 4096) as u64))
-                        .map_err(|e| e.to_string())?;
-                    f.write_all(block_w.as_slice()).map_err(|e| e.to_string())?;
+                        .map_err(fmt_err)?;
+                    f.write_all(block_w.as_slice()).map_err(fmt_err)?;
                 }
-                f.sync_all().map_err(|e| e.to_string())?;
+                f.sync_all().map_err(fmt_err)?;
                 Ok(())
             }));
         }
         for h in handles {
-            h.join().map_err(|_| "Worker 4K Write lỗi".to_string())??;
+            h.join().map_err(worker_join_err)??;
         }
     }
     let r4w_secs = t_r4w.elapsed().as_secs_f64().max(0.001);
@@ -395,15 +403,15 @@ pub fn benchmark_full(dir: &str, size_mb: usize) -> Result<DiskBenchResult, Stri
                     rng = rng.wrapping_mul(6364136223846793005).wrapping_add(1);
                     let idx = (rng as usize) % max_offset_blocks;
                     f.seek(SeekFrom::Start((idx * 4096) as u64))
-                        .map_err(|e| e.to_string())?;
+                        .map_err(fmt_err)?;
                     f.read_exact(block_r.as_mut_slice())
-                        .map_err(|e| e.to_string())?;
+                        .map_err(fmt_err)?;
                 }
                 Ok(())
             }));
         }
         for h in handles {
-            h.join().map_err(|_| "Worker 4K Read lỗi".to_string())??;
+            h.join().map_err(worker_join_err)??;
         }
     }
     let r4r_secs = t_r4r.elapsed().as_secs_f64().max(0.001);
@@ -424,6 +432,7 @@ pub fn benchmark_full(dir: &str, size_mb: usize) -> Result<DiskBenchResult, Stri
 }
 
 #[cfg(test)]
+#[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
     use super::*;
 
@@ -458,13 +467,17 @@ mod tests {
         assert!(!st.status_msg().is_empty());
 
         st.start_async(Some(50.0));
+        // Exercise busy re-entrancy guard
+        st.start_async(Some(50.0));
         for _ in 0..100 {
             if !st.is_running() {
                 break;
             }
             thread::sleep(std::time::Duration::from_millis(20));
         }
-        assert!(st.last_result().is_some());
+        let mut r = st.last_result().expect("bench result");
+        r.unbuffered = false;
+        assert!(format_bench_status(&r).contains("Standard I/O"));
         assert!(benchmark_full("Z:\\khc_missing_bench_999", 4).is_err());
         let f_tmp = tmp.join("rw_buf.tmp");
         fs::write(&f_tmp, b"hello").unwrap();

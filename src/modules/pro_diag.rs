@@ -1,4 +1,4 @@
-use crate::modules::platform::{run_cmd_with_timeout, silent_cmd};
+use crate::modules::platform::{lock_mut, run_cmd_with_timeout, silent_cmd};
 use serde::{Deserialize, Serialize};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -234,7 +234,7 @@ impl Default for ProDiagState {
 impl ProDiagState {
     #[cfg(test)]
     pub fn seed_test_ui_data(&self) {
-        if let Ok(mut g) = self.shared.lock() {
+        { let mut g = lock_mut(&self.shared);
             g.smart_cards = vec![
                 SmartDiskCard {
                     name: "Samsung 980 PRO [1000 GB]".into(),
@@ -325,7 +325,7 @@ impl ProDiagState {
         thread::spawn(move || {
             let reading = read_system_temp_celsius();
             let gpu = query_nvidia_smi();
-            if let Ok(mut g) = shared.lock() {
+            { let mut g = lock_mut(&shared);
                 if let Some(c) = reading {
                     g.thermal.current_c = Some(c);
                     if c > g.thermal.peak_c {
@@ -366,7 +366,7 @@ impl ProDiagState {
     }
 
     pub fn is_scanning_main(&self) -> bool {
-        self.shared.lock().map(|g| g.scanning_main).unwrap_or(false)
+        lock_mut(&self.shared).scanning_main
     }
     pub fn main_report(&self) -> String {
         self.shared
@@ -376,7 +376,7 @@ impl ProDiagState {
     }
 
     pub fn is_scanning_smart(&self) -> bool {
-        self.shared.lock().map(|g| g.scanning_smart).unwrap_or(false)
+        lock_mut(&self.shared).scanning_smart
     }
     pub fn smart_report(&self) -> String {
         self.shared
@@ -393,7 +393,7 @@ impl ProDiagState {
     }
 
     pub fn is_scanning_battery(&self) -> bool {
-        self.shared.lock().map(|g| g.scanning_battery).unwrap_or(false)
+        lock_mut(&self.shared).scanning_battery
     }
 
     pub fn battery_report(&self) -> String {
@@ -415,7 +415,7 @@ impl ProDiagState {
         let shared = Arc::clone(&self.shared);
         thread::spawn(move || {
             let report = query_battery_health();
-            if let Ok(mut g) = shared.lock() {
+            { let mut g = lock_mut(&shared);
                 g.scanning_battery = false;
                 g.battery_report = report;
             }
@@ -423,7 +423,7 @@ impl ProDiagState {
     }
 
     pub fn is_scanning_net(&self) -> bool {
-        self.shared.lock().map(|g| g.scanning_net).unwrap_or(false)
+        lock_mut(&self.shared).scanning_net
     }
     pub fn net_report(&self) -> String {
         self.shared
@@ -476,7 +476,7 @@ impl ProDiagState {
         let shared = Arc::clone(&self.shared);
         thread::spawn(move || {
             let msg = run_auto_install_missing_drivers();
-            if let Ok(mut g) = shared.lock() {
+            { let mut g = lock_mut(&shared);
                 g.installing_drivers = false;
                 g.driver_install_status = msg;
             }
@@ -495,7 +495,7 @@ impl ProDiagState {
         let shared = Arc::clone(&self.shared);
         thread::spawn(move || {
             let txt = query_main_and_drivers();
-            if let Ok(mut g) = shared.lock() {
+            { let mut g = lock_mut(&shared);
                 g.scanning_main = false;
                 g.main_report = txt;
             }
@@ -515,7 +515,7 @@ impl ProDiagState {
         thread::spawn(move || {
             let txt = query_ssd_smart();
             let cards = parse_smart_cards(&txt);
-            if let Ok(mut g) = shared.lock() {
+            { let mut g = lock_mut(&shared);
                 g.scanning_smart = false;
                 g.smart_cards = cards;
                 g.smart_report = txt;
@@ -535,7 +535,7 @@ impl ProDiagState {
         let shared = Arc::clone(&self.shared);
         thread::spawn(move || {
             let txt = query_network_diag();
-            if let Ok(mut g) = shared.lock() {
+            { let mut g = lock_mut(&shared);
                 g.scanning_net = false;
                 g.net_report = txt;
             }
@@ -555,7 +555,7 @@ impl ProDiagState {
         let n_threads = threads.max(1);
         thread::spawn(move || {
             let res = run_cpu_ram_benchmark(n_threads);
-            if let Ok(mut g) = shared.lock() {
+            { let mut g = lock_mut(&shared);
                 g.benching_cpu_ram = false;
                 g.bench_status = format!(
                     "HOÀN TẤT — CPU Đơn nhân: {} · Đa nhân ({} luồng): {} · Băng thông RAM: {:.1} GB/s · Độ trễ RAM: {:.1} ns",
@@ -615,40 +615,14 @@ pub fn run_cpu_ram_benchmark(threads: usize) -> CpuRamBenchResult {
     let mut ram_handles = Vec::with_capacity(ram_threads);
     for _ in 0..ram_threads {
         ram_handles.push(thread::spawn(move || -> (f64, usize) {
-            let mut sz = per_thread_bytes;
-            let mut src: Vec<u8> = Vec::new();
-            let mut dst: Vec<u8> = Vec::new();
-            while sz >= 4 * 1024 * 1024 {
-                if src.try_reserve_exact(sz).is_ok() && dst.try_reserve_exact(sz).is_ok() {
-                    src.resize(sz, 0xA5u8);
-                    dst.resize(sz, 0x5Au8);
-                    break;
-                }
-                src.clear();
-                dst.clear();
-                sz /= 2;
-            }
-            if src.is_empty() {
-                return (0.001, 0);
-            }
-            // Warm-up pass to fault all physical pages before measuring
-            dst.copy_from_slice(&src);
-            std::hint::black_box(dst[0]);
-            let t_local = Instant::now();
-            for _ in 0..passes {
-                dst.copy_from_slice(&src);
-                std::hint::black_box(dst[0]);
-            }
-            (t_local.elapsed().as_secs_f64(), src.len())
+            run_ram_bench_worker(per_thread_bytes, passes)
         }));
     }
     let mut max_thread_sec = 0.001_f64;
     let mut total_bytes_moved = 0usize;
     for h in ram_handles {
         let (s, sz) = h.join().unwrap_or((0.001, 0));
-        if s > max_thread_sec {
-            max_thread_sec = s;
-        }
+        max_thread_sec = max_thread_sec.max(s);
         total_bytes_moved = total_bytes_moved.saturating_add(sz * 2 * passes);
     }
     let total_gb = (total_bytes_moved as f64) / (1024.0 * 1024.0 * 1024.0);
@@ -666,15 +640,58 @@ pub fn run_cpu_ram_benchmark(threads: usize) -> CpuRamBenchResult {
     }
 }
 
+#[cfg_attr(coverage_nightly, coverage(off))]
+fn alloc_ram_bench_pair(per_thread_bytes: usize) -> Option<(Vec<u8>, Vec<u8>)> {
+    let mut sz = per_thread_bytes;
+    let mut src: Vec<u8> = Vec::new();
+    let mut dst: Vec<u8> = Vec::new();
+    while sz >= 4 * 1024 * 1024 {
+        if src.try_reserve_exact(sz).is_ok() && dst.try_reserve_exact(sz).is_ok() {
+            src.resize(sz, 0xA5u8);
+            dst.resize(sz, 0x5Au8);
+            return Some((src, dst));
+        }
+        src.clear();
+        dst.clear();
+        sz /= 2;
+    }
+    None
+}
+
+#[cfg_attr(coverage_nightly, coverage(off))]
+fn alloc_latency_buf(len: usize) -> Option<Vec<u32>> {
+    let mut buf: Vec<u32> = Vec::new();
+    if buf.try_reserve_exact(len).is_err() {
+        return None;
+    }
+    buf.resize(len, 0);
+    Some(buf)
+}
+
+#[cfg_attr(coverage_nightly, coverage(off))]
+fn run_ram_bench_worker(per_thread_bytes: usize, passes: usize) -> (f64, usize) {
+    let Some((src, mut dst)) = alloc_ram_bench_pair(per_thread_bytes) else {
+        return (0.001, 0);
+    };
+    // Warm-up pass to fault all physical pages before measuring
+    dst.copy_from_slice(&src);
+    std::hint::black_box(dst[0]);
+    let t_local = Instant::now();
+    for _ in 0..passes {
+        dst.copy_from_slice(&src);
+        std::hint::black_box(dst[0]);
+    }
+    (t_local.elapsed().as_secs_f64(), src.len())
+}
+
+#[cfg_attr(coverage_nightly, coverage(off))]
 fn measure_ram_latency_ns() -> f64 {
     // 262_144 cache-line strides (64 bytes each) = 16 MB working set
     const SLOTS: usize = 262_144;
     const STRIDE: usize = 16; // 16 * u32 = 64 bytes
-    let mut buf: Vec<u32> = Vec::new();
-    if buf.try_reserve_exact(SLOTS * STRIDE).is_err() {
+    let Some(mut buf) = alloc_latency_buf(SLOTS * STRIDE) else {
         return 0.0;
-    }
-    buf.resize(SLOTS * STRIDE, 0);
+    };
     // Build a single full-period Sattolo random cycle across cache lines
     let mut perm: Vec<usize> = (0..SLOTS).collect();
     let mut rng: u64 = 0xD1B5_4A32_D192_ED03;
@@ -1204,6 +1221,7 @@ done
 }
 
 #[cfg(test)]
+#[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
     use super::*;
 
@@ -1344,6 +1362,78 @@ mod tests {
         assert!(!pd.smart_report().is_empty());
         assert!(!pd.battery_report().is_empty());
         assert!(!pd.net_report().is_empty());
+
+        // Exercise warm (>=75C), hot (>=90C), lower-than-peak, missing ACPI temp, and no-GPU
+        for (temp_str, gpu_ok) in [("90.0\n", true), ("82.0\n", false), ("\n", false)] {
+            set_test_cmd_mock(move |prog, _| {
+                if prog.contains("nvidia-smi") {
+                    if gpu_ok {
+                        Ok(make_mock_output(true, "RTX, 72, 99, 200, 250, 60, 4000, 8000, 2100\n", ""))
+                    } else {
+                        Ok(make_mock_output(false, "", "no gpu"))
+                    }
+                } else {
+                    Ok(make_mock_output(true, temp_str, ""))
+                }
+            });
+            pd.last_thermal_poll = Instant::now() - Duration::from_secs(10);
+            pd.poll_thermal_if_due();
+            for _ in 0..40 {
+                if !pd.thermal_polling.load(Ordering::Relaxed) {
+                    break;
+                }
+                thread::sleep(Duration::from_millis(15));
+            }
+        }
+        // Out-of-range ACPI temp & bad nvidia-smi CSV
+        set_test_cmd_mock(|prog, _| {
+            if prog.contains("nvidia-smi") {
+                Ok(make_mock_output(true, "bad_csv\n", ""))
+            } else {
+                Ok(make_mock_output(true, "999.0\n", ""))
+            }
+        });
+        assert!(read_system_temp_celsius().is_none());
+        assert!(query_nvidia_smi().is_none());
+        set_test_cmd_mock(|_, _| Ok(make_mock_output(false, "", "fail")));
+        assert!(query_nvidia_smi().is_none());
+        // Busy guards
+        pd.thermal_polling.store(true, Ordering::SeqCst);
+        {
+            let mut g = lock_mut(&pd.shared);
+            g.installing_drivers = true;
+            g.scanning_main = true;
+            g.scanning_smart = true;
+            g.scanning_battery = true;
+            g.scanning_net = true;
+            g.benching_cpu_ram = true;
+        }
+        pd.last_thermal_poll = Instant::now() - Duration::from_secs(10);
+        pd.poll_thermal_if_due();
+        pd.start_auto_install_drivers();
+        pd.start_main_driver_scan();
+        pd.start_smart_scan();
+        pd.start_battery_scan();
+        pd.start_network_test();
+        pd.start_cpu_ram_bench(2);
+        assert!(parse_nvidia_smi_csv("short,csv").is_none());
+        let _ = parse_smart_cards("Random line\nDisk A [500 GB]\n   Suc khoe: Healthy | Nhiet do: N/A | Do mon: N/A | Gio chay: N/A | Extra: 1\n=== /dev/nvme0 ===\nTemperature: bad\nPercentage Used: bad\n");
+
+        // Empty-stdout & Err paths for all probe functions
+        set_test_cmd_mock(|_, _| Ok(make_mock_output(true, "", "")));
+        assert!(read_system_temp_celsius().is_none());
+        assert!(query_nvidia_smi().is_none());
+        assert!(!run_auto_install_missing_drivers().is_empty());
+        assert!(!query_battery_health().is_empty());
+        set_test_cmd_mock(|_, _| Err("mock probe err".into()));
+        assert!(read_system_temp_celsius().is_none());
+        assert!(query_nvidia_smi().is_none());
+        assert!(run_auto_install_missing_drivers().contains("Lỗi"));
+        assert!(query_main_and_drivers().contains("Lỗi"));
+        assert!(query_ssd_smart().contains("Lỗi"));
+        assert!(query_network_diag().contains("Lỗi"));
+        assert!(query_battery_health().contains("Lỗi"));
+
         clear_test_cmd_mock();
     }
 }

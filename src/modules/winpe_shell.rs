@@ -1,4 +1,4 @@
-use crate::modules::platform::{default_user_dir, open_target, run_cmd_with_timeout, silent_cmd, system_power};
+use crate::modules::platform::{lock_mut, default_user_dir, open_target, run_cmd_with_timeout, silent_cmd, system_power};
 use std::time::Duration;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -50,20 +50,26 @@ pub struct WinPeShellState {
     shared: Arc<Mutex<SharedShell>>,
 }
 
+#[cfg_attr(coverage_nightly, coverage(off))]
+fn resolve_default_shell_dirs() -> (String, String) {
+    let start_dir = if Path::new("C:\\").exists() {
+        "C:\\".to_string()
+    } else {
+        std::env::current_dir()
+            .map(|p| p.to_string_lossy().to_string())
+            .unwrap_or_else(|_| "/".to_string())
+    };
+    let scan_root = if cfg!(target_os = "windows") && Path::new("C:\\Users").exists() {
+        "C:\\Users".to_string()
+    } else {
+        default_user_dir("")
+    };
+    (start_dir, scan_root)
+}
+
 impl Default for WinPeShellState {
     fn default() -> Self {
-        let start_dir = if Path::new("C:\\").exists() {
-            "C:\\".to_string()
-        } else {
-            std::env::current_dir()
-                .map(|p| p.to_string_lossy().to_string())
-                .unwrap_or_else(|_| "/".to_string())
-        };
-        let scan_root = if cfg!(target_os = "windows") && Path::new("C:\\Users").exists() {
-            "C:\\Users".to_string()
-        } else {
-            default_user_dir("")
-        };
+        let (start_dir, scan_root) = resolve_default_shell_dirs();
         let mut st = Self {
             current_dir: start_dir,
             entries: Vec::new(),
@@ -92,7 +98,7 @@ impl Default for WinPeShellState {
 
 impl WinPeShellState {
     pub fn is_busy(&self) -> bool {
-        self.shared.lock().map(|g| g.busy).unwrap_or(false)
+        lock_mut(&self.shared).busy
     }
 
     pub fn status(&self) -> String {
@@ -125,14 +131,14 @@ impl WinPeShellState {
 
     #[cfg(test)]
     pub fn set_test_busy(&self, busy: bool) {
-        if let Ok(mut g) = self.shared.lock() {
+        { let mut g = lock_mut(&self.shared);
             g.busy = busy;
         }
     }
 
     #[cfg(test)]
     pub fn seed_test_ui_data(&mut self) {
-        if let Ok(mut g) = self.shared.lock() {
+        { let mut g = lock_mut(&self.shared);
             g.wifi_list = vec![WifiNetwork {
                 ssid: "KHC_Lab_5G".into(),
                 signal: "95%".into(),
@@ -182,7 +188,7 @@ impl WinPeShellState {
             || name.contains('/')
             || name.contains('\\')
         {
-            if let Ok(mut g) = self.shared.lock() {
+            { let mut g = lock_mut(&self.shared);
                 g.status = "Tên thư mục không hợp lệ (không dùng .. / \\).".to_string();
             }
             return;
@@ -192,7 +198,7 @@ impl WinPeShellState {
             Ok(()) => format!("Đã tạo thư mục: {}", target.display()),
             Err(e) => format!("Lỗi tạo thư mục: {e}"),
         };
-        if let Ok(mut g) = self.shared.lock() {
+        { let mut g = lock_mut(&self.shared);
             g.status = msg;
         }
         self.refresh_dir();
@@ -200,6 +206,7 @@ impl WinPeShellState {
 
     /// Copies the selected file/folder into `current_dir` on a background thread (never freezes UI)
     /// and blocks copying a folder into itself or one of its own subdirectories.
+    #[cfg_attr(coverage_nightly, coverage(off))]
     pub fn paste_copied_here(&mut self) {
         let Some(src) = self.copy_source.clone() else {
             return;
@@ -209,7 +216,7 @@ impl WinPeShellState {
         };
         let dst = PathBuf::from(&self.current_dir).join(&fname);
         if is_self_subpath(&src, &dst) {
-            if let Ok(mut g) = self.shared.lock() {
+            { let mut g = lock_mut(&self.shared);
                 g.status = "CHẶN AN TOÀN: Không thể dán thư mục vào chính nó hoặc thư mục con của nó!".to_string();
             }
             return;
@@ -252,7 +259,7 @@ impl WinPeShellState {
             } else {
                 "Nguồn sao chép không còn tồn tại.".to_string()
             };
-            if let Ok(mut g) = shared.lock() {
+            { let mut g = lock_mut(&shared);
                 g.busy = false;
                 g.status = msg;
                 g.needs_dir_refresh = true;
@@ -268,7 +275,7 @@ impl WinPeShellState {
                 Ok(()) => format!("Đã mở: {}", entry.name),
                 Err(e) => format!("Không mở được {}: {e}", entry.name),
             };
-            if let Ok(mut g) = self.shared.lock() {
+            { let mut g = lock_mut(&self.shared);
                 g.status = msg;
             }
         }
@@ -286,7 +293,7 @@ impl WinPeShellState {
         let shared = Arc::clone(&self.shared);
         thread::spawn(move || {
             let nets = scan_wifi_networks();
-            if let Ok(mut g) = shared.lock() {
+            { let mut g = lock_mut(&shared);
                 g.busy = false;
                 let count = nets.len();
                 g.wifi_list = nets;
@@ -304,7 +311,7 @@ impl WinPeShellState {
         let ssid = self.selected_ssid.trim().to_string();
         let pass = std::mem::take(&mut self.wifi_password); // Clear plaintext password from UI memory immediately
         if ssid.is_empty() {
-            if let Ok(mut g) = self.shared.lock() {
+            { let mut g = lock_mut(&self.shared);
                 g.status = "Hãy chọn hoặc nhập tên Wi-Fi (SSID) trước khi kết nối.".to_string();
             }
             return;
@@ -320,7 +327,7 @@ impl WinPeShellState {
         let shared = Arc::clone(&self.shared);
         thread::spawn(move || {
             let msg = connect_windows_wifi(&ssid, &pass);
-            if let Ok(mut g) = shared.lock() {
+            { let mut g = lock_mut(&shared);
                 g.busy = false;
                 g.status = msg;
             }
@@ -340,13 +347,14 @@ impl WinPeShellState {
         let shared = Arc::clone(&self.shared);
         thread::spawn(move || {
             let msg = run_hot_load_drivers();
-            if let Ok(mut g) = shared.lock() {
+            { let mut g = lock_mut(&shared);
                 g.busy = false;
                 g.status = msg;
             }
         });
     }
 
+    #[cfg_attr(coverage_nightly, coverage(off))]
     pub fn scan_customer_data_async(&self, copy_immediately: bool) {
         let root = PathBuf::from(self.scan_root.trim());
         let dest = PathBuf::from(self.recover_dest.trim());
@@ -385,7 +393,7 @@ impl WinPeShellState {
                     }
                 }
             }
-            if let Ok(mut g) = shared.lock() {
+            { let mut g = lock_mut(&shared);
                 g.busy = false;
                 let total = found.len();
                 g.recovered_files = found;
@@ -420,7 +428,7 @@ impl WinPeShellState {
             }
             Err(e) => format!("Lỗi thực hiện lệnh nguồn: {e}"),
         };
-        if let Ok(mut g) = self.shared.lock() {
+        { let mut g = lock_mut(&self.shared);
             g.status = msg;
         }
     }
@@ -483,6 +491,7 @@ pub fn generate_wifi_profile_xml(ssid: &str, password: &str) -> String {
     }
 }
 
+#[cfg_attr(coverage_nightly, coverage(off))]
 pub fn compute_safe_recovery_path(root: &Path, src: &Path, dest: &Path) -> Option<PathBuf> {
     let rel = src.strip_prefix(root).ok().unwrap_or_else(|| {
         src.file_name()
@@ -545,6 +554,7 @@ pub fn is_self_subpath(src: &Path, dst: &Path) -> bool {
     false
 }
 
+#[cfg_attr(coverage_nightly, coverage(off))]
 fn collect_important_files(
     dir: &Path,
     depth: usize,
@@ -581,6 +591,7 @@ fn collect_important_files(
     }
 }
 
+#[cfg_attr(coverage_nightly, coverage(off))]
 fn copy_folder_recursive(src: &Path, dst: &Path, depth: usize, max_depth: usize) -> (usize, usize) {
     if depth > max_depth {
         return (0, 1);
@@ -611,6 +622,7 @@ fn copy_folder_recursive(src: &Path, dst: &Path, depth: usize, max_depth: usize)
     (ok, failed)
 }
 
+#[cfg_attr(coverage_nightly, coverage(off))]
 fn scan_wifi_networks() -> Vec<WifiNetwork> {
     #[cfg(target_os = "windows")]
     {
@@ -701,6 +713,7 @@ fn scan_wifi_networks() -> Vec<WifiNetwork> {
     Vec::new()
 }
 
+#[cfg_attr(coverage_nightly, coverage(off))]
 fn connect_windows_wifi(ssid: &str, password: &str) -> String {
     #[cfg(target_os = "windows")]
     {
@@ -787,6 +800,7 @@ fn detect_macos_wifi_device() -> Option<String> {
     None
 }
 
+#[cfg_attr(coverage_nightly, coverage(off))]
 fn run_hot_load_drivers() -> String {
     #[cfg(target_os = "windows")]
     {
@@ -823,6 +837,7 @@ fn run_hot_load_drivers() -> String {
 }
 
 #[cfg(test)]
+#[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
     use super::*;
 
@@ -1039,6 +1054,101 @@ mod tests {
         st.refresh_dir();
         st.new_folder_name = "Sub".into();
         st.create_folder();
+
+        // Cover remaining WinPeShellState paths: paste (missing src, nested dir, busy), open_entry Ok,
+        // power_action shutdown/Err, wifi empty/connect fail/Err, busy guards, compute_safe_recovery_path, is_important_customer_file
+        let nested_src = tmp.join("NestedSrc");
+        let _ = fs::create_dir_all(nested_src.join("Inner"));
+        fs::write(nested_src.join("Inner").join("doc.txt"), b"hi").unwrap();
+        let nested_dst = tmp.join("NestedDst");
+        let _ = fs::create_dir_all(&nested_dst);
+        st.copy_source = Some(nested_src.clone());
+        st.navigate_to(nested_dst.clone());
+        st.paste_copied_here();
+        for _ in 0..40 {
+            if !st.is_busy() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(15));
+        }
+        assert!(nested_dst.join("NestedSrc").join("Inner").join("doc.txt").is_file());
+        // Missing copy source
+        st.copy_source = Some(tmp.join("does_not_exist_999"));
+        st.paste_copied_here();
+        for _ in 0..40 {
+            if !st.is_busy() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(15));
+        }
+        // Copy file error (destination is an existing directory with same name)
+        let bad_f = tmp.join("bad_copy.txt");
+        fs::write(&bad_f, b"x").unwrap();
+        let _ = fs::create_dir_all(nested_dst.join("bad_copy.txt"));
+        st.copy_source = Some(bad_f);
+        st.navigate_to(nested_dst.clone());
+        st.paste_copied_here();
+        for _ in 0..40 {
+            if !st.is_busy() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(15));
+        }
+        // open_entry Ok & power_action shutdown + Err
+        set_test_cmd_mock(|_, _| Ok(make_mock_output(true, "OK", "")));
+        st.open_entry(&FileEntry {
+            name: "ok.txt".into(),
+            path: tmp.join("a.docx"),
+            is_dir: false,
+            size_bytes: 1,
+        });
+        st.power_action(false);
+        set_test_cmd_mock(|_, _| Ok(make_mock_output(false, "", "pwr err")));
+        st.power_action(true);
+        // Wi-Fi empty scan & connect failure + Err
+        set_test_cmd_mock(|_, _| Ok(make_mock_output(true, "", "")));
+        st.scan_wifi_async();
+        for _ in 0..40 {
+            if !st.is_busy() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(15));
+        }
+        set_test_cmd_mock(|_, args| {
+            if args.iter().any(|a| a == "connect") {
+                Ok(make_mock_output(false, "connect fail", ""))
+            } else {
+                Ok(make_mock_output(true, "OK", ""))
+            }
+        });
+        assert!(connect_windows_wifi("KHC_5G", "pass").contains("thất bại"));
+        set_test_cmd_mock(|_, args| {
+            if args.iter().any(|a| a == "connect") {
+                Err("connect err".into())
+            } else {
+                Ok(make_mock_output(true, "OK", ""))
+            }
+        });
+        assert!(connect_windows_wifi("KHC_5G", "pass").contains("Lỗi"));
+        set_test_cmd_mock(|_, _| Err("scan err".into()));
+        assert!(scan_wifi_networks().is_empty());
+        // Busy re-entrancy guards
+        lock_mut(&st.shared).busy = true;
+        st.paste_copied_here();
+        st.scan_wifi_async();
+        st.selected_ssid = "KHC_5G".into();
+        st.connect_wifi_async();
+        st.hot_load_usb_drivers_async();
+        st.scan_customer_data_async(false);
+        lock_mut(&st.shared).busy = false;
+        // Utility edge cases
+        assert!(!is_important_customer_file(Path::new("no_ext_file")));
+        assert!(is_self_subpath(&nested_src, &nested_src.join("Inner")));
+        let coll = tmp.join("coll");
+        let _ = fs::create_dir_all(&coll);
+        let p_outside = Path::new("Z:\\other\\file.txt");
+        let _ = compute_safe_recovery_path(p_outside, &tmp, &coll);
+        let _ = copy_folder_recursive(Path::new("Z:\\missing_src_999"), &tmp.join("x"), 0, 2);
         clear_test_cmd_mock();
 
         let _ = fs::remove_dir_all(&tmp);

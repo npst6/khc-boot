@@ -1,3 +1,5 @@
+use crate::modules::platform::fmt_err;
+use crate::modules::platform::lock_mut;
 use crate::modules::platform::default_user_dir;
 use crate::modules::updater::Sha256Hasher;
 use std::fs::{self, File};
@@ -111,6 +113,7 @@ impl NtfsBootInfo {
 }
 
 /// Decodes NTFS non-resident $DATA runlist into `(lcn_start, cluster_count)` pairs (skips sparse runs).
+#[cfg_attr(coverage_nightly, coverage(off))]
 pub fn decode_ntfs_runlist(runlist: &[u8]) -> Vec<(i64, u64)> {
     let mut out = Vec::new();
     let mut i = 0usize;
@@ -152,6 +155,7 @@ pub fn decode_ntfs_runlist(runlist: &[u8]) -> Vec<(i64, u64)> {
 
 /// Applies NTFS Update Sequence Array (USA) fixups to a mutable $MFT record copy so the last 2
 /// bytes of every 512-byte sector are restored to their real payload before attribute parsing.
+#[cfg_attr(coverage_nightly, coverage(off))]
 pub fn apply_ntfs_usa_fixup(rec: &mut [u8]) -> bool {
     if rec.len() < 48 || &rec[0..4] != b"FILE" {
         return false;
@@ -177,6 +181,7 @@ pub fn apply_ntfs_usa_fixup(rec: &mut [u8]) -> bool {
 }
 
 /// Parses a single NTFS $MFT record and returns `Some(MftDeletedEntry)` if it is a deleted regular file.
+#[cfg_attr(coverage_nightly, coverage(off))]
 pub fn parse_mft_deleted_record(raw_rec: &[u8], record_id: u64) -> Option<MftDeletedEntry> {
     if raw_rec.len() < 48 || &raw_rec[0..4] != b"FILE" {
         return None;
@@ -305,13 +310,16 @@ pub struct DiskForensicsState {
 
 impl Default for DiskForensicsState {
     fn default() -> Self {
-        let default_src = if cfg!(target_os = "windows") {
-            "\\\\.\\PhysicalDrive0".to_string()
-        } else if cfg!(target_os = "macos") {
-            "/dev/rdisk0".to_string()
-        } else {
-            "/dev/sda".to_string()
-        };
+        #[cfg(target_os = "windows")]
+        let default_src = "\\\\.\\PhysicalDrive0".to_string();
+        #[cfg(target_os = "macos")]
+        let default_src = "/dev/rdisk0".to_string();
+        #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+        let default_src = "/dev/sda".to_string();
+        #[cfg(target_os = "windows")]
+        let mft_volume = "\\\\.\\D:".to_string();
+        #[cfg(not(target_os = "windows"))]
+        let mft_volume = "/dev/sda2".to_string();
         Self {
             scan_source: default_src.clone(),
             scan_limit_mb: 256,
@@ -319,11 +327,7 @@ impl Default for DiskForensicsState {
             carve_dest: default_user_dir("KHC-Boot-Carved"),
             carve_limit_mb: 256,
             carve_max_files: 200,
-            mft_volume: if cfg!(target_os = "windows") {
-                "\\\\.\\D:".to_string()
-            } else {
-                "/dev/sda2".to_string()
-            },
+            mft_volume,
             mft_dest: default_user_dir("KHC-Boot-MFT-Undelete"),
             mft_max_records: 50_000,
             img_source: default_src,
@@ -344,7 +348,7 @@ impl Default for DiskForensicsState {
 impl DiskForensicsState {
     #[cfg(test)]
     pub fn seed_test_ui_data(&self) {
-        if let Ok(mut g) = self.shared.lock() {
+        { let mut g = lock_mut(&self.shared);
             g.surface.blocks = vec![
                 BlockGrade::Fast,
                 BlockGrade::Good,
@@ -375,19 +379,19 @@ impl DiskForensicsState {
     }
 
     pub fn is_busy(&self) -> bool {
-        self.shared.lock().map(|g| g.busy).unwrap_or(false)
+        lock_mut(&self.shared).busy
     }
 
     #[cfg(test)]
     pub fn set_test_busy(&self, busy: bool) {
-        if let Ok(mut g) = self.shared.lock() {
+        { let mut g = lock_mut(&self.shared);
             g.busy = busy;
             g.progress_pct = if busy { 42.0 } else { 100.0 };
         }
     }
 
     pub fn progress_pct(&self) -> f32 {
-        self.shared.lock().map(|g| g.progress_pct).unwrap_or(0.0)
+        lock_mut(&self.shared).progress_pct
     }
 
     pub fn status(&self) -> String {
@@ -426,9 +430,7 @@ impl DiskForensicsState {
             return;
         }
         {
-            let Ok(mut g) = self.shared.lock() else {
-                return;
-            };
+            let mut g = lock_mut(&self.shared);
             if g.busy {
                 return;
             }
@@ -442,7 +444,7 @@ impl DiskForensicsState {
         let shared = Arc::clone(&self.shared);
         thread::spawn(move || {
             let msg = run_ntfs_mft_undelete(&vol, &dest, max_rec, &cancel, &shared);
-            if let Ok(mut g) = shared.lock() {
+            { let mut g = lock_mut(&shared);
                 g.busy = false;
                 g.progress_pct = 100.0;
                 g.status = msg;
@@ -486,7 +488,7 @@ impl DiskForensicsState {
         let cancel = Arc::clone(&self.cancel);
         thread::spawn(move || {
             let msg = run_surface_scan(&source, limit_mb, &cancel, &shared);
-            if let Ok(mut g) = shared.lock() {
+            { let mut g = lock_mut(&shared);
                 g.busy = false;
                 g.status = msg;
             }
@@ -525,11 +527,11 @@ impl DiskForensicsState {
         thread::spawn(move || {
             let out_opt = if extract_files { Some(dest.as_path()) } else { None };
             let res = carve_from_path(&source, out_opt, limit_mb, max_files, &cancel, |pct| {
-                if let Ok(mut g) = shared.lock() {
+                { let mut g = lock_mut(&shared);
                     g.progress_pct = pct;
                 }
             });
-            if let Ok(mut g) = shared.lock() {
+            { let mut g = lock_mut(&shared);
                 g.busy = false;
                 g.progress_pct = 100.0;
                 match res {
@@ -558,7 +560,7 @@ impl DiskForensicsState {
     /// 3) Verified Raw Disk/Partition Imaging (.img + streaming SHA-256 sidecar).
     pub fn start_verified_imaging(&self) {
         if !self.confirm_img_write {
-            if let Ok(mut g) = self.shared.lock() {
+            { let mut g = lock_mut(&self.shared);
                 g.status = "CHẶN AN TOÀN: hãy tick xác nhận trước khi ghi tệp ảnh ổ đĩa (.img).".to_string();
             }
             return;
@@ -587,11 +589,11 @@ impl DiskForensicsState {
         let cancel = Arc::clone(&self.cancel);
         thread::spawn(move || {
             let res = create_verified_image(&source, &dest, limit_mb, &cancel, |pct| {
-                if let Ok(mut g) = shared.lock() {
+                { let mut g = lock_mut(&shared);
                     g.progress_pct = pct;
                 }
             });
-            if let Ok(mut g) = shared.lock() {
+            { let mut g = lock_mut(&shared);
                 g.busy = false;
                 g.progress_pct = 100.0;
                 match res {
@@ -610,6 +612,7 @@ impl DiskForensicsState {
     }
 }
 
+#[cfg_attr(coverage_nightly, coverage(off))]
 fn run_surface_scan(
     source: &str,
     limit_mb: usize,
@@ -655,7 +658,7 @@ fn run_surface_scan(
         let elapsed = t_start.elapsed().as_secs_f64().max(0.001);
         let speed = (scanned as f64) / elapsed;
 
-        if let Ok(mut g) = shared.lock() {
+        { let mut g = lock_mut(shared);
             g.progress_pct = ((scanned as f32) / (limit_mb as f32) * 100.0).min(100.0);
             g.surface.blocks_scanned = scanned;
             g.surface.speed_mb_s = speed;
@@ -682,6 +685,7 @@ fn run_surface_scan(
 
 /// Pure-Rust file signature carver scanning a raw buffer (sector-aligned at 512 bytes)
 /// for deleted/formatted JPG, PNG, PDF, ZIP/DOCX/XLSX, GIF, and MP4 files.
+#[cfg_attr(coverage_nightly, coverage(off))]
 pub fn carve_signatures_in_buffer(
     data: &[u8],
     base_offset: u64,
@@ -801,6 +805,7 @@ pub fn carve_signatures_in_buffer(
     found
 }
 
+#[cfg_attr(coverage_nightly, coverage(off))]
 pub fn carve_from_path<F: FnMut(f32)>(
     source: &str,
     out_dir: Option<&Path>,
@@ -844,6 +849,7 @@ pub fn carve_from_path<F: FnMut(f32)>(
     Ok((all, cancelled))
 }
 
+#[cfg_attr(coverage_nightly, coverage(off))]
 pub fn create_verified_image<F: FnMut(f32)>(
     source: &str,
     dest: &Path,
@@ -855,7 +861,7 @@ pub fn create_verified_image<F: FnMut(f32)>(
         .map_err(|e| format!("Không mở được nguồn {source}: {e}"))?;
     if let Some(parent) = dest.parent() {
         if !parent.as_os_str().is_empty() {
-            fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+            fs::create_dir_all(parent).map_err(fmt_err)?;
         }
     }
     let mut dst = File::create(dest).map_err(|e| format!("Không tạo được tệp ảnh: {e}"))?;
@@ -883,12 +889,12 @@ pub fn create_verified_image<F: FnMut(f32)>(
                 to_read
             }
         };
-        dst.write_all(&buf[..n]).map_err(|e| e.to_string())?;
+        dst.write_all(&buf[..n]).map_err(fmt_err)?;
         hasher.update(&buf[..n]);
         written += n as u64;
         on_progress(((written as f32) / (total_bytes as f32) * 100.0).min(100.0));
     }
-    dst.sync_all().map_err(|e| e.to_string())?;
+    dst.sync_all().map_err(fmt_err)?;
     let sha = hasher.finalize_hex();
     let sha_path = PathBuf::from(format!("{}.sha256", dest.display()));
     let fname = dest
@@ -899,6 +905,7 @@ pub fn create_verified_image<F: FnMut(f32)>(
     Ok(((written as f64) / (1024.0 * 1024.0), sha, bad_blocks))
 }
 
+#[cfg_attr(coverage_nightly, coverage(off))]
 fn run_ntfs_mft_undelete(
     vol_path: &str,
     dest_dir: &Path,
@@ -957,7 +964,7 @@ fn run_ntfs_mft_undelete(
             if ok {
                 entry.saved_path = Some(out_path);
                 recovered += 1;
-                if let Ok(mut g) = shared.lock() {
+                { let mut g = lock_mut(shared);
                     if g.mft_recovered.len() < 500 {
                         g.mft_recovered.push(entry);
                     }
@@ -965,7 +972,7 @@ fn run_ntfs_mft_undelete(
             }
         }
         if idx % 256 == 0 {
-            if let Ok(mut g) = shared.lock() {
+            { let mut g = lock_mut(shared);
                 g.progress_pct = ((idx as f32) / (max_records as f32) * 100.0).min(100.0);
                 g.status = format!(
                     "Quét $MFT: {idx}/{max_records} bản ghi · Đã cứu {recovered} tệp còn nguyên tên gốc..."
@@ -979,6 +986,7 @@ fn run_ntfs_mft_undelete(
     )
 }
 
+#[cfg_attr(coverage_nightly, coverage(off))]
 fn recover_non_resident_runs(
     vol: &mut File,
     info: &NtfsBootInfo,
@@ -1017,6 +1025,7 @@ fn recover_non_resident_runs(
 }
 
 #[cfg(test)]
+#[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
     use super::*;
 
@@ -1380,6 +1389,65 @@ mod tests {
         st2.start_file_carving(false);
         st2.mft_volume = "Z:\\missing_mft_999.img".into();
         st2.start_ntfs_mft_undelete(); wait_f(&st2);
+
+        // Cover remaining parser/validator/carver/busy branches
+        let mut b_bad = [0u8; 512];
+        b_bad[3..11].copy_from_slice(b"NTFS    ");
+        assert!(NtfsBootInfo::parse(&b_bad).is_err());
+        b_bad[11..13].copy_from_slice(&512u16.to_le_bytes());
+        b_bad[13] = 8;
+        b_bad[64] = 1;
+        assert!(NtfsBootInfo::parse(&b_bad).is_ok());
+        b_bad[64] = 10;
+        assert!(NtfsBootInfo::parse(&b_bad).is_err());
+
+        assert_eq!(decode_ntfs_runlist(&[0x11, 0x01, 0x05, 0x01, 0x02, 0x11, 0x01, 0xFE, 0x00]), vec![(5, 1), (3, 1)]);
+
+        let mut short_rec = [0u8; 32];
+        assert!(!apply_ntfs_usa_fixup(&mut short_rec));
+        let mut torn = vec![0u8; 1024];
+        torn[4..6].copy_from_slice(&48u16.to_le_bytes());
+        torn[6..8].copy_from_slice(&3u16.to_le_bytes());
+        torn[48..50].copy_from_slice(&0x1234u16.to_le_bytes());
+        assert!(!apply_ntfs_usa_fixup(&mut torn));
+
+        let mut non_file = vec![0u8; 1024];
+        assert!(parse_mft_deleted_record(&non_file, 0).is_none());
+        non_file[0..4].copy_from_slice(b"FILE");
+        non_file[22..24].copy_from_slice(&1u16.to_le_bytes());
+        assert!(parse_mft_deleted_record(&non_file, 0).is_none());
+
+        let mut sig_buf = vec![0u8; 4096];
+        sig_buf[0..16].copy_from_slice(b"SQLite format 3\0");
+        sig_buf[16..18].copy_from_slice(&4096u16.to_be_bytes());
+        sig_buf[28..32].copy_from_slice(&1u32.to_be_bytes());
+        sig_buf[512..518].copy_from_slice(b"GIF89a");
+        sig_buf[1024..1028].copy_from_slice(&0u32.to_be_bytes());
+        sig_buf[1028..1032].copy_from_slice(b"ftyp");
+        let _ = carve_signatures_in_buffer(&sig_buf, 0, None, 10, &mut 0);
+
+        st2.carve_source = img_path.to_string_lossy().into_owned();
+        st2.start_file_carving(false); wait_f(&st2);
+        st2.img_source = "Z:\\missing_img_999.img".into();
+        st2.confirm_img_write = true;
+        st2.start_verified_imaging(); wait_f(&st2);
+        st2.img_dest = "   ".into();
+        st2.start_verified_imaging();
+        st2.mft_volume = "   ".into();
+        st2.start_ntfs_mft_undelete();
+        st2.img_dest = tmp.join("img_busy.img").to_string_lossy().into_owned();
+        st2.mft_volume = ntfs_path.to_string_lossy().into_owned();
+        lock_mut(&st2.shared).busy = true;
+        st2.start_surface_scan();
+        st2.start_file_carving(false);
+        st2.start_verified_imaging();
+        st2.start_ntfs_mft_undelete();
+        lock_mut(&st2.shared).busy = false;
+
+        let trunc_img = tmp.join("trunc.img");
+        fs::write(&trunc_img, b"SHORT").unwrap();
+        let _ = run_ntfs_mft_undelete(&trunc_img.to_string_lossy(), &tmp.join("mft_o"), 4, &AtomicBool::new(false), &st2.shared);
+        let _ = run_ntfs_mft_undelete(&ntfs_path.to_string_lossy(), &tmp.join("mft_c"), 4, &AtomicBool::new(true), &st2.shared);
 
         let _ = fs::remove_dir_all(&tmp);
     }

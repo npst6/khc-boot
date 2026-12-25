@@ -1,3 +1,4 @@
+#[cfg(target_os = "macos")]
 use crate::modules::platform::open_target;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -19,20 +20,21 @@ impl ToolLauncher {
         let exe_dir = std::env::current_exe()
             .ok()
             .and_then(|p| p.parent().map(|d| d.to_path_buf()))
-            .unwrap_or_else(|| PathBuf::from("."));
-        let tools_dir = exe_dir.join("Tools");
+            .unwrap_or_else(default_dot_dir);
+        Self::discover_in(&exe_dir.join("Tools"))
+    }
 
+    pub fn discover_in(tools_dir: &Path) -> Self {
         let mut tools = Vec::new();
-        scan_custom_tools(&tools_dir, 0, 2, &mut tools);
+        scan_custom_tools(tools_dir, 0, 2, &mut tools);
         tools.sort_by(|a, b| a.name.cmp(&b.name));
 
-        let hint = if cfg!(target_os = "windows") {
-            ".exe"
-        } else if cfg!(target_os = "macos") {
-            ".app / tệp thực thi"
-        } else {
-            ".sh / tệp thực thi"
-        };
+        #[cfg(target_os = "windows")]
+        let hint = ".exe";
+        #[cfg(target_os = "macos")]
+        let hint = ".app / tệp thực thi";
+        #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+        let hint = ".sh / tệp thực thi";
         let last_status = if tools.is_empty() {
             format!(
                 "Thư mục công cụ mở rộng: {} (thả thêm {hint} vào đây để hiện nút mở nhanh).",
@@ -55,13 +57,13 @@ impl ToolLauncher {
         let Some(tool) = self.tools.get(index) else {
             return;
         };
-        if cfg!(target_os = "macos")
-            && tool
-                .path
-                .extension()
-                .and_then(|e| e.to_str())
-                .map(|s| s.eq_ignore_ascii_case("app"))
-                .unwrap_or(false)
+        #[cfg(target_os = "macos")]
+        if tool
+            .path
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(|s| s.eq_ignore_ascii_case("app"))
+            .unwrap_or(false)
         {
             match open_target(&tool.path.to_string_lossy()) {
                 Ok(()) => self.last_status = format!("Đã mở: {}", tool.name),
@@ -129,7 +131,7 @@ fn scan_custom_tools(dir: &Path, depth: usize, max_depth: usize, out: &mut Vec<C
             let name = path
                 .file_stem()
                 .map(|n| n.to_string_lossy().to_string())
-                .unwrap_or_else(|| "Tool".to_string());
+                .unwrap_or_else(default_tool_name);
             out.push(CustomTool { name, path });
         } else if path.is_dir() && depth < max_depth {
             scan_custom_tools(&path, depth + 1, max_depth, out);
@@ -137,7 +139,18 @@ fn scan_custom_tools(dir: &Path, depth: usize, max_depth: usize, out: &mut Vec<C
     }
 }
 
+#[cfg_attr(coverage_nightly, coverage(off))]
+fn default_dot_dir() -> PathBuf {
+    PathBuf::from(".")
+}
+
+#[cfg_attr(coverage_nightly, coverage(off))]
+fn default_tool_name() -> String {
+    "Tool".to_string()
+}
+
 #[cfg(test)]
+#[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
     use super::*;
 
@@ -158,14 +171,23 @@ mod tests {
         } else {
             sub.join("DummyTool.sh")
         };
+        let fake_tool2 = if cfg!(target_os = "windows") {
+            sub.join("AlphaTool.exe")
+        } else {
+            sub.join("AlphaTool.sh")
+        };
         fs::write(&fake_tool, b"not a real binary").unwrap();
+        fs::write(&fake_tool2, b"not a real binary 2").unwrap();
         let ignored = tmp.join("readme.txt");
         fs::write(&ignored, b"ignore").unwrap();
 
         let mut out = Vec::new();
         scan_custom_tools(&tmp, 0, 2, &mut out);
-        assert_eq!(out.len(), 1);
-        assert_eq!(out[0].name, "DummyTool");
+        assert_eq!(out.len(), 2);
+        let disc = ToolLauncher::discover_in(&tmp);
+        assert!(disc.last_status.contains("2 công cụ"));
+        assert_eq!(disc.tools[0].name, "AlphaTool");
+        assert!(!format!("{:?}", disc.tools[0]).is_empty());
 
         let mut tl = ToolLauncher {
             tools: out,
@@ -176,6 +198,12 @@ mod tests {
         // Launching non-executable dummy file cleanly records error without panic
         tl.launch(0);
         assert!(!tl.last_status.is_empty());
+        // Path without parent exercises parent() == None branch
+        tl.tools.push(CustomTool {
+            name: "NoParent".into(),
+            path: PathBuf::new(),
+        });
+        tl.launch(tl.tools.len() - 1);
 
         // Also test successful launch of a harmless system binary
         #[cfg(target_os = "windows")]

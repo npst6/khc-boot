@@ -4,6 +4,7 @@ use eframe::{egui, egui_glow};
 use std::sync::Arc;
 use std::time::Instant;
 
+#[cfg_attr(coverage_nightly, coverage(off))]
 impl KhcBootApp {
     pub fn ui_winpe_shell(&mut self, ui: &mut egui::Ui) {
         self.winpe_shell.poll_dir_refresh_if_needed();

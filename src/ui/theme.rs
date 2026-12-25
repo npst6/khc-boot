@@ -197,7 +197,6 @@ pub fn copyable_log(ui: &mut egui::Ui, id_salt: &str, text: &str) {
 }
 
 pub fn load_vietnamese_fonts(ctx: &egui::Context) {
-    let mut fonts = egui::FontDefinitions::empty();
     let prop_candidates = [
         // macOS (Apple San Francisco first)
         "/System/Library/Fonts/SFNS.ttf",
@@ -229,6 +228,16 @@ pub fn load_vietnamese_fonts(ctx: &egui::Context) {
         "/System/Library/Fonts/Apple Symbols.ttf",
         "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
     ];
+    load_fonts_from_candidates(ctx, &prop_candidates, &mono_candidates, &symbol_candidates);
+}
+
+fn load_fonts_from_candidates(
+    ctx: &egui::Context,
+    prop_candidates: &[&str],
+    mono_candidates: &[&str],
+    symbol_candidates: &[&str],
+) {
+    let mut fonts = egui::FontDefinitions::empty();
 
     let mut loaded_prop = false;
     for path in prop_candidates {
@@ -407,6 +416,7 @@ pub fn apply_app_style(ctx: &egui::Context, dark: bool) {
 }
 
 #[cfg(test)]
+#[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
     use super::*;
 
@@ -414,6 +424,13 @@ mod tests {
     fn theme_widgets_render_cleanly_in_dark_and_light_modes() {
         let ctx = egui::Context::default();
         load_vietnamese_fonts(&ctx);
+        load_fonts_from_candidates(
+            &ctx,
+            &["C:\\Windows\\Fonts\\segoeui.ttf"],
+            &[],
+            &["Z:\\no_sym_999.ttf"],
+        );
+        load_fonts_from_candidates(&ctx, &["Z:\\no_font_999.ttf"], &[], &[]);
         let icon = build_app_window_icon();
         assert_eq!(icon.width, 32);
         assert_eq!(icon.height, 32);
@@ -425,18 +442,61 @@ mod tests {
             )),
             ..Default::default()
         };
+        let mut copy_btn_pos: Option<egui::Pos2> = None;
         for dark in [true, false] {
             apply_app_style(&ctx, dark);
             let p = palette(dark);
             let _ = ctx.run(raw.clone(), |ctx| {
                 egui::CentralPanel::default().show(ctx, |ui| {
                     apple_page_header(ui, "★", p.blue, "Title", "Sub", Some(("OK", p.green)));
+                    apple_page_header(ui, "★", p.blue, "NoPill", "Sub", None);
+                    status_banner(ui, "   ", p.blue);
                     status_banner(ui, "Status line", p.blue);
                     apple_card(dark).show(ui, |ui| {
                         let _ = apple_button(ui, "Primary", p.blue);
                         let _ = apple_button(ui, "Disabled", p.red);
+                        copyable_log(ui, "empty_log", "   ");
+                        let top = ui.cursor().min;
                         copyable_log(ui, "log1", "Line 1\nLine 2");
+                        copy_btn_pos = Some(top + egui::vec2(40.0, 10.0));
                     });
+                });
+            });
+        }
+        if let Some(pos) = copy_btn_pos {
+            for pressed in [true, false] {
+                let mut click = raw.clone();
+                click.time = Some(1.0);
+                click.events.push(egui::Event::PointerMoved(pos));
+                click.events.push(egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                });
+                let _ = ctx.run(click, |ctx| {
+                    egui::CentralPanel::default().show(ctx, |ui| {
+                        let p = palette(false);
+                        apple_page_header(ui, "★", p.blue, "Title", "Sub", Some(("OK", p.green)));
+                        apple_page_header(ui, "★", p.blue, "NoPill", "Sub", None);
+                        status_banner(ui, "   ", p.blue);
+                        status_banner(ui, "Status line", p.blue);
+                        apple_card(false).show(ui, |ui| {
+                            let _ = apple_button(ui, "Primary", p.blue);
+                            let _ = apple_button(ui, "Disabled", p.red);
+                            copyable_log(ui, "empty_log", "   ");
+                            copyable_log(ui, "log1", "Line 1\nLine 2");
+                        });
+                    });
+                });
+            }
+            let mut after = raw.clone();
+            after.time = Some(1.5);
+            let _ = ctx.run(after, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    let id = ui.make_persistent_id("log1");
+                    ui.ctx().data_mut(|d| d.insert_temp(id, 10.0_f64));
+                    copyable_log(ui, "log1", "Line 1\nLine 2");
                 });
             });
         }

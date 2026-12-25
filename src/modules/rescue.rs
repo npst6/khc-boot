@@ -1,4 +1,4 @@
-use crate::modules::platform::{default_user_dir, run_cmd_with_timeout, silent_cmd};
+use crate::modules::platform::{default_user_dir, lock_mut, run_cmd_with_timeout, silent_cmd};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -47,7 +47,7 @@ impl Default for RescueState {
 
 impl RescueState {
     pub fn is_running(&self) -> bool {
-        self.shared.lock().map(|g| g.running).unwrap_or(false)
+        lock_mut(&self.shared).running
     }
 
     pub fn last_output(&self) -> String {
@@ -62,9 +62,7 @@ impl RescueState {
             Ok(_) => format!("Đã mở: {} {}", program, args.join(" ")),
             Err(e) => format!("Không mở được {}: {}", program, e),
         };
-        if let Ok(mut g) = self.shared.lock() {
-            g.last_output = msg;
-        }
+        lock_mut(&self.shared).last_output = msg;
     }
 
     fn spawn_job<F>(&self, start_msg: String, job: F)
@@ -72,9 +70,7 @@ impl RescueState {
         F: FnOnce() -> String + Send + 'static,
     {
         {
-            let Ok(mut g) = self.shared.lock() else {
-                return;
-            };
+            let mut g = lock_mut(&self.shared);
             if g.running {
                 return;
             }
@@ -84,19 +80,16 @@ impl RescueState {
         let shared = Arc::clone(&self.shared);
         thread::spawn(move || {
             let result = job();
-            if let Ok(mut g) = shared.lock() {
-                g.running = false;
-                g.last_output = result;
-            }
+            let mut g = lock_mut(&shared);
+            g.running = false;
+            g.last_output = result;
         });
     }
 
     pub fn start_backup_async(&self) {
         let dest = self.backup_dest.trim().to_string();
         if dest.is_empty() {
-            if let Ok(mut g) = self.shared.lock() {
-                g.last_output = "Chưa nhập thư mục đích sao lưu!".to_string();
-            }
+            lock_mut(&self.shared).last_output = "Chưa nhập thư mục đích sao lưu!".to_string();
             return;
         }
         self.spawn_job(
@@ -116,9 +109,8 @@ impl RescueState {
     pub fn start_harvest_drivers_async(&self) {
         let dest = self.backup_dest.trim().to_string();
         if dest.is_empty() {
-            if let Ok(mut g) = self.shared.lock() {
-                g.last_output = "Chưa nhập thư mục đích (USB) để gom kho Driver!".to_string();
-            }
+            lock_mut(&self.shared).last_output =
+                "Chưa nhập thư mục đích (USB) để gom kho Driver!".to_string();
             return;
         }
         let drv_dest = PathBuf::from(&dest).join("Drivers");
@@ -132,9 +124,8 @@ impl RescueState {
         let win = sanitize_drive_letter(&self.boot_win_drive);
         let efi = sanitize_drive_letter(&self.boot_efi_drive);
         let Some(win_l) = win else {
-            if let Ok(mut g) = self.shared.lock() {
-                g.last_output = "Ký tự phân vùng Windows không hợp lệ (nhập 1 chữ cái A-Z).".to_string();
-            }
+            lock_mut(&self.shared).last_output =
+                "Ký tự phân vùng Windows không hợp lệ (nhập 1 chữ cái A-Z).".to_string();
             return;
         };
         self.spawn_job(
@@ -161,11 +152,9 @@ impl RescueState {
 
     pub fn start_mbr2gpt_async(&self, convert: bool) {
         if convert && !self.confirm_disk_op {
-            if let Ok(mut g) = self.shared.lock() {
-                g.last_output =
-                    "CHẶN AN TOÀN: hãy tick xác nhận thao tác ổ đĩa trước khi chuyển MBR -> GPT."
-                        .to_string();
-            }
+            lock_mut(&self.shared).last_output =
+                "CHẶN AN TOÀN: hãy tick xác nhận thao tác ổ đĩa trước khi chuyển MBR -> GPT."
+                    .to_string();
             return;
         }
         let disk = self.mbr2gpt_disk;
@@ -179,24 +168,19 @@ impl RescueState {
 
     pub fn start_quick_format_async(&self) {
         if !self.confirm_disk_op {
-            if let Ok(mut g) = self.shared.lock() {
-                g.last_output =
-                    "CHẶN AN TOÀN: hãy tick xác nhận thao tác ổ đĩa trước khi Format.".to_string();
-            }
+            lock_mut(&self.shared).last_output =
+                "CHẶN AN TOÀN: hãy tick xác nhận thao tác ổ đĩa trước khi Format.".to_string();
             return;
         }
         let Some(drv) = sanitize_drive_letter(&self.format_drive) else {
-            if let Ok(mut g) = self.shared.lock() {
-                g.last_output = "Ký tự ổ Format không hợp lệ (nhập 1 chữ cái A-Z).".to_string();
-            }
+            lock_mut(&self.shared).last_output =
+                "Ký tự ổ Format không hợp lệ (nhập 1 chữ cái A-Z).".to_string();
             return;
         };
         if is_protected_format_drive(drv) {
-            if let Ok(mut g) = self.shared.lock() {
-                g.last_output = format!(
-                    "CHẶN AN TOÀN: Không cho phép Format ổ {drv}: (ổ hệ thống Windows hoặc ổ đang chạy KHC Boot)!"
-                );
-            }
+            lock_mut(&self.shared).last_output = format!(
+                "CHẶN AN TOÀN: Không cho phép Format ổ {drv}: (ổ hệ thống Windows hoặc ổ đang chạy KHC Boot)!"
+            );
             return;
         }
         let fs_kind = match self.format_fs.to_uppercase().as_str() {
@@ -247,14 +231,22 @@ pub fn build_bcdboot_args(win_drive: char, efi_drive: Option<char>) -> Vec<Strin
 }
 
 pub fn is_protected_format_drive(drv: char) -> bool {
+    is_protected_format_drive_with(drv, std::env::current_exe().ok(), Path::exists)
+}
+
+fn is_protected_format_drive_with(
+    drv: char,
+    exe: Option<PathBuf>,
+    path_exists: fn(&Path) -> bool,
+) -> bool {
     let up = drv.to_ascii_uppercase();
     if up == 'C' || up == 'X' {
         return true;
     }
-    if Path::new(&format!("{up}:\\Windows\\System32")).exists() {
+    if path_exists(Path::new(&format!("{up}:\\Windows\\System32"))) {
         return true;
     }
-    if let Ok(exe) = std::env::current_exe() {
+    if let Some(exe) = exe {
         if let Some(first) = exe.to_string_lossy().chars().next() {
             if first.to_ascii_uppercase() == up {
                 return true;
@@ -602,6 +594,7 @@ Write-Output "HOAN TAT TOI UU SAU CAI WIN: Hieu nang cao (Desktop + S0ix) · Mui
 }
 
 #[cfg(test)]
+#[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
     use super::*;
 
@@ -728,6 +721,22 @@ mod tests {
         r.format_drive = "123".into();
         r.start_quick_format_async();
         r.start_post_install_optimize_async(); wait_idle(&r);
+        r.open_tool("khc_nonexistent_tool_9999", &[]);
+        lock_mut(&r.shared).running = true;
+        r.start_list_partitions_async();
+        lock_mut(&r.shared).running = false;
+        assert!(is_protected_format_drive('X'));
+        assert!(is_protected_format_drive('C'));
+        assert!(is_protected_format_drive_with('W', None, |_| true));
+        assert!(!is_protected_format_drive_with('Z', None, |_| false));
+        assert!(!is_protected_format_drive_with('Z', Some(PathBuf::new()), |_| false));
+        assert!(is_protected_format_drive_with('E', Some(PathBuf::from("E:\\khc.exe")), |_| false));
+        assert!(!is_protected_format_drive_with('Z', Some(PathBuf::from("E:\\khc.exe")), |_| false));
+        let _ = run_export_oem_key_and_wifi("");
+        // Cover fs::write failure when Key-WiFi.txt is an existing directory
+        let blocked_dir = tmp.join("blocked_wifi");
+        let _ = fs::create_dir_all(blocked_dir.join("Key-WiFi.txt"));
+        let _ = run_export_oem_key_and_wifi(&blocked_dir.to_string_lossy());
         let prev_sd = std::env::var("SystemDrive").ok();
         std::env::set_var("SystemDrive", "X:");
         let _ = run_sfc_and_dism('D');

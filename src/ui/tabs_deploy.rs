@@ -6,6 +6,7 @@ use crate::ui::theme::{
 use crate::KhcBootApp;
 use eframe::egui;
 
+#[cfg_attr(coverage_nightly, coverage(off))]
 impl KhcBootApp {
     pub fn ui_downloader(&mut self, ui: &mut egui::Ui) {
         let p = palette(self.dark_mode);

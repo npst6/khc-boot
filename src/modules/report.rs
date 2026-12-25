@@ -1,18 +1,18 @@
 use crate::modules::disk_bench::DiskBenchResult;
 use crate::modules::peripherals::PeripheralSummary;
+use crate::modules::platform::fmt_err;
 use crate::modules::pro_diag::{CpuRamBenchResult, GpuTelemetry};
 use crate::modules::sysinfo_probe::HardwareSnapshot;
 use crate::modules::updater::Sha256Hasher;
 use chrono::Local;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use std::fs;
 use std::path::PathBuf;
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize)]
 pub struct ProDiagReportSummary {
     pub main_driver_report: String,
     pub smart_report: String,
-    #[serde(default)]
     pub battery_report: String,
     pub net_report: String,
     pub cpu_ram_bench: Option<CpuRamBenchResult>,
@@ -23,7 +23,7 @@ pub struct ProDiagReportSummary {
     pub bitlocker_active: bool,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize)]
 pub struct InspectionReport {
     pub created_at: String,
     pub customer_name: String,
@@ -327,18 +327,19 @@ pub fn export_report(
     report: &InspectionReport,
 ) -> Result<(PathBuf, PathBuf), String> {
     let dir = PathBuf::from(output_dir);
-    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    fs::create_dir_all(&dir).map_err(fmt_err)?;
     let stamp = Local::now().format("%Y%m%d_%H%M%S");
     let html_path = dir.join(format!("BienBan_KiemTra_{stamp}.html"));
     let json_path = dir.join(format!("BienBan_KiemTra_{stamp}.json"));
 
-    fs::write(&html_path, render_html_report(report)).map_err(|e| e.to_string())?;
-    let json = serde_json::to_string_pretty(report).map_err(|e| e.to_string())?;
-    fs::write(&json_path, json).map_err(|e| e.to_string())?;
+    fs::write(&html_path, render_html_report(report)).map_err(fmt_err)?;
+    let json = serde_json::to_string_pretty(report).map_err(fmt_err)?;
+    fs::write(&json_path, json).map_err(fmt_err)?;
     Ok((html_path, json_path))
 }
 
 #[cfg(test)]
+#[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
     use super::*;
     use crate::modules::sysinfo_probe::HardwareProbe;
@@ -469,5 +470,12 @@ mod tests {
         let mut ram_fail = clean.clone();
         ram_fail.ram_test_result = "LỖI RAM: 3 lỗi".into();
         assert!(compute_grade_score(&ram_fail).0 <= 60);
+
+        let mut smart_warn = clean.clone();
+        smart_warn.pro_diag.smart_report = "NVMe0 | Warning".into();
+        assert_eq!(compute_grade_score(&smart_warn).1, "HẠNG B");
+        assert!(!format!("{clean:?}").is_empty());
+        let json_str = serde_json::to_string(&clean).unwrap();
+        assert!(json_str.contains(&clean.customer_name));
     }
 }

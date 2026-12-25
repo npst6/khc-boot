@@ -1,6 +1,6 @@
 use crate::modules::platform::play_wav_async;
 use eframe::egui::{Color32, Pos2};
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use std::collections::{BTreeSet, VecDeque};
 use std::fs;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -19,7 +19,7 @@ pub const SCREEN_COLORS: [(&str, Color32); 8] = [
     ("Thanh chuyển động (Kiểm Ghosting 144Hz–360Hz)", Color32::from_rgb(18, 18, 22)),
 ];
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize)]
 pub struct PeripheralSummary {
     pub keys_tested: usize,
     pub mouse_left: u32,
@@ -162,13 +162,17 @@ impl PeripheralTester {
     /// Generates a 440Hz stereo PCM WAV in memory (pan: -1 = Left, 0 = Both, 1 = Right)
     /// and plays it offline across Windows, macOS (afplay), and Linux (paplay/aplay) with auto-cleanup.
     pub fn play_stereo_tone(&mut self, pan: i8) {
-        let wav = generate_stereo_sine_wav(440.0, 0.8, 44_100, pan);
         let seq = TONE_SEQ.fetch_add(1, Ordering::Relaxed);
         let path = std::env::temp_dir().join(format!(
             "khc_boot_tone_{}_{}.wav",
             std::process::id(),
             seq
         ));
+        self.play_stereo_tone_to_path(path, pan);
+    }
+
+    fn play_stereo_tone_to_path(&mut self, path: std::path::PathBuf, pan: i8) {
+        let wav = generate_stereo_sine_wav(440.0, 0.8, 44_100, pan);
         if let Err(e) = fs::write(&path, wav) {
             self.audio_status = format!("Lỗi tạo âm thanh thử: {e}");
             return;
@@ -231,6 +235,7 @@ pub fn generate_stereo_sine_wav(freq_hz: f32, secs: f32, sample_rate: u32, pan: 
 }
 
 #[cfg(test)]
+#[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
     use super::*;
 
@@ -281,6 +286,18 @@ mod tests {
         t.record_mouse_move();
         t.record_mouse_move();
         assert!(t.peak_polling_hz >= 2);
+        // Exercise slow clicks (>80ms) and stale move_timestamps eviction (>1s)
+        let old = Instant::now() - std::time::Duration::from_secs(2);
+        t.last_left_click = Some(old);
+        t.record_left_click();
+        t.last_right_click = Some(old);
+        t.record_right_click();
+        t.last_middle_click = Some(old);
+        t.record_middle_click();
+        t.move_timestamps.clear();
+        t.move_timestamps.push_back(old);
+        t.record_mouse_move();
+        assert!(!format!("{:?}", t.summary()).is_empty());
 
         for i in 0..260 {
             t.record_trail_point(Pos2::new(i as f32, i as f32));
@@ -298,6 +315,14 @@ mod tests {
         assert!(t.audio_status.contains("TRÁI") || t.audio_status.contains("Không phát"));
         t.play_stereo_tone(1);
         t.play_stereo_tone(0);
+        t.play_stereo_tone_to_path(std::path::PathBuf::from("Z:\\khc_missing_dir_999\\t.wav"), 0);
+        assert!(t.audio_status.contains("Lỗi tạo âm thanh"));
+        crate::modules::platform::set_test_cmd_mock(|_, _| {
+            Err("mock audio err".into())
+        });
+        t.play_stereo_tone(0);
+        assert!(t.audio_status.contains("Không phát được âm thanh"));
+        crate::modules::platform::clear_test_cmd_mock();
         std::thread::sleep(std::time::Duration::from_millis(60));
     }
 }

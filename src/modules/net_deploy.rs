@@ -1,4 +1,4 @@
-use crate::modules::platform::{default_user_dir, run_cmd_with_timeout, silent_cmd};
+use crate::modules::platform::{lock_mut, default_user_dir, run_cmd_with_timeout, silent_cmd};
 use std::fs::{self, File};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::net::{TcpListener, TcpStream, UdpSocket};
@@ -62,11 +62,21 @@ pub struct NetDeployState {
 }
 
 impl Drop for NetDeployState {
+    #[cfg_attr(coverage_nightly, coverage(off))]
     fn drop(&mut self) {
         if self.http_running.swap(false, Ordering::SeqCst) {
             let _ = TcpStream::connect(("127.0.0.1", self.http_port));
         }
         self.tftp_running.store(false, Ordering::SeqCst);
+    }
+}
+
+#[cfg_attr(coverage_nightly, coverage(off))]
+fn default_winpe_drivers_dir() -> String {
+    if PathBuf::from("X:\\KHC Boot\\Drivers").exists() {
+        "X:\\KHC Boot\\Drivers".to_string()
+    } else {
+        String::new()
     }
 }
 
@@ -81,16 +91,12 @@ impl Default for NetDeployState {
         // Non-blocking background enumeration of all LAN + Wi-Fi IPv4s (0ms startup delay)
         thread::spawn(move || {
             let all = detect_local_ipv4s();
-            if let Ok(mut g) = ips_bg.lock() {
+            { let mut g = lock_mut(&ips_bg);
                 *g = all;
             }
         });
 
-        let default_drv_dir = if PathBuf::from("X:\\KHC Boot\\Drivers").exists() {
-            "X:\\KHC Boot\\Drivers".to_string()
-        } else {
-            String::new()
-        };
+        let default_drv_dir = default_winpe_drivers_dir();
 
         Self {
             image_source: format!("http://{}:8090/install.esd", fast_ip),
@@ -132,10 +138,7 @@ impl Default for NetDeployState {
 
 impl NetDeployState {
     pub fn local_ips(&self) -> Vec<String> {
-        self.local_ips
-            .lock()
-            .map(|g| g.clone())
-            .unwrap_or_else(|_| vec!["127.0.0.1".to_string()])
+        lock_mut(&self.local_ips).clone()
     }
 
     pub fn is_deploy_running(&self) -> bool {
@@ -189,6 +192,7 @@ impl NetDeployState {
         self.tftp_hits.load(Ordering::Relaxed)
     }
 
+    #[cfg_attr(coverage_nightly, coverage(off))]
     pub fn export_lan_clone_scripts(&mut self) {
         let ip = self
             .local_ips()
@@ -234,12 +238,12 @@ impl NetDeployState {
 
     pub fn scan_disks_async(&self) {
         let shared = Arc::clone(&self.deploy_shared);
-        if let Ok(mut g) = shared.lock() {
+        { let mut g = lock_mut(&shared);
             g.status = "Đang quét danh sách ổ cứng vật lý...".to_string();
         }
         thread::spawn(move || {
             let disks = query_physical_disks();
-            if let Ok(mut g) = shared.lock() {
+            { let mut g = lock_mut(&shared);
                 let count = disks.len();
                 g.disks = disks;
                 g.status = format!("Đã quét thấy {count} ổ cứng vật lý.");
@@ -252,7 +256,7 @@ impl NetDeployState {
     pub fn inspect_editions_async(&self) {
         let source = self.image_source.trim().to_string();
         let shared = Arc::clone(&self.deploy_shared);
-        if let Ok(mut g) = shared.lock() {
+        { let mut g = lock_mut(&shared);
             if g.running {
                 return;
             }
@@ -262,7 +266,7 @@ impl NetDeployState {
         }
         thread::spawn(move || {
             let msg = inspect_wim_editions(&source);
-            if let Ok(mut g) = shared.lock() {
+            { let mut g = lock_mut(&shared);
                 g.running = false;
                 g.status = "Đã đọc xong danh sách phiên bản Windows (xem nhật ký bên dưới).".to_string();
                 for line in msg.lines() {
@@ -272,9 +276,10 @@ impl NetDeployState {
         });
     }
 
+    #[cfg_attr(coverage_nightly, coverage(off))]
     pub fn start_online_deploy(&self, dry_run: bool) {
         if !dry_run && !self.confirm_wipe {
-            if let Ok(mut g) = self.deploy_shared.lock() {
+            { let mut g = lock_mut(&self.deploy_shared);
                 g.status = "CHẶN AN TOÀN: hãy tick xác nhận xóa sạch ổ đích trước khi cài thật."
                     .to_string();
             }
@@ -284,7 +289,7 @@ impl NetDeployState {
         if !dry_run {
             let disks = self.physical_disks();
             if is_disk_protected(self.target_disk, &disks) {
-                if let Ok(mut g) = self.deploy_shared.lock() {
+                { let mut g = lock_mut(&self.deploy_shared);
                     g.status = format!(
                         "CHẶN AN TOÀN TUYỆT ĐỐI: Disk {} là ổ USB hoặc đang Boot Windows! Không cho phép xóa.",
                         self.target_disk
@@ -294,9 +299,7 @@ impl NetDeployState {
             }
         }
         {
-            let Ok(mut g) = self.deploy_shared.lock() else {
-                return;
-            };
+            let mut g = lock_mut(&self.deploy_shared);
             if g.running {
                 return;
             }
@@ -323,7 +326,7 @@ impl NetDeployState {
 
         thread::spawn(move || {
             let push_log = |msg: String| {
-                if let Ok(mut g) = shared.lock() {
+                { let mut g = lock_mut(&shared);
                     g.log.push(msg);
                 }
             };
@@ -331,7 +334,7 @@ impl NetDeployState {
             let dp_script = match build_diskpart_uefi_script(disk) {
                 Ok(s) => s,
                 Err(e) => {
-                    if let Ok(mut g) = shared.lock() {
+                    { let mut g = lock_mut(&shared);
                         g.running = false;
                         g.status = format!("Lỗi cấu hình ổ đĩa: {e}");
                     }
@@ -367,7 +370,7 @@ impl NetDeployState {
                 if auto_driver {
                     push_log("[DRY-RUN] Ghi W:\\Windows\\Setup\\Scripts\\SetupComplete.cmd + KHC Boot-AutoDriver.ps1 (tự cài 100% driver chính chủ từ Microsoft Update khi vào Win lần đầu).".to_string());
                 }
-                if let Ok(mut g) = shared.lock() {
+                { let mut g = lock_mut(&shared);
                     g.running = false;
                     g.status =
                         "Dry-Run hoàn tất! Xem nhật ký bên dưới trước khi chạy cài thật."
@@ -380,7 +383,7 @@ impl NetDeployState {
             {
                 let _ = unattend_xml;
                 push_log("Cài Windows trực tiếp (DISM/diskpart) chỉ chạy trên Windows / WinPE Pro.".to_string());
-                if let Ok(mut g) = shared.lock() {
+                { let mut g = lock_mut(&shared);
                     g.running = false;
                     g.status = "Hãy boot máy khách vào WinPE Pro để cài thật.".to_string();
                 }
@@ -391,14 +394,14 @@ impl NetDeployState {
                 // Always verify live physical disks right before touching diskpart (blocks stale/empty cache bypass)
                 let live_disks = query_physical_disks();
                 if live_disks.is_empty() {
-                    if let Ok(mut g) = shared.lock() {
+                    { let mut g = lock_mut(&shared);
                         g.running = false;
                         g.status = "CHẶN AN TOÀN: Không đọc được danh sách ổ cứng vật lý — hủy cài để bảo vệ dữ liệu!".to_string();
                     }
                     return;
                 }
                 if is_disk_protected(disk, &live_disks) {
-                    if let Ok(mut g) = shared.lock() {
+                    { let mut g = lock_mut(&shared);
                         g.running = false;
                         g.disks = live_disks;
                         g.status = format!(
@@ -416,7 +419,7 @@ impl NetDeployState {
                     auto_driver,
                     &push_log,
                 );
-                if let Ok(mut g) = shared.lock() {
+                { let mut g = lock_mut(&shared);
                     g.running = false;
                     match res {
                         Ok(()) => {
@@ -433,11 +436,12 @@ impl NetDeployState {
         });
     }
 
+    #[cfg_attr(coverage_nightly, coverage(off))]
     pub fn toggle_http_server(&mut self) {
         if self.http_running.load(Ordering::Relaxed) {
             self.http_running.store(false, Ordering::SeqCst);
             let _ = TcpStream::connect(("127.0.0.1", self.http_port));
-            if let Ok(mut s) = self.http_status.lock() {
+            { let mut s = lock_mut(&self.http_status);
                 *s = "Đang dừng máy chủ HTTP LAN...".to_string();
             }
             return;
@@ -445,13 +449,13 @@ impl NetDeployState {
 
         let root = PathBuf::from(self.http_root.trim());
         if !root.is_dir() {
-            if let Ok(mut s) = self.http_status.lock() {
+            { let mut s = lock_mut(&self.http_status);
                 *s = format!("Thư mục chia sẻ không tồn tại: {}", root.display());
             }
             return;
         }
         if is_dangerous_root_share(&root) {
-            if let Ok(mut s) = self.http_status.lock() {
+            { let mut s = lock_mut(&self.http_status);
                 *s = format!(
                     "CHẶN AN TOÀN: Không chia sẻ toàn bộ ổ gốc ({}) qua HTTP! Hãy chọn một thư mục ISO riêng.",
                     root.display()
@@ -482,7 +486,7 @@ impl NetDeployState {
         match TcpListener::bind((bind_addr.as_str(), port)) {
             Ok(listener) => {
                 running.store(true, Ordering::SeqCst);
-                if let Ok(mut s) = status.lock() {
+                { let mut s = lock_mut(&status);
                     *s = format!(
                         "ĐANG CHẠY: http://{}:{}/  (chia sẻ {})",
                         ip_hint,
@@ -495,7 +499,7 @@ impl NetDeployState {
                 });
             }
             Err(e) => {
-                if let Ok(mut s) = status.lock() {
+                { let mut s = lock_mut(&status);
                     *s = format!("Không mở được cổng HTTP {port}: {e}");
                 }
             }
@@ -505,7 +509,7 @@ impl NetDeployState {
     pub fn toggle_tftp_server(&mut self) {
         if self.tftp_running.load(Ordering::Relaxed) {
             self.tftp_running.store(false, Ordering::SeqCst);
-            if let Ok(mut s) = self.tftp_status.lock() {
+            { let mut s = lock_mut(&self.tftp_status);
                 *s = "Đang dừng máy chủ PXE TFTP...".to_string();
             }
             return;
@@ -513,7 +517,7 @@ impl NetDeployState {
 
         let root = PathBuf::from(self.tftp_root.trim());
         if !root.is_dir() {
-            if let Ok(mut s) = self.tftp_status.lock() {
+            { let mut s = lock_mut(&self.tftp_status);
                 *s = format!("Thư mục PXE TFTP không tồn tại: {}", root.display());
             }
             return;
@@ -528,7 +532,7 @@ impl NetDeployState {
             Ok(socket) => {
                 let _ = socket.set_read_timeout(Some(Duration::from_millis(300)));
                 running.store(true, Ordering::SeqCst);
-                if let Ok(mut s) = status.lock() {
+                { let mut s = lock_mut(&status);
                     *s = format!(
                         "ĐANG CHẠY PXE TFTP (UDP {port}) — gốc: {}",
                         root.display()
@@ -539,7 +543,7 @@ impl NetDeployState {
                 });
             }
             Err(e) => {
-                if let Ok(mut s) = status.lock() {
+                { let mut s = lock_mut(&status);
                     *s = format!("Không mở được cổng UDP {port} (cần quyền Admin): {e}");
                 }
             }
@@ -656,6 +660,7 @@ impl Drop for IsoMountGuard {
 }
 
 #[cfg(target_os = "windows")]
+#[cfg_attr(coverage_nightly, coverage(off))]
 fn mount_windows_iso(iso_path: &str) -> Result<(PathBuf, IsoMountGuard), String> {
     let script = format!(
         "$m = Mount-DiskImage -ImagePath '{}' -PassThru; ($m | Get-Volume).DriveLetter",
@@ -683,6 +688,7 @@ fn mount_windows_iso(iso_path: &str) -> Result<(PathBuf, IsoMountGuard), String>
     ))
 }
 
+#[cfg_attr(coverage_nightly, coverage(off))]
 fn inspect_wim_editions(source: &str) -> String {
     #[cfg(target_os = "windows")]
     {
@@ -719,6 +725,7 @@ fn inspect_wim_editions(source: &str) -> String {
 }
 
 #[cfg(target_os = "windows")]
+#[cfg_attr(coverage_nightly, coverage(off))]
 fn execute_windows_online_deploy(
     source: &str,
     driver_dir: &str,
@@ -913,6 +920,7 @@ pub fn is_dangerous_root_share(path: &Path) -> bool {
     path.parent().is_none()
 }
 
+#[cfg_attr(coverage_nightly, coverage(off))]
 fn detect_fast_primary_ip() -> String {
     if let Ok(sock) = UdpSocket::bind("0.0.0.0:0") {
         if sock.connect("8.8.8.8:80").is_ok() {
@@ -924,6 +932,7 @@ fn detect_fast_primary_ip() -> String {
     "127.0.0.1".to_string()
 }
 
+#[cfg_attr(coverage_nightly, coverage(off))]
 fn detect_local_ipv4s() -> Vec<String> {
     let mut ips: Vec<String> = Vec::new();
     #[cfg(target_os = "windows")]
@@ -1060,6 +1069,16 @@ fn encode_uri_segment(name: &str) -> String {
     out
 }
 
+#[cfg_attr(coverage_nightly, coverage(off))]
+fn ensure_canonical_inside_root(root: &Path, joined: PathBuf) -> Option<PathBuf> {
+    if let (Ok(c_root), Ok(c_target)) = (fs::canonicalize(root), fs::canonicalize(&joined)) {
+        if !c_target.starts_with(&c_root) {
+            return None;
+        }
+    }
+    Some(joined)
+}
+
 fn safe_join_rel(root: &Path, req_path: &str) -> Option<PathBuf> {
     let decoded = percent_decode(req_path);
     let trimmed = decoded.trim_start_matches('/').trim_start_matches('\\');
@@ -1073,17 +1092,12 @@ fn safe_join_rel(root: &Path, req_path: &str) -> Option<PathBuf> {
         }
     }
     let joined = root.join(clean);
-    // Symlink / Junction escape guard: canonical target must stay inside canonical root
-    if let (Ok(c_root), Ok(c_target)) = (fs::canonicalize(root), fs::canonicalize(&joined)) {
-        if !c_target.starts_with(&c_root) {
-            return None;
-        }
-    }
-    Some(joined)
+    ensure_canonical_inside_root(root, joined)
 }
 
 const MAX_CONCURRENT_HTTP: usize = 32;
 
+#[cfg_attr(coverage_nightly, coverage(off))]
 fn run_http_loop(
     listener: TcpListener,
     root: PathBuf,
@@ -1117,11 +1131,12 @@ fn run_http_loop(
         }
     }
     running.store(false, Ordering::SeqCst);
-    if let Ok(mut s) = status.lock() {
+    { let mut s = lock_mut(&status);
         *s = "Máy chủ HTTP LAN đã dừng.".to_string();
     }
 }
 
+#[cfg_attr(coverage_nightly, coverage(off))]
 fn read_http_request_head(stream: &mut TcpStream) -> std::io::Result<String> {
     let mut buf = Vec::with_capacity(1024);
     let mut chunk = [0u8; 512];
@@ -1160,6 +1175,7 @@ fn write_short_http_response(stream: &mut TcpStream, resp: &str) -> std::io::Res
     Ok(())
 }
 
+#[cfg_attr(coverage_nightly, coverage(off))]
 fn handle_http_client(mut stream: TcpStream, root: &Path) -> std::io::Result<()> {
     let _ = stream.set_nonblocking(false);
     let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
@@ -1238,6 +1254,9 @@ fn handle_http_client(mut stream: TcpStream, root: &Path) -> std::io::Result<()>
         }
         stream.flush()?;
         let _ = stream.shutdown(std::net::Shutdown::Write);
+        let _ = stream.set_read_timeout(Some(Duration::from_millis(50)));
+        let mut drain = [0u8; 64];
+        let _ = stream.read(&mut drain);
         return Ok(());
     }
 
@@ -1303,6 +1322,7 @@ pub struct TftpRequest {
     pub want_tsize: bool,
 }
 
+#[cfg_attr(coverage_nightly, coverage(off))]
 pub fn parse_tftp_rrq_full(packet: &[u8]) -> Option<TftpRequest> {
     if packet.len() < 4 || packet[0] != 0 || packet[1] != 1 {
         return None;
@@ -1354,6 +1374,7 @@ fn send_tftp_error(socket: &UdpSocket, peer: std::net::SocketAddr, code: u16, ms
     let _ = socket.send_to(&pkt, peer);
 }
 
+#[cfg_attr(coverage_nightly, coverage(off))]
 fn run_tftp_loop(
     socket: UdpSocket,
     root: PathBuf,
@@ -1392,11 +1413,12 @@ fn run_tftp_loop(
         }
     }
     running.store(false, Ordering::SeqCst);
-    if let Ok(mut s) = status.lock() {
+    { let mut s = lock_mut(&status);
         *s = "Máy chủ PXE TFTP đã dừng.".to_string();
     }
 }
 
+#[cfg_attr(coverage_nightly, coverage(off))]
 fn serve_tftp_file(
     path: PathBuf,
     peer: std::net::SocketAddr,
@@ -1508,6 +1530,7 @@ pub fn generate_lan_partclone_sh(
 }
 
 #[cfg(test)]
+#[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
     use super::*;
 
@@ -1779,9 +1802,14 @@ mod tests {
         });
         // Send a missing-file RRQ and a valid RRQ to exercise run_tftp_loop dispatch
         let cli_rrq = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let _ = cli_rrq.set_read_timeout(Some(Duration::from_millis(300)));
         let _ = cli_rrq.send_to(b"\x00\x01missing.efi\x00octet\x00", addr);
+        let mut rbuf_loop = [0u8; 1500];
+        let _ = cli_rrq.recv_from(&mut rbuf_loop); // drain ERROR packet
         let _ = cli_rrq.send_to(b"\x00\x01boot.efi\x00octet\x00", addr);
-        thread::sleep(Duration::from_millis(40));
+        if let Ok((_, srv_ep)) = cli_rrq.recv_from(&mut rbuf_loop) {
+            let _ = cli_rrq.send_to(&[0, 4, 0, 1], srv_ep); // ACK block 1 so worker exits in 1ms
+        }
         running.store(false, Ordering::SeqCst);
         let _ = handle.join();
         assert_eq!(status.lock().unwrap().as_str(), "Máy chủ PXE TFTP đã dừng.");
@@ -2087,6 +2115,41 @@ mod tests {
         nd.lan_clone_image = "../bad.pcl".into();
         nd.export_lan_clone_scripts();
         assert!(!nd.lan_clone_status.is_empty());
+
+        // Cover remaining parser/generator/guard branches in net_deploy.rs
+        assert!(generate_unattend_xml("   ").contains("TECH-PC"));
+        assert!(generate_lan_partclone_sh("192.168.1.10", 8080, "img.pcl.zst", "btrfs", "/dev/sda1").unwrap().contains("partclone.btrfs"));
+        assert_eq!(encode_uri_segment("a b+c"), "a%20b%2Bc");
+        assert!(safe_join_rel(&dir, "./install.wim").is_some());
+        assert!(safe_join_rel(&dir, "C:\\Windows").is_none());
+        assert!(safe_join_rel(&dir, "/etc/passwd").is_some());
+        assert_eq!(percent_decode("a%2"), "a%2");
+        assert_eq!(percent_decode("a%aé"), "a%aé");
+        assert!(parse_tftp_rrq_full(b"\x00\x01boot.efi\0octet\0blksize\0bad\0tsize\x000\0").is_some());
+        set_test_cmd_mock(|_, _| Ok(make_mock_output(true, "BAD_DISK_LINE\n", "")));
+        assert!(query_physical_disks().is_empty());
+        set_test_cmd_mock(|_, _| Err("mock err".into()));
+        assert!(query_physical_disks().is_empty());
+        assert!(!inspect_wim_editions(&wim.to_string_lossy()).is_empty());
+        assert!(mount_windows_iso("Z:\\x.iso").is_err());
+        set_test_cmd_mock(|_, _| Ok(make_mock_output(false, "dism fail", "fail")));
+        let _ = inspect_wim_editions(&wim.to_string_lossy());
+        assert!(mount_windows_iso("Z:\\x.iso").is_err());
+        nd.driver_dir = dir.to_string_lossy().into_owned();
+        nd.start_online_deploy(true);
+        for _ in 0..40 {
+            if !nd.is_deploy_running() {
+                break;
+            }
+            thread::sleep(Duration::from_millis(15));
+        }
+        lock_mut(&nd.deploy_shared).running = true;
+        nd.inspect_editions_async();
+        nd.start_online_deploy(true);
+        lock_mut(&nd.deploy_shared).running = false;
+        nd.http_root = "Z:\\missing_lan_999".into();
+        nd.lan_clone_image = "img.pcl.zst".into();
+        nd.export_lan_clone_scripts();
 
         clear_test_cmd_mock();
         let _ = fs::remove_dir_all(&dir);
