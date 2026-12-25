@@ -158,14 +158,41 @@ jobs:
         with:
           name: rigkit-linux-x64
           path: .
-      - name: Install ISO build dependencies
+      - name: Install ISO & QEMU/OVMF boot-test dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y debootstrap squashfs-tools xorriso grub-pc-bin grub-efi-amd64-bin mtools
-      - name: Build hybrid UEFI+Legacy RigKit-Rescue-Live.iso
+          sudo apt-get install -y debootstrap squashfs-tools xorriso grub-pc-bin grub-efi-amd64-bin mtools dosfstools qemu-system-x86 ovmf
+      - name: Build hybrid UEFI Secure Boot + Legacy RigKit-Rescue-Live.iso
         run: |
           chmod +x rigkit-linux-x64 scripts/build-rescue-iso.sh
           ./scripts/build-rescue-iso.sh ./rigkit-linux-x64 RigKit-Rescue-Live.iso
+      - name: Automated QEMU/OVMF UEFI Boot Smoke Test
+        run: |
+          OVMF_FW="/usr/share/OVMF/OVMF_CODE.fd"
+          [ -f "$OVMF_FW" ] || OVMF_FW="/usr/share/OVMF/OVMF_CODE_4M.fd"
+          timeout 120s qemu-system-x86_64 \
+            -bios "$OVMF_FW" \
+            -m 2048 -smp 2 \
+            -cdrom RigKit-Rescue-Live.iso \
+            -boot d \
+            -nographic -serial stdio -monitor none \
+            > qemu-boot.log 2>&1 &
+          QPID=$!
+          BOOT_OK=0
+          for i in $(seq 1 110); do
+            if grep -q "RIGKIT_BOOT_OK" qemu-boot.log 2>/dev/null; then
+              BOOT_OK=1
+              break
+            fi
+            sleep 1
+          done
+          kill "$QPID" 2>/dev/null || true
+          tail -n 30 qemu-boot.log || true
+          if [ "$BOOT_OK" -ne 1 ]; then
+            echo "ERROR: RigKit-Rescue-Live.iso failed QEMU/OVMF UEFI boot smoke test!"
+            exit 1
+          fi
+          echo "PASS: RigKit-Rescue-Live.iso booted cleanly under QEMU/OVMF UEFI!"
       - uses: actions/upload-artifact@v4
         with:
           name: RigKit-Rescue-Live.iso

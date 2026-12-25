@@ -72,13 +72,13 @@ pub enum UsbLayoutPlan {
 pub fn plan_usb_layout(size_gb: f64) -> Result<UsbLayoutPlan, String> {
     if size_gb < 1.2 {
         return Err(format!(
-            "USB quá nhỏ ({size_gb:.2} GB < 1.2 GB) — không đủ chứa WinPE!"
+            "USB quá nhỏ ({size_gb:.2} GB < 1.2 GB) — không đủ chứa Rescue OS / WinPE!"
         ));
     }
     if size_gb < 6.0 {
         Ok(UsbLayoutPlan::SingleFat32)
     } else {
-        Ok(UsbLayoutPlan::DualNtfsDataAndFat32Boot { boot_mb: 1536 })
+        Ok(UsbLayoutPlan::DualNtfsDataAndFat32Boot { boot_mb: 2048 })
     }
 }
 
@@ -413,13 +413,13 @@ impl UsbBootState {
         let shared = Arc::clone(&self.shared);
         let iso_kind = detect_iso_boot_kind(&iso_path);
         thread::spawn(move || {
-            let msg = match iso_kind {
-                IsoBootKind::LinuxHybridRaw => {
+            let msg = match (iso_kind, layout) {
+                // USB >= 8 GB with RigKit Signed UEFI Live ISO or WinPE ISO:
+                // Use Dual-Partition (NTFS Data + FAT32 2GB Boot) so user keeps full Data partition!
+                (IsoBootKind::LinuxHybridRaw, UsbLayoutPlan::SingleFat32) => {
                     run_flash_hybrid_raw_iso(&disk, &iso_path, &shared)
                 }
-                IsoBootKind::WindowsPeOrSetup => {
-                    run_create_bootable_usb(&disk, &iso_path, layout)
-                }
+                _ => run_create_bootable_usb(&disk, &iso_path, layout),
             };
             if let Ok(mut g) = shared.lock() {
                 g.running = false;
@@ -1069,7 +1069,7 @@ mod tests {
         assert_eq!(plan_usb_layout(3.8).unwrap(), UsbLayoutPlan::SingleFat32);
         assert_eq!(
             plan_usb_layout(16.0).unwrap(),
-            UsbLayoutPlan::DualNtfsDataAndFat32Boot { boot_mb: 1536 }
+            UsbLayoutPlan::DualNtfsDataAndFat32Boot { boot_mb: 2048 }
         );
     }
 
