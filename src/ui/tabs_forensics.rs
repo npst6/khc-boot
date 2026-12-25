@@ -513,8 +513,32 @@ impl KhcBootApp {
 
         // 5) 1-Click Rescue OS GUI Wrappers (chntpw, dislocker, ddrescue — zero CLI typing!)
         apple_card(self.dark_mode).show(ui, |ui| {
-            ui.strong("5. Cứu Hộ 1 Chạm Trong KHC Boot Live OS (Không Cần Gõ Lệnh: Phá Pass Win · Mở BitLocker Linux · ddrescue)");
+            ui.strong("5. Cứu Hộ 1 Chạm Trong KHC Boot Live OS (Không Cần Gõ Lệnh: Auto-Mount · Phá Pass Win · BitLocker Linux · ddrescue)");
             ui.add_space(4.0);
+            ui.horizontal_wrapped(|ui| {
+                if !self.offline_win.is_busy() {
+                    if ui.button("Quét phân vùng /dev/...").clicked() {
+                        self.offline_win.refresh_linux_partitions();
+                    }
+                    if ui.button("Tự dò & Mount ổ Windows → /mnt/win").clicked() {
+                        self.offline_win.auto_mount_windows_ntfs_async();
+                    }
+                }
+            });
+            if !self.offline_win.detected_linux_parts.is_empty() {
+                let parts = self.offline_win.detected_linux_parts.clone();
+                ui.horizontal_wrapped(|ui| {
+                    ui.label("Chọn nhanh:");
+                    for line in parts.iter().take(12) {
+                        if let Some(dev) = line.split_whitespace().next() {
+                            if ui.small_button(line).clicked() {
+                                self.offline_win.linux_bl_dev = dev.to_string();
+                                self.offline_win.ddrescue_src = dev.to_string();
+                            }
+                        }
+                    }
+                });
+            }
             ui.horizontal_wrapped(|ui| {
                 ui.label("Mount Win:");
                 ui.add_sized([110.0, 24.0], egui::TextEdit::singleline(&mut self.offline_win.linux_win_mount));

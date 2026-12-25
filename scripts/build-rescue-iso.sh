@@ -43,7 +43,7 @@ apt-get install -y --no-install-recommends \
   firmware-iwlwifi firmware-realtek firmware-atheros firmware-brcm80211 firmware-misc-nonfree \
   wpasupplicant network-manager network-manager-gnome iproute2 iputils-ping curl ca-certificates \
   xserver-xorg-core xserver-xorg-video-fbdev xserver-xorg-video-vesa xserver-xorg-input-all \
-  xinit openbox tint2 pcmanfm xfce4-terminal firefox-esr arandr feh \
+  xinit openbox tint2 pcmanfm xfce4-terminal firefox-esr arandr feh librsvg2-bin \
   libgtk-3-0 libgl1-mesa-dri libgl1-mesa-glx fonts-dejavu-core adwaita-icon-theme \
   gparted partclone clonezilla zstd testdisk gddrescue chntpw dislocker sleuthkit \
   smartmontools nvme-cli parted gdisk ntfs-3g exfatprogs dosfstools btrfs-progs xfsprogs hfsprogs cryptsetup mdadm lvm2 \
@@ -187,6 +187,7 @@ cat > /usr/share/backgrounds/khc-boot.svg <<'SVG'
   <text x="960" y="575" text-anchor="middle" fill="#c8dcff" font-family="DejaVu Sans" font-size="26">Open-Source Rescue OS · Hardware Diagnostics · Data Recovery</text>
 </svg>
 SVG
+rsvg-convert -w 1920 -h 1080 /usr/share/backgrounds/khc-boot.svg -o /usr/share/backgrounds/khc-boot.png || true
 
 # Optional open-source RustDesk remote rescue client (non-fatal if upstream URL unavailable)
 if curl -fsSL -o /tmp/rustdesk.deb "https://github.com/rustdesk/rustdesk/releases/download/1.3.7/rustdesk-1.3.7-x86_64.deb" 2>/dev/null; then
@@ -214,7 +215,7 @@ export LIBGL_ALWAYS_SOFTWARE=1
 openbox &
 tint2 &
 nm-applet &
-feh --bg-fill /usr/share/backgrounds/khc-boot.svg 2>/dev/null || true
+feh --bg-fill /usr/share/backgrounds/khc-boot.png 2>/dev/null || true
 pcmanfm --desktop &
 sleep 2
 /usr/local/bin/khc-boot &

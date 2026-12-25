@@ -36,6 +36,7 @@ pub struct OfflineWinState {
     pub linux_bl_dev: String,
     pub ddrescue_src: String,
     pub ddrescue_dst: String,
+    pub detected_linux_parts: Vec<String>,
 
     shared: Arc<Mutex<SharedOffline>>,
 }
@@ -57,6 +58,7 @@ impl Default for OfflineWinState {
             linux_bl_dev: "/dev/nvme0n1p3".to_string(),
             ddrescue_src: "/dev/sda".to_string(),
             ddrescue_dst: "/mnt/backup/disk.img".to_string(),
+            detected_linux_parts: Vec::new(),
             shared: Arc::new(Mutex::new(SharedOffline {
                 busy: false,
                 output: "Sẵn sàng kiểm tra/mở khóa BitLocker, sao lưu BCD, sao lưu phân vùng .WIM, trích xuất Driver & kiểm tra tài khoản."
@@ -92,12 +94,34 @@ pub fn build_chntpw_unlock_cmd(win_mount: &str, username: &str) -> Result<String
     if user.is_empty() {
         return Err("Tên tài khoản Windows không hợp lệ!".to_string());
     }
-    let sam = format!("{}/Windows/System32/config/SAM", win_mount.trim_end_matches('/'));
+    let mnt = win_mount.trim_end_matches('/');
+    let sam = format!("{mnt}/Windows/System32/config/SAM");
+    // Option 1 is always "Clear (blank) user password" across all chntpw versions
     Ok(format!(
-        "printf '1\\n2\\nq\\ny\\n' | chntpw -u '{}' '{}'",
+        "printf '1\\nq\\ny\\n' | chntpw -u '{}' '{}'",
         user.replace('\'', ""),
         sam
     ))
+}
+
+pub fn scan_linux_block_partitions() -> Vec<String> {
+    #[cfg(target_os = "linux")]
+    {
+        let mut cmd = silent_cmd("lsblk");
+        cmd.args(["-nrpo", "NAME,SIZE,FSTYPE,LABEL"]);
+        if let Ok(out) = cmd.output() {
+            return String::from_utf8_lossy(&out.stdout)
+                .lines()
+                .filter(|l| l.starts_with("/dev/") && !l.contains("loop"))
+                .map(|l| l.trim().to_string())
+                .collect();
+        }
+        Vec::new()
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        Vec::new()
+    }
 }
 
 pub fn build_dislocker_mount_cmd(dev: &str, recovery_key: &str, mount_dir: &str) -> Result<String, String> {
@@ -159,6 +183,29 @@ impl OfflineWinState {
         self.spawn_task(
             "Đang kiểm tra trạng thái mã hóa BitLocker / FileVault / LUKS...".to_string(),
             run_bitlocker_status,
+        );
+    }
+
+    pub fn refresh_linux_partitions(&mut self) {
+        self.detected_linux_parts = scan_linux_block_partitions();
+        if self.detected_linux_parts.is_empty() {
+            if let Ok(mut g) = self.shared.lock() {
+                g.output = "Quét phân vùng /dev/... hoạt động trực tiếp trong KHC-Boot-Live.iso (Linux Rescue OS).".to_string();
+            }
+        }
+    }
+
+    pub fn auto_mount_windows_ntfs_async(&self) {
+        let mnt = self.linux_win_mount.trim().to_string();
+        if !is_safe_shell_path(&mnt) {
+            return;
+        }
+        let cmd = format!(
+            "mkdir -p '{mnt}' && for p in $(lsblk -nrpo NAME,FSTYPE | awk '$2==\"ntfs\"{{print $1}}'); do mount -t ntfs-3g -o remove_hiberfile=0 \"$p\" '{mnt}' 2>/dev/null || mount -t ntfs-3g -o ro \"$p\" '{mnt}' 2>/dev/null; if [ -f '{mnt}/Windows/System32/config/SAM' ]; then echo \"MOUNTED_WIN=$p -> {mnt}\"; exit 0; fi; umount '{mnt}' 2>/dev/null || true; done; echo 'Không tìm thấy phân vùng Windows (SAM) nào!'"
+        );
+        self.spawn_task(
+            format!("Đang tự dò & mount phân vùng Windows NTFS vào {mnt}..."),
+            move || run_rescue_shell_cmd("Auto-Mount Windows NTFS", &cmd),
         );
     }
 
