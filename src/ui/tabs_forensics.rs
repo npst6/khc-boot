@@ -390,17 +390,17 @@ impl KhcBootApp {
 
         ui.add_space(8.0);
 
-        // 2) BCD Boot Manager (Enum / Export / Import)
+        // 2) BCD Boot Manager, BootRepair & UEFI Firmware Setup (BootICE / EasyUEFI replacement)
         apple_card(self.dark_mode).show(ui, |ui| {
-            ui.strong("2. Quản Lý Bảng Khởi Động (BCD / UEFI Boot Entries · Sao lưu & Khôi phục 1 chạm)");
+            ui.strong("2. Sửa Boot Windows 1 Chạm & Quản Lý UEFI/BCD (Thay BootICE · EasyUEFI)");
             ui.add_space(4.0);
             ui.horizontal_wrapped(|ui| {
-                if !self.offline_win.is_busy() && ui.button("Xem danh sách Boot (BCD)").clicked() {
+                if !self.offline_win.is_busy() && ui.button("Xem danh sách Boot (BCD/UEFI)").clicked() {
                     self.offline_win.list_bcd_entries_async();
                 }
                 ui.label("Tệp sao lưu BCD:");
                 ui.add_sized(
-                    [220.0, 24.0],
+                    [180.0, 24.0],
                     egui::TextEdit::singleline(&mut self.offline_win.bcd_backup_path),
                 );
                 if !self.offline_win.is_busy() {
@@ -418,37 +418,124 @@ impl KhcBootApp {
                     }
                 }
             });
+            ui.add_space(4.0);
+            ui.horizontal_wrapped(|ui| {
+                ui.label("Ổ Windows:");
+                ui.add_sized(
+                    [34.0, 24.0],
+                    egui::TextEdit::singleline(&mut self.offline_win.boot_repair_win_drive),
+                );
+                ui.label("Ổ EFI/Boot (trống=tự động):");
+                ui.add_sized(
+                    [34.0, 24.0],
+                    egui::TextEdit::singleline(&mut self.offline_win.boot_repair_efi_drive),
+                );
+                for m in ["ALL", "UEFI", "BIOS"] {
+                    ui.radio_value(&mut self.offline_win.boot_repair_mode, m.to_string(), m);
+                }
+                if !self.offline_win.is_busy() {
+                    if ui
+                        .add_enabled(
+                            self.offline_win.confirm_dangerous_op,
+                            egui::Button::new(
+                                egui::RichText::new("Sửa Boot Windows (1 chạm)")
+                                    .color(egui::Color32::WHITE),
+                            )
+                            .fill(p.blue),
+                        )
+                        .clicked()
+                    {
+                        self.offline_win.repair_windows_boot_async();
+                    }
+                    ui.label("BootNext:");
+                    ui.add_sized(
+                        [52.0, 24.0],
+                        egui::TextEdit::singleline(&mut self.offline_win.uefi_bootnext_hex),
+                    );
+                    if ui.button("Đặt BootNext").clicked() {
+                        self.offline_win.set_uefi_bootnext_async();
+                    }
+                    if ui
+                        .add_enabled(
+                            self.offline_win.confirm_dangerous_op,
+                            egui::Button::new("Vào BIOS/UEFI ngay"),
+                        )
+                        .clicked()
+                    {
+                        self.offline_win.reboot_to_firmware_async();
+                    }
+                }
+            });
         });
 
         ui.add_space(8.0);
 
-        // 3) DISM WIM System Partition Backup & Restore (clean Microsoft Ghost alternative)
+        // 3) WinDeploy (.WIM/.ESD Installer) & DISM System Partition Backup (WinNTSetup / DISM++ replacement)
         apple_card(self.dark_mode).show(ui, |ui| {
-            ui.strong("3. Sao Lưu & Khôi Phục Phân Vùng Hệ Thống Bằng .WIM (Chuẩn Microsoft DISM · Nén gọn)");
+            ui.strong("3. Cài Windows Trực Tiếp (.WIM/.ESD) & Sao Lưu Hệ Thống (Thay WinNTSetup · DISM++)");
             ui.add_space(4.0);
             ui.horizontal_wrapped(|ui| {
                 ui.label("Ổ nguồn:");
                 ui.add_sized(
-                    [36.0, 24.0],
+                    [34.0, 24.0],
                     egui::TextEdit::singleline(&mut self.offline_win.wim_capture_drive),
                 );
-                ui.label("Tệp .WIM:");
+                ui.label("Tệp .WIM/.ESD:");
                 ui.add_sized(
                     [230.0, 24.0],
                     egui::TextEdit::singleline(&mut self.offline_win.wim_file_path),
                 );
-                ui.label("Ổ bung:");
+                if !self.offline_win.is_busy() && ui.button("Đọc bản Win (Index)").clicked() {
+                    self.offline_win.inspect_wim_editions_async();
+                }
+                ui.label("Ổ cài/bung:");
                 ui.add_sized(
-                    [36.0, 24.0],
+                    [34.0, 24.0],
                     egui::TextEdit::singleline(&mut self.offline_win.wim_apply_drive),
                 );
             });
-            ui.horizontal(|ui| {
+            let editions = self.offline_win.wim_editions();
+            if !editions.is_empty() {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label("Chọn bản Windows:");
+                    for ed in editions {
+                        ui.radio_value(
+                            &mut self.offline_win.wim_selected_index,
+                            ed.index,
+                            format!("[{}] {}", ed.index, ed.name),
+                        );
+                    }
+                });
+            }
+            ui.horizontal_wrapped(|ui| {
+                ui.checkbox(
+                    &mut self.offline_win.wim_bypass_win11,
+                    "Bypass TPM 2.0 / RAM / Secure Boot + Bỏ qua TK Microsoft (Win11)",
+                );
+                ui.checkbox(
+                    &mut self.offline_win.wim_inject_drivers,
+                    "Tự bơm thư mục Driver (mục 4) vào Windows mới",
+                );
+            });
+            ui.horizontal_wrapped(|ui| {
                 ui.checkbox(
                     &mut self.offline_win.confirm_dangerous_op,
-                    "Xác nhận cho phép ghi/khôi phục BCD hoặc bung ảnh .WIM",
+                    "Xác nhận cho phép Cài Win / Sửa Boot / Khôi phục BCD / Xóa pass SAM",
                 );
                 if !self.offline_win.is_busy() {
+                    if ui
+                        .add_enabled(
+                            self.offline_win.confirm_dangerous_op,
+                            egui::Button::new(
+                                egui::RichText::new("Cài Windows (.WIM/.ESD) + Boot")
+                                    .color(egui::Color32::WHITE),
+                            )
+                            .fill(p.blue),
+                        )
+                        .clicked()
+                    {
+                        self.offline_win.deploy_windows_wim_async();
+                    }
                     if ui
                         .add(
                             egui::Button::new(
@@ -465,7 +552,7 @@ impl KhcBootApp {
                         .add_enabled(
                             self.offline_win.confirm_dangerous_op,
                             egui::Button::new(
-                                egui::RichText::new("Bung .WIM -> Phân vùng")
+                                egui::RichText::new("Bung .WIM (Index 1)")
                                     .color(egui::Color32::WHITE),
                             )
                             .fill(p.red),

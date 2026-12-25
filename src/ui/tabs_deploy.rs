@@ -208,12 +208,17 @@ impl KhcBootApp {
                 ui.radio_value(
                     &mut self.usb_boot.creator_flash_mode,
                     UsbFlashMode::Auto,
-                    "Tự động (Linux → Raw DD UEFI+Legacy · WinPE → Dual NTFS+FAT32)",
+                    "Tự động (Linux → Raw DD · WinPE → Ẩn Boot)",
+                );
+                ui.radio_value(
+                    &mut self.usb_boot.creator_flash_mode,
+                    UsbFlashMode::MultibootHiddenBoot,
+                    "Multiboot + Ẩn phân vùng Boot (Chống virus · thư mục \\ISO\\)",
                 );
                 ui.radio_value(
                     &mut self.usb_boot.creator_flash_mode,
                     UsbFlashMode::DualPartitionUefi,
-                    "Dual NTFS + FAT32 (giữ ổ Data >4GB, UEFI)",
+                    "Dual NTFS + FAT32 (Hiện cả 2 phân vùng)",
                 );
                 ui.radio_value(
                     &mut self.usb_boot.creator_flash_mode,

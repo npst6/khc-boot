@@ -45,8 +45,8 @@ apt-get install -y --no-install-recommends \
   xserver-xorg-core xserver-xorg-video-fbdev xserver-xorg-video-vesa xserver-xorg-input-all \
   xinit openbox tint2 pcmanfm xfce4-terminal firefox-esr arandr feh librsvg2-bin \
   libgtk-3-0 libgl1-mesa-dri libgl1-mesa-glx fonts-dejavu-core adwaita-icon-theme \
-  gparted partclone clonezilla zstd testdisk gddrescue chntpw dislocker sleuthkit \
-  smartmontools nvme-cli parted gdisk ntfs-3g exfatprogs dosfstools btrfs-progs xfsprogs hfsprogs cryptsetup mdadm lvm2 \
+  gparted partclone clonezilla zstd testdisk gddrescue chntpw dislocker sleuthkit wimtools \
+  smartmontools nvme-cli hdparm stress-ng memtester parted gdisk ntfs-3g exfatprogs dosfstools btrfs-progs xfsprogs hfsprogs cryptsetup mdadm lvm2 \
   efibootmgr pciutils usbutils htop p7zip-full
 apt-get clean
 rm -rf /var/lib/apt/lists/*

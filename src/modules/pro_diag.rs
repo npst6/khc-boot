@@ -37,6 +37,124 @@ pub struct GpuTelemetry {
     pub clock_mhz: u32,
 }
 
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct SmartDiskCard {
+    pub name: String,
+    pub health_pct: u8,
+    pub status_label: String,
+    pub temp_c: Option<u32>,
+    pub wear_pct: Option<u8>,
+    pub power_on_hours: Option<u64>,
+    pub error_note: String,
+}
+
+#[allow(dead_code)]
+pub fn compute_battery_health_pct(design_mwh: u64, full_mwh: u64) -> Option<u8> {
+    if design_mwh == 0 || full_mwh == 0 {
+        return None;
+    }
+    let pct = ((full_mwh as f64 / design_mwh as f64) * 100.0).round();
+    Some(pct.clamp(1.0, 100.0) as u8)
+}
+
+pub fn parse_smart_cards(report: &str) -> Vec<SmartDiskCard> {
+    let mut cards = Vec::new();
+    let lines: Vec<&str> = report.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+    let mut i = 0;
+    while i < lines.len() {
+        let line = lines[i];
+        // Windows Get-PhysicalDisk format: "Model [512 GB · SSD · NVMe]" followed by "Suc khoe: ..."
+        if line.contains('[') && line.contains(']') && i + 1 < lines.len() && lines[i + 1].starts_with("Suc khoe:") {
+            let detail = lines[i + 1];
+            let mut status_label = "Tốt".to_string();
+            let mut health_pct: u8 = 100;
+            let mut temp_c = None;
+            let mut wear_pct = None;
+            let mut power_on_hours = None;
+            let mut error_note = "0".to_string();
+            for part in detail.split('|').map(str::trim) {
+                if let Some(v) = part.strip_prefix("Suc khoe:") {
+                    let s = v.trim();
+                    status_label = s.to_string();
+                    if s.eq_ignore_ascii_case("Unhealthy") {
+                        health_pct = 15;
+                    } else if s.eq_ignore_ascii_case("Warning") {
+                        health_pct = 55;
+                    }
+                } else if let Some(v) = part.strip_prefix("Nhiet do:") {
+                    temp_c = v.split_whitespace().next().and_then(|n| n.parse::<u32>().ok());
+                } else if let Some(v) = part.strip_prefix("Do mon:") {
+                    if let Some(w) = v.split('%').next().and_then(|n| n.trim().parse::<u8>().ok()) {
+                        wear_pct = Some(w);
+                        health_pct = health_pct.min(100u8.saturating_sub(w));
+                    }
+                } else if let Some(v) = part.strip_prefix("Gio chay:") {
+                    power_on_hours = v.split_whitespace().next().and_then(|n| n.parse::<u64>().ok());
+                } else if let Some(v) = part.strip_prefix("Loi:") {
+                    error_note = v.trim().to_string();
+                }
+            }
+            cards.push(SmartDiskCard {
+                name: line.to_string(),
+                health_pct,
+                status_label,
+                temp_c,
+                wear_pct,
+                power_on_hours,
+                error_note,
+            });
+            i += 2;
+            continue;
+        }
+        // Linux smartctl format: "=== /dev/nvme0n1 ==="
+        if line.starts_with("=== /dev/") && line.ends_with(" ===") {
+            let dev = line.trim_matches('=').trim().to_string();
+            let mut health_pct: u8 = 100;
+            let mut status_label = "PASSED".to_string();
+            let mut temp_c = None;
+            let mut wear_pct = None;
+            let mut j = i + 1;
+            while j < lines.len() && !lines[j].starts_with("=== /dev/") {
+                let l = lines[j];
+                let low = l.to_ascii_lowercase();
+                if low.contains("failed") {
+                    status_label = "FAILED".to_string();
+                    health_pct = 10;
+                } else if low.contains("temperature") {
+                    temp_c = l
+                        .split(|c: char| !c.is_ascii_digit())
+                        .find(|s| !s.is_empty())
+                        .and_then(|n| n.parse::<u32>().ok())
+                        .filter(|&t| t > 10 && t < 120);
+                } else if low.contains("percentage used") {
+                    if let Some(w) = l
+                        .split(|c: char| !c.is_ascii_digit())
+                        .find(|s| !s.is_empty())
+                        .and_then(|n| n.parse::<u8>().ok())
+                    {
+                        wear_pct = Some(w);
+                        health_pct = health_pct.min(100u8.saturating_sub(w));
+                    }
+                }
+                j += 1;
+            }
+            cards.push(SmartDiskCard {
+                name: dev,
+                health_pct,
+                status_label,
+                temp_c,
+                wear_pct,
+                power_on_hours: None,
+                error_note: "SMART".to_string(),
+            });
+            i = j;
+            continue;
+        }
+        i += 1;
+    }
+    cards
+}
+
 #[derive(Default)]
 struct SharedProDiag {
     scanning_main: bool,
@@ -45,6 +163,9 @@ struct SharedProDiag {
     driver_install_status: String,
     scanning_smart: bool,
     smart_report: String,
+    smart_cards: Vec<SmartDiskCard>,
+    scanning_battery: bool,
+    battery_report: String,
     scanning_net: bool,
     net_report: String,
     benching_cpu_ram: bool,
@@ -93,6 +214,8 @@ impl Default for ProDiagState {
                 driver_install_status: "Bấm 'Tự cài Driver thiếu' để tự tải & cài driver chính chủ Microsoft Update + pnputil."
                     .to_string(),
                 smart_report: "Bấm 'Quét SMART SSD/HDD' để đọc nhiệt độ, % độ mòn và lỗi sector."
+                    .to_string(),
+                battery_report: "Bấm 'Kiểm tra Pin Laptop' để đọc độ chai pin, chu kỳ sạc & dung lượng thiết kế."
                     .to_string(),
                 net_report: "Bấm 'Kiểm tra Mạng LAN/Wi-Fi' để đo tốc độ link, Ping, Jitter và mất gói."
                     .to_string(),
@@ -223,6 +346,43 @@ impl ProDiagState {
             .unwrap_or_default()
     }
 
+    pub fn smart_cards(&self) -> Vec<SmartDiskCard> {
+        self.shared
+            .lock()
+            .map(|g| g.smart_cards.clone())
+            .unwrap_or_default()
+    }
+
+    pub fn is_scanning_battery(&self) -> bool {
+        self.shared.lock().map(|g| g.scanning_battery).unwrap_or(false)
+    }
+
+    pub fn battery_report(&self) -> String {
+        self.shared
+            .lock()
+            .map(|g| g.battery_report.clone())
+            .unwrap_or_default()
+    }
+
+    pub fn start_battery_scan(&self) {
+        {
+            let Ok(mut g) = self.shared.lock() else { return };
+            if g.scanning_battery {
+                return;
+            }
+            g.scanning_battery = true;
+            g.battery_report = "Đang đọc thông số Pin Laptop (Design vs Full Charge & Cycle Count)...".to_string();
+        }
+        let shared = Arc::clone(&self.shared);
+        thread::spawn(move || {
+            let report = query_battery_health();
+            if let Ok(mut g) = shared.lock() {
+                g.scanning_battery = false;
+                g.battery_report = report;
+            }
+        });
+    }
+
     pub fn is_scanning_net(&self) -> bool {
         self.shared.lock().map(|g| g.scanning_net).unwrap_or(false)
     }
@@ -315,8 +475,10 @@ impl ProDiagState {
         let shared = Arc::clone(&self.shared);
         thread::spawn(move || {
             let txt = query_ssd_smart();
+            let cards = parse_smart_cards(&txt);
             if let Ok(mut g) = shared.lock() {
                 g.scanning_smart = false;
+                g.smart_cards = cards;
                 g.smart_report = txt;
             }
         });
@@ -928,6 +1090,81 @@ if ($pings) {
     }
 }
 
+fn query_battery_health() -> String {
+    #[cfg(target_os = "windows")]
+    {
+        let script = r#"
+$ErrorActionPreference='SilentlyContinue'
+$b = Get-CimInstance -ClassName Win32_Battery | Select-Object -First 1
+if (-not $b) { Write-Output "Máy bàn (Desktop) hoặc không phát hiện Pin Laptop."; exit }
+$st = Get-CimInstance -Namespace root\wmi -ClassName BatteryStaticData | Select-Object -First 1
+$fc = Get-CimInstance -Namespace root\wmi -ClassName BatteryFullChargedCapacity | Select-Object -First 1
+$cc = Get-CimInstance -Namespace root\wmi -ClassName BatteryCycleCount | Select-Object -First 1
+$design = if ($st.DesignedCapacity) { [uint64]$st.DesignedCapacity } else { 0 }
+$full   = if ($fc.FullChargedCapacity) { [uint64]$fc.FullChargedCapacity } else { 0 }
+$health = if ($design -gt 0 -and $full -gt 0) { "$([math]::Round($full * 100.0 / $design, 1))%" } else { "N/A" }
+$wear   = if ($design -gt 0 -and $full -gt 0) { "$([math]::Max(0, [math]::Round(100.0 - ($full * 100.0 / $design), 1)))%" } else { "N/A" }
+$cycles = if ($cc.CycleCount) { $cc.CycleCount } else { "N/A" }
+Write-Output "Pin: $($b.Name) | Mức hiện tại: $($b.EstimatedChargeRemaining)% | Trạng thái: $($b.Status)"
+Write-Output "Sức khỏe Pin: $health (Độ chai: $wear) | Chu kỳ sạc: $cycles"
+Write-Output "Dung lượng thiết kế: $design mWh | Sạc đầy thực tế: $full mWh"
+"#;
+        let mut cmd = silent_cmd("powershell");
+        cmd.args(["-NoProfile", "-Command", script]);
+        match run_cmd_with_timeout(cmd, Duration::from_secs(15)) {
+            Ok(out) => {
+                let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
+                if s.is_empty() {
+                    "Không đọc được thông tin Pin (máy bàn hoặc driver ACPI ẩn).".to_string()
+                } else {
+                    s
+                }
+            }
+            Err(e) => format!("Lỗi đọc Pin: {e}"),
+        }
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let script = r#"
+found=0
+for b in /sys/class/power_supply/BAT*; do
+  [ -d "$b" ] || continue
+  found=1
+  cap=$(cat "$b/capacity" 2>/dev/null || echo "N/A")
+  st=$(cat "$b/status" 2>/dev/null || echo "N/A")
+  ef=$(cat "$b/energy_full" 2>/dev/null || cat "$b/charge_full" 2>/dev/null || echo 0)
+  ed=$(cat "$b/energy_full_design" 2>/dev/null || cat "$b/charge_full_design" 2>/dev/null || echo 0)
+  cy=$(cat "$b/cycle_count" 2>/dev/null || echo "N/A")
+  echo "Pin: $(basename "$b") | Mức: ${cap}% | Trạng thái: $st | Chu kỳ sạc: $cy"
+  if [ "$ed" -gt 0 ] 2>/dev/null; then
+    pct=$(( ef * 100 / ed ))
+    echo "Sức khỏe Pin: ${pct}% (Full=${ef} / Design=${ed})"
+  fi
+done
+[ "$found" -eq 0 ] && echo "Máy bàn (Desktop) hoặc không phát hiện Pin Laptop (/sys/class/power_supply/BAT*)."
+"#;
+        let mut cmd = silent_cmd("sh");
+        cmd.args(["-c", script]);
+        match run_cmd_with_timeout(cmd, Duration::from_secs(10)) {
+            Ok(out) => String::from_utf8_lossy(&out.stdout).trim().to_string(),
+            Err(e) => format!("Lỗi đọc Pin Linux: {e}"),
+        }
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let mut cmd = silent_cmd("pmset");
+        cmd.args(["-g", "batt"]);
+        match run_cmd_with_timeout(cmd, Duration::from_secs(10)) {
+            Ok(out) => String::from_utf8_lossy(&out.stdout).trim().to_string(),
+            Err(e) => format!("Lỗi đọc Pin macOS: {e}"),
+        }
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
+    {
+        "Kiểm tra Pin chưa hỗ trợ hệ điều hành này.".to_string()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -964,5 +1201,23 @@ mod tests {
         assert_eq!(g.fan_pct, 62);
         assert_eq!(g.vram_used_mb, 4120);
         assert_eq!(g.clock_mhz, 2610);
+    }
+
+    #[test]
+    fn smart_card_parser_extracts_health_temp_wear_and_hours() {
+        let sample = "Samsung SSD 980 PRO 1TB [932 GB · SSD · NVMe]\n   Suc khoe: Healthy | Nhiet do: 41 C | Do mon: 6% da mon | Gio chay: 1420 gio | Loi: Doc=0 / Ghi=0";
+        let cards = parse_smart_cards(sample);
+        assert_eq!(cards.len(), 1);
+        assert_eq!(cards[0].health_pct, 94);
+        assert_eq!(cards[0].temp_c, Some(41));
+        assert_eq!(cards[0].wear_pct, Some(6));
+        assert_eq!(cards[0].power_on_hours, Some(1420));
+    }
+
+    #[test]
+    fn battery_health_pct_calculates_and_clamps_safely() {
+        assert_eq!(compute_battery_health_pct(50000, 42500), Some(85));
+        assert_eq!(compute_battery_health_pct(50000, 52000), Some(100));
+        assert_eq!(compute_battery_health_pct(0, 40000), None);
     }
 }

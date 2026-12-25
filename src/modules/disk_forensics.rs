@@ -685,7 +685,30 @@ pub fn carve_signatures_in_buffer(
             slice[4..end_limit]
                 .windows(4)
                 .position(|w| w == [0x50, 0x4B, 0x05, 0x06])
-                .map(|i| ("zip", (i + 26).min(end_limit)))
+                .map(|i| {
+                    let len = (i + 26).min(end_limit);
+                    let probe = &slice[..len.min(4096)];
+                    let ext = if probe.windows(5).any(|w| w == b"word/") {
+                        "docx"
+                    } else if probe.windows(3).any(|w| w == b"xl/") {
+                        "xlsx"
+                    } else if probe.windows(4).any(|w| w == b"ppt/") {
+                        "pptx"
+                    } else {
+                        "zip"
+                    };
+                    (ext, len)
+                })
+        } else if slice.starts_with(b"SQLite format 3\0") && slice.len() >= 100 {
+            let page_sz = u16::from_be_bytes([slice[16], slice[17]]) as usize;
+            let page_sz = if page_sz == 1 { 65536 } else { page_sz };
+            let page_cnt = u32::from_be_bytes([slice[28], slice[29], slice[30], slice[31]]) as usize;
+            let est = page_sz.saturating_mul(page_cnt);
+            if (512..=max_single).contains(&est) {
+                Some(("sqlite", est.min(slice.len())))
+            } else {
+                None
+            }
         } else if slice.starts_with(b"GIF89a") || slice.starts_with(b"GIF87a") {
             let end_limit = slice.len().min(4 * 1024 * 1024);
             slice[6..end_limit]
@@ -984,6 +1007,24 @@ mod tests {
         let found = carve_signatures_in_buffer(&raw, 0, None, 10, &mut seq);
         let kinds: Vec<&str> = found.iter().map(|f| f.kind).collect();
         assert_eq!(kinds, vec!["jpg", "png", "pdf"]);
+    }
+
+    #[test]
+    fn carver_distinguishes_docx_and_xlsx_from_generic_zip() {
+        let mut raw = vec![0u8; 2048];
+        // Sector 0: DOCX-like ZIP header containing "word/" and EOCD
+        raw[0..4].copy_from_slice(&[0x50, 0x4B, 0x03, 0x04]);
+        raw[30..35].copy_from_slice(b"word/");
+        raw[100..104].copy_from_slice(&[0x50, 0x4B, 0x05, 0x06]);
+        // Sector 2: XLSX-like ZIP header containing "xl/" and EOCD
+        raw[1024..1028].copy_from_slice(&[0x50, 0x4B, 0x03, 0x04]);
+        raw[1054..1057].copy_from_slice(b"xl/");
+        raw[1124..1128].copy_from_slice(&[0x50, 0x4B, 0x05, 0x06]);
+
+        let mut seq = 0;
+        let found = carve_signatures_in_buffer(&raw, 0, None, 10, &mut seq);
+        let kinds: Vec<&str> = found.iter().map(|f| f.kind).collect();
+        assert_eq!(kinds, vec!["docx", "xlsx"]);
     }
 
     #[test]

@@ -6,10 +6,41 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WimEdition {
+    pub index: u32,
+    pub name: String,
+}
+
+/// Parses `dism /Get-WimInfo` (Windows) or `wimlib-imagex info` (Linux) output into selectable editions.
+pub fn parse_wim_editions(raw: &str) -> Vec<WimEdition> {
+    let mut out = Vec::new();
+    let mut cur_idx: Option<u32> = None;
+    for line in raw.lines() {
+        let t = line.trim();
+        if let Some(rest) = t.strip_prefix("Index :") {
+            cur_idx = rest.trim().parse::<u32>().ok();
+        } else if let Some(rest) = t.strip_prefix("Index:") {
+            cur_idx = rest.trim().parse::<u32>().ok();
+        } else if let Some(idx) = cur_idx {
+            let name = t
+                .strip_prefix("Name :")
+                .or_else(|| t.strip_prefix("Name:"))
+                .map(|s| s.trim().to_string());
+            if let Some(n) = name.filter(|s| !s.is_empty()) {
+                out.push(WimEdition { index: idx, name: n });
+                cur_idx = None;
+            }
+        }
+    }
+    out
+}
+
 #[derive(Default)]
 struct SharedOffline {
     busy: bool,
     output: String,
+    wim_editions: Vec<WimEdition>,
 }
 
 pub struct OfflineWinState {
@@ -17,13 +48,20 @@ pub struct OfflineWinState {
     pub bitlocker_drive: String,
     pub recovery_key: String,
 
-    // 2) BCD Boot Manager & Backup/Restore
+    // 2) BCD Boot Manager, BootRepair & UEFI Firmware Setup (BootICE / EasyUEFI replacement)
     pub bcd_backup_path: String,
+    pub boot_repair_win_drive: String,
+    pub boot_repair_efi_drive: String,
+    pub boot_repair_mode: String,
+    pub uefi_bootnext_hex: String,
 
-    // 3) WIM Partition Backup & Restore (DISM Capture/Apply — clean Microsoft Ghost alternative)
+    // 3) WinDeploy (.WIM/.ESD Windows Installer — WinNTSetup / DISM++ replacement)
     pub wim_capture_drive: String,
     pub wim_file_path: String,
     pub wim_apply_drive: String,
+    pub wim_selected_index: u32,
+    pub wim_bypass_win11: bool,
+    pub wim_inject_drivers: bool,
     pub confirm_dangerous_op: bool,
 
     // 4) Driver Harvester (export signed host/offline drivers to USB)
@@ -47,9 +85,16 @@ impl Default for OfflineWinState {
             bitlocker_drive: "C".to_string(),
             recovery_key: String::new(),
             bcd_backup_path: default_user_dir("KHC Boot-BCD.bak"),
+            boot_repair_win_drive: "C".to_string(),
+            boot_repair_efi_drive: String::new(),
+            boot_repair_mode: "ALL".to_string(),
+            uefi_bootnext_hex: "0001".to_string(),
             wim_capture_drive: "C".to_string(),
             wim_file_path: default_user_dir("KHC Boot-WinBackup.wim"),
             wim_apply_drive: "W".to_string(),
+            wim_selected_index: 1,
+            wim_bypass_win11: true,
+            wim_inject_drivers: false,
             confirm_dangerous_op: false,
             driver_export_dir: default_user_dir("KHC Boot-Drivers"),
             offline_win_drive: "C".to_string(),
@@ -61,8 +106,9 @@ impl Default for OfflineWinState {
             detected_linux_parts: Vec::new(),
             shared: Arc::new(Mutex::new(SharedOffline {
                 busy: false,
-                output: "Sẵn sàng kiểm tra/mở khóa BitLocker, sao lưu BCD, sao lưu phân vùng .WIM, trích xuất Driver & kiểm tra tài khoản."
+                output: "Sẵn sàng Cài Windows (.WIM/.ESD), Sửa Boot UEFI/Legacy, Mở khóa BitLocker, Sao lưu BCD & Trích xuất Driver."
                     .to_string(),
+                wim_editions: Vec::new(),
             })),
         }
     }
@@ -155,6 +201,121 @@ impl OfflineWinState {
             .lock()
             .map(|g| g.output.clone())
             .unwrap_or_default()
+    }
+
+    pub fn wim_editions(&self) -> Vec<WimEdition> {
+        self.shared
+            .lock()
+            .map(|g| g.wim_editions.clone())
+            .unwrap_or_default()
+    }
+
+    pub fn inspect_wim_editions_async(&self) {
+        let wim = self.wim_file_path.trim().to_string();
+        if wim.is_empty() {
+            return;
+        }
+        {
+            let Ok(mut g) = self.shared.lock() else { return };
+            if g.busy {
+                return;
+            }
+            g.busy = true;
+            g.output = format!("Đang đọc danh sách bản Windows (Index) từ {wim}...");
+        }
+        let shared = Arc::clone(&self.shared);
+        thread::spawn(move || {
+            let raw = run_wim_info(&wim);
+            let editions = parse_wim_editions(&raw);
+            if let Ok(mut g) = shared.lock() {
+                g.busy = false;
+                g.wim_editions = editions;
+                g.output = raw;
+            }
+        });
+    }
+
+    pub fn repair_windows_boot_async(&self) {
+        if !self.confirm_dangerous_op {
+            if let Ok(mut g) = self.shared.lock() {
+                g.output = "CHẶN AN TOÀN: hãy tick xác nhận trước khi sửa Boot Windows (bcdboot).".to_string();
+            }
+            return;
+        }
+        let Some(win_drv) = sanitize_drive_letter(&self.boot_repair_win_drive) else {
+            return;
+        };
+        let efi_drv = sanitize_drive_letter(&self.boot_repair_efi_drive);
+        let mode = match self.boot_repair_mode.as_str() {
+            "UEFI" => "UEFI",
+            "BIOS" => "BIOS",
+            _ => "ALL",
+        };
+        self.spawn_task(
+            format!("Đang sửa Boot Windows ({win_drv}:\\Windows · Chế độ {mode})..."),
+            move || run_boot_repair(win_drv, efi_drv, mode),
+        );
+    }
+
+    pub fn set_uefi_bootnext_async(&self) {
+        let hex: String = self
+            .uefi_bootnext_hex
+            .trim()
+            .chars()
+            .filter(|c| c.is_ascii_hexdigit())
+            .take(4)
+            .collect();
+        if hex.len() != 4 {
+            if let Ok(mut g) = self.shared.lock() {
+                g.output = "Mã BootNext UEFI phải gồm đúng 4 ký tự hex (ví dụ: 0001).".to_string();
+            }
+            return;
+        }
+        self.spawn_task(
+            format!("Đang đặt UEFI BootNext = {hex} (boot 1 lần)..."),
+            move || run_set_uefi_bootnext(&hex),
+        );
+    }
+
+    pub fn reboot_to_firmware_async(&self) {
+        if !self.confirm_dangerous_op {
+            if let Ok(mut g) = self.shared.lock() {
+                g.output = "CHẶN AN TOÀN: hãy tick xác nhận trước khi khởi động lại vào BIOS/UEFI.".to_string();
+            }
+            return;
+        }
+        self.spawn_task(
+            "Đang khởi động lại trực tiếp vào màn hình BIOS / UEFI Firmware Setup...".to_string(),
+            run_reboot_to_firmware,
+        );
+    }
+
+    pub fn deploy_windows_wim_async(&self) {
+        if !self.confirm_dangerous_op {
+            if let Ok(mut g) = self.shared.lock() {
+                g.output = "CHẶN AN TOÀN: hãy tick xác nhận trước khi cài Windows (.WIM/.ESD).".to_string();
+            }
+            return;
+        }
+        let Some(drv) = sanitize_drive_letter(&self.wim_apply_drive) else {
+            return;
+        };
+        let efi_drv = sanitize_drive_letter(&self.boot_repair_efi_drive);
+        let wim = self.wim_file_path.trim().to_string();
+        if wim.is_empty() {
+            return;
+        }
+        let index = self.wim_selected_index.max(1);
+        let bypass = self.wim_bypass_win11;
+        let inject_dir = if self.wim_inject_drivers {
+            Some(self.driver_export_dir.trim().to_string())
+        } else {
+            None
+        };
+        self.spawn_task(
+            format!("Đang cài Windows từ {wim} (Index {index}) -> {drv}:\\ (Bypass Win11={bypass})..."),
+            move || run_win_deploy(&wim, index, drv, efi_drv, bypass, inject_dir.as_deref()),
+        );
     }
 
     fn spawn_task<F>(&self, start_msg: String, task: F)
@@ -528,6 +689,194 @@ fn run_wim_capture(drive: char, out_wim: &str) -> String {
     }
 }
 
+fn run_wim_info(in_wim: &str) -> String {
+    #[cfg(target_os = "windows")]
+    {
+        if !PathBuf::from(in_wim).is_file() {
+            return format!("Không tìm thấy tệp .WIM/.ESD: {in_wim}");
+        }
+        let mut cmd = silent_cmd("dism");
+        cmd.args(["/Get-WimInfo", &format!("/WimFile:{in_wim}")]);
+        fmt_cmd_output(run_cmd_with_timeout(cmd, Duration::from_secs(30)))
+    }
+    #[cfg(target_os = "linux")]
+    {
+        if !std::path::Path::new(in_wim).is_file() {
+            return format!("Không tìm thấy tệp .WIM/.ESD: {in_wim}");
+        }
+        let mut cmd = silent_cmd("wimlib-imagex");
+        cmd.args(["info", in_wim]);
+        fmt_cmd_output(run_cmd_with_timeout(cmd, Duration::from_secs(30)))
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
+    {
+        let _ = in_wim;
+        "Đọc thông tin WIM/ESD hỗ trợ trên Windows/WinPE (dism) và KHC-Boot-Live Linux (wimlib-imagex).".to_string()
+    }
+}
+
+fn run_boot_repair(win_drive: char, efi_drive: Option<char>, mode: &str) -> String {
+    #[cfg(target_os = "windows")]
+    {
+        let mut log = String::new();
+        if mode == "BIOS" || mode == "ALL" {
+            let boot_target = efi_drive.unwrap_or(win_drive);
+            let mut bs = silent_cmd("bootsect");
+            bs.args(["/nt60", &format!("{boot_target}:"), "/mbr"]);
+            if let Ok(o) = run_cmd_with_timeout(bs, Duration::from_secs(20)) {
+                log.push_str(&format!(
+                    "[bootsect]\n{}\n",
+                    String::from_utf8_lossy(&o.stdout).trim()
+                ));
+            }
+        }
+        let mut cmd = silent_cmd("bcdboot");
+        cmd.arg(format!("{win_drive}:\\Windows"));
+        if let Some(efi) = efi_drive {
+            cmd.args(["/s", &format!("{efi}:")]);
+        }
+        cmd.args(["/f", mode]);
+        log.push_str(&format!(
+            "[bcdboot]\n{}",
+            fmt_cmd_output(run_cmd_with_timeout(cmd, Duration::from_secs(30)))
+        ));
+        log
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = (win_drive, efi_drive, mode);
+        "Sửa Boot Windows bằng bcdboot/bootsect chạy trực tiếp trong Windows hoặc Win11PE (KHC Boot WinPE).".to_string()
+    }
+}
+
+fn run_set_uefi_bootnext(hex: &str) -> String {
+    #[cfg(target_os = "linux")]
+    {
+        let mut cmd = silent_cmd("efibootmgr");
+        cmd.args(["-n", hex]);
+        fmt_cmd_output(run_cmd_with_timeout(cmd, Duration::from_secs(10)))
+    }
+    #[cfg(target_os = "windows")]
+    {
+        let _ = hex;
+        let mut cmd = silent_cmd("bcdedit");
+        cmd.args(["/enum", "firmware"]);
+        format!(
+            "Danh sách UEFI Firmware Entries (trên Windows dùng bcdedit /set {{fwbootmgr}} displayorder ...):\n{}",
+            fmt_cmd_output(run_cmd_with_timeout(cmd, Duration::from_secs(15)))
+        )
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
+    {
+        let _ = hex;
+        "UEFI BootNext hỗ trợ trên KHC-Boot-Live Linux (efibootmgr) và Windows (bcdedit).".to_string()
+    }
+}
+
+fn run_reboot_to_firmware() -> String {
+    #[cfg(target_os = "windows")]
+    {
+        let mut cmd = silent_cmd("shutdown");
+        cmd.args(["/r", "/fw", "/t", "0"]);
+        fmt_cmd_output(run_cmd_with_timeout(cmd, Duration::from_secs(10)))
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let mut cmd = silent_cmd("systemctl");
+        cmd.args(["reboot", "--firmware-setup"]);
+        fmt_cmd_output(run_cmd_with_timeout(cmd, Duration::from_secs(10)))
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
+    {
+        "Khởi động vào UEFI Firmware Setup hỗ trợ trên Windows & Linux.".to_string()
+    }
+}
+
+fn run_win_deploy(
+    in_wim: &str,
+    index: u32,
+    drive: char,
+    efi_drive: Option<char>,
+    bypass_win11: bool,
+    inject_drivers_dir: Option<&str>,
+) -> String {
+    #[cfg(target_os = "windows")]
+    {
+        if !PathBuf::from(in_wim).is_file() {
+            return format!("Không tìm thấy tệp cài đặt Windows (.WIM/.ESD): {in_wim}");
+        }
+        let mut log = String::new();
+        let mut cmd = silent_cmd("dism");
+        cmd.args([
+            "/Apply-Image",
+            &format!("/ImageFile:{in_wim}"),
+            &format!("/Index:{index}"),
+            &format!("/ApplyDir:{drive}:\\"),
+        ]);
+        log.push_str("=== [1/4] Giải nén Windows (.WIM/.ESD) ===\n");
+        log.push_str(&fmt_cmd_output(run_cmd_with_timeout(
+            cmd,
+            Duration::from_secs(1800),
+        )));
+
+        if bypass_win11 {
+            log.push_str("\n\n=== [2/4] Bơm Bypass TPM 2.0 / RAM / Secure Boot & OOBE BypassNRO ===\n");
+            let sys_hive = format!("{drive}:\\Windows\\System32\\config\\SYSTEM");
+            let soft_hive = format!("{drive}:\\Windows\\System32\\config\\SOFTWARE");
+            let ps = format!(
+                r#"
+$ErrorActionPreference = 'Continue'
+if (Test-Path '{sys_hive}') {{
+  & reg.exe load HKLM\KHC_SYS '{sys_hive}' | Out-Null
+  & reg.exe add "HKLM\KHC_SYS\Setup\LabConfig" /v BypassTPMCheck /t REG_DWORD /d 1 /f | Out-Null
+  & reg.exe add "HKLM\KHC_SYS\Setup\LabConfig" /v BypassSecureBootCheck /t REG_DWORD /d 1 /f | Out-Null
+  & reg.exe add "HKLM\KHC_SYS\Setup\LabConfig" /v BypassRAMCheck /t REG_DWORD /d 1 /f | Out-Null
+  & reg.exe add "HKLM\KHC_SYS\Setup\LabConfig" /v BypassCPUCheck /t REG_DWORD /d 1 /f | Out-Null
+  & reg.exe unload HKLM\KHC_SYS | Out-Null
+  Write-Output "Đã ghi LabConfig Bypass TPM/RAM/SecureBoot."
+}}
+if (Test-Path '{soft_hive}') {{
+  & reg.exe load HKLM\KHC_SOFT '{soft_hive}' | Out-Null
+  & reg.exe add "HKLM\KHC_SOFT\Microsoft\Windows\CurrentVersion\OOBE" /v BypassNRO /t REG_DWORD /d 1 /f | Out-Null
+  & reg.exe unload HKLM\KHC_SOFT | Out-Null
+  Write-Output "Đã ghi OOBE BypassNRO (bỏ qua đăng nhập tài khoản Microsoft)."
+}}
+"#
+            );
+            let mut rcmd = silent_cmd("powershell");
+            rcmd.args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", &ps]);
+            log.push_str(&fmt_cmd_output(run_cmd_with_timeout(
+                rcmd,
+                Duration::from_secs(30),
+            )));
+        }
+
+        if let Some(dir) = inject_drivers_dir.filter(|d| !d.is_empty() && PathBuf::from(d).is_dir()) {
+            log.push_str("\n\n=== [3/4] Bơm kho Driver vào Windows mới ===\n");
+            let mut dcmd = silent_cmd("dism");
+            dcmd.args([
+                &format!("/Image:{drive}:\\"),
+                "/Add-Driver",
+                &format!("/Driver:{dir}"),
+                "/Recurse",
+            ]);
+            log.push_str(&fmt_cmd_output(run_cmd_with_timeout(
+                dcmd,
+                Duration::from_secs(300),
+            )));
+        }
+
+        log.push_str("\n\n=== [4/4] Ghi Bootloader Windows (bcdboot) ===\n");
+        log.push_str(&run_boot_repair(drive, efi_drive, "ALL"));
+        log
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = (in_wim, index, drive, efi_drive, bypass_win11, inject_drivers_dir);
+        "WinDeploy tự động cài Windows + Bypass Win11 + Bơm Driver + bcdboot hỗ trợ trên Windows / Win11PE. Trên Linux Live có thể dùng: wimlib-imagex apply <install.wim> <index> /dev/sdXN".to_string()
+    }
+}
+
 fn run_wim_apply(in_wim: &str, drive: char) -> String {
     #[cfg(target_os = "windows")]
     {
@@ -645,5 +994,18 @@ mod tests {
         assert!(!is_valid_bitlocker_key(
             "12345A-234567-345678-456789-567890-678901-789012-890123"
         ));
+    }
+
+    #[test]
+    fn wim_edition_parser_extracts_dism_and_wimlib_indexes() {
+        let dism_out = "Index : 1\nName : Windows 11 Home\nIndex : 6\nName : Windows 11 Pro\n";
+        let eds = parse_wim_editions(dism_out);
+        assert_eq!(
+            eds,
+            vec![
+                WimEdition { index: 1, name: "Windows 11 Home".to_string() },
+                WimEdition { index: 6, name: "Windows 11 Pro".to_string() },
+            ]
+        );
     }
 }

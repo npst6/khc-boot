@@ -66,8 +66,68 @@ pub fn detect_iso_boot_kind(iso_path: &Path) -> IsoBootKind {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UsbFlashMode {
     Auto,
+    MultibootHiddenBoot,
     DualPartitionUefi,
     HybridRawDd,
+}
+
+/// Generates a GRUB2 Multiboot configuration that boots KHC-Boot-Live, any extra Linux/Rescue ISOs
+/// placed in `/ISO/` on the visible NTFS `KHC-BOOT-DATA` partition, or chainloads WinPE/Windows EFI.
+#[allow(dead_code)]
+pub fn generate_multiboot_grub_cfg(extra_isos: &[String]) -> String {
+    let mut cfg = String::from(
+        "set timeout=10\n\
+         set default=0\n\
+         search --no-floppy --file --set=root /live/vmlinuz\n\n\
+         menuentry \"KHC Boot Live Rescue OS (Kernel 6.12 · Desktop · Secure Boot)\" {\n\
+           linux /live/vmlinuz boot=live components quiet splash\n\
+           initrd /live/initrd\n\
+         }\n\n\
+         menuentry \"KHC Boot Live Rescue OS (Safe Graphics - nomodeset)\" {\n\
+           linux /live/vmlinuz boot=live components nomodeset\n\
+           initrd /live/initrd\n\
+         }\n\n\
+         if [ -f /EFI/Microsoft/Boot/bootmgfw.efi ]; then\n\
+           menuentry \"KHC Boot WinPE / Windows Setup (UEFI)\" {\n\
+             chainloader /EFI/Microsoft/Boot/bootmgfw.efi\n\
+           }\n\
+         fi\n\n",
+    );
+    for iso in extra_isos {
+        let clean: String = iso
+            .trim()
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric() || "._- ".contains(*c))
+            .collect();
+        if clean.is_empty() || !clean.to_ascii_lowercase().ends_with(".iso") {
+            continue;
+        }
+        cfg.push_str(&format!(
+            "menuentry \"Multiboot ISO: {clean}\" {{\n\
+               insmod ntfs\n\
+               insmod loopback\n\
+               insmod iso9660\n\
+               search --no-floppy --label --set=data KHC-BOOT-DATA\n\
+               set isofile=\"/ISO/{clean}\"\n\
+               loopback loop ($data)$isofile\n\
+               if [ -f (loop)/casper/vmlinuz ]; then\n\
+                 linux (loop)/casper/vmlinuz boot=casper iso-scan/filename=$isofile quiet splash\n\
+                 initrd (loop)/casper/initrd\n\
+               elif [ -f (loop)/live/vmlinuz ]; then\n\
+                 linux (loop)/live/vmlinuz boot=live findiso=$isofile components quiet\n\
+                 initrd (loop)/live/initrd\n\
+               fi\n\
+             }}\n\n"
+        ));
+    }
+    cfg.push_str(
+        "if [ \"$grub_platform\" = \"efi\" ]; then\n\
+           menuentry \"UEFI Firmware Settings (BIOS)\" { fwsetup }\n\
+         fi\n\
+         menuentry \"Reboot PC\" { reboot }\n\
+         menuentry \"Shutdown PC\" { halt }\n",
+    );
+    cfg
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -425,15 +485,20 @@ impl UsbBootState {
         thread::spawn(move || {
             let msg = match flash_mode {
                 UsbFlashMode::HybridRawDd => run_flash_hybrid_raw_iso(&disk, &iso_path, &shared),
-                UsbFlashMode::DualPartitionUefi => run_create_bootable_usb(&disk, &iso_path, layout),
+                UsbFlashMode::MultibootHiddenBoot => {
+                    run_create_bootable_usb(&disk, &iso_path, layout, true)
+                }
+                UsbFlashMode::DualPartitionUefi => {
+                    run_create_bootable_usb(&disk, &iso_path, layout, false)
+                }
                 UsbFlashMode::Auto => match (iso_kind, layout) {
                     // Linux Hybrid ISO: Raw DD guarantees BOTH UEFI Secure Boot AND Legacy BIOS boot!
                     (IsoBootKind::LinuxHybridRaw, _) => {
                         run_flash_hybrid_raw_iso(&disk, &iso_path, &shared)
                     }
-                    // Windows WinPE / Setup ISO: Dual-Partition NTFS Data + FAT32 Boot + bootsect /nt60
+                    // Windows WinPE / Setup ISO: Dual-Partition NTFS Data + Hidden FAT32 Boot + bootsect /nt60
                     (IsoBootKind::WindowsPeOrSetup, _) => {
-                        run_create_bootable_usb(&disk, &iso_path, layout)
+                        run_create_bootable_usb(&disk, &iso_path, layout, true)
                     }
                 },
             };
@@ -500,11 +565,14 @@ impl UsbBootState {
 
         let shared = Arc::clone(&self.shared);
         thread::spawn(move || {
-            let dst_dir = usb_root_path(&usb.letter);
+            let root = usb_root_path(&usb.letter);
+            let iso_sub = root.join("ISO");
+            let dst_dir = if iso_sub.is_dir() { iso_sub } else { root };
             let msg = match copy_large_file(&iso.full_path, &dst_dir) {
                 Ok(_) => format!(
-                    "Đã chép xong {} vào USB {}! Bấm Quét lại để cập nhật.",
-                    iso.name, usb.letter
+                    "Đã chép xong {} vào {}! Bấm Quét lại để cập nhật.",
+                    iso.name,
+                    dst_dir.display()
                 ),
                 Err(e) => format!("Lỗi chép {}: {e}", iso.name),
             };
@@ -817,6 +885,7 @@ fn run_create_bootable_usb(
     disk: &PhysicalUsbDisk,
     iso_path: &Path,
     layout: UsbLayoutPlan,
+    hide_boot_partition: bool,
 ) -> String {
     #[cfg(target_os = "windows")]
     {
@@ -830,6 +899,7 @@ fn run_create_bootable_usb(
             UsbLayoutPlan::SingleFat32 => 0,
             UsbLayoutPlan::DualNtfsDataAndFat32Boot { boot_mb } => boot_mb,
         };
+        let multiboot_grub = generate_multiboot_grub_cfg(&[]).replace('\'', "''");
         let ps = format!(
             r#"
 $ErrorActionPreference = 'Stop'
@@ -837,6 +907,7 @@ $diskNum = {disk_num}
 $isoPath = '{iso}'
 $exePath = '{exe}'
 $dualMode = ${dual}
+$hideBoot = ${hide_boot}
 $bootMb = {boot_mb}
 
 $d = Get-Disk -Number $diskNum
@@ -904,12 +975,30 @@ if ($bootsect) {{
   & $bootsect /nt60 "${{bootLetter}}:" /force /mbr | Out-Null
 }}
 
+if ($dualMode) {{
+  New-Item -ItemType Directory -Force -Path "${{dataLetter}}:\ISO","${{dataLetter}}:\Drivers","${{dataLetter}}:\Tools" | Out-Null
+  if (Test-Path "${{bootLetter}}:\boot\grub") {{
+    @'
+{multiboot_grub}
+'@ | Set-Content -Path "${{bootLetter}}:\boot\grub\grub.cfg" -Encoding UTF8
+  }}
+}}
+
 $appDest = if ($dualMode) {{ "${{dataLetter}}:\khc-boot.exe" }} else {{ "${{bootLetter}}:\khc-boot.exe" }}
 if ($exePath -and (Test-Path $exePath)) {{
   Copy-Item $exePath $appDest -Force -ErrorAction SilentlyContinue
 }}
 
-if ($dualMode) {{
+if ($dualMode -and $hideBoot) {{
+  $dpHide = Join-Path $env:TEMP "khc_boot_usb_hide_$diskNum.txt"
+  @"
+select volume $bootLetter
+remove letter=$bootLetter noerr
+exit
+"@ | Set-Content -Path $dpHide -Encoding ASCII
+  & diskpart.exe /s $dpHide | Out-Null
+  Write-Output "HOÀN TẤT 100%! USB Multiboot Ẩn phân vùng Boot (Data NTFS ${{dataLetter}}:\ có sẵn thư mục \ISO\ · Boot FAT32 đã ẩn chống virus) — sẵn sàng boot UEFI & Legacy!"
+}} elseif ($dualMode) {{
   Write-Output "HOÀN TẤT 100%! USB Dual-Partition (Data NTFS ${{dataLetter}}:\ + Boot FAT32 ${{bootLetter}}:\) đã sẵn sàng boot UEFI & Legacy BIOS!"
 }} else {{
   Write-Output "HOÀN TẤT 100%! USB FAT32 Boot (${{bootLetter}}:\) đã sẵn sàng boot UEFI & Legacy BIOS!"
@@ -919,7 +1008,9 @@ if ($dualMode) {{
             iso = iso_str,
             exe = exe_str,
             dual = if dual_mode { "true" } else { "false" },
+            hide_boot = if hide_boot_partition { "true" } else { "false" },
             boot_mb = boot_mb,
+            multiboot_grub = multiboot_grub,
         );
         match silent_cmd("powershell")
             .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", &ps])
@@ -946,7 +1037,7 @@ if ($dualMode) {{
     }
     #[cfg(not(target_os = "windows"))]
     {
-        let _ = (disk, iso_path, layout);
+        let _ = (disk, iso_path, layout, hide_boot_partition);
         "Tạo USB Boot WinPE 1 chạm hiện hỗ trợ trên Windows (chạy với quyền Administrator).".to_string()
     }
 }
@@ -1094,5 +1185,18 @@ mod tests {
         assert_eq!(usb_root_path("H:"), PathBuf::from("H:\\"));
         assert_eq!(usb_root_path("/Volumes/USB"), PathBuf::from("/Volumes/USB"));
         assert_eq!(usb_root_path("/media/usb"), PathBuf::from("/media/usb"));
+    }
+
+    #[test]
+    fn multiboot_grub_cfg_includes_live_os_and_extra_isos_safely() {
+        let cfg = generate_multiboot_grub_cfg(&[
+            "ubuntu-24.04.iso".to_string(),
+            "bad;rm -rf /.iso".to_string(),
+            "not_an_iso.txt".to_string(),
+        ]);
+        assert!(cfg.contains("search --no-floppy --file --set=root /live/vmlinuz"));
+        assert!(cfg.contains("set isofile=\"/ISO/ubuntu-24.04.iso\""));
+        assert!(!cfg.contains("not_an_iso.txt"));
+        assert!(!cfg.contains("bad;"));
     }
 }

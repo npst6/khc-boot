@@ -478,21 +478,57 @@ impl KhcBootApp {
 
         ui.columns(2, |cols| {
             apple_card(self.dark_mode).show(&mut cols[0], |ui| {
-                ui.strong("5. Sức khỏe SMART SSD/HDD (Nhiệt độ · % Mòn · Lỗi)");
+                ui.strong("5. Sức khỏe SMART SSD/HDD Pro (HD Sentinel Style: % Sức khỏe · Nhiệt · Mòn)");
                 if self.pro_diag.is_scanning_smart() {
                     ui.spinner();
                 } else if ui.button("Quét SMART SSD/HDD").clicked() {
                     self.pro_diag.start_smart_scan();
                 }
+                for card in self.pro_diag.smart_cards() {
+                    let h_col = if card.health_pct >= 80 {
+                        p.green
+                    } else if card.health_pct >= 50 {
+                        p.orange
+                    } else {
+                        p.red
+                    };
+                    ui.add_space(4.0);
+                    ui.horizontal_wrapped(|ui| {
+                        ui.strong(&card.name);
+                        if let Some(t) = card.temp_c {
+                            let t_col = if t >= 60 { p.red } else if t >= 50 { p.orange } else { p.blue };
+                            ui.label(egui::RichText::new(format!("{t}°C")).strong().color(t_col));
+                        }
+                        if let Some(h) = card.power_on_hours {
+                            ui.label(egui::RichText::new(format!("· {h} giờ")).small().weak());
+                        }
+                    });
+                    ui.add(
+                        egui::ProgressBar::new(card.health_pct as f32 / 100.0)
+                            .fill(h_col)
+                            .text(format!(
+                                "Sức khỏe {}% · {} · Lỗi: {}",
+                                card.health_pct, card.status_label, card.error_note
+                            )),
+                    );
+                }
                 copyable_log(ui, "smart_log", &self.pro_diag.smart_report());
             });
             apple_card(self.dark_mode).show(&mut cols[1], |ui| {
-                ui.strong("6. Test Mạng LAN / Wi-Fi (Link Speed · Ping · Jitter)");
-                if self.pro_diag.is_scanning_net() {
-                    ui.spinner();
-                } else if ui.button("Kiểm tra Mạng LAN/Wi-Fi").clicked() {
-                    self.pro_diag.start_network_test();
-                }
+                ui.strong("6. Test Mạng LAN / Wi-Fi & Sức khỏe Pin Laptop (Độ chai · Chu kỳ sạc)");
+                ui.horizontal(|ui| {
+                    if self.pro_diag.is_scanning_net() {
+                        ui.spinner();
+                    } else if ui.button("Kiểm tra Mạng LAN/Wi-Fi").clicked() {
+                        self.pro_diag.start_network_test();
+                    }
+                    if self.pro_diag.is_scanning_battery() {
+                        ui.spinner();
+                    } else if ui.button("Kiểm tra Pin Laptop").clicked() {
+                        self.pro_diag.start_battery_scan();
+                    }
+                });
+                copyable_log(ui, "battery_log", &self.pro_diag.battery_report());
                 copyable_log(ui, "net_log", &self.pro_diag.net_report());
             });
         });
