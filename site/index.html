@@ -1,0 +1,532 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>KHC Boot — Cứu hộ, Chẩn đoán Phần cứng & Triển khai OS Đa nền tảng</title>
+  <meta name="description" content="KHC Boot: Bộ công cụ cứu hộ máy tính, chẩn đoán phần cứng, cứu dữ liệu, tạo USB Multiboot ẩn phân vùng & Rescue Live OS Kernel 6.12 LTS — 100% mã nguồn mở MIT, siêu nhẹ 2.3 MB thuần Rust cho Windows, macOS & Linux." />
+  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+  <style>
+    :root {
+      --bg: #000000;
+      --bg-elev: #111114;
+      --bg-card: rgba(28, 28, 32, 0.72);
+      --border: rgba(255, 255, 255, 0.11);
+      --text: #f5f5f7;
+      --muted: #a1a1a6;
+      --blue: #0a84ff;
+      --green: #30d158;
+      --orange: #ff9f0a;
+      --purple: #bf5af2;
+      --nav-bg: rgba(12, 12, 14, 0.74);
+      --shadow: 0 24px 80px rgba(0, 0, 0, 0.55);
+    }
+    [data-theme="light"] {
+      --bg: #fbfbfd;
+      --bg-elev: #ffffff;
+      --bg-card: rgba(255, 255, 255, 0.88);
+      --border: rgba(0, 0, 0, 0.08);
+      --text: #1d1d1f;
+      --muted: #6e6e73;
+      --blue: #0071e3;
+      --green: #1d9a42;
+      --orange: #d97706;
+      --purple: #7c3aed;
+      --nav-bg: rgba(251, 251, 253, 0.8);
+      --shadow: 0 20px 60px rgba(0, 0, 0, 0.08);
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html { scroll-behavior: smooth; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.55;
+      -webkit-font-smoothing: antialiased;
+      overflow-x: hidden;
+    }
+    a { color: inherit; text-decoration: none; }
+    .container { max-width: 1120px; margin: 0 auto; padding: 0 24px; }
+
+    /* Frosted Apple Nav */
+    header {
+      position: sticky; top: 0; z-index: 100;
+      background: var(--nav-bg);
+      backdrop-filter: saturate(180%) blur(20px);
+      -webkit-backdrop-filter: saturate(180%) blur(20px);
+      border-bottom: 1px solid var(--border);
+    }
+    .nav {
+      height: 54px; display: flex; align-items: center; justify-content: space-between; gap: 16px;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 17px; letter-spacing: -0.02em; }
+    .brand img { width: 26px; height: 26px; border-radius: 7px; }
+    .nav-links { display: flex; align-items: center; gap: 24px; font-size: 13.5px; color: var(--muted); }
+    .nav-links a:hover { color: var(--text); }
+    .nav-actions { display: flex; align-items: center; gap: 10px; }
+    .icon-btn {
+      background: transparent; border: 1px solid var(--border); color: var(--text);
+      width: 34px; height: 34px; border-radius: 50%; cursor: pointer; font-size: 14px;
+      display: inline-flex; align-items: center; justify-content: center; transition: .2s;
+    }
+    .icon-btn:hover { border-color: var(--blue); }
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+      padding: 10px 20px; border-radius: 980px; font-size: 14.5px; font-weight: 600;
+      transition: transform .18s ease, opacity .18s ease, background .18s ease; cursor: pointer; border: none;
+    }
+    .btn:hover { transform: translateY(-1px); }
+    .btn-primary { background: var(--blue); color: #fff; }
+    .btn-secondary { background: transparent; border: 1px solid var(--border); color: var(--text); }
+    .btn-sm { padding: 7px 14px; font-size: 13px; }
+
+    /* Hero */
+    .hero {
+      position: relative; padding: 84px 0 64px; text-align: center;
+      background: radial-gradient(700px 380px at 50% 0%, rgba(10,132,255,0.20), transparent 70%),
+                  radial-gradient(500px 320px at 80% 25%, rgba(48,209,88,0.12), transparent 70%);
+    }
+    .pill {
+      display: inline-flex; align-items: center; gap: 8px; padding: 5px 14px;
+      border-radius: 980px; font-size: 12.5px; font-weight: 600;
+      background: rgba(10,132,255,0.12); color: var(--blue); border: 1px solid rgba(10,132,255,0.28);
+      margin-bottom: 22px;
+    }
+    .pill .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--green); box-shadow: 0 0 8px var(--green); }
+    h1 {
+      font-size: clamp(38px, 6.2vw, 68px); font-weight: 700; line-height: 1.06;
+      letter-spacing: -0.035em; max-width: 860px; margin: 0 auto 20px;
+    }
+    .gradient-text {
+      background: linear-gradient(95deg, #0a84ff 0%, #30d158 55%, #5ac8fa 100%);
+      -webkit-background-clip: text; background-clip: text; color: transparent;
+    }
+    .hero-sub {
+      font-size: clamp(16px, 2vw, 20px); color: var(--muted); max-width: 680px;
+      margin: 0 auto 30px; font-weight: 400;
+    }
+    .hero-cta { display: flex; justify-content: center; flex-wrap: wrap; gap: 12px; margin-bottom: 48px; }
+
+    /* Interactive App Preview Window */
+    .app-window {
+      max-width: 960px; margin: 0 auto; border-radius: 18px; overflow: hidden;
+      background: var(--bg-elev); border: 1px solid var(--border); box-shadow: var(--shadow);
+      text-align: left;
+    }
+    .win-bar {
+      height: 38px; padding: 0 16px; display: flex; align-items: center; justify-content: space-between;
+      border-bottom: 1px solid var(--border); background: rgba(128,128,140,0.06);
+      font-size: 12px; color: var(--muted);
+    }
+    .lights { display: flex; gap: 7px; }
+    .lights span { width: 11px; height: 11px; border-radius: 50%; display: inline-block; }
+    .lights .r { background: #ff5f57; } .lights .y { background: #febc2e; } .lights .g { background: #28c840; }
+    .win-body { display: grid; grid-template-columns: 210px 1fr; min-height: 310px; }
+    .win-side {
+      padding: 16px; border-right: 1px solid var(--border); display: flex; flex-direction: column; gap: 6px;
+      font-size: 12.5px; color: var(--muted);
+    }
+    .win-side .item { padding: 7px 10px; border-radius: 8px; }
+    .win-side .item.active { background: var(--blue); color: #fff; font-weight: 600; }
+    .win-main { padding: 20px; display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px; }
+    .mini-card {
+      padding: 14px 16px; border-radius: 12px; border: 1px solid var(--border);
+      background: rgba(128,128,140,0.05);
+    }
+    .mini-card .k { font-size: 11.5px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+    .mini-card .v { font-size: 22px; font-weight: 700; margin: 4px 0 6px; letter-spacing: -0.02em; }
+    .bar { height: 6px; border-radius: 99px; background: rgba(128,128,140,0.2); overflow: hidden; }
+    .bar > i { display: block; height: 100%; border-radius: 99px; }
+
+    /* Stats Strip */
+    .stats {
+      display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px;
+      padding: 40px 0; border-bottom: 1px solid var(--border);
+    }
+    .stat { text-align: center; }
+    .stat strong { display: block; font-size: clamp(26px, 3.2vw, 36px); letter-spacing: -0.03em; }
+    .stat span { font-size: 13px; color: var(--muted); }
+
+    /* Sections */
+    section { padding: 76px 0; }
+    .sec-head { text-align: center; max-width: 720px; margin: 0 auto 44px; }
+    .sec-head h2 { font-size: clamp(28px, 4vw, 44px); letter-spacing: -0.03em; margin-bottom: 12px; }
+    .sec-head p { color: var(--muted); font-size: 16.5px; }
+
+    /* Installer Switcher */
+    .install-box {
+      max-width: 820px; margin: 0 auto; padding: 24px; border-radius: 20px;
+      background: var(--bg-card); border: 1px solid var(--border); box-shadow: var(--shadow);
+    }
+    .os-tabs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 18px; }
+    .os-tab {
+      padding: 8px 16px; border-radius: 980px; border: 1px solid var(--border);
+      background: transparent; color: var(--muted); font-weight: 600; font-size: 13.5px; cursor: pointer;
+    }
+    .os-tab.active { background: var(--blue); color: #fff; border-color: var(--blue); }
+    .cmd-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+      padding: 14px 16px; border-radius: 12px; background: rgba(0,0,0,0.35);
+      border: 1px solid var(--border); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 13px; overflow-x: auto;
+    }
+    [data-theme="light"] .cmd-row { background: #f2f2f7; }
+    .install-meta {
+      display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px;
+      margin-top: 14px; font-size: 13px; color: var(--muted);
+    }
+
+    /* Bento Grid */
+    .bento { display: grid; grid-template-columns: repeat(12, 1fr); gap: 16px; }
+    .card {
+      grid-column: span 6; padding: 26px; border-radius: 20px;
+      background: var(--bg-card); border: 1px solid var(--border);
+      transition: transform .2s ease, border-color .2s ease;
+    }
+    .card:hover { transform: translateY(-3px); border-color: rgba(10,132,255,0.45); }
+    .card.wide { grid-column: span 7; }
+    .card.narrow { grid-column: span 5; }
+    .card-tag {
+      display: inline-block; font-size: 11.5px; font-weight: 700; text-transform: uppercase;
+      letter-spacing: .05em; margin-bottom: 10px;
+    }
+    .card h3 { font-size: 21px; letter-spacing: -0.02em; margin-bottom: 8px; }
+    .card p { font-size: 14.5px; color: var(--muted); }
+
+    /* Comparison Table */
+    .table-wrap {
+      overflow-x: auto; border-radius: 18px; border: 1px solid var(--border); background: var(--bg-card);
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 14px; }
+    th, td { padding: 14px 18px; text-align: left; border-bottom: 1px solid var(--border); }
+    th { font-size: 12.5px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+    tr:last-child td { border-bottom: none; }
+    .ok { color: var(--green); font-weight: 600; }
+    .warn { color: var(--orange); font-weight: 600; }
+
+    /* Footer */
+    footer {
+      border-top: 1px solid var(--border); padding: 36px 0 48px; color: var(--muted); font-size: 13px;
+    }
+    .foot { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 16px; }
+    .foot-links { display: flex; gap: 20px; flex-wrap: wrap; }
+    .foot-links a:hover { color: var(--text); }
+
+    @media (max-width: 820px) {
+      .nav-links { display: none; }
+      .win-body { grid-template-columns: 1fr; }
+      .win-side { display: none; }
+      .win-main { grid-template-columns: 1fr; }
+      .stats { grid-template-columns: repeat(2, 1fr); }
+      .card, .card.wide, .card.narrow { grid-column: span 12; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="container nav">
+      <a href="#" class="brand">
+        <img src="favicon.svg" alt="KHC Boot" />
+        <span>KHC Boot</span>
+      </a>
+      <nav class="nav-links">
+        <a href="#download">Tải về</a>
+        <a href="#features">Tính năng</a>
+        <a href="#compare">So sánh</a>
+        <a href="#security">Bảo mật</a>
+        <a href="https://github.com/npst6/khc-boot" target="_blank" rel="noopener">GitHub</a>
+      </nav>
+      <div class="nav-actions">
+        <button class="icon-btn" id="themeBtn" title="Đổi giao diện Sáng / Tối" aria-label="Toggle theme">◐</button>
+        <a class="btn btn-primary btn-sm" href="#download">Tải miễn phí</a>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div class="container">
+        <div class="pill">
+          <span class="dot"></span>
+          <span id="verBadge">Phiên bản mới nhất · Thuần Rust · MIT Open-Source</span>
+        </div>
+        <h1>KHC Boot.<br /><span class="gradient-text">Sức mạnh cứu hộ thuần khiết.</span></h1>
+        <p class="hero-sub">
+          Chẩn đoán phần cứng chuyên sâu, tạo USB Multiboot ẩn phân vùng chống virus, cứu dữ liệu Read-Only,
+          cài Windows trực tiếp &amp; Rescue Live OS Kernel 6.12 LTS — siêu nhẹ <b>2.3 MB</b> trên Windows, macOS và Linux.
+        </p>
+        <div class="hero-cta">
+          <a class="btn btn-primary" href="#download">Tải KHC Boot miễn phí</a>
+          <a class="btn btn-secondary" href="https://github.com/npst6/khc-boot/releases/latest/download/KHC-Boot-Live.iso">Tải Rescue Live ISO (~740 MB)</a>
+          <a class="btn btn-secondary" href="https://github.com/npst6/khc-boot" target="_blank" rel="noopener">Xem mã nguồn MIT</a>
+        </div>
+
+        <div class="app-window" aria-label="KHC Boot UI Preview">
+          <div class="win-bar">
+            <div class="lights"><span class="r"></span><span class="y"></span><span class="g"></span></div>
+            <span>KHC Boot · Hardware Lab · Multiboot · Rescue Suite</span>
+            <span style="color:var(--green);font-weight:600">● SHA-256 VERIFIED</span>
+          </div>
+          <div class="win-body">
+            <div class="win-side">
+              <div class="item active">⊞ Bảng điều khiển</div>
+              <div class="item">◈ MAIN · VGA · SMART · Pin</div>
+              <div class="item">◫ Phân vùng &amp; Clone OS</div>
+              <div class="item">⛨ Cứu dữ liệu $MFT &amp; RAW</div>
+              <div class="item">⚙ WinDeploy · Boot · BitLocker</div>
+              <div class="item">▣ USB Multiboot Ẩn Boot</div>
+              <div class="item">☁ Cài Win &amp; Clone LAN</div>
+              <div class="item">☰ Biên bản Hạng A–F</div>
+            </div>
+            <div class="win-main">
+              <div class="mini-card">
+                <div class="k">SMART SSD / NVMe Pro</div>
+                <div class="v" style="color:var(--green)">98% Tốt · 39°C</div>
+                <div class="bar"><i style="width:98%;background:var(--green)"></i></div>
+              </div>
+              <div class="mini-card">
+                <div class="k">Rescue Live ISO · CI QEMU</div>
+                <div class="v" style="color:var(--blue)">UEFI + Legacy PASS</div>
+                <div class="bar"><i style="width:100%;background:var(--blue)"></i></div>
+              </div>
+              <div class="mini-card">
+                <div class="k">USB Multiboot Ẩn Phân Vùng</div>
+                <div class="v">NTFS Data + EFI Ẩn</div>
+                <div class="bar"><i style="width:86%;background:var(--purple)"></i></div>
+              </div>
+              <div class="mini-card">
+                <div class="k">Hiệu Năng Ứng Dụng Thuần Rust</div>
+                <div class="v">2.3 MB · CPU &lt; 1%</div>
+                <div class="bar"><i style="width:18%;background:var(--orange)"></i></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <div class="container">
+      <div class="stats">
+        <div class="stat"><strong>2.3 MB</strong><span>Binary thuần Rust · 0 .NET / WebView2</span></div>
+        <div class="stat"><strong>3 OS</strong><span>Windows · macOS (ARM/x64) · Linux</span></div>
+        <div class="stat"><strong>Kernel 6.12</strong><span>Secure Boot Signed + UEFI + Legacy</span></div>
+        <div class="stat"><strong>0% Crack</strong><span>MIT Open-Source · 0 báo động giả AV</span></div>
+      </div>
+    </div>
+
+    <section id="download">
+      <div class="container">
+        <div class="sec-head">
+          <h2>Cài đặt 1 chạm. Xác thực SHA-256.</h2>
+          <p>Mọi bản cài đặt tự động kiểm tra chữ ký băm <code>SHA256SUMS.txt</code> trước khi chạy — an toàn tuyệt đối trên cả 3 hệ điều hành.</p>
+        </div>
+        <div class="install-box">
+          <div class="os-tabs" role="tablist">
+            <button class="os-tab active" data-os="win">Windows (x64)</button>
+            <button class="os-tab" data-os="mac">macOS (Apple Silicon + Intel)</button>
+            <button class="os-tab" data-os="linux">Linux (x86_64)</button>
+            <button class="os-tab" data-os="iso">KHC-Boot-Live.iso</button>
+          </div>
+          <div class="cmd-row">
+            <code id="installCmd">irm https://raw.githubusercontent.com/npst6/khc-boot/main/scripts/install-windows.ps1 | iex</code>
+            <button class="btn btn-primary btn-sm" id="copyBtn">Sao chép</button>
+          </div>
+          <div class="install-meta">
+            <span id="installNote">Tự tải bản mới nhất, xác minh SHA-256, tạo shortcut Desktop &amp; Start Menu.</span>
+            <div style="display:flex;gap:14px">
+              <a id="directLink" style="color:var(--blue);font-weight:600" href="https://github.com/npst6/khc-boot/releases/latest/download/khc-boot-windows-x64.exe">Tải trực tiếp ↓</a>
+              <a style="color:var(--muted)" href="https://github.com/npst6/khc-boot/releases/latest/download/SHA256SUMS.txt">SHA256SUMS.txt</a>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="features">
+      <div class="container">
+        <div class="sec-head">
+          <h2>Mọi công cụ kỹ thuật viên cần.<br />Trong một kiến trúc duy nhất.</h2>
+          <p>Thiết kế từ đầu bằng Rust cho độ tin cậy cao nhất — không quảng cáo, không phần mềm lậu, không nặng máy.</p>
+        </div>
+        <div class="bento">
+          <div class="card wide">
+            <span class="card-tag" style="color:var(--blue)">USB Multiboot · Chống virus</span>
+            <h3>USB Multiboot Ẩn phân vùng Boot (UEFI + Legacy)</h3>
+            <p>Tự chia phân vùng Data NTFS (có sẵn <code>\ISO\</code>, <code>\Drivers\</code>, <code>\Tools\</code>) và phân vùng Boot FAT32 ẩn khỏi Windows Explorer để ngăn virus phá bootloader. Hỗ trợ cập nhật <code>KHC-Boot-Live.iso</code> 1 chạm kèm kiểm tra SHA-256.</p>
+          </div>
+          <div class="card narrow">
+            <span class="card-tag" style="color:var(--green)">Rescue Live OS</span>
+            <h3>Kernel 6.12 LTS · Secure Boot</h3>
+            <p>Boot mượt máy bật Secure Boot, UEFI 64/32-bit và Legacy BIOS. Tích hợp sẵn firmware Wi-Fi mới, GParted, Partclone, Clonezilla, TestDisk, ddrescue, wimtools, chntpw, dislocker, Firefox &amp; RustDesk.</p>
+          </div>
+          <div class="card narrow">
+            <span class="card-tag" style="color:var(--orange)">WinDeploy &amp; BootRepair</span>
+            <h3>Cài Windows (.WIM/.ESD) &amp; Sửa Boot</h3>
+            <p>Đọc danh sách bản Win (Index), tự động Bypass TPM 2.0 / RAM / Secure Boot &amp; bỏ qua tài khoản Microsoft, bơm kho Driver offline, sửa Boot UEFI/BIOS và đặt UEFI BootNext chỉ bằng 1 chạm.</p>
+          </div>
+          <div class="card wide">
+            <span class="card-tag" style="color:var(--purple)">Data Forensics · Read-Only</span>
+            <h3>Cứu dữ liệu 2 tầng an toàn tuyệt đối</h3>
+            <p>Tầng 1: đọc trực tiếp NTFS <code>$MFT</code> (có USA fixup) để khôi phục tệp đã xóa còn nguyên tên gốc. Tầng 2: RAW Signature Carver nhận diện 8 định dạng (<code>jpg, png, pdf, docx, xlsx, pptx, mp4, sqlite, zip</code>) kể cả phân vùng bị RAW.</p>
+          </div>
+          <div class="card">
+            <span class="card-tag" style="color:var(--green)">Hardware Lab Pro</span>
+            <h3>SMART Pro · Pin Laptop · Màn hình 360Hz · VGA</h3>
+            <p>Thẻ sức khỏe SMART (% sức khỏe, nhiệt độ, độ mòn, giờ chạy), kiểm tra độ chai Pin Laptop, Test màn hình 8 chế độ (Gradient 256, Ghosting 144–360Hz), Ma trận bàn phím, Mouse Polling/Double-Click, Loa Stereo và Stress CPU/RAM/VGA/PSU.</p>
+          </div>
+          <div class="card">
+            <span class="card-tag" style="color:var(--blue)">Enterprise &amp; Repair Shop</span>
+            <h3>Clone LAN hàng loạt &amp; Biên bản Hạng A–F</h3>
+            <p>Tích hợp máy chủ HTTP + PXE TFTP để stream <code>Partclone + zstd</code> bung đồng loạt nhiều máy qua LAN không cần ổ tạm. Xuất biên bản kiểm định máy khách (HTML in PDF + JSON) có chấm điểm 0–100, Hạng A–F và Tem xác thực SHA-256 SVG.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="compare">
+      <div class="container">
+        <div class="sec-head">
+          <h2>Tại sao kỹ thuật viên chọn KHC Boot?</h2>
+          <p>So sánh kiến trúc minh bạch giữa KHC Boot và các bộ công cụ boot truyền thống.</p>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Tiêu chí</th>
+                <th>KHC Boot (MIT Open-Source)</th>
+                <th>Bộ Boot truyền thống</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><b>Bản quyền &amp; Độ sạch AV</b></td>
+                <td class="ok">100% mã nguồn mở MIT · 0 crack · 0 báo động giả</td>
+                <td class="warn">Đóng gói kín · thường bị Windows Defender chặn</td>
+              </tr>
+              <tr>
+                <td><b>Đa nền tảng</b></td>
+                <td class="ok">Windows · WinPE · macOS (ARM/Intel) · Linux</td>
+                <td>Chỉ Windows / WinPE</td>
+              </tr>
+              <tr>
+                <td><b>Dung lượng &amp; Tài nguyên</b></td>
+                <td class="ok">App 2.3 MB · ISO ~740 MB · CPU nghỉ &lt; 1%</td>
+                <td>4 GB – 25 GB · nhiều công cụ nền nặng</td>
+              </tr>
+              <tr>
+                <td><b>Kiểm chứng tự động (CI)</b></td>
+                <td class="ok">QEMU UEFI + Legacy BIOS + 3-OS Coverage + CVE Audit</td>
+                <td>Kiểm thử thủ công, không công khai quy trình</td>
+              </tr>
+              <tr>
+                <td><b>Bảo mật &amp; Riêng tư</b></td>
+                <td class="ok">SHA-256 Fail-Closed · Tự che BitLocker/Wi-Fi trong log</td>
+                <td>Không có cơ chế che bí mật / kiểm tra chữ ký</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section id="security">
+      <div class="container">
+        <div class="sec-head">
+          <h2>Bảo mật chuẩn Apple. Minh bạch từng dòng mã.</h2>
+          <p>Mọi hành động nguy hiểm (Format, ghi USB, bung WIM, sửa BCD) đều có khóa an toàn 2 lớp, chặn ổ hệ thống mặc định, tự động che khóa BitLocker/Wi-Fi trong log và được quét lỗ hổng CVE tự động trên CI.</p>
+          <div style="margin-top:22px;display:flex;justify-content:center;gap:12px;flex-wrap:wrap">
+            <a class="btn btn-secondary" href="https://github.com/npst6/khc-boot/blob/main/.github/SECURITY.md" target="_blank" rel="noopener">Chính sách Bảo mật</a>
+            <a class="btn btn-secondary" href="https://github.com/npst6/khc-boot/actions" target="_blank" rel="noopener">Xem CI &amp; QEMU Boot Logs</a>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container foot">
+      <div><b>KHC Boot</b> · Mã nguồn mở theo giấy phép MIT · Phát triển bằng Rust thuần.</div>
+      <div class="foot-links">
+        <a href="https://github.com/npst6/khc-boot" target="_blank" rel="noopener">GitHub</a>
+        <a href="https://github.com/npst6/khc-boot/releases" target="_blank" rel="noopener">Releases</a>
+        <a href="https://github.com/npst6/khc-boot/blob/main/.github/SECURITY.md" target="_blank" rel="noopener">Security</a>
+        <a href="https://github.com/npst6/khc-boot/blob/main/LICENSE" target="_blank" rel="noopener">MIT License</a>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    // Sync initial theme with OS preference
+    const root = document.documentElement;
+    const saved = localStorage.getItem('khc-theme');
+    if (saved) root.setAttribute('data-theme', saved);
+    else if (window.matchMedia('(prefers-color-scheme: light)').matches) root.setAttribute('data-theme', 'light');
+    document.getElementById('themeBtn').onclick = () => {
+      const next = root.getAttribute('data-theme') === 'light' ? 'dark' : 'light';
+      root.setAttribute('data-theme', next);
+      localStorage.setItem('khc-theme', next);
+    };
+
+    // Interactive OS installer switcher
+    const OS_DATA = {
+      win: {
+        cmd: 'irm https://raw.githubusercontent.com/npst6/khc-boot/main/scripts/install-windows.ps1 | iex',
+        note: 'Tự tải bản mới nhất, xác minh SHA-256, tạo shortcut Desktop & Start Menu.',
+        url: 'https://github.com/npst6/khc-boot/releases/latest/download/khc-boot-windows-x64.exe',
+        label: 'Tải khc-boot-windows-x64.exe ↓'
+      },
+      mac: {
+        cmd: 'curl -fsSL https://raw.githubusercontent.com/npst6/khc-boot/main/scripts/install-macos.sh | bash',
+        note: 'Tự nhận chip Apple Silicon (ARM64) hoặc Intel x64, kiểm tra SHA-256 & cài vào /Applications.',
+        url: 'https://github.com/npst6/khc-boot/releases/latest/download/khc-boot-macos-arm64.app.tar.gz',
+        label: 'Tải KHC-Boot.app (Apple Silicon) ↓'
+      },
+      linux: {
+        cmd: 'curl -fsSL https://raw.githubusercontent.com/npst6/khc-boot/main/scripts/install-linux.sh | bash',
+        note: 'Xác minh SHA-256, cài vào ~/.local/bin/khc-boot & tạo lối tắt Desktop.',
+        url: 'https://github.com/npst6/khc-boot/releases/latest/download/khc-boot-linux-x64',
+        label: 'Tải khc-boot-linux-x64 ↓'
+      },
+      iso: {
+        cmd: 'curl -fSLO https://github.com/npst6/khc-boot/releases/latest/download/KHC-Boot-Live.iso',
+        note: 'Debian Bookworm + Kernel 6.12 LTS + UEFI Secure Boot Signed + Legacy BIOS (QEMU Verified 100%).',
+        url: 'https://github.com/npst6/khc-boot/releases/latest/download/KHC-Boot-Live.iso',
+        label: 'Tải KHC-Boot-Live.iso (~740 MB) ↓'
+      }
+    };
+    const cmdEl = document.getElementById('installCmd');
+    const noteEl = document.getElementById('installNote');
+    const linkEl = document.getElementById('directLink');
+    document.querySelectorAll('.os-tab').forEach(btn => {
+      btn.onclick = () => {
+        document.querySelectorAll('.os-tab').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        const d = OS_DATA[btn.dataset.os];
+        cmdEl.textContent = d.cmd;
+        noteEl.textContent = d.note;
+        linkEl.href = d.url;
+        linkEl.textContent = d.label;
+      };
+    });
+    document.getElementById('copyBtn').onclick = async () => {
+      try {
+        await navigator.clipboard.writeText(cmdEl.textContent);
+        const b = document.getElementById('copyBtn');
+        b.textContent = 'Đã chép ✓';
+        setTimeout(() => (b.textContent = 'Sao chép'), 1800);
+      } catch {}
+    };
+
+    // Hydrate latest version live from GitHub Releases API
+    fetch('https://api.github.com/repos/npst6/khc-boot/releases/latest')
+      .then(r => r.ok ? r.json() : null)
+      .then(d => {
+        if (d && d.tag_name) {
+          document.getElementById('verBadge').textContent =
+            `Phiên bản mới nhất ${d.tag_name} · Thuần Rust · MIT Open-Source`;
+        }
+      }).catch(() => {});
+  </script>
+</body>
+</html>

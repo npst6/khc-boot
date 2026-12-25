@@ -144,7 +144,39 @@ pub fn default_user_dir(sub: &str) -> String {
     }
 }
 
-/// Appends a timestamped diagnostic entry to `~/.khc-boot/khc-boot.log` (capped at 1 MB).
+/// Redacts 48-digit BitLocker recovery keys, 25-char Windows product keys, and inline passwords
+/// before writing to any diagnostic or crash log (Apple/EnVi privacy-by-default standard).
+pub fn redact_sensitive_log(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    for token in input.split_inclusive(|c: char| c.is_whitespace()) {
+        let trimmed = token.trim();
+        let ws = &token[trimmed.len()..];
+        let is_bitlocker = trimmed.split('-').count() == 8
+            && trimmed
+                .split('-')
+                .all(|g| g.len() == 6 && g.bytes().all(|b| b.is_ascii_digit()));
+        let is_win_key = trimmed.split('-').count() == 5
+            && trimmed
+                .split('-')
+                .all(|g| g.len() == 5 && g.bytes().all(|b| b.is_ascii_alphanumeric()));
+        let lower = trimmed.to_ascii_lowercase();
+        if is_bitlocker {
+            out.push_str("[REDACTED-BITLOCKER-KEY]");
+            out.push_str(ws);
+        } else if is_win_key {
+            out.push_str("[REDACTED-PRODUCT-KEY]");
+            out.push_str(ws);
+        } else if lower.starts_with("password=") || lower.starts_with("pass=") || lower.starts_with("-p") && trimmed.len() > 20 {
+            out.push_str("[REDACTED-SECRET]");
+            out.push_str(ws);
+        } else {
+            out.push_str(token);
+        }
+    }
+    out
+}
+
+/// Appends a timestamped, secret-redacted diagnostic entry to `~/.khc-boot/khc-boot.log` (capped at 1 MB).
 #[allow(dead_code)]
 pub fn append_app_log(category: &str, message: &str) {
     use std::io::Write;
@@ -162,7 +194,8 @@ pub fn append_app_log(category: &str, message: &str) {
         .open(&path)
     {
         let ts = chrono::Local::now().format("%Y-%m-%d %H:%M:%S");
-        let _ = writeln!(f, "[{ts}] [{category}] {message}");
+        let safe_msg = redact_sensitive_log(message);
+        let _ = writeln!(f, "[{ts}] [{category}] {safe_msg}");
     }
 }
 
@@ -441,5 +474,18 @@ mod tests {
         assert_eq!(std::fs::read(&copied).unwrap(), b"khc-boot-payload");
         let _ = is_elevated();
         let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn redact_sensitive_log_masks_bitlocker_product_keys_and_passwords() {
+        let raw = "Unlock 123456-234567-345678-456789-567890-678901-789012-890123 key ABCDE-12345-FGHIJ-67890-KLMNO password=mySecret123 ok";
+        let red = redact_sensitive_log(raw);
+        assert!(red.contains("[REDACTED-BITLOCKER-KEY]"));
+        assert!(red.contains("[REDACTED-PRODUCT-KEY]"));
+        assert!(red.contains("[REDACTED-SECRET]"));
+        assert!(!red.contains("123456-234567"));
+        assert!(!red.contains("ABCDE-12345"));
+        assert!(!red.contains("mySecret123"));
+        assert!(red.ends_with("ok"));
     }
 }
