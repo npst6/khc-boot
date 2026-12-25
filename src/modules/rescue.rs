@@ -691,4 +691,39 @@ mod tests {
         clear_test_cmd_mock();
         let _ = fs::remove_dir_all(&tmp);
     }
+
+    #[test]
+    fn rescue_async_dispatchers_run_cleanly_with_mocked_commands() {
+        use crate::modules::platform::{clear_test_cmd_mock, make_mock_output, set_test_cmd_mock};
+        set_test_cmd_mock(|prog, _| Ok(make_mock_output(true, &format!("OK-{prog}"), "")));
+        let wait_idle = |r: &RescueState| {
+            for _ in 0..50 {
+                if !r.is_running() {
+                    break;
+                }
+                thread::sleep(Duration::from_millis(10));
+            }
+        };
+        let tmp = std::env::temp_dir().join(format!("khc_resc_async_{}", std::process::id()));
+        let _ = fs::create_dir_all(&tmp);
+        let r = RescueState {
+            backup_dest: tmp.to_string_lossy().into_owned(),
+            confirm_disk_op: true,
+            format_drive: "Z".into(),
+            ..Default::default()
+        };
+        r.start_backup_async(); wait_idle(&r);
+        r.start_export_key_wifi_async(); wait_idle(&r);
+        r.start_harvest_drivers_async(); wait_idle(&r);
+        r.start_boot_repair_async(); wait_idle(&r);
+        r.start_sfc_dism_async(); wait_idle(&r);
+        r.start_list_partitions_async(); wait_idle(&r);
+        r.start_mbr2gpt_async(false); wait_idle(&r);
+        r.start_mbr2gpt_async(true); wait_idle(&r);
+        r.start_quick_format_async(); wait_idle(&r);
+        r.start_post_install_optimize_async(); wait_idle(&r);
+        assert!(!r.last_output().is_empty());
+        clear_test_cmd_mock();
+        let _ = fs::remove_dir_all(&tmp);
+    }
 }

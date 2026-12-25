@@ -403,5 +403,45 @@ mod tests {
         let html = render_html_report(&rep);
         assert!(html.contains("Mã xác thực SHA-256:"));
         assert!(html.contains("<svg "));
+
+        // Full populated report + export_report to disk (HTML + JSON)
+        rep.disk_bench = Some(DiskBenchResult {
+            target_dir: "C:\\".into(),
+            size_mb: 64,
+            seq_write_mb_s: 2500.0,
+            seq_read_mb_s: 3200.0,
+            rand4k_write_mb_s: 120.0,
+            rand4k_write_iops: 30000.0,
+            rand4k_read_mb_s: 80.0,
+            rand4k_read_iops: 20000.0,
+            unbuffered: true,
+        });
+        rep.pro_diag.cpu_ram_bench = Some(CpuRamBenchResult {
+            single_core_score: 1800,
+            multi_core_score: 14500,
+            ram_bandwidth_gb_s: 42.5,
+            ram_latency_ns: 65.0,
+            threads_used: 16,
+        });
+        rep.pro_diag.peak_cpu_temp_c = 92.0;
+        rep.pro_diag.driver_error_count = 1;
+        rep.pro_diag.bitlocker_active = true;
+        rep.pro_diag.gpu_telemetry = GpuTelemetry {
+            available: true,
+            name: "RTX 4070".into(),
+            temp_c: 70.0,
+            peak_temp_c: 75.0,
+            load_pct: 99,
+            power_w: 190.0,
+            power_limit_w: 200.0,
+            fan_pct: 60,
+            vram_used_mb: 4000,
+            vram_total_mb: 12288,
+            clock_mhz: 2600,
+        };
+        let tmp = std::env::temp_dir().join(format!("khc_rep_out_{}", std::process::id()));
+        let (h_path, j_path) = export_report(&tmp.to_string_lossy(), &rep).unwrap();
+        assert!(h_path.is_file() && j_path.is_file());
+        let _ = fs::remove_dir_all(&tmp);
     }
 }

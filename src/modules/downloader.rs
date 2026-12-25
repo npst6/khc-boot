@@ -157,23 +157,25 @@ impl DownloaderState {
                 } else {
                     "curl"
                 };
-                match silent_cmd(curl_bin)
-                    .args([
-                        "-fsSL",
-                        "--connect-timeout",
-                        "15",
-                        "--max-time",
-                        "300",
-                        item.url,
-                        "-o",
-                        &out_str,
-                    ])
-                    .status()
-                {
-                    Ok(s) if s.success() => format!("Tải thành công: {}", out_file.display()),
-                    Ok(s) => {
+                let mut c = silent_cmd(curl_bin);
+                c.args([
+                    "-fsSL",
+                    "--connect-timeout",
+                    "15",
+                    "--max-time",
+                    "300",
+                    item.url,
+                    "-o",
+                    &out_str,
+                ]);
+                match crate::modules::platform::run_cmd_with_timeout(
+                    c,
+                    std::time::Duration::from_secs(310),
+                ) {
+                    Ok(o) if o.status.success() => format!("Tải thành công: {}", out_file.display()),
+                    Ok(o) => {
                         let _ = std::fs::remove_file(&out_file);
-                        format!("Tải thất bại (HTTP/curl lỗi {}): {}", s, item.name)
+                        format!("Tải thất bại (HTTP/curl lỗi {}): {}", o.status, item.name)
                     }
                     Err(e) => format!("Lỗi chạy {curl_bin}: {e}"),
                 }
@@ -192,7 +194,46 @@ mod tests {
 
     #[test]
     fn downloader_has_official_os_items() {
-        let d = DownloaderState::default();
+        use crate::modules::platform::{clear_test_cmd_mock, make_mock_output, set_test_cmd_mock};
+        let tmp = std::env::temp_dir().join(format!("khc_dl_test_{}", std::process::id()));
+        let d = DownloaderState {
+            save_dir: tmp.to_string_lossy().into_owned(),
+            ..Default::default()
+        };
         assert!(d.items.len() >= 5);
+        // Find a DirectCurl item and exercise success + fail + error via mock
+        if let Some(idx) = d.items.iter().position(|i| i.kind == DownloadKind::DirectUrl) {
+            set_test_cmd_mock(|_, _| Ok(make_mock_output(true, "", "")));
+            d.trigger_item(idx);
+            for _ in 0..50 {
+                if !d.is_running() {
+                    break;
+                }
+                thread::sleep(std::time::Duration::from_millis(10));
+            }
+            assert!(d.status().contains("Tải thành công"));
+
+            set_test_cmd_mock(|_, _| Ok(make_mock_output(false, "", "404")));
+            d.trigger_item(idx);
+            for _ in 0..50 {
+                if !d.is_running() {
+                    break;
+                }
+                thread::sleep(std::time::Duration::from_millis(10));
+            }
+            assert!(d.status().contains("thất bại"));
+
+            set_test_cmd_mock(|_, _| Err("mock err".into()));
+            d.trigger_item(idx);
+            for _ in 0..50 {
+                if !d.is_running() {
+                    break;
+                }
+                thread::sleep(std::time::Duration::from_millis(10));
+            }
+            assert!(d.status().contains("Lỗi chạy"));
+            clear_test_cmd_mock();
+        }
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 }

@@ -192,6 +192,16 @@ pub fn build_ddrescue_cmd(src: &str, dst: &str) -> Result<String, String> {
 }
 
 impl OfflineWinState {
+    #[cfg(test)]
+    pub fn seed_test_ui_data(&self) {
+        if let Ok(mut g) = self.shared.lock() {
+            g.wim_editions = vec![
+                WimEdition { index: 1, name: "Windows 11 Home".into() },
+                WimEdition { index: 6, name: "Windows 11 Pro".into() },
+            ];
+        }
+    }
+
     pub fn is_busy(&self) -> bool {
         self.shared.lock().map(|g| g.busy).unwrap_or(false)
     }
@@ -1069,6 +1079,87 @@ mod tests {
         assert!(!run_wim_apply(&wim_s, 'W').is_empty());
         assert!(!run_win_deploy(&wim_s, 6, 'W', Some('S'), true, None).is_empty());
         let _ = std::fs::remove_file(&tmp_wim);
+        clear_test_cmd_mock();
+
+        // Test hibernation guard in chntpw + rescue shell command wrapper
+        let h_dir = std::env::temp_dir().join(format!("khc_hib_{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&h_dir);
+        let _ = std::fs::write(h_dir.join("hiberfil.sys"), b"HIBR");
+        st.confirm_dangerous_op = true;
+        st.linux_win_mount = h_dir.to_string_lossy().into_owned();
+        st.start_chntpw_unlock_async();
+        assert!(st.output().contains("hiberfil.sys"));
+        let _ = std::fs::remove_dir_all(&h_dir);
+
+        st.refresh_linux_partitions();
+        let sh_out = run_rescue_shell_cmd("TestLabel", "echo ok");
+        assert!(!sh_out.is_empty());
+
+        // Exercise ALL async dispatchers safely with process-scoped mock
+        set_test_cmd_mock(|prog, _| Ok(make_mock_output(true, &format!("ASYNC-OK:{prog}\nIndex : 1\nName : Win11 Pro\n"), "")));
+        let wait_idle = |s: &OfflineWinState| {
+            for _ in 0..50 {
+                if !s.is_busy() {
+                    break;
+                }
+                thread::sleep(Duration::from_millis(10));
+            }
+        };
+        let tmp_w = std::env::temp_dir().join(format!("khc_ow_async_{}.wim", std::process::id()));
+        let _ = std::fs::write(&tmp_w, b"MSWIM");
+        st.wim_file_path = tmp_w.to_string_lossy().into_owned();
+        st.bcd_backup_path = tmp_w.to_string_lossy().into_owned();
+        st.confirm_dangerous_op = true;
+        st.uefi_bootnext_hex = "0001".into();
+        st.boot_repair_efi_drive = "S".into();
+        st.recovery_key = "123456-234567-345678-456789-567890-678901-789012-890123".into();
+
+        st.check_bitlocker_status_async(); wait_idle(&st);
+        st.unlock_bitlocker_async(); wait_idle(&st);
+        st.list_bcd_entries_async(); wait_idle(&st);
+        st.backup_bcd_async(); wait_idle(&st);
+        st.restore_bcd_async(); wait_idle(&st);
+        st.capture_wim_backup_async(); wait_idle(&st);
+        st.apply_wim_restore_async(); wait_idle(&st);
+        st.export_drivers_async(false); wait_idle(&st);
+        st.export_drivers_async(true); wait_idle(&st);
+        st.list_local_accounts_async(); wait_idle(&st);
+        st.inspect_wim_editions_async(); wait_idle(&st);
+        st.repair_windows_boot_async(); wait_idle(&st);
+        st.set_uefi_bootnext_async(); wait_idle(&st);
+        st.reboot_to_firmware_async(); wait_idle(&st);
+        let drv_dir = std::env::temp_dir();
+        st.driver_export_dir = drv_dir.to_string_lossy().into_owned();
+        st.wim_inject_drivers = true;
+        st.deploy_windows_wim_async(); wait_idle(&st);
+        st.auto_mount_windows_ntfs_async(); wait_idle(&st);
+        st.recovery_key = "123456-234567-345678-456789-567890-678901-789012-890123".into();
+        st.start_dislocker_mount_async(); wait_idle(&st);
+        st.start_ddrescue_clone_async(); wait_idle(&st);
+
+        // Exercise invalid input guards across OfflineWinState
+        st.confirm_dangerous_op = false;
+        st.restore_bcd_async();
+        st.apply_wim_restore_async();
+        st.deploy_windows_wim_async();
+        st.reboot_to_firmware_async();
+        st.start_ddrescue_clone_async();
+        st.confirm_dangerous_op = true;
+        st.bitlocker_drive = "".into();
+        st.boot_repair_win_drive = "".into();
+        st.check_bitlocker_status_async();
+        st.unlock_bitlocker_async();
+        st.repair_windows_boot_async();
+        st.uefi_bootnext_hex = "ZZZ".into();
+        st.set_uefi_bootnext_async();
+        st.recovery_key = "bad-key".into();
+        st.start_dislocker_mount_async();
+        st.ddrescue_src = "bad;path".into();
+        st.start_ddrescue_clone_async();
+        st.wim_file_path = "Z:\\missing_999.wim".into();
+        st.deploy_windows_wim_async(); wait_idle(&st);
+
+        let _ = std::fs::remove_file(&tmp_w);
         clear_test_cmd_mock();
     }
 }

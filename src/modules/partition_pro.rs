@@ -189,6 +189,62 @@ pub fn validate_migration_target(
 }
 
 impl PartitionProState {
+    #[cfg(test)]
+    pub fn seed_test_ui_data(&self) {
+        if let Ok(mut g) = self.shared.lock() {
+            g.disks = vec![VisualDisk {
+                number: 0,
+                name: "NVMe Test 512GB".into(),
+                style: "GPT".into(),
+                bus_type: "NVMe".into(),
+                total_gb: 500.0,
+                is_boot_or_usb: false,
+                partitions: vec![
+                    VisualPartition {
+                        disk_number: 0,
+                        part_number: 1,
+                        drive_letter: "".into(),
+                        label: "EFI".into(),
+                        file_system: "FAT32".into(),
+                        part_type: "System".into(),
+                        size_gb: 0.2,
+                        free_gb: 0.1,
+                        min_resize_gb: 0.0,
+                        max_resize_gb: 0.0,
+                        role: PartRole::Efi,
+                    },
+                    VisualPartition {
+                        disk_number: 0,
+                        part_number: 2,
+                        drive_letter: "C".into(),
+                        label: "Windows".into(),
+                        file_system: "NTFS".into(),
+                        part_type: "Basic".into(),
+                        size_gb: 300.0,
+                        free_gb: 120.0,
+                        min_resize_gb: 180.0,
+                        max_resize_gb: 300.0,
+                        role: PartRole::Os,
+                    },
+                    VisualPartition {
+                        disk_number: 0,
+                        part_number: 0,
+                        drive_letter: "".into(),
+                        label: "Unallocated".into(),
+                        file_system: "".into(),
+                        part_type: "Unallocated".into(),
+                        size_gb: 199.8,
+                        free_gb: 199.8,
+                        min_resize_gb: 0.0,
+                        max_resize_gb: 0.0,
+                        role: PartRole::Unallocated,
+                    },
+                ],
+            }];
+            g.log = vec!["Seeded visual disk".into()];
+        }
+    }
+
     pub fn is_busy(&self) -> bool {
         self.shared.lock().map(|g| g.busy).unwrap_or(false)
     }
@@ -908,6 +964,87 @@ mod tests {
         assert!(!me2.is_empty());
         let (me3, _) = run_os_migration('C', 1, false);
         assert!(!me3.is_empty());
+
+        clear_test_cmd_mock();
+    }
+
+    #[test]
+    fn partition_pro_async_dispatchers_run_cleanly_with_mocked_commands() {
+        use crate::modules::platform::{clear_test_cmd_mock, make_mock_output, set_test_cmd_mock};
+        set_test_cmd_mock(|prog, _| {
+            if prog.eq_ignore_ascii_case("powershell") {
+                Ok(make_mock_output(
+                    true,
+                    "DISK|0|NVMe|GPT|NVMe|500.0|1\nPART|0|2|C|Windows|NTFS|Basic|300.0|120.0|180.0|300.0\nDISK|1|SSD2|GPT|NVMe|500.0|0\n",
+                    "",
+                ))
+            } else {
+                Ok(make_mock_output(true, "OK", ""))
+            }
+        });
+        let wait_idle = |s: &PartitionProState| {
+            for _ in 0..60 {
+                if !s.is_busy() {
+                    break;
+                }
+                thread::sleep(Duration::from_millis(10));
+            }
+        };
+        let st = PartitionProState {
+            confirm_destructive: true,
+            resize_target_gb: 220.0,
+            migrate_src_drive: "C".into(),
+            migrate_dst_disk: 1,
+            ..Default::default()
+        };
+        st.scan_disks_async(); wait_idle(&st);
+        st.seed_test_ui_data();
+        st.resize_selected_partition_async(); wait_idle(&st);
+        st.create_partition_in_free_space_async(); wait_idle(&st);
+        st.start_os_migration_async(true); wait_idle(&st);
+        st.start_smart_partclone_backup_async(); wait_idle(&st);
+        assert!(!st.log().is_empty() || !st.status().is_empty());
+
+        // Exercise unconfirmed destructive guards + invalid drive/disk + real migration mocked
+        let mut st_guard = PartitionProState {
+            confirm_destructive: false,
+            ..Default::default()
+        };
+        st_guard.resize_selected_partition_async();
+        st_guard.create_partition_in_free_space_async();
+        st_guard.start_os_migration_async(false);
+        st_guard.seed_test_ui_data();
+        st_guard.selected_part_idx = 1; // valid resizable OS partition with confirm_destructive=false
+        st_guard.resize_target_gb = 220.0;
+        st_guard.resize_selected_partition_async();
+        st_guard.create_partition_in_free_space_async();
+        st_guard.confirm_destructive = true;
+        st_guard.new_part_fs = "exFAT".into();
+        st_guard.new_part_label = "!!!".into();
+        st_guard.create_partition_in_free_space_async(); wait_idle(&st_guard);
+        st_guard.new_part_fs = "FAT32".into();
+        st_guard.create_partition_in_free_space_async(); wait_idle(&st_guard);
+        st_guard.partclone_fs = "unknownfs".into();
+        st_guard.start_smart_partclone_backup_async();
+        st_guard.migrate_src_drive = "123".into();
+        st_guard.start_os_migration_async(false);
+        st_guard.migrate_src_drive = "C".into();
+        st_guard.migrate_dst_disk = 0; // boot disk -> blocked
+        st_guard.start_os_migration_async(false);
+        st_guard.selected_part_idx = 0; // EFI -> resize guard
+        st_guard.resize_selected_partition_async();
+        st_guard.migrate_src_drive = "C".into();
+        st_guard.migrate_dst_disk = 1;
+        st_guard.start_os_migration_async(false); wait_idle(&st_guard);
+
+        // Exercise robocopy/bcdboot/diskpart failure branches in run_os_migration
+        #[cfg(target_os = "windows")]
+        {
+            set_test_cmd_mock(|prog, _| Ok(make_mock_output(!prog.eq_ignore_ascii_case("diskpart"), "", "dp fail")));
+            assert!(run_os_migration('C', 1, false).0.contains("diskpart"));
+            set_test_cmd_mock(|prog, _| Ok(make_mock_output(!prog.eq_ignore_ascii_case("bcdboot"), "", "bcd fail")));
+            assert!(run_os_migration('C', 1, false).0.contains("bcdboot"));
+        }
 
         clear_test_cmd_mock();
     }

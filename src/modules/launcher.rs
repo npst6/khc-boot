@@ -177,6 +177,17 @@ mod tests {
         tl.launch(0);
         assert!(!tl.last_status.is_empty());
 
+        // Also test successful launch of a harmless system binary
+        #[cfg(target_os = "windows")]
+        {
+            tl.tools.push(CustomTool {
+                name: "WhoAmI".into(),
+                path: PathBuf::from("C:\\Windows\\System32\\whoami.exe"),
+            });
+            tl.launch(tl.tools.len() - 1);
+            assert!(tl.last_status.contains("WhoAmI"));
+        }
+
         let _ = fs::remove_dir_all(&tmp);
     }
 }

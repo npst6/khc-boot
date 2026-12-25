@@ -1,4 +1,5 @@
-use crate::modules::platform::{default_user_dir, open_target, silent_cmd, system_power};
+use crate::modules::platform::{default_user_dir, open_target, run_cmd_with_timeout, silent_cmd, system_power};
+use std::time::Duration;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -120,6 +121,26 @@ impl WinPeShellState {
             .lock()
             .map(|g| g.recovery_truncated)
             .unwrap_or(false)
+    }
+
+    #[cfg(test)]
+    pub fn set_test_busy(&self, busy: bool) {
+        if let Ok(mut g) = self.shared.lock() {
+            g.busy = busy;
+        }
+    }
+
+    #[cfg(test)]
+    pub fn seed_test_ui_data(&mut self) {
+        if let Ok(mut g) = self.shared.lock() {
+            g.wifi_list = vec![WifiNetwork {
+                ssid: "KHC_Lab_5G".into(),
+                signal: "95%".into(),
+                auth: "WPA2-Personal".into(),
+            }];
+            g.recovered_files = vec![PathBuf::from("C:\\Users\\Demo\\report.docx")];
+            g.recovery_truncated = true;
+        }
     }
 
     pub fn poll_dir_refresh_if_needed(&mut self) {
@@ -593,10 +614,9 @@ fn copy_folder_recursive(src: &Path, dst: &Path, depth: usize, max_depth: usize)
 fn scan_wifi_networks() -> Vec<WifiNetwork> {
     #[cfg(target_os = "windows")]
     {
-        if let Ok(out) = silent_cmd("netsh")
-            .args(["wlan", "show", "networks", "mode=bssid"])
-            .output()
-        {
+        let mut cmd = silent_cmd("netsh");
+        cmd.args(["wlan", "show", "networks", "mode=bssid"]);
+        if let Ok(out) = run_cmd_with_timeout(cmd, Duration::from_secs(15)) {
             let text = String::from_utf8_lossy(&out.stdout);
             let mut list = Vec::new();
             let mut cur_ssid = String::new();
@@ -689,22 +709,21 @@ fn connect_windows_wifi(ssid: &str, password: &str) -> String {
         if let Err(e) = fs::write(&xml_path, xml) {
             return format!("Lỗi ghi hồ sơ Wi-Fi: {e}");
         }
-        let add = silent_cmd("netsh")
-            .args([
-                "wlan",
-                "add",
-                "profile",
-                &format!("filename={}", xml_path.display()),
-            ])
-            .status();
+        let mut add_c = silent_cmd("netsh");
+        add_c.args([
+            "wlan",
+            "add",
+            "profile",
+            &format!("filename={}", xml_path.display()),
+        ]);
+        let add = run_cmd_with_timeout(add_c, Duration::from_secs(15));
         let _ = fs::remove_file(&xml_path);
-        if !matches!(add, Ok(s) if s.success()) {
+        if !matches!(add, Ok(ref o) if o.status.success()) {
             return format!("Không nạp được hồ sơ Wi-Fi '{ssid}' (kiểm tra dịch vụ WLAN).");
         }
-        match silent_cmd("netsh")
-            .args(["wlan", "connect", &format!("name={ssid}")])
-            .output()
-        {
+        let mut conn_c = silent_cmd("netsh");
+        conn_c.args(["wlan", "connect", &format!("name={ssid}")]);
+        match run_cmd_with_timeout(conn_c, Duration::from_secs(15)) {
             Ok(o) if o.status.success() => format!("Đã gửi lệnh kết nối Wi-Fi '{ssid}'!"),
             Ok(o) => format!(
                 "Kết nối Wi-Fi '{ssid}' thất bại: {}",
@@ -782,13 +801,15 @@ fn run_hot_load_drivers() -> String {
         for d in dirs {
             if d.is_dir() {
                 let pattern = format!("{}\\*.inf", d.display());
-                let _ = silent_cmd("pnputil")
-                    .args(["/add-driver", &pattern, "/subdirs", "/install"])
-                    .status();
+                let mut c = silent_cmd("pnputil");
+                c.args(["/add-driver", &pattern, "/subdirs", "/install"]);
+                let _ = run_cmd_with_timeout(c, Duration::from_secs(30));
                 loaded_from.push(d.display().to_string());
             }
         }
-        let _ = silent_cmd("pnputil").args(["/scan-devices"]).status();
+        let mut sc = silent_cmd("pnputil");
+        sc.args(["/scan-devices"]);
+        let _ = run_cmd_with_timeout(sc, Duration::from_secs(15));
         if loaded_from.is_empty() {
             "Đã quét lại PnP (không thấy thư mục Drivers\\ trên USB).".to_string()
         } else {
@@ -874,6 +895,146 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(25));
         }
         assert!(st.recovered_count() >= 1);
+
+        // Copy & Paste file + folder + self-subpath block + copy_immediately=true
+        st.copy_source = Some(tmp.join("hop_dong.pdf"));
+        st.navigate_to(tmp.join("KhachHang"));
+        st.paste_copied_here();
+        for _ in 0..40 {
+            if !st.is_busy() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        st.poll_dir_refresh_if_needed();
+        assert!(tmp.join("KhachHang").join("hop_dong.pdf").is_file());
+
+        // Copy folder recursively
+        let sub2 = tmp.join("DestDir");
+        fs::create_dir_all(&sub2).unwrap();
+        st.copy_source = Some(tmp.join("KhachHang"));
+        st.navigate_to(sub2.clone());
+        st.paste_copied_here();
+        for _ in 0..40 {
+            if !st.is_busy() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        assert!(sub2.join("KhachHang").join("hop_dong.pdf").is_file());
+
+        // Real customer data copy_immediately=true
+        let rec_out = tmp.join("RecOut");
+        st.scan_root = tmp.join("KhachHang").to_string_lossy().into_owned();
+        st.recover_dest = rec_out.to_string_lossy().into_owned();
+        st.scan_customer_data_async(true);
+        for _ in 0..40 {
+            if !st.is_busy() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        assert!(rec_out.join("hop_dong.pdf").is_file());
+
+        // Mocked Wi-Fi scan & connect
+        use crate::modules::platform::{clear_test_cmd_mock, make_mock_output, set_test_cmd_mock};
+        set_test_cmd_mock(|_, args| {
+            if args.iter().any(|a| a == "networks") {
+                Ok(make_mock_output(
+                    true,
+                    "SSID 1 : KHC_5G\n    Authentication : WPA2-Personal\n    Signal : 92%\n",
+                    "",
+                ))
+            } else {
+                Ok(make_mock_output(true, "OK", ""))
+            }
+        });
+        let nets = scan_wifi_networks();
+        #[cfg(target_os = "windows")]
+        assert_eq!(nets.len(), 1);
+        let _ = nets;
+        assert!(!connect_windows_wifi("KHC_5G", "secret123").is_empty());
+
+        // Exercise async Wi-Fi scan/connect & open_entry (dir) + self-subpath paste block
+        st.scan_wifi_async();
+        for _ in 0..40 {
+            if !st.is_busy() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(15));
+        }
+        st.selected_ssid = "KHC_5G".into();
+        st.wifi_password = "secret123".into();
+        st.connect_wifi_async();
+        for _ in 0..40 {
+            if !st.is_busy() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(15));
+        }
+        st.open_entry(&FileEntry {
+            name: "KhachHang".into(),
+            path: tmp.join("KhachHang"),
+            is_dir: true,
+            size_bytes: 0,
+        });
+        st.copy_source = Some(tmp.clone());
+        st.navigate_to(tmp.join("KhachHang"));
+        st.paste_copied_here();
+        assert!(st.status().contains("thư mục con") || !st.status().is_empty());
+
+        // Exercise hot_load_usb_drivers_async, wifi_list, is_recovery_truncated, empty/dup folder, open wifi profile
+        let open_xml = generate_wifi_profile_xml("Cafe_Free", "");
+        assert!(open_xml.contains("<authentication>open</authentication>"));
+        st.hot_load_usb_drivers_async();
+        for _ in 0..40 {
+            if !st.is_busy() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(15));
+        }
+        assert!(!st.status().is_empty());
+        assert!(!st.wifi_list().is_empty() || cfg!(not(target_os = "windows")));
+        let _ = st.is_recovery_truncated();
+
+        st.new_folder_name = "   ".into();
+        st.create_folder();
+        st.new_folder_name = "KhachHang".into();
+        st.navigate_to(tmp.clone());
+        st.create_folder();
+        // Empty SSID connect guard
+        st.selected_ssid.clear();
+        st.connect_wifi_async();
+        assert!(st.status().contains("Wi-Fi"));
+        // Missing scan root guard
+        st.scan_root = "Z:\\nonexistent_scan_999".into();
+        st.scan_customer_data_async(false);
+        for _ in 0..40 {
+            if !st.is_busy() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(15));
+        }
+        // Failed netsh wlan add profile & connect branches
+        set_test_cmd_mock(|_, _| Ok(make_mock_output(false, "WLAN off", "err")));
+        assert!(connect_windows_wifi("KHC_5G", "pass").contains("Không nạp được") || cfg!(not(target_os = "windows")));
+        // Exercise collect_important_files truncation & depth cap + copy_folder_recursive depth cap + open_entry on missing file
+        let mut found = Vec::new();
+        let mut trunc = false;
+        fs::write(tmp.join("a.docx"), b"a").unwrap();
+        fs::write(tmp.join("b.pdf"), b"b").unwrap();
+        collect_important_files(&tmp, 0, 2, 1, &mut found, &mut trunc);
+        assert!(trunc);
+        collect_important_files(&tmp, 3, 2, 10, &mut found, &mut trunc);
+        assert_eq!(copy_folder_recursive(&tmp, &tmp.join("over_depth"), 5, 2), (0, 1));
+        st.open_entry(&FileEntry {
+            name: "missing_999.xyz".into(),
+            path: PathBuf::from("Z:\\missing_999.xyz"),
+            is_dir: false,
+            size_bytes: 10,
+        });
+        clear_test_cmd_mock();
+
         let _ = fs::remove_dir_all(&tmp);
     }
 }

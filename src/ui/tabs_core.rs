@@ -719,45 +719,7 @@ impl KhcBootApp {
                 )
                 .clicked()
             {
-                let report = InspectionReport {
-                    created_at: Local::now().format("%Y-%m-%d %H:%M:%S").to_string(),
-                    customer_name: self.customer_name.clone(),
-                    technician_name: self.technician_name.clone(),
-                    device_serial: self.device_serial.clone(),
-                    notes: self.report_notes.clone(),
-                    hardware: self.probe.snapshot.clone(),
-                    ram_test_result: self.stress.last_ram_result(),
-                    disk_bench: self.disk_bench.last_result(),
-                    peripherals: self.peripherals.summary(),
-                    pro_diag: {
-                        let main_rep = self.pro_diag.main_report();
-                        let driver_err_cnt = main_rep.matches("[LOI Code").count();
-                        let bl_on = self.probe.snapshot.deep_wmi_report.contains("CANH BAO");
-                        ProDiagReportSummary {
-                            main_driver_report: main_rep,
-                            smart_report: self.pro_diag.smart_report(),
-                            battery_report: self.pro_diag.battery_report(),
-                            net_report: self.pro_diag.net_report(),
-                            cpu_ram_bench: self.pro_diag.bench_result(),
-                            gpu_fps: self.pro_diag.gpu_fps,
-                            gpu_telemetry: self.pro_diag.gpu_telemetry(),
-                            peak_cpu_temp_c: self.pro_diag.thermal_snapshot().peak_c,
-                            driver_error_count: driver_err_cnt,
-                            bitlocker_active: bl_on,
-                        }
-                    },
-                };
-                match export_report(&self.report_dir, &report) {
-                    Ok((html, json)) => {
-                        self.last_report_html = Some(html.to_string_lossy().into_owned());
-                        self.report_status = format!(
-                            "Đã xuất thành công:\n- {}\n- {}",
-                            html.display(),
-                            json.display()
-                        );
-                    }
-                    Err(e) => self.report_status = format!("Lỗi xuất biên bản: {e}"),
-                }
+                self.export_current_report();
             }
             if let Some(ref html_path) = self.last_report_html {
                 ui.add_space(4.0);
@@ -777,5 +739,47 @@ impl KhcBootApp {
             ui.add_space(6.0);
             ui.label(&self.report_status);
         });
+    }
+
+    pub fn export_current_report(&mut self) {
+        let report = InspectionReport {
+            created_at: Local::now().format("%Y-%m-%d %H:%M:%S").to_string(),
+            customer_name: self.customer_name.clone(),
+            technician_name: self.technician_name.clone(),
+            device_serial: self.device_serial.clone(),
+            notes: self.report_notes.clone(),
+            hardware: self.probe.snapshot.clone(),
+            ram_test_result: self.stress.last_ram_result(),
+            disk_bench: self.disk_bench.last_result(),
+            peripherals: self.peripherals.summary(),
+            pro_diag: {
+                let main_rep = self.pro_diag.main_report();
+                let driver_err_cnt = main_rep.matches("[LOI Code").count();
+                let bl_on = self.probe.snapshot.deep_wmi_report.contains("CANH BAO");
+                ProDiagReportSummary {
+                    main_driver_report: main_rep,
+                    smart_report: self.pro_diag.smart_report(),
+                    battery_report: self.pro_diag.battery_report(),
+                    net_report: self.pro_diag.net_report(),
+                    cpu_ram_bench: self.pro_diag.bench_result(),
+                    gpu_fps: self.pro_diag.gpu_fps,
+                    gpu_telemetry: self.pro_diag.gpu_telemetry(),
+                    peak_cpu_temp_c: self.pro_diag.thermal_snapshot().peak_c,
+                    driver_error_count: driver_err_cnt,
+                    bitlocker_active: bl_on,
+                }
+            },
+        };
+        match export_report(&self.report_dir, &report) {
+            Ok((html, json)) => {
+                self.last_report_html = Some(html.to_string_lossy().into_owned());
+                self.report_status = format!(
+                    "Đã xuất thành công:\n- {}\n- {}",
+                    html.display(),
+                    json.display()
+                );
+            }
+            Err(e) => self.report_status = format!("Lỗi xuất biên bản: {e}"),
+        }
     }
 }

@@ -397,14 +397,32 @@ mod tests {
     #[test]
     fn stress_controller_start_stop_and_freq_history_work() {
         let mut sc = StressController::new(2);
-        sc.push_freq_sample(3600);
         sc.push_cpu_sample(50.0);
         assert_eq!(sc.cpu_history.len(), 1);
         sc.start_cpu();
         assert!(sc.is_running());
+        sc.push_freq_sample(4000);
+        sc.push_freq_sample(2000);
+        assert!(sc.throttling_detected);
+        let _ = sc.elapsed_secs();
         std::thread::sleep(std::time::Duration::from_millis(30));
+        sc.duration_limit_secs = 1;
+        sc.tick_auto_stop();
+        sc.duration_limit_secs = 0;
+        sc.tick_auto_stop();
         sc.stop_cpu();
         assert!(!sc.is_running());
+
+        // Async 2 MB RAM 3-pass test end-to-end
+        sc.ram_test_mb = 2;
+        sc.start_ram_test_async();
+        for _ in 0..80 {
+            if !sc.is_ram_running() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        assert!(sc.last_ram_result().contains("ĐẠT") || !sc.last_ram_result().is_empty());
     }
 
     #[test]

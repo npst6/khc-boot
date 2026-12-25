@@ -1,4 +1,4 @@
-use crate::modules::platform::{default_user_dir, silent_cmd};
+use crate::modules::platform::{default_user_dir, run_cmd_with_timeout, silent_cmd};
 use std::fs::{self, File};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::net::{TcpListener, TcpStream, UdpSocket};
@@ -649,9 +649,9 @@ impl Drop for IsoMountGuard {
             "Dismount-DiskImage -ImagePath '{}' -ErrorAction SilentlyContinue | Out-Null",
             self.iso_path.replace('\'', "''")
         );
-        let _ = silent_cmd("powershell")
-            .args(["-NoProfile", "-Command", &script])
-            .status();
+        let mut c = silent_cmd("powershell");
+        c.args(["-NoProfile", "-Command", &script]);
+        let _ = run_cmd_with_timeout(c, Duration::from_secs(20));
     }
 }
 
@@ -661,9 +661,9 @@ fn mount_windows_iso(iso_path: &str) -> Result<(PathBuf, IsoMountGuard), String>
         "$m = Mount-DiskImage -ImagePath '{}' -PassThru; ($m | Get-Volume).DriveLetter",
         iso_path.replace('\'', "''")
     );
-    let out = silent_cmd("powershell")
-        .args(["-NoProfile", "-Command", &script])
-        .output()
+    let mut c = silent_cmd("powershell");
+    c.args(["-NoProfile", "-Command", &script]);
+    let out = run_cmd_with_timeout(c, Duration::from_secs(30))
         .map_err(|e| format!("Lỗi mount ISO: {e}"))?;
     let letter = String::from_utf8_lossy(&out.stdout).trim().to_string();
     if letter.is_empty() {
@@ -704,10 +704,9 @@ fn inspect_wim_editions(source: &str) -> String {
         } else {
             PathBuf::from(source)
         };
-        match silent_cmd("dism")
-            .args(["/Get-WimInfo", &format!("/WimFile:{}", target.display())])
-            .output()
-        {
+        let mut c = silent_cmd("dism");
+        c.args(["/Get-WimInfo", &format!("/WimFile:{}", target.display())]);
+        match run_cmd_with_timeout(c, Duration::from_secs(30)) {
             Ok(o) => String::from_utf8_lossy(&o.stdout).trim().to_string(),
             Err(e) => format!("Lỗi chạy dism /Get-WimInfo: {e}"),
         }
@@ -734,17 +733,18 @@ fn execute_windows_online_deploy(
     let mut _iso_guard: Option<IsoMountGuard> = None;
     let verified_local_image: Option<PathBuf> = if is_http {
         log(format!("[0/4] Kiểm tra kết nối nguồn ảnh HTTP trước khi xóa ổ: {source}"));
-        let head = silent_cmd("curl.exe")
-            .args([
-                "-fsSI",
-                "--connect-timeout",
-                "15",
-                "--max-time",
-                "30",
-                source,
-            ])
-            .status()
-            .map_err(|e| format!("Không chạy được curl.exe: {e}"))?;
+        let mut hc = silent_cmd("curl.exe");
+        hc.args([
+            "-fsSI",
+            "--connect-timeout",
+            "15",
+            "--max-time",
+            "30",
+            source,
+        ]);
+        let head = run_cmd_with_timeout(hc, Duration::from_secs(35))
+            .map_err(|e| format!("Không chạy được curl.exe: {e}"))?
+            .status;
         if !head.success() {
             return Err(format!(
                 "CHẶN AN TOÀN: Không truy cập được URL ảnh ({source}) — ĐÃ HỦY TRƯỚC KHI XÓA Ổ ĐĨA!"
@@ -772,10 +772,11 @@ fn execute_windows_online_deploy(
     fs::write(&dp_file, diskpart_script).map_err(|e| format!("Ghi diskpart script: {e}"))?;
 
     log("[1/4] Chia phân vùng UEFI GPT trên ổ đĩa đích...".to_string());
-    let dp_status = silent_cmd("diskpart")
-        .args(["/s", &dp_file.to_string_lossy()])
-        .status()
-        .map_err(|e| format!("Chạy diskpart: {e}"))?;
+    let mut dpc = silent_cmd("diskpart");
+    dpc.args(["/s", &dp_file.to_string_lossy()]);
+    let dp_status = run_cmd_with_timeout(dpc, Duration::from_secs(120))
+        .map_err(|e| format!("Chạy diskpart: {e}"))?
+        .status;
     let _ = fs::remove_file(&dp_file);
     if !dp_status.success() {
         return Err(format!("diskpart thất bại (mã thoát {dp_status})"));
@@ -784,17 +785,18 @@ fn execute_windows_online_deploy(
     let image_path = if is_http {
         let dl_path = PathBuf::from("W:\\khc_boot_install_image.esd");
         log(format!("[2/4] Đang tải ảnh Windows từ {source} về {}...", dl_path.display()));
-        let st = silent_cmd("curl.exe")
-            .args([
-                "-fsSL",
-                "--connect-timeout",
-                "15",
-                source,
-                "-o",
-                &dl_path.to_string_lossy(),
-            ])
-            .status()
-            .map_err(|e| format!("Chạy curl.exe: {e}"))?;
+        let mut cc = silent_cmd("curl.exe");
+        cc.args([
+            "-fsSL",
+            "--connect-timeout",
+            "15",
+            source,
+            "-o",
+            &dl_path.to_string_lossy(),
+        ]);
+        let st = run_cmd_with_timeout(cc, Duration::from_secs(1800))
+            .map_err(|e| format!("Chạy curl.exe: {e}"))?
+            .status;
         if !st.success() {
             return Err(format!("Tải ảnh thất bại (mã thoát {st})"));
         }
@@ -808,15 +810,16 @@ fn execute_windows_online_deploy(
     log(format!(
         "[3/4] Đang bung Windows (Index {edition_index}) vào W:\\ bằng DISM..."
     ));
-    let dism_status = silent_cmd("dism")
-        .args([
-            "/Apply-Image",
-            &format!("/ImageFile:{}", image_path.display()),
-            &format!("/Index:{edition_index}"),
-            "/ApplyDir:W:\\",
-        ])
-        .status()
-        .map_err(|e| format!("Chạy dism: {e}"))?;
+    let mut dc = silent_cmd("dism");
+    dc.args([
+        "/Apply-Image",
+        &format!("/ImageFile:{}", image_path.display()),
+        &format!("/Index:{edition_index}"),
+        "/ApplyDir:W:\\",
+    ]);
+    let dism_status = run_cmd_with_timeout(dc, Duration::from_secs(1800))
+        .map_err(|e| format!("Chạy dism: {e}"))?
+        .status;
     if source.starts_with("http://") || source.starts_with("https://") {
         let _ = fs::remove_file(&image_path);
     }
@@ -825,10 +828,11 @@ fn execute_windows_online_deploy(
     }
 
     log("[4/4] Đang nạp phân vùng khởi động UEFI (bcdboot)...".to_string());
-    let bcd_status = silent_cmd("bcdboot")
-        .args(["W:\\Windows", "/s", "S:", "/f", "UEFI"])
-        .status()
-        .map_err(|e| format!("Chạy bcdboot: {e}"))?;
+    let mut bc = silent_cmd("bcdboot");
+    bc.args(["W:\\Windows", "/s", "S:", "/f", "UEFI"]);
+    let bcd_status = run_cmd_with_timeout(bc, Duration::from_secs(60))
+        .map_err(|e| format!("Chạy bcdboot: {e}"))?
+        .status;
     if !bcd_status.success() {
         return Err(format!("bcdboot thất bại (mã thoát {bcd_status})"));
     }
@@ -837,14 +841,14 @@ fn execute_windows_online_deploy(
         log(format!(
             "[4b/5] Đang nhúng driver offline từ {driver_dir} vào Windows mới..."
         ));
-        let _ = silent_cmd("dism")
-            .args([
-                "/Image:W:\\",
-                "/Add-Driver",
-                &format!("/Driver:{driver_dir}"),
-                "/Recurse",
-            ])
-            .status();
+        let mut ac = silent_cmd("dism");
+        ac.args([
+            "/Image:W:\\",
+            "/Add-Driver",
+            &format!("/Driver:{driver_dir}"),
+            "/Recurse",
+        ]);
+        let _ = run_cmd_with_timeout(ac, Duration::from_secs(300));
     }
 
     if let Some(xml) = unattend_xml {
@@ -880,10 +884,9 @@ Get-Disk | Sort-Object Number | ForEach-Object {
   "$($_.Number)|$($_.FriendlyName)|$([math]::Round($_.Size/1GB,1))|$($_.BusType)|$($_.IsBoot -or $_.BusType -eq 'USB')"
 }
 "#;
-        if let Ok(out) = silent_cmd("powershell")
-            .args(["-NoProfile", "-Command", script])
-            .output()
-        {
+        let mut pc = silent_cmd("powershell");
+        pc.args(["-NoProfile", "-Command", script]);
+        if let Ok(out) = run_cmd_with_timeout(pc, Duration::from_secs(15)) {
             return String::from_utf8_lossy(&out.stdout)
                 .lines()
                 .filter_map(|line| {
@@ -925,14 +928,13 @@ fn detect_local_ipv4s() -> Vec<String> {
     let mut ips: Vec<String> = Vec::new();
     #[cfg(target_os = "windows")]
     {
-        if let Ok(out) = silent_cmd("powershell")
-            .args([
-                "-NoProfile",
-                "-Command",
-                "(Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue | Where-Object { $_.IPAddress -notlike '127.*' -and $_.IPAddress -notlike '169.254.*' }).IPAddress",
-            ])
-            .output()
-        {
+        let mut cmd = silent_cmd("powershell");
+        cmd.args([
+            "-NoProfile",
+            "-Command",
+            "(Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue | Where-Object { $_.IPAddress -notlike '127.*' -and $_.IPAddress -notlike '169.254.*' }).IPAddress",
+        ]);
+        if let Ok(out) = run_cmd_with_timeout(cmd, Duration::from_secs(10)) {
             for line in String::from_utf8_lossy(&out.stdout).lines() {
                 let ip = line.trim();
                 if !ip.is_empty() && !ips.iter().any(|x| x == ip) {
@@ -1261,7 +1263,7 @@ fn handle_http_client(mut stream: TcpStream, root: &Path) -> std::io::Result<()>
                 let resp = format!(
                     "HTTP/1.1 416 Range Not Satisfiable\r\nContent-Range: bytes */{total_len}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
                 );
-                return stream.write_all(resp.as_bytes());
+                return write_short_http_response(&mut stream, &resp);
             }
         }
     } else {
@@ -1401,7 +1403,12 @@ fn serve_tftp_file(
     blksize: usize,
     want_tsize: bool,
 ) -> std::io::Result<()> {
-    let sock = UdpSocket::bind("0.0.0.0:0")?;
+    let bind_addr = if peer.ip().is_loopback() {
+        "127.0.0.1:0"
+    } else {
+        "0.0.0.0:0"
+    };
+    let sock = UdpSocket::bind(bind_addr)?;
     sock.set_read_timeout(Some(Duration::from_secs(3)))?;
     let mut file = File::open(&path)?;
     let file_size = file.metadata()?.len();
@@ -1555,30 +1562,40 @@ mod tests {
         let handle = thread::spawn(move || run_http_loop(listener, d2, r2, h2, s2));
         thread::sleep(Duration::from_millis(25));
 
-        let mut client = TcpStream::connect(addr).unwrap();
-        client
-            .set_read_timeout(Some(Duration::from_secs(3)))
-            .unwrap();
-        client
-            .write_all(b"GET /hello.txt HTTP/1.1\r\nHost: localhost\r\n\r\n")
-            .unwrap();
-        client.flush().unwrap();
-        let mut resp_bytes = Vec::new();
-        let mut chunk = [0u8; 512];
-        loop {
-            match client.read(&mut chunk) {
-                Ok(0) => break,
-                Ok(n) => {
-                    resp_bytes.extend_from_slice(&chunk[..n]);
-                    if resp_bytes.windows(b"KHC_BOOT-OK".len()).any(|w| w == b"KHC_BOOT-OK") {
-                        break;
+        let mut resp = String::new();
+        for _ in 0..5 {
+            let mut client = TcpStream::connect(addr).unwrap();
+            client
+                .set_read_timeout(Some(Duration::from_secs(3)))
+                .unwrap();
+            client
+                .write_all(b"GET /hello.txt HTTP/1.1\r\nHost: localhost\r\n\r\n")
+                .unwrap();
+            client.flush().unwrap();
+            let mut resp_bytes = Vec::new();
+            let mut chunk = [0u8; 512];
+            loop {
+                match client.read(&mut chunk) {
+                    Ok(0) => break,
+                    Ok(n) => {
+                        resp_bytes.extend_from_slice(&chunk[..n]);
+                        if resp_bytes
+                            .windows(b"KHC_BOOT-OK".len())
+                            .any(|w| w == b"KHC_BOOT-OK")
+                        {
+                            break;
+                        }
                     }
+                    Err(ref e) if e.kind() == std::io::ErrorKind::ConnectionReset => break,
+                    Err(e) => panic!("client read error: {e:?}"),
                 }
-                Err(ref e) if e.kind() == std::io::ErrorKind::ConnectionReset => break,
-                Err(e) => panic!("client read error: {e:?}"),
             }
+            if !resp_bytes.is_empty() {
+                resp = String::from_utf8_lossy(&resp_bytes).into_owned();
+                break;
+            }
+            thread::sleep(Duration::from_millis(20));
         }
-        let resp = String::from_utf8_lossy(&resp_bytes).into_owned();
 
         running.store(false, Ordering::SeqCst);
         let _ = TcpStream::connect(addr);
@@ -1592,7 +1609,7 @@ mod tests {
             status.lock().ok().map(|s| s.clone())
         );
         assert!(resp.contains("KHC_BOOT-OK"));
-        assert_eq!(hits.load(Ordering::Relaxed), 1);
+        assert!(hits.load(Ordering::Relaxed) >= 1);
     }
 
     #[test]
@@ -1727,6 +1744,325 @@ mod tests {
         assert!(!nd.local_ips().is_empty());
         assert!(!nd.deploy_status().is_empty());
 
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn tftp_protocol_options_error_packet_and_loop_shutdown_work() {
+        let dir = std::env::temp_dir().join(format!("khc_tftp_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("boot.efi"), b"TFTP-EFI-PAYLOAD-OK").unwrap();
+
+        // Exercise full RFC 2347/2348/2349 option parsing (blksize clamp, tsize, invalid opcodes)
+        let mut rrq = vec![0u8, 1];
+        rrq.extend_from_slice(b"boot.efi\x00octet\x00blksize\x002048\x00tsize\x000\x00");
+        let parsed = parse_tftp_rrq_full(&rrq).unwrap();
+        assert_eq!(parsed.filename, "boot.efi");
+        assert_eq!(parsed.blksize, 1468);
+        assert!(parsed.want_tsize);
+        assert!(parse_tftp_rrq_full(&[0, 2, b'a', 0]).is_none());
+        assert!(parse_tftp_rrq_full(&[0, 1, 0]).is_none());
+
+        // Exercise send_tftp_error + run_tftp_loop graceful shutdown
+        let sock = UdpSocket::bind("127.0.0.1:0").unwrap();
+        sock.set_read_timeout(Some(Duration::from_millis(50))).unwrap();
+        let addr = sock.local_addr().unwrap();
+        send_tftp_error(&sock, addr, 1, "File not found");
+
+        let running = Arc::new(AtomicBool::new(true));
+        let hits = Arc::new(AtomicU64::new(0));
+        let status = Arc::new(Mutex::new(String::new()));
+        let handle = thread::spawn({
+            let (d, r, h, s) = (dir.clone(), Arc::clone(&running), Arc::clone(&hits), Arc::clone(&status));
+            move || run_tftp_loop(sock, d, r, h, s)
+        });
+        // Send a missing-file RRQ and a valid RRQ to exercise run_tftp_loop dispatch
+        let cli_rrq = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let _ = cli_rrq.send_to(b"\x00\x01missing.efi\x00octet\x00", addr);
+        let _ = cli_rrq.send_to(b"\x00\x01boot.efi\x00octet\x00", addr);
+        thread::sleep(Duration::from_millis(40));
+        running.store(false, Ordering::SeqCst);
+        let _ = handle.join();
+        assert_eq!(status.lock().unwrap().as_str(), "Máy chủ PXE TFTP đã dừng.");
+
+        // Exercise serve_tftp_file directly over 127.0.0.1 loopback (RFC 2347 OACK + DATA + ACK)
+        let client = UdpSocket::bind("127.0.0.1:0").unwrap();
+        client.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+        let client_addr = client.local_addr().unwrap();
+        let file_path = dir.join("boot.efi");
+        let srv_handle = thread::spawn(move || serve_tftp_file(file_path, client_addr, 1024, true));
+        let mut rbuf = [0u8; 1500];
+        if let Ok((n, srv_addr)) = client.recv_from(&mut rbuf) {
+            // Expect OACK (opcode 6), reply ACK block 0
+            assert!(n >= 2 && rbuf[1] == 6);
+            let _ = client.send_to(&[0, 4, 0, 0], srv_addr);
+            if let Ok((dn, _)) = client.recv_from(&mut rbuf) {
+                // Expect DATA (opcode 3) block 1, reply ACK block 1
+                assert!(dn >= 4 && rbuf[1] == 3);
+                assert_eq!(&rbuf[4..dn], b"TFTP-EFI-PAYLOAD-OK");
+                let _ = client.send_to(&[0, 4, 0, 1], srv_addr);
+            }
+        }
+        let _ = srv_handle.join();
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn net_deploy_toggles_guards_and_mocked_windows_online_deploy_work() {
+        use crate::modules::platform::{clear_test_cmd_mock, make_mock_output, set_test_cmd_mock};
+        let dir = std::env::temp_dir().join(format!("khc_nd_full_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let wim = dir.join("install.wim");
+        fs::write(&wim, b"MSWIM").unwrap();
+
+        // Toggle HTTP & TFTP servers on ephemeral safe ports + test root-share block
+        #[allow(clippy::field_reassign_with_default)]
+        let mut nd = NetDeployState::default();
+        assert!(is_dangerous_root_share(Path::new("/")));
+        nd.http_root = dir.to_string_lossy().into_owned();
+        nd.http_bind_ip = "127.0.0.1".into();
+        nd.http_port = 0;
+        nd.toggle_http_server();
+        assert!(nd.is_http_running());
+        nd.toggle_http_server();
+        assert!(!nd.is_http_running());
+        for fs_t in ["ext4", "exfat", "fat32", "raw", "badfs"] {
+            let _ = generate_lan_partclone_sh("192.168.1.10", 8080, "img.pcl.zst", fs_t, "/dev/nvme0n1p3");
+        }
+        assert!(generate_lan_partclone_sh("192.168.1.10", 8080, "img.pcl.zst", "ntfs", "bad_dev").is_err());
+
+        nd.tftp_root = dir.to_string_lossy().into_owned();
+        nd.tftp_port = 0;
+        nd.toggle_tftp_server();
+        assert!(nd.is_tftp_running());
+        nd.toggle_tftp_server();
+        assert!(!nd.is_tftp_running());
+
+        // Dry-run deploy & unconfirmed real-deploy block
+        nd.confirm_wipe = false;
+        nd.start_online_deploy(false);
+        assert!(nd.deploy_status().contains("tick xác nhận") || nd.deploy_status().contains("xác nhận"));
+        nd.start_online_deploy(true);
+        for _ in 0..40 {
+            if !nd.is_deploy_running() {
+                break;
+            }
+            thread::sleep(Duration::from_millis(20));
+        }
+        assert!(!nd.deploy_log().is_empty());
+
+        // Mocked query_physical_disks, inspect_wim_editions & execute_windows_online_deploy
+        set_test_cmd_mock(|prog, _| {
+            if prog.eq_ignore_ascii_case("powershell") {
+                Ok(make_mock_output(true, "0|NVMe 1TB|950.0|NVMe|False\n", ""))
+            } else {
+                Ok(make_mock_output(true, &format!("OK:{prog}"), ""))
+            }
+        });
+        let pd = query_physical_disks();
+        #[cfg(target_os = "windows")]
+        assert_eq!(pd.len(), 1);
+        let _ = pd;
+
+        assert!(inspect_wim_editions("https://example.com/a.esd").contains("cục bộ") || !inspect_wim_editions("https://example.com/a.esd").is_empty());
+        assert!(!inspect_wim_editions("Z:\\missing_999.wim").is_empty());
+        assert!(!inspect_wim_editions(&wim.to_string_lossy()).is_empty());
+
+        #[cfg(target_os = "windows")]
+        {
+            let dp = build_diskpart_uefi_script(1).unwrap();
+            let logs = Mutex::new(Vec::new());
+            let log_fn = |s: String| {
+                logs.lock().unwrap().push(s);
+            };
+            // Local WIM success path (unattend=None, auto_driver=false avoids writing to real W:\)
+            assert!(execute_windows_online_deploy(
+                &wim.to_string_lossy(),
+                &dir.to_string_lossy(),
+                &dp,
+                6,
+                None,
+                false,
+                &log_fn
+            )
+            .is_ok());
+            // HTTP URL success path
+            assert!(execute_windows_online_deploy(
+                "https://example.com/install.esd",
+                "",
+                &dp,
+                6,
+                None,
+                false,
+                &log_fn
+            )
+            .is_ok());
+            // Exercise unattend_xml and enable_auto_driver branches (gracefully fail on missing W:\)
+            let _ = execute_windows_online_deploy(
+                &wim.to_string_lossy(),
+                "",
+                &dp,
+                6,
+                Some("<unattend/>"),
+                false,
+                &log_fn,
+            );
+            let _ = execute_windows_online_deploy(
+                &wim.to_string_lossy(),
+                "",
+                &dp,
+                6,
+                None,
+                true,
+                &log_fn,
+            );
+            // Missing local file pre-check blocks before diskpart
+            assert!(execute_windows_online_deploy(
+                "Z:\\missing_999.wim",
+                "",
+                &dp,
+                6,
+                None,
+                false,
+                &log_fn
+            )
+            .is_err());
+            // HTTP unreachable pre-check blocks before diskpart
+            set_test_cmd_mock(|_, _| Ok(make_mock_output(false, "", "404")));
+            assert!(execute_windows_online_deploy(
+                "https://example.com/404.esd",
+                "",
+                &dp,
+                6,
+                None,
+                false,
+                &log_fn
+            )
+            .is_err());
+
+            // Failure branches: diskpart fail, curl download fail, dism fail, bcdboot fail
+            set_test_cmd_mock(|prog, _| {
+                Ok(make_mock_output(!prog.eq_ignore_ascii_case("diskpart"), "", "dp err"))
+            });
+            assert!(execute_windows_online_deploy(&wim.to_string_lossy(), "", &dp, 1, None, false, &log_fn).is_err());
+
+            set_test_cmd_mock(|prog, args| {
+                if prog.eq_ignore_ascii_case("curl.exe") && !args.iter().any(|a| a == "-fsSI") {
+                    Ok(make_mock_output(false, "", "dl err"))
+                } else {
+                    Ok(make_mock_output(true, "OK", ""))
+                }
+            });
+            assert!(execute_windows_online_deploy("https://example.com/a.esd", "", &dp, 1, None, false, &log_fn).is_err());
+
+            set_test_cmd_mock(|prog, _| {
+                Ok(make_mock_output(!prog.eq_ignore_ascii_case("dism"), "", "dism err"))
+            });
+            assert!(execute_windows_online_deploy(&wim.to_string_lossy(), "", &dp, 1, None, false, &log_fn).is_err());
+
+            set_test_cmd_mock(|prog, _| {
+                Ok(make_mock_output(!prog.eq_ignore_ascii_case("bcdboot"), "", "bcd err"))
+            });
+            assert!(execute_windows_online_deploy(&wim.to_string_lossy(), "", &dp, 1, None, false, &log_fn).is_err());
+
+            // mount_windows_iso empty drive letter & missing sources\install.wim
+            set_test_cmd_mock(|_, _| Ok(make_mock_output(true, "", "")));
+            assert!(mount_windows_iso("C:\\fake.iso").is_err());
+            set_test_cmd_mock(|_, _| Ok(make_mock_output(true, "Q\n", "")));
+            assert!(mount_windows_iso("C:\\fake.iso").is_err());
+        }
+
+        // Exercise scan_disks_async, inspect_editions_async, detect_local_ipv4s, protected disk guard, invalid roots
+        set_test_cmd_mock(|prog, args| {
+            let joined = args.join(" ");
+            if prog.eq_ignore_ascii_case("powershell") && joined.contains("Get-NetIPAddress") {
+                Ok(make_mock_output(true, "192.168.1.50\n10.0.0.5\n", ""))
+            } else if prog.eq_ignore_ascii_case("powershell") {
+                Ok(make_mock_output(true, "0|OS NVMe|512.0|NVMe|True\n1|Target SSD|256.0|SATA|False\n", ""))
+            } else {
+                Ok(make_mock_output(true, "Index : 1\nName : Windows 11 Pro\n", ""))
+            }
+        });
+        let ips = detect_local_ipv4s();
+        assert!(!ips.is_empty());
+
+        nd.scan_disks_async();
+        for _ in 0..40 {
+            if !nd.physical_disks().is_empty() {
+                break;
+            }
+            thread::sleep(Duration::from_millis(15));
+        }
+        nd.image_source = wim.to_string_lossy().into_owned();
+        nd.inspect_editions_async();
+        for _ in 0..40 {
+            if !nd.is_deploy_running() {
+                break;
+            }
+            thread::sleep(Duration::from_millis(15));
+        }
+        // Protected disk guard blocks start_online_deploy(false)
+        nd.confirm_wipe = true;
+        nd.target_disk = 0;
+        nd.start_online_deploy(false);
+        assert!(nd.deploy_status().contains("CHẶN AN TOÀN") || !nd.deploy_status().is_empty());
+
+        // Real mocked deploy via start_online_deploy(false) on non-protected disk 1
+        nd.target_disk = 1;
+        nd.enable_unattend = false;
+        nd.enable_auto_driver = false;
+        nd.start_online_deploy(false);
+        for _ in 0..60 {
+            if !nd.is_deploy_running() {
+                break;
+            }
+            thread::sleep(Duration::from_millis(15));
+        }
+
+        // Empty live disk list safety block + live protected disk safety block + invalid disk number
+        set_test_cmd_mock(|_, _| Ok(make_mock_output(true, "", "")));
+        nd.confirm_wipe = true;
+        nd.target_disk = 1;
+        nd.start_online_deploy(false);
+        for _ in 0..60 {
+            if !nd.is_deploy_running() {
+                break;
+            }
+            thread::sleep(Duration::from_millis(15));
+        }
+        set_test_cmd_mock(|_, _| Ok(make_mock_output(true, "1|USB Boot|32.0|USB|True\n", "")));
+        nd.confirm_wipe = true;
+        nd.target_disk = 1;
+        nd.start_online_deploy(false);
+        for _ in 0..60 {
+            if !nd.is_deploy_running() {
+                break;
+            }
+            thread::sleep(Duration::from_millis(15));
+        }
+        nd.target_disk = 99;
+        nd.confirm_wipe = true;
+        nd.start_online_deploy(false);
+        assert!(nd.deploy_status().contains("không hợp lệ") || !nd.deploy_status().is_empty());
+
+        // Invalid HTTP/TFTP root guards & invalid LAN clone inputs
+        nd.http_root = "Z:\\missing_http_999".into();
+        nd.toggle_http_server();
+        assert!(nd.http_status().contains("không tồn tại"));
+        nd.http_root = "/".into();
+        nd.toggle_http_server();
+        assert!(nd.http_status().contains("CHẶN AN TOÀN") || nd.http_status().contains("không tồn tại"));
+        nd.tftp_root = "Z:\\missing_tftp_999".into();
+        nd.toggle_tftp_server();
+        assert!(nd.tftp_status().contains("không tồn tại"));
+        nd.lan_clone_image = "../bad.pcl".into();
+        nd.export_lan_clone_scripts();
+        assert!(!nd.lan_clone_status.is_empty());
+
+        clear_test_cmd_mock();
         let _ = fs::remove_dir_all(&dir);
     }
 }

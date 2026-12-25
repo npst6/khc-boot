@@ -342,8 +342,48 @@ impl Default for DiskForensicsState {
 }
 
 impl DiskForensicsState {
+    #[cfg(test)]
+    pub fn seed_test_ui_data(&self) {
+        if let Ok(mut g) = self.shared.lock() {
+            g.surface.blocks = vec![
+                BlockGrade::Fast,
+                BlockGrade::Good,
+                BlockGrade::Normal,
+                BlockGrade::Slow,
+                BlockGrade::Degraded,
+                BlockGrade::Bad,
+            ];
+            g.surface.blocks_scanned = 6;
+            g.surface.total_blocks = 6;
+            g.surface.bad = 1;
+            g.carved = vec![CarvedFile {
+                kind: "jpg",
+                offset: 512,
+                size_bytes: 4096,
+                saved_path: Some(PathBuf::from("carved_0001.jpg")),
+            }];
+            g.mft_recovered = vec![MftDeletedEntry {
+                record_id: 42,
+                name: "HopDong.pdf".into(),
+                size_bytes: 8192,
+                resident_data: None,
+                data_runs: vec![],
+                saved_path: Some(PathBuf::from("42_HopDong.pdf")),
+            }];
+            g.progress_pct = 55.0;
+        }
+    }
+
     pub fn is_busy(&self) -> bool {
         self.shared.lock().map(|g| g.busy).unwrap_or(false)
+    }
+
+    #[cfg(test)]
+    pub fn set_test_busy(&self, busy: bool) {
+        if let Ok(mut g) = self.shared.lock() {
+            g.busy = busy;
+            g.progress_pct = if busy { 42.0 } else { 100.0 };
+        }
     }
 
     pub fn progress_pct(&self) -> f32 {
@@ -1089,6 +1129,19 @@ mod tests {
         let parsed = parse_mft_deleted_record(&rec, 42).expect("should parse deleted MFT record");
         assert_eq!(parsed.name, "BaoCao.pdf");
         assert_eq!(parsed.resident_data.as_deref(), Some(payload.as_slice()));
+
+        // Also verify non-resident $DATA attribute runlist decoding
+        let mut nr = rec.clone();
+        nr[d_off..d_off + 4].copy_from_slice(&0x80u32.to_le_bytes());
+        nr[d_off + 4..d_off + 8].copy_from_slice(&72u32.to_le_bytes());
+        nr[d_off + 8] = 1; // non-resident
+        nr[d_off + 32..d_off + 34].copy_from_slice(&64u16.to_le_bytes()); // runlist offset
+        nr[d_off + 48..d_off + 56].copy_from_slice(&4096u64.to_le_bytes()); // real size
+        nr[d_off + 64..d_off + 68].copy_from_slice(&[0x11, 0x01, 0x02, 0x00]); // LCN 2, len 1
+        nr[d_off + 72..d_off + 76].copy_from_slice(&0xFFFF_FFFFu32.to_le_bytes());
+        let parsed_nr = parse_mft_deleted_record(&nr, 43).expect("non-resident MFT record");
+        assert_eq!(parsed_nr.data_runs, vec![(2, 1)]);
+        assert_eq!(parsed_nr.size_bytes, 4096);
     }
 
     #[test]
@@ -1130,6 +1183,15 @@ mod tests {
         // Sector 6: MP4 ftyp
         raw[3072..3076].copy_from_slice(&20u32.to_be_bytes());
         raw[3076..3080].copy_from_slice(b"ftyp");
+        // Sector 8: SQLite 3 header
+        raw[4096..4112].copy_from_slice(b"SQLite format 3\0");
+        // Sector 10: DOCX + Sector 12: XLSX
+        raw[5120..5124].copy_from_slice(&[0x50, 0x4B, 0x03, 0x04]);
+        raw[5150..5155].copy_from_slice(b"word/");
+        raw[5220..5224].copy_from_slice(&[0x50, 0x4B, 0x05, 0x06]);
+        raw[6144..6148].copy_from_slice(&[0x50, 0x4B, 0x03, 0x04]);
+        raw[6174..6177].copy_from_slice(b"xl/");
+        raw[6244..6248].copy_from_slice(&[0x50, 0x4B, 0x05, 0x06]);
 
         let img_path = tmp.join("raw.img");
         fs::write(&img_path, &raw).unwrap();
@@ -1193,6 +1255,30 @@ mod tests {
         rec[192..192 + payload.len()].copy_from_slice(payload);
         rec[216..220].copy_from_slice(&0xFFFF_FFFFu32.to_le_bytes());
 
+        // 2nd deleted MFT record: NON-RESIDENT file pointing to cluster 3 (offset 12288)
+        let nr_payload = b"NON-RESIDENT-NTFS-DATA-OK";
+        ntfs[12288..12288 + nr_payload.len()].copy_from_slice(nr_payload);
+        let rec2 = &mut ntfs[5120..6144];
+        rec2[0..4].copy_from_slice(b"FILE");
+        rec2[20..22].copy_from_slice(&56u16.to_le_bytes());
+        rec2[22..24].copy_from_slice(&0u16.to_le_bytes());
+        let fname2: Vec<u16> = "AnhLon.jpg".encode_utf16().collect();
+        rec2[56..60].copy_from_slice(&0x30u32.to_le_bytes());
+        rec2[60..64].copy_from_slice(&112u32.to_le_bytes());
+        rec2[76..78].copy_from_slice(&24u16.to_le_bytes());
+        rec2[56 + 24 + 64] = fname2.len() as u8;
+        rec2[56 + 24 + 65] = 1;
+        for (i, ch) in fname2.iter().enumerate() {
+            rec2[56 + 24 + 66 + i * 2..56 + 24 + 68 + i * 2].copy_from_slice(&ch.to_le_bytes());
+        }
+        rec2[168..172].copy_from_slice(&0x80u32.to_le_bytes());
+        rec2[172..176].copy_from_slice(&72u32.to_le_bytes());
+        rec2[176] = 1; // non-resident
+        rec2[200..202].copy_from_slice(&64u16.to_le_bytes());
+        rec2[216..224].copy_from_slice(&(nr_payload.len() as u64).to_le_bytes());
+        rec2[232..236].copy_from_slice(&[0x11, 0x01, 0x03, 0x00]); // LCN 3, len 1
+        rec2[240..244].copy_from_slice(&0xFFFF_FFFFu32.to_le_bytes());
+
         let ntfs_path = tmp.join("ntfs.img");
         fs::write(&ntfs_path, &ntfs).unwrap();
         let mft_out = tmp.join("mft_out");
@@ -1204,7 +1290,7 @@ mod tests {
             &AtomicBool::new(false),
             &shared,
         );
-        assert!(msg.contains("1 tệp"));
+        assert!(msg.contains("2 tệp"));
         assert!(mft_out.join("0_HoaDon.txt").is_file());
         assert_eq!(fs::read(mft_out.join("0_HoaDon.txt")).unwrap(), payload);
 
@@ -1231,6 +1317,69 @@ mod tests {
             thread::sleep(std::time::Duration::from_millis(20));
         }
         assert!(!st.status().is_empty());
+
+        // Exercise async carve, verified image, NTFS MFT undelete & cancel_current!
+        let mut st2 = DiskForensicsState {
+            carve_source: img_path.to_string_lossy().into_owned(),
+            carve_dest: tmp.join("carve_async").to_string_lossy().into_owned(),
+            carve_limit_mb: 1,
+            carve_max_files: 10,
+            img_source: img_path.to_string_lossy().into_owned(),
+            img_dest: tmp.join("img_async.img").to_string_lossy().into_owned(),
+            img_limit_mb: 1,
+            confirm_img_write: false,
+            mft_volume: ntfs_path.to_string_lossy().into_owned(),
+            mft_dest: tmp.join("mft_async").to_string_lossy().into_owned(),
+            mft_max_records: 4,
+            ..Default::default()
+        };
+        let wait_f = |f: &DiskForensicsState| {
+            for _ in 0..80 {
+                if !f.is_busy() {
+                    break;
+                }
+                thread::sleep(std::time::Duration::from_millis(15));
+            }
+        };
+        st2.start_file_carving(true); wait_f(&st2);
+        assert!(!st2.carved_files().is_empty());
+        st2.start_verified_imaging();
+        assert!(st2.status().contains("CHẶN AN TOÀN"));
+        st2.confirm_img_write = true;
+        st2.start_verified_imaging(); wait_f(&st2);
+        assert!(tmp.join("img_async.img").is_file());
+        assert!(!st2.image_sha256().is_empty());
+        st2.start_ntfs_mft_undelete(); wait_f(&st2);
+        assert!(!st2.mft_snapshot().is_empty());
+        st2.cancel();
+
+        // Exercise error & edge branches: corrupt NTFS boot sector, empty/missing paths, bad MFT record, cancel carving
+        assert!(NtfsBootInfo::parse(&[0u8; 64]).is_err());
+        assert!(NtfsBootInfo::parse(&[0u8; 512]).is_err());
+        assert!(parse_mft_deleted_record(&[0u8; 16], 0).is_none());
+        assert!(decode_ntfs_runlist(&[0x00]).is_empty());
+        assert!(decode_ntfs_runlist(&[0x99, 0x01]).is_empty());
+        let cancel_carve = AtomicBool::new(true);
+        let (_, was_cancelled) = carve_from_path(
+            &img_path.to_string_lossy(),
+            None,
+            1,
+            5,
+            &cancel_carve,
+            |_| {},
+        )
+        .unwrap();
+        assert!(was_cancelled);
+        assert!(carve_from_path("Z:\\missing_for_999.img", None, 1, 5, &AtomicBool::new(false), |_| {}).is_err());
+
+        st2.scan_source = "   ".into();
+        st2.start_surface_scan();
+        st2.scan_source = "Z:\\missing_surf_999.img".into();
+        st2.start_surface_scan(); wait_f(&st2);
+        st2.carve_source = "   ".into();
+        st2.start_file_carving(false);
+        st2.mft_volume = "Z:\\missing_mft_999.img".into();
+        st2.start_ntfs_mft_undelete(); wait_f(&st2);
 
         let _ = fs::remove_dir_all(&tmp);
     }

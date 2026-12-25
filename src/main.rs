@@ -117,7 +117,19 @@ impl KhcBootApp {
         let dark_mode = saved.as_ref().map(|s| s.dark_mode).unwrap_or(true);
         load_vietnamese_fonts(&cc.egui_ctx);
         apply_app_style(&cc.egui_ctx, dark_mode);
+        let gpu_shader = cc.gl.as_ref().and_then(|gl| {
+            GpuShaderRenderer::new(gl)
+                .ok()
+                .map(|r| Arc::new(Mutex::new(r)))
+        });
+        Self::init_with_saved(saved, gpu_shader)
+    }
 
+    fn init_with_saved(
+        saved: Option<AppSettings>,
+        gpu_shader: Option<Arc<Mutex<GpuShaderRenderer>>>,
+    ) -> Self {
+        let dark_mode = saved.as_ref().map(|s| s.dark_mode).unwrap_or(true);
         let probe = HardwareProbe::new();
         let threads = probe.snapshot.cpu_threads.max(1);
         let default_report_dir = saved
@@ -138,12 +150,6 @@ impl KhcBootApp {
         {
             usb_boot.iso_repo_dir = iso_dir;
         }
-
-        let gpu_shader = cc.gl.as_ref().and_then(|gl| {
-            GpuShaderRenderer::new(gl)
-                .ok()
-                .map(|r| Arc::new(Mutex::new(r)))
-        });
 
         Self {
             active_tab: Tab::Launcher,
@@ -280,14 +286,18 @@ impl KhcBootApp {
                 );
             });
 
-        ctx.input(|i| {
-            if i.key_pressed(egui::Key::Escape) {
-                self.peripherals.screen_test_active = false;
-                ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(false));
-            } else if i.key_pressed(egui::Key::Space) || i.key_pressed(egui::Key::ArrowRight) {
-                self.peripherals.next_screen_color();
-            }
+        let (esc_pressed, next_pressed) = ctx.input(|i| {
+            (
+                i.key_pressed(egui::Key::Escape),
+                i.key_pressed(egui::Key::Space) || i.key_pressed(egui::Key::ArrowRight),
+            )
         });
+        if esc_pressed {
+            self.peripherals.screen_test_active = false;
+            ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(false));
+        } else if next_pressed {
+            self.peripherals.next_screen_color();
+        }
     }
 
     pub fn free_gb_for_path(&self, path: &str) -> Option<f64> {
@@ -381,6 +391,12 @@ impl eframe::App for KhcBootApp {
     }
 
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.render_app_frame(ctx);
+    }
+}
+
+impl KhcBootApp {
+    fn render_app_frame(&mut self, ctx: &egui::Context) {
         if self.peripherals.screen_test_active {
             self.render_screen_overlay(ctx);
             return;
@@ -830,17 +846,23 @@ mod tests {
     }
 
     fn new_headless_app_for_test() -> KhcBootApp {
-        let probe = HardwareProbe::new();
-        let threads = probe.snapshot.cpu_threads.max(1);
-        let mut usb_boot = UsbBootState::default();
-        usb_boot.physical_usbs.push(modules::usb_boot::PhysicalUsbDisk {
+        let mut app = KhcBootApp::init_with_saved(
+            Some(AppSettings {
+                dark_mode: true,
+                technician_name: "KTV-01".into(),
+                report_dir: std::env::temp_dir().to_string_lossy().into_owned(),
+                iso_repo_dir: std::env::temp_dir().to_string_lossy().into_owned(),
+            }),
+            None,
+        );
+        app.usb_boot.physical_usbs.push(modules::usb_boot::PhysicalUsbDisk {
             disk_number: 2,
             name: "KHC Test USB 32GB".into(),
             size_gb: 32.0,
             style: "MBR".into(),
             letters: "E:".into(),
         });
-        usb_boot.usb_drives.push(modules::usb_boot::UsbDriveInfo {
+        app.usb_boot.usb_drives.push(modules::usb_boot::UsbDriveInfo {
             letter: "E:".into(),
             label: "KHC-BOOT-DATA".into(),
             fs: "NTFS".into(),
@@ -848,54 +870,34 @@ mod tests {
             total_gb: 30.0,
             is_boot_usb: true,
         });
-        usb_boot.usb_isos.push(modules::usb_boot::IsoFileEntry {
+        app.usb_boot.usb_isos.push(modules::usb_boot::IsoFileEntry {
             name: "KHC-Boot-Live.iso".into(),
             full_path: PathBuf::from("E:\\ISO\\KHC-Boot-Live.iso"),
             size_gb: 0.74,
         });
-        usb_boot.repo_isos.push(modules::usb_boot::IsoFileEntry {
+        app.usb_boot.repo_isos.push(modules::usb_boot::IsoFileEntry {
             name: "Win11_24H2.iso".into(),
             full_path: PathBuf::from("Win11_24H2.iso"),
             size_gb: 5.4,
         });
-        let mut offline_win = OfflineWinState::default();
-        offline_win.detected_linux_parts = vec!["/dev/nvme0n1p3 200G ntfs Windows".into()];
-
-        KhcBootApp {
-            active_tab: Tab::Launcher,
-            dark_mode: true,
-            is_admin: true,
-            launcher: ToolLauncher::discover(),
-            downloader: DownloaderState::default(),
-            usb_boot,
-            net_deploy: NetDeployState::default(),
-            pro_diag: ProDiagState::default(),
-            winpe_shell: WinPeShellState::default(),
-            updater: SelfUpdater::default(),
-            gpu_vram_target_mb: 256,
-            gpu_shader: None,
-            probe,
-            last_refresh: Instant::now(),
-            stress: StressController::new(threads),
-            disk_bench: DiskBenchState::default(),
-            forensics: DiskForensicsState::default(),
-            offline_win,
-            partition_pro: PartitionProState::default(),
-            peripherals: PeripheralTester::default(),
-            rescue: RescueState::default(),
-            quick_pass: QuickPassStage::Idle,
-            customer_name: "Khach Test".into(),
-            technician_name: "KTV-01".into(),
-            device_serial: "SN-TEST-001".into(),
-            report_notes: "Headless UI render test".into(),
-            report_dir: std::env::temp_dir().to_string_lossy().into_owned(),
-            report_status: "Ready".into(),
-            last_report_html: None,
-        }
+        app.offline_win.detected_linux_parts = vec!["/dev/nvme0n1p3 200G ntfs Windows".into()];
+        app.offline_win.seed_test_ui_data();
+        app.pro_diag.seed_test_ui_data();
+        app.partition_pro.seed_test_ui_data();
+        app.forensics.seed_test_ui_data();
+        app.winpe_shell.seed_test_ui_data();
+        app.customer_name = "Khach Test".into();
+        app.device_serial = "SN-TEST-001".into();
+        app.report_notes = "Headless UI render test".into();
+        app.report_status = "Ready".into();
+        app
     }
 
     #[test]
     fn headless_egui_renders_all_15_tabs_in_dark_and_light_modes_without_panic() {
+        modules::platform::set_test_cmd_mock(|_, _| {
+            Ok(modules::platform::make_mock_output(true, "", ""))
+        });
         let icon = build_app_window_icon();
         assert_eq!(icon.width, 32);
         assert_eq!(icon.height, 32);
@@ -929,59 +931,273 @@ mod tests {
             ..Default::default()
         };
 
+        // Seed rich UI states so every conditional panel/table renders cleanly
+        app.last_report_html = Some("KHC_Report_Test.html".into());
+        app.stress.throttling_detected = true;
+        app.probe.snapshot.cpu_usage_pct = 92.0;
+        app.probe.snapshot.ram_used_gb = 15.0;
+        app.probe.snapshot.ram_total_gb = 16.0;
+        app.peripherals.record_left_click();
+        app.peripherals.record_left_click();
+        app.peripherals.record_right_click();
+        app.peripherals.record_right_click();
+        app.peripherals.scroll_ticks = 3;
+        app.winpe_shell.entries = (0..205)
+            .map(|i| modules::winpe_shell::FileEntry {
+                name: if i == 0 {
+                    "Users".into()
+                } else {
+                    format!("hop_dong_{i}.docx")
+                },
+                path: std::env::temp_dir().join(format!("f_{i}")),
+                is_dir: i == 0,
+                size_bytes: if i == 0 { 0 } else { 20480 },
+            })
+            .collect();
+        app.winpe_shell.copy_source = Some(std::env::temp_dir().join("hop_dong_1.docx"));
+
         for dark in [true, false] {
             app.dark_mode = dark;
+            app.is_admin = dark;
             apply_app_style(&ctx, dark);
+            app.usb_boot.seed_test_ui_data(
+                dark,
+                if dark { Some(0.55) } else { None },
+                if dark { "HOÀN TẤT 100%" } else { "CHẶN AN TOÀN" },
+            );
+            app.forensics.set_test_busy(dark);
+            app.winpe_shell.set_test_busy(dark);
+            app.net_deploy.lan_clone_status = if dark {
+                "Đã tạo deploy-partclone.sh".into()
+            } else {
+                String::new()
+            };
             app.pro_diag.gpu_stress_active = dark;
+            app.pro_diag.gpu_extreme_mode = dark;
+            app.pro_diag.psu_combo_active = dark;
+            app.pro_diag.psu_combo_start = if dark { Some(Instant::now()) } else { None };
             app.usb_boot.pending_delete_idx = if dark { Some(0) } else { None };
             app.winpe_shell.pending_power_action = if dark { Some(true) } else { None };
+            app.quick_pass = if dark {
+                QuickPassStage::RunningAll
+            } else {
+                QuickPassStage::Done
+            };
+            app.peripherals.record_key("A".into());
+            app.peripherals.record_trail_point(egui::pos2(10.0, 20.0));
+            app.peripherals.record_trail_point(egui::pos2(40.0, 50.0));
+            app.stress.push_cpu_sample(45.0);
+            app.stress.push_cpu_sample(82.0);
+            app.stress.push_freq_sample(3800);
+            app.launcher.tools.push(modules::launcher::CustomTool {
+                name: "SampleTool".into(),
+                path: PathBuf::from("SampleTool.exe"),
+            });
+            app.last_refresh = Instant::now() - Duration::from_secs(2);
             for tab in all_tabs {
                 app.active_tab = tab;
                 let _ = ctx.run(raw_input.clone(), |ctx| {
-                    egui::CentralPanel::default().show(ctx, |ui| {
-                        match app.active_tab {
-                            Tab::Launcher => app.ui_launcher(ui),
-                            Tab::WinPeShell => app.ui_winpe_shell(ui),
-                            Tab::Report => app.ui_report(ui),
-                            Tab::ProDiag => app.ui_pro_diag(ctx, ui),
-                            Tab::Hardware => app.ui_hardware(ui),
-                            Tab::Stress => app.ui_stress(ui),
-                            Tab::Disk => app.ui_disk(ui),
-                            Tab::Peripherals => app.ui_peripherals(ctx, ui),
-                            Tab::Partition => app.ui_partition(ui),
-                            Tab::Forensics => app.ui_forensics(ui),
-                            Tab::OfflineWin => app.ui_offline_win(ui),
-                            Tab::NetDeploy => app.ui_net_deploy(ui),
-                            Tab::Downloader => app.ui_downloader(ui),
-                            Tab::UsbBoot => app.ui_usb_boot(ui),
-                            Tab::Rescue => app.ui_rescue(ui),
-                        }
-                    });
+                    app.render_app_frame(ctx);
                 });
             }
         }
 
-        // Also render full-screen display tester overlay (Solid, 256-step Gradient, 144Hz Ghosting)
+        // Cycle PartitionPro selected_part_idx across EFI (0), OS (1), Unallocated (2)
+        app.active_tab = Tab::Partition;
+        for part_idx in [0usize, 1, 2] {
+            app.partition_pro.selected_part_idx = part_idx;
+            let _ = ctx.run(raw_input.clone(), |ctx| {
+                app.render_app_frame(ctx);
+            });
+        }
+
+        // Simulate Peripherals keyboard + modifier events
+        app.active_tab = Tab::Peripherals;
+        let mut kb_input = raw_input.clone();
+        kb_input.modifiers = egui::Modifiers {
+            alt: true,
+            ctrl: true,
+            shift: true,
+            mac_cmd: true,
+            command: true,
+        };
+        kb_input.events.push(egui::Event::Key {
+            key: egui::Key::Enter,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: kb_input.modifiers,
+        });
+        let _ = ctx.run(kb_input, |ctx| {
+            app.render_app_frame(ctx);
+        });
+        assert!(app.peripherals.pressed_keys.contains("Shift"));
+        assert!(app.peripherals.pressed_keys.contains("Ctrl"));
+
+        // Hover & scroll over the mouse sensor pad in Peripherals tab
+        for (y, dy) in [(420.0_f32, 1.0_f32), (480.0, -1.0), (540.0, 1.0), (600.0, -1.0)] {
+            let mut mv = raw_input.clone();
+            mv.events.push(egui::Event::PointerMoved(egui::pos2(500.0, y)));
+            mv.events.push(egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Line,
+                delta: egui::vec2(0.0, dy),
+                modifiers: egui::Modifiers::NONE,
+            });
+            let _ = ctx.run(mv, |ctx| {
+                app.render_app_frame(ctx);
+            });
+        }
+
+        // Exercise keyboard shortcuts Ctrl+1..9 and drag-and-drop (.iso + directories on each tab)
+        modules::platform::set_test_cmd_mock(|_, _| {
+            Ok(modules::platform::make_mock_output(true, "", ""))
+        });
+        let drop_empty_dir = std::env::temp_dir().join(format!("khc_drop_dir_{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&drop_empty_dir);
+        for key in [
+            egui::Key::Num1,
+            egui::Key::Num2,
+            egui::Key::Num3,
+            egui::Key::Num4,
+            egui::Key::Num5,
+            egui::Key::Num6,
+            egui::Key::Num7,
+            egui::Key::Num8,
+            egui::Key::Num9,
+        ] {
+            let mut sc = raw_input.clone();
+            sc.modifiers.command = true;
+            sc.events.push(egui::Event::Key {
+                key,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: sc.modifiers,
+            });
+            let _ = ctx.run(sc, |ctx| {
+                app.handle_shortcuts_and_drops(ctx);
+            });
+        }
+        for drop_tab in [
+            Tab::WinPeShell,
+            Tab::Disk,
+            Tab::UsbBoot,
+            Tab::Report,
+            Tab::Rescue,
+            Tab::Launcher,
+        ] {
+            app.active_tab = drop_tab;
+            let mut dr = raw_input.clone();
+            dr.dropped_files.push(egui::DroppedFile {
+                path: Some(drop_empty_dir.clone()),
+                ..Default::default()
+            });
+            let _ = ctx.run(dr, |ctx| {
+                app.handle_shortcuts_and_drops(ctx);
+            });
+        }
+        let _ = std::fs::remove_dir_all(&drop_empty_dir);
+        let mut iso_drop = raw_input.clone();
+        iso_drop.dropped_files.push(egui::DroppedFile {
+            path: Some(PathBuf::from("Win11_Test.iso")),
+            ..Default::default()
+        });
+        let _ = ctx.run(iso_drop, |ctx| {
+            app.handle_shortcuts_and_drops(ctx);
+        });
+        assert_eq!(app.active_tab, Tab::NetDeploy);
+
+        // Render full-screen display tester overlay (Solid, 256-step Gradient, 144Hz Ghosting + Space/ESC)
         app.peripherals.screen_test_active = true;
         for mode in [0, 6, 7] {
             app.peripherals.screen_color_idx = mode;
-            let _ = ctx.run(raw_input.clone(), |ctx| {
-                app.render_screen_overlay(ctx);
+            let mut sp = raw_input.clone();
+            sp.events.push(egui::Event::Key {
+                key: egui::Key::Space,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            });
+            let _ = ctx.run(sp, |ctx| {
+                app.render_app_frame(ctx);
             });
         }
-        app.peripherals.screen_test_active = false;
+        let mut esc = raw_input.clone();
+        esc.events.push(egui::Event::Key {
+            key: egui::Key::Escape,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        });
+        let _ = ctx.run(esc, |ctx| {
+            app.render_screen_overlay(ctx);
+        });
+        assert!(!app.peripherals.screen_test_active);
 
-        // Exercise settings round-trip, free_gb_for_path, tick_quick_pass & shortcuts
-        if let Some(s) = load_settings() {
-            save_settings(&s);
+        // Exercise export_current_report + active CPU stress UI branch
+        let rep_dir = std::env::temp_dir().join(format!("khc_rep_ui_{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&rep_dir);
+        app.report_dir = rep_dir.to_string_lossy().into_owned();
+        app.export_current_report();
+        assert!(app.last_report_html.is_some());
+        let _ = std::fs::remove_dir_all(&rep_dir);
+
+        app.active_tab = Tab::Stress;
+        app.stress.ram_test_mb = 4;
+        app.stress.start_cpu();
+        app.stress.start_ram_test_async();
+        let _ = ctx.run(raw_input.clone(), |ctx| {
+            app.render_app_frame(ctx);
+        });
+        app.stress.cancel_ram_test();
+        app.stress.stop_cpu();
+
+        // Exercise start_quick_pass (mocked subprocesses + non-existent disk_bench dir) and immediate cancel
+        app.disk_bench.target_dir = "Z:\\khc_qp_none".into();
+        app.start_quick_pass();
+        app.stress.cancel_ram_test();
+        app.stress.stop_cpu();
+        for _ in 0..40 {
+            if !app.stress.is_ram_running() && !app.disk_bench.is_running() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(15));
         }
+
+        // Clear synthetic busy flags so tick_quick_pass transitions to Done
+        app.usb_boot.seed_test_ui_data(false, None, "Sẵn sàng");
+        app.forensics.set_test_busy(false);
+        app.winpe_shell.set_test_busy(false);
+
+        // Render empty-state branches on UsbBoot, Launcher, Partition, NetDeploy
+        app.usb_boot.physical_usbs.clear();
+        app.usb_boot.usb_drives.clear();
+        app.usb_boot.repo_isos.clear();
+        app.usb_boot.usb_isos.clear();
+        app.launcher.tools.clear();
+        app.launcher.last_status = "Lỗi demo".into();
+        for empty_tab in [Tab::UsbBoot, Tab::Launcher] {
+            app.active_tab = empty_tab;
+            let _ = ctx.run(raw_input.clone(), |ctx| {
+                app.render_app_frame(ctx);
+            });
+        }
+
+        // Exercise tick_quick_pass transition cleanly
         app.quick_pass = QuickPassStage::RunningAll;
         app.tick_quick_pass();
         assert_eq!(app.quick_pass, QuickPassStage::Done);
         assert_eq!(app.active_tab, Tab::Report);
+        modules::platform::clear_test_cmd_mock();
+
+        // Exercise settings round-trip, on_exit(None), free_gb_for_path
+        use eframe::App as _;
+        app.on_exit(None);
+        if let Some(s) = load_settings() {
+            save_settings(&s);
+        }
         let _ = app.free_gb_for_path("C:\\");
-        let _ = ctx.run(raw_input.clone(), |ctx| {
-            app.handle_shortcuts_and_drops(ctx);
-        });
     }
 }

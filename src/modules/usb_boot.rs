@@ -245,6 +245,15 @@ impl UsbBootState {
         self.shared.lock().ok().and_then(|g| g.progress)
     }
 
+    #[cfg(test)]
+    pub fn seed_test_ui_data(&self, running: bool, progress: Option<f32>, status: &str) {
+        if let Ok(mut g) = self.shared.lock() {
+            g.running = running;
+            g.progress = progress;
+            g.status = status.to_string();
+        }
+    }
+
     pub fn pick_iso_file_async(&self) {
         let shared = Arc::clone(&self.shared);
         thread::spawn(move || {
@@ -693,10 +702,9 @@ $dlg.Title = 'Chọn tệp WinPE / Rescue ISO'
 $dlg.Filter = 'ISO / WIM Images (*.iso;*.wim)|*.iso;*.wim|All Files (*.*)|*.*'
 if ($dlg.ShowDialog() -eq 'OK') { Write-Output $dlg.FileName }
 "#;
-        let out = silent_cmd("powershell")
-            .args(["-NoProfile", "-STA", "-Command", script])
-            .output()
-            .ok()?;
+        let mut cmd = silent_cmd("powershell");
+        cmd.args(["-NoProfile", "-STA", "-Command", script]);
+        let out = run_cmd_with_timeout(cmd, Duration::from_secs(120)).ok()?;
         let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
         if s.is_empty() { None } else { Some(s) }
     }
@@ -808,10 +816,9 @@ exit
 if ($LASTEXITCODE -ne 0) {{ throw "diskpart clean thất bại (cần chạy KHC Boot bằng Administrator)!" }}
 "#
         );
-        match silent_cmd("powershell")
-            .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", &prep_ps])
-            .output()
-        {
+        let mut prep_cmd = silent_cmd("powershell");
+        prep_cmd.args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", &prep_ps]);
+        match run_cmd_with_timeout(prep_cmd, Duration::from_secs(60)) {
             Ok(o) if o.status.success() => {}
             Ok(o) => {
                 let err = String::from_utf8_lossy(&o.stderr).trim().to_string();
@@ -1302,7 +1309,229 @@ mod tests {
         st.delete_usb_iso(0);
         assert!(!iso.exists());
 
+        // Exercise refresh_all, copy_iso_to_usb_async (real temp copy), create_bootable_usb_async (MultibootHiddenBoot)
+        let usb_dir = tmp.join("usb_mount");
+        let iso_sub = usb_dir.join("ISO");
+        fs::create_dir_all(&iso_sub).unwrap();
+        let src_iso = tmp.join("WinPE.iso");
+        fs::write(&src_iso, b"CD001 WINPE").unwrap();
+        let mut st2 = UsbBootState {
+            iso_repo_dir: tmp.to_string_lossy().into_owned(),
+            creator_iso_path: src_iso.to_string_lossy().into_owned(),
+            creator_flash_mode: UsbFlashMode::MultibootHiddenBoot,
+            creator_confirm_wipe: true,
+            ..Default::default()
+        };
+        st2.refresh_all();
+        st2.usb_drives = vec![UsbDriveInfo {
+            letter: usb_dir.to_string_lossy().into_owned(),
+            label: "KHC-BOOT-DATA".into(),
+            fs: "NTFS".into(),
+            free_gb: 20.0,
+            total_gb: 30.0,
+            is_boot_usb: true,
+        }];
+        st2.repo_isos = vec![IsoFileEntry {
+            name: "WinPE.iso".into(),
+            full_path: src_iso.clone(),
+            size_gb: 0.01,
+        }];
+        st2.copy_iso_to_usb_async(0);
+        for _ in 0..60 {
+            if !st2.is_running() {
+                break;
+            }
+            thread::sleep(Duration::from_millis(15));
+        }
+        assert!(iso_sub.join("WinPE.iso").is_file());
+        st2.creator_confirm_wipe = true;
+        st2.create_bootable_usb_async();
+        for _ in 0..60 {
+            if !st2.is_running() {
+                break;
+            }
+            thread::sleep(Duration::from_millis(15));
+        }
+        assert!(!st2.status().is_empty());
+
+        // Invalid download URL guard
+        st2.creator_iso_url = "ftp://invalid".into();
+        st2.download_rescue_iso_async();
+        assert!(st2.status().contains("https://"));
+        let _ = st2.progress();
+
+        // Mocked pick_iso_file_async + sync_downloaded_iso_path
+        set_test_cmd_mock(|_, _| Ok(make_mock_output(true, "C:\\ISO\\Picked.iso\n", "")));
+        st2.pick_iso_file_async();
+        for _ in 0..40 {
+            st2.sync_downloaded_iso_path();
+            if st2.creator_iso_path == "C:\\ISO\\Picked.iso" {
+                break;
+            }
+            thread::sleep(Duration::from_millis(15));
+        }
+        #[cfg(target_os = "windows")]
+        assert_eq!(st2.creator_iso_path, "C:\\ISO\\Picked.iso");
+
+        // Exercise run_flash_hybrid_raw_iso error branches (missing ISO, prep fail, prep spawn err)
+        let shared = Arc::new(Mutex::new(SharedUsb {
+            running: false,
+            status: String::new(),
+            progress: None,
+            downloaded_iso: None,
+        }));
+        let msg_missing = run_flash_hybrid_raw_iso(&fake_disk, Path::new("Z:\\missing_999.iso"), &shared);
+        assert!(!msg_missing.is_empty());
+
+        set_test_cmd_mock(|_, _| Ok(make_mock_output(false, "", "CHẶN AN TOÀN mock")));
+        let msg_prep_fail = run_flash_hybrid_raw_iso(&fake_disk, &src_iso, &shared);
+        assert!(!msg_prep_fail.is_empty());
+
+        set_test_cmd_mock(|_, _| Err("mock spawn err".into()));
+        let msg_prep_err = run_flash_hybrid_raw_iso(&fake_disk, &src_iso, &shared);
+        assert!(!msg_prep_err.is_empty());
+
+        // Exercise HybridRawDd mode through create_bootable_usb_async
+        st2.creator_iso_path = src_iso.to_string_lossy().into_owned();
+        st2.creator_flash_mode = UsbFlashMode::HybridRawDd;
+        st2.creator_confirm_wipe = true;
+        st2.create_bootable_usb_async();
+        for _ in 0..40 {
+            if !st2.is_running() {
+                break;
+            }
+            thread::sleep(Duration::from_millis(15));
+        }
+        assert!(!st2.status().is_empty());
+
+        // Exercise DualPartitionUefi & Auto modes + insufficient free space + small USB layout error
+        st2.creator_flash_mode = UsbFlashMode::DualPartitionUefi;
+        st2.creator_confirm_wipe = true;
+        st2.create_bootable_usb_async();
+        for _ in 0..40 {
+            if !st2.is_running() {
+                break;
+            }
+            thread::sleep(Duration::from_millis(15));
+        }
+        st2.creator_flash_mode = UsbFlashMode::Auto;
+        st2.creator_confirm_wipe = true;
+        st2.create_bootable_usb_async();
+        for _ in 0..40 {
+            if !st2.is_running() {
+                break;
+            }
+            thread::sleep(Duration::from_millis(15));
+        }
+        // Small USB < 1 GB error guard
+        st2.physical_usbs = vec![PhysicalUsbDisk {
+            disk_number: 4,
+            name: "Tiny".into(),
+            size_gb: 0.5,
+            style: "MBR".into(),
+            letters: "F:".into(),
+        }];
+        st2.creator_confirm_wipe = true;
+        st2.create_bootable_usb_async();
+        assert!(!st2.status().is_empty());
+
+        // Insufficient free space guard on copy_iso_to_usb_async
+        st2.usb_drives[0].free_gb = 0.05;
+        st2.repo_isos[0].size_gb = 1.5;
+        st2.copy_iso_to_usb_async(0);
+        assert!(st2.status().contains("không đủ chỗ trống"));
+
+        // Edge guards: probe_http_content_length fail, detect_iso_boot_kind missing, delete_usb_iso OOB & missing
+        set_test_cmd_mock(|_, _| Ok(make_mock_output(false, "", "404")));
+        assert_eq!(probe_http_content_length("curl", "https://example.com/404.iso"), None);
+        assert_eq!(detect_iso_boot_kind(Path::new("Z:\\missing_iso_999.iso")), IsoBootKind::WindowsPeOrSetup);
+        st2.delete_usb_iso(999);
+        st2.usb_isos.push(IsoFileEntry {
+            name: "ghost.iso".into(),
+            full_path: PathBuf::from("Z:\\ghost_999.iso"),
+            size_gb: 0.1,
+        });
+        st2.delete_usb_iso(st2.usb_isos.len() - 1);
+        assert!(st2.status().contains("Không xóa được"));
+
         clear_test_cmd_mock();
+
+        // Real loopback HTTP server test for download_rescue_iso_async (matching SHA-256 + mismatch + no-SHA)
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+        let payload = b"CD001 KHC_BOOT_LIVE_LOOPBACK_ISO_PAYLOAD_TEST".to_vec();
+        let expected_sha = crate::modules::updater::sha256_hex(&payload);
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let srv_stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let srv_stop_c = Arc::clone(&srv_stop);
+        let payload_srv = payload.clone();
+        let srv = thread::spawn(move || {
+            while !srv_stop_c.load(std::sync::atomic::Ordering::Relaxed) {
+                if let Ok((mut stream, _)) = listener.accept() {
+                    if srv_stop_c.load(std::sync::atomic::Ordering::Relaxed) {
+                        break;
+                    }
+                    let body = payload_srv.clone();
+                    thread::spawn(move || {
+                        let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+                        let mut req_buf = Vec::new();
+                        let mut ch = [0u8; 256];
+                        while let Ok(n) = stream.read(&mut ch) {
+                            if n == 0 {
+                                break;
+                            }
+                            req_buf.extend_from_slice(&ch[..n]);
+                            if req_buf.windows(4).any(|w| w == b"\r\n\r\n") || req_buf.len() >= 4096 {
+                                break;
+                            }
+                        }
+                        let req = String::from_utf8_lossy(&req_buf);
+                        let hdr = format!(
+                            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                            body.len()
+                        );
+                        let _ = stream.write_all(hdr.as_bytes());
+                        if !req.starts_with("HEAD ") {
+                            let _ = stream.write_all(&body);
+                        }
+                        let _ = stream.flush();
+                        let _ = stream.shutdown(std::net::Shutdown::Write);
+                        thread::sleep(Duration::from_millis(25));
+                    });
+                }
+            }
+        });
+        let iso_url = format!("http://127.0.0.1:{port}/KHC-Test-Loopback.iso");
+        for (sha_in, expect_ok) in [
+            (expected_sha.clone(), true),
+            ("0000000000000000000000000000000000000000000000000000000000000000".to_string(), false),
+            (String::new(), true),
+        ] {
+            let mut dl_st = UsbBootState {
+                creator_iso_url: iso_url.clone(),
+                creator_expected_sha256: sha_in,
+                ..Default::default()
+            };
+            dl_st.download_rescue_iso_async();
+            for _ in 0..120 {
+                if !dl_st.is_running() {
+                    break;
+                }
+                thread::sleep(Duration::from_millis(25));
+            }
+            dl_st.sync_downloaded_iso_path();
+            if expect_ok {
+                assert!(!dl_st.creator_iso_path.is_empty(), "status={}", dl_st.status());
+                let _ = fs::remove_file(&dl_st.creator_iso_path);
+            } else {
+                assert!(dl_st.status().contains("SHA-256"), "status={}", dl_st.status());
+            }
+        }
+        srv_stop.store(true, std::sync::atomic::Ordering::SeqCst);
+        let _ = std::net::TcpStream::connect(("127.0.0.1", port));
+        let _ = srv.join();
+
         let _ = fs::remove_dir_all(&tmp);
     }
 }

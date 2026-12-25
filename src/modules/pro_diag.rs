@@ -232,6 +232,45 @@ impl Default for ProDiagState {
 }
 
 impl ProDiagState {
+    #[cfg(test)]
+    pub fn seed_test_ui_data(&self) {
+        if let Ok(mut g) = self.shared.lock() {
+            g.smart_cards = vec![
+                SmartDiskCard {
+                    name: "Samsung 980 PRO [1000 GB]".into(),
+                    health_pct: 96,
+                    status_label: "Healthy".into(),
+                    temp_c: Some(41),
+                    wear_pct: Some(4),
+                    power_on_hours: Some(1200),
+                    error_note: "0".into(),
+                },
+                SmartDiskCard {
+                    name: "Old HDD [500 GB]".into(),
+                    health_pct: 42,
+                    status_label: "Unhealthy".into(),
+                    temp_c: Some(63),
+                    wear_pct: Some(58),
+                    power_on_hours: Some(22000),
+                    error_note: "14".into(),
+                },
+            ];
+            g.gpu_telem = GpuTelemetry {
+                available: true,
+                name: "NVIDIA RTX 4070".into(),
+                temp_c: 66.0,
+                peak_temp_c: 71.0,
+                load_pct: 98,
+                power_w: 195.0,
+                power_limit_w: 200.0,
+                fan_pct: 60,
+                vram_used_mb: 4096,
+                vram_total_mb: 12288,
+                clock_mhz: 2610,
+            };
+        }
+    }
+
     pub fn tick_gpu_frame(&mut self) {
         let now = Instant::now();
         let dt = now.duration_since(self.last_frame).as_secs_f32().max(0.0001);
@@ -849,10 +888,9 @@ try {
 }
 pnputil /scan-devices | Out-Null
 "#;
-        match silent_cmd("powershell")
-            .args(["-NoProfile", "-Command", script])
-            .output()
-        {
+        let mut cmd = silent_cmd("powershell");
+        cmd.args(["-NoProfile", "-Command", script]);
+        match run_cmd_with_timeout(cmd, Duration::from_secs(300)) {
             Ok(out) => {
                 let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
                 if s.is_empty() {
@@ -1251,6 +1289,61 @@ mod tests {
         assert!(query_ssd_smart().contains("MOCK-DIAG"));
         assert!(query_battery_health().contains("MOCK-DIAG"));
         assert!(query_main_and_drivers().contains("MOCK-DIAG"));
+        assert!(!run_auto_install_missing_drivers().is_empty());
+        assert!(!query_network_diag().is_empty());
+
+        // Mock thermal + nvidia-smi probes
+        set_test_cmd_mock(|prog, _| {
+            if prog.contains("nvidia-smi") {
+                Ok(make_mock_output(true, "RTX 4080, 62, 95, 250.0, 320.0, 55, 6000, 16384, 2550\n", ""))
+            } else {
+                Ok(make_mock_output(true, "48.5\n", ""))
+            }
+        });
+        let _ = read_system_temp_celsius();
+        assert!(query_nvidia_smi().is_some());
+
+        let mut pd = ProDiagState {
+            psu_combo_active: true,
+            psu_combo_start: Some(Instant::now()),
+            ..Default::default()
+        };
+        assert_eq!(pd.psu_elapsed_secs(), 0);
+        pd.toggle_gpu_stress();
+        assert_eq!(pd.gpu_elapsed_secs(), 0);
+        pd.start_cpu_ram_bench(2);
+        for _ in 0..100 {
+            if !pd.is_benching_cpu_ram() {
+                break;
+            }
+            thread::sleep(Duration::from_millis(50));
+        }
+        assert!(pd.bench_result().is_some());
+
+        // Exercise ALL async scan & driver install dispatchers cleanly with mock
+        pd.start_auto_install_drivers();
+        pd.start_main_driver_scan();
+        pd.start_smart_scan();
+        pd.start_battery_scan();
+        pd.start_network_test();
+        pd.last_thermal_poll = Instant::now() - Duration::from_secs(10);
+        pd.poll_thermal_if_due();
+        for _ in 0..80 {
+            if !pd.is_installing_drivers()
+                && !pd.is_scanning_main()
+                && !pd.is_scanning_smart()
+                && !pd.is_scanning_battery()
+                && !pd.is_scanning_net()
+            {
+                break;
+            }
+            thread::sleep(Duration::from_millis(15));
+        }
+        assert!(!pd.driver_install_status().is_empty());
+        assert!(!pd.main_report().is_empty());
+        assert!(!pd.smart_report().is_empty());
+        assert!(!pd.battery_report().is_empty());
+        assert!(!pd.net_report().is_empty());
         clear_test_cmd_mock();
     }
 }

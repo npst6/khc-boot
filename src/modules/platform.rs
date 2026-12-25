@@ -17,30 +17,36 @@ pub fn silent_cmd(program: &str) -> Command {
 }
 
 #[cfg(test)]
-type CmdMockFn = Box<dyn Fn(&str, &[String]) -> Result<std::process::Output, String>>;
+type CmdMockFn =
+    std::sync::Arc<dyn Fn(&str, &[String]) -> Result<std::process::Output, String> + Send + Sync>;
 
 #[cfg(test)]
-thread_local! {
-    static TEST_CMD_MOCK: std::cell::RefCell<Option<CmdMockFn>> = std::cell::RefCell::new(None);
+static GLOBAL_TEST_CMD_MOCK: std::sync::OnceLock<std::sync::RwLock<Option<CmdMockFn>>> =
+    std::sync::OnceLock::new();
+
+#[cfg(test)]
+fn mock_store() -> &'static std::sync::RwLock<Option<CmdMockFn>> {
+    GLOBAL_TEST_CMD_MOCK.get_or_init(|| std::sync::RwLock::new(None))
 }
 
-/// Installs a thread-local mock for `run_cmd_with_timeout` under `#[cfg(test)]` only.
+/// Installs a process-scoped mock for `run_cmd_with_timeout` under `#[cfg(test)]` only
+/// (safe across spawned worker threads and isolated per-process under `cargo nextest`).
 /// Zero bytes and zero runtime overhead in release builds.
 #[cfg(test)]
 pub fn set_test_cmd_mock<F>(f: F)
 where
-    F: Fn(&str, &[String]) -> Result<std::process::Output, String> + 'static,
+    F: Fn(&str, &[String]) -> Result<std::process::Output, String> + Send + Sync + 'static,
 {
-    TEST_CMD_MOCK.with(|cell| {
-        *cell.borrow_mut() = Some(Box::new(f));
-    });
+    if let Ok(mut g) = mock_store().write() {
+        *g = Some(std::sync::Arc::new(f));
+    }
 }
 
 #[cfg(test)]
 pub fn clear_test_cmd_mock() {
-    TEST_CMD_MOCK.with(|cell| {
-        *cell.borrow_mut() = None;
-    });
+    if let Ok(mut g) = mock_store().write() {
+        *g = None;
+    }
 }
 
 #[cfg(test)]
@@ -70,19 +76,14 @@ pub fn run_cmd_with_timeout(
 ) -> Result<std::process::Output, String> {
     #[cfg(test)]
     {
-        let mocked = TEST_CMD_MOCK.with(|cell| {
-            let borrow = cell.borrow();
-            borrow.as_ref().map(|f| {
-                let prog = cmd.get_program().to_string_lossy().into_owned();
-                let args: Vec<String> = cmd
-                    .get_args()
-                    .map(|a| a.to_string_lossy().into_owned())
-                    .collect();
-                f(&prog, &args)
-            })
-        });
-        if let Some(res) = mocked {
-            return res;
+        let mock_fn = mock_store().read().ok().and_then(|g| g.clone());
+        if let Some(f) = mock_fn {
+            let prog = cmd.get_program().to_string_lossy().into_owned();
+            let args: Vec<String> = cmd
+                .get_args()
+                .map(|a| a.to_string_lossy().into_owned())
+                .collect();
+            return f(&prog, &args);
         }
     }
     use std::io::Read;
@@ -487,5 +488,55 @@ mod tests {
         assert!(!red.contains("ABCDE-12345"));
         assert!(!red.contains("mySecret123"));
         assert!(red.ends_with("ok"));
+    }
+
+    #[test]
+    fn real_run_cmd_with_timeout_handles_success_timeout_and_spawn_error() {
+        clear_test_cmd_mock();
+        #[cfg(target_os = "windows")]
+        let ok_cmd = {
+            let mut c = silent_cmd("cmd");
+            c.args(["/C", "echo", "KHC_REAL_OK"]);
+            c
+        };
+        #[cfg(not(target_os = "windows"))]
+        let ok_cmd = {
+            let mut c = silent_cmd("echo");
+            c.arg("KHC_REAL_OK");
+            c
+        };
+        let out = run_cmd_with_timeout(ok_cmd, std::time::Duration::from_secs(5)).unwrap();
+        assert!(out.status.success());
+        assert!(String::from_utf8_lossy(&out.stdout).contains("KHC_REAL_OK"));
+
+        // Non-existent program returns Err
+        let bad = silent_cmd("khc_nonexistent_binary_99999");
+        assert!(run_cmd_with_timeout(bad, std::time::Duration::from_secs(1)).is_err());
+
+        // Timeout branch kills hung process cleanly
+        #[cfg(target_os = "windows")]
+        let slow_cmd = {
+            let mut c = silent_cmd("ping");
+            c.args(["127.0.0.1", "-n", "4"]);
+            c
+        };
+        #[cfg(not(target_os = "windows"))]
+        let slow_cmd = {
+            let mut c = silent_cmd("sleep");
+            c.arg("3");
+            c
+        };
+        let err = run_cmd_with_timeout(slow_cmd, std::time::Duration::from_millis(80)).unwrap_err();
+        assert!(err.contains("Hết thời gian chờ"));
+
+        // open_target on non-existent file returns Err without popping a window
+        #[cfg(target_os = "windows")]
+        assert!(open_target("Z:\\khc_nonexistent_99999\\missing.xyz").is_err());
+
+        // play_wav_async with a non-existent temp path exits cleanly on background thread
+        let wav = std::env::temp_dir().join(format!("khc_silent_{}.wav", std::process::id()));
+        let _ = std::fs::write(&wav, b"RIFF\x24\x00\x00\x00WAVE");
+        assert!(play_wav_async(wav).is_ok());
+        std::thread::sleep(std::time::Duration::from_millis(80));
     }
 }

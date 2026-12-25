@@ -294,5 +294,10 @@ mod tests {
         t.reset_mouse();
         assert_eq!(t.mouse_right, 0);
         assert!(t.mouse_trail.is_empty());
+        t.play_stereo_tone(-1);
+        assert!(t.audio_status.contains("TRÁI") || t.audio_status.contains("Không phát"));
+        t.play_stereo_tone(1);
+        t.play_stereo_tone(0);
+        std::thread::sleep(std::time::Duration::from_millis(60));
     }
 }

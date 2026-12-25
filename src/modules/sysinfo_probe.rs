@@ -258,7 +258,20 @@ mod tests {
 
     #[test]
     fn probe_initializes_snapshot() {
-        let probe = HardwareProbe::new();
+        use crate::modules::platform::{clear_test_cmd_mock, make_mock_output, set_test_cmd_mock};
+        set_test_cmd_mock(|_, _| Ok(make_mock_output(true, "MAIN: B660M\nGPU: RTX\n", "")));
+        let mut probe = HardwareProbe::new();
         assert!(probe.snapshot.ram_total_gb > 0.0);
+        probe.refresh_fast();
+        probe.start_deep_wmi_async();
+        for _ in 0..50 {
+            if !probe.is_wmi_running() {
+                break;
+            }
+            thread::sleep(Duration::from_millis(15));
+        }
+        probe.refresh_fast();
+        assert!(!probe.snapshot.deep_wmi_report.is_empty());
+        clear_test_cmd_mock();
     }
 }

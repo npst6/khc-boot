@@ -444,4 +444,31 @@ mod tests {
         assert!(res.rand4k_write_iops > 0.0);
         assert!(res.rand4k_read_iops > 0.0);
     }
+
+    #[test]
+    fn disk_bench_state_async_handles_low_space_guard_and_real_4mb_run() {
+        let tmp = std::env::temp_dir().join(format!("khc_db_st_{}", std::process::id()));
+        let _ = fs::create_dir_all(&tmp);
+        let st = DiskBenchState {
+            target_dir: tmp.to_string_lossy().into_owned(),
+            size_mb: 4,
+            ..Default::default()
+        };
+        st.start_async(Some(0.001));
+        assert!(!st.status_msg().is_empty());
+
+        st.start_async(Some(50.0));
+        for _ in 0..100 {
+            if !st.is_running() {
+                break;
+            }
+            thread::sleep(std::time::Duration::from_millis(20));
+        }
+        assert!(st.last_result().is_some());
+        assert!(benchmark_full("Z:\\khc_missing_bench_999", 4).is_err());
+        let f_tmp = tmp.join("rw_buf.tmp");
+        fs::write(&f_tmp, b"hello").unwrap();
+        assert!(open_rw_unbuffered(&f_tmp, false).is_ok());
+        let _ = fs::remove_dir_all(&tmp);
+    }
 }

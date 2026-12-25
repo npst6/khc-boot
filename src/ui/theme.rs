@@ -405,3 +405,40 @@ pub fn apply_app_style(ctx: &egui::Context, dark: bool) {
     style.spacing.window_margin = egui::Margin::same(16.0);
     ctx.set_style(style);
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn theme_widgets_render_cleanly_in_dark_and_light_modes() {
+        let ctx = egui::Context::default();
+        load_vietnamese_fonts(&ctx);
+        let icon = build_app_window_icon();
+        assert_eq!(icon.width, 32);
+        assert_eq!(icon.height, 32);
+        assert_eq!(icon.rgba.len(), 32 * 32 * 4);
+        let raw = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1024.0, 768.0),
+            )),
+            ..Default::default()
+        };
+        for dark in [true, false] {
+            apply_app_style(&ctx, dark);
+            let p = palette(dark);
+            let _ = ctx.run(raw.clone(), |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    apple_page_header(ui, "★", p.blue, "Title", "Sub", Some(("OK", p.green)));
+                    status_banner(ui, "Status line", p.blue);
+                    apple_card(dark).show(ui, |ui| {
+                        let _ = apple_button(ui, "Primary", p.blue);
+                        let _ = apple_button(ui, "Disabled", p.red);
+                        copyable_log(ui, "log1", "Line 1\nLine 2");
+                    });
+                });
+            });
+        }
+    }
+}

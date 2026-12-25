@@ -585,6 +585,117 @@ mod tests {
         assert!(run_self_update().contains("Lỗi chạy curl"));
         assert!(run_usb_iso_update(&tmp_usb).contains("Lỗi chạy curl"));
 
+        // Full end-to-end mocked newer release v99.0.0 + SHA-256 match AND mismatch!
+        let payload = b"KHC-BOOT-UPDATE-PAYLOAD";
+        let payload_sha = sha256_hex(payload);
+        let asset_name = format!("khc-boot-{}", select_asset_suffix());
+        let rel_json = format!(
+            r#"{{"tag_name":"v99.0.0","assets":[{{"name":"{asset_name}","browser_download_url":"https://example.com/{asset_name}"}},{{"name":"KHC-Boot-Live.iso","browser_download_url":"https://example.com/KHC-Boot-Live.iso"}},{{"name":"SHA256SUMS.txt","browser_download_url":"https://example.com/SHA256SUMS.txt"}}]}}"#
+        );
+        let sha_manifest = format!("{payload_sha}  {asset_name}\n{payload_sha}  KHC-Boot-Live.iso\n");
+
+        // USB ISO update success with SHA-256 verification
+        let rj = rel_json.clone();
+        let sm = sha_manifest.clone();
+        set_test_cmd_mock(move |_, args| {
+            if let Some(pos) = args.iter().position(|a| a == "-o") {
+                if let Some(out_file) = args.get(pos + 1) {
+                    let _ = fs::write(out_file, payload);
+                }
+                return Ok(make_mock_output(true, "", ""));
+            }
+            if args.iter().any(|a| a.contains("SHA256SUMS")) {
+                return Ok(make_mock_output(true, &sm, ""));
+            }
+            Ok(make_mock_output(true, &rj, ""))
+        });
+        let ok_usb = run_usb_iso_update(&tmp_usb);
+        assert!(ok_usb.contains("HOÀN TẤT"), "got: {ok_usb}");
+        assert!(tmp_usb.join("KHC-Boot-Live.iso").is_file());
+
+        // Self-update success path with SHA-256 verification (clean up generated update binary)
+        let ok_self = run_self_update();
+        assert!(ok_self.contains("Đã tải & xác minh SHA-256"), "got: {ok_self}");
+        if let Ok(exe) = std::env::current_exe() {
+            if let Some(dir) = exe.parent() {
+                let _ = fs::remove_file(dir.join("khc-boot-v99.0.0.exe"));
+                let _ = fs::remove_file(dir.join("khc-boot-v99.0.0"));
+            }
+        }
+
+        // USB ISO update SHA-256 mismatch -> fail-closed!
+        let rj2 = rel_json.clone();
+        set_test_cmd_mock(move |_, args| {
+            if let Some(pos) = args.iter().position(|a| a == "-o") {
+                if let Some(out_file) = args.get(pos + 1) {
+                    let _ = fs::write(out_file, b"TAMPERED");
+                }
+                return Ok(make_mock_output(true, "", ""));
+            }
+            if args.iter().any(|a| a.contains("SHA256SUMS")) {
+                return Ok(make_mock_output(true, &sha_manifest, ""));
+            }
+            Ok(make_mock_output(true, &rj2, ""))
+        });
+        let bad_usb = run_usb_iso_update(&tmp_usb);
+        assert!(bad_usb.contains("SHA-256 KHÔNG KHỚP"));
+        let bad_self = run_self_update();
+        assert!(bad_self.contains("SHA-256 KHÔNG KHỚP"));
+
+        // Exercise SelfUpdater async dispatchers
+        let up = SelfUpdater::default();
+        up.check_and_download_async();
+        for _ in 0..40 {
+            if !up.is_busy() {
+                break;
+            }
+            thread::sleep(Duration::from_millis(15));
+        }
+        assert!(!up.status().is_empty());
+        up.update_usb_live_iso_async(tmp_usb.clone());
+        for _ in 0..40 {
+            if !up.is_busy() {
+                break;
+            }
+            thread::sleep(Duration::from_millis(15));
+        }
+        assert!(!up.status().is_empty());
+
+        // Exercise invalid JSON, missing matching asset, download failure, and missing SHA256SUMS download failure
+        set_test_cmd_mock(|_, _| Ok(make_mock_output(true, "NOT_JSON", "")));
+        assert!(!run_self_update().is_empty());
+        assert!(!run_usb_iso_update(&tmp_usb).is_empty());
+
+        set_test_cmd_mock(|_, _| Ok(make_mock_output(true, r#"{"tag_name":"v99.0.0","assets":[]}"#, "")));
+        assert!(!run_self_update().is_empty());
+        assert!(!run_usb_iso_update(&tmp_usb).is_empty());
+
+        let rj3 = rel_json.clone();
+        set_test_cmd_mock(move |_, args| {
+            if args.iter().any(|a| a == "-o") {
+                return Ok(make_mock_output(false, "", "dl fail"));
+            }
+            Ok(make_mock_output(true, &rj3, ""))
+        });
+        assert!(run_self_update().contains("thất bại"));
+        assert!(run_usb_iso_update(&tmp_usb).contains("thất bại"));
+
+        let rj4 = rel_json.clone();
+        set_test_cmd_mock(move |_, args| {
+            if let Some(pos) = args.iter().position(|a| a == "-o") {
+                if let Some(out_file) = args.get(pos + 1) {
+                    let _ = fs::write(out_file, payload);
+                }
+                return Ok(make_mock_output(true, "", ""));
+            }
+            if args.iter().any(|a| a.contains("SHA256SUMS")) {
+                return Ok(make_mock_output(false, "", "sha dl fail"));
+            }
+            Ok(make_mock_output(true, &rj4, ""))
+        });
+        assert!(run_self_update().contains("SHA256SUMS.txt"));
+        assert!(!run_usb_iso_update(&tmp_usb).is_empty());
+
         clear_test_cmd_mock();
         let _ = fs::remove_dir_all(&tmp_usb);
     }
