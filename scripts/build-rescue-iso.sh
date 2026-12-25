@@ -43,7 +43,7 @@ apt-get install -y --no-install-recommends \
   firmware-iwlwifi firmware-realtek firmware-atheros firmware-brcm80211 firmware-misc-nonfree \
   wpasupplicant network-manager network-manager-gnome iproute2 iputils-ping curl ca-certificates \
   xserver-xorg-core xserver-xorg-video-fbdev xserver-xorg-video-vesa xserver-xorg-input-all \
-  xinit openbox tint2 pcmanfm xfce4-terminal firefox-esr \
+  xinit openbox tint2 pcmanfm xfce4-terminal firefox-esr arandr feh \
   libgtk-3-0 libgl1-mesa-dri libgl1-mesa-glx fonts-dejavu-core adwaita-icon-theme \
   gparted partclone clonezilla zstd testdisk gddrescue chntpw dislocker sleuthkit \
   smartmontools nvme-cli parted gdisk ntfs-3g exfatprogs dosfstools btrfs-progs xfsprogs hfsprogs cryptsetup mdadm lvm2 \
@@ -117,6 +117,76 @@ Exec=xfce4-terminal
 Icon=utilities-terminal
 Terminal=false
 EOF
+cat > /root/Desktop/DisplaySettings.desktop <<'EOF'
+[Desktop Entry]
+Type=Application
+Name=Display Resolution
+Exec=arandr
+Icon=preferences-desktop-display
+Terminal=false
+EOF
+cat > /root/Desktop/Reboot.desktop <<'EOF'
+[Desktop Entry]
+Type=Application
+Name=Reboot PC
+Exec=systemctl reboot
+Icon=system-reboot
+Terminal=false
+EOF
+cat > /root/Desktop/Shutdown.desktop <<'EOF'
+[Desktop Entry]
+Type=Application
+Name=Shutdown PC
+Exec=systemctl poweroff
+Icon=system-shutdown
+Terminal=false
+EOF
+
+# Sleek dark macOS-style tint2 taskbar configuration
+cat > /root/.config/tint2/tint2rc <<'TINT'
+rounded = 0
+border_width = 0
+background_color = #16161a 92
+border_color = #ffffff 15
+panel_items = LTSC
+panel_size = 100% 38
+panel_margin = 0 0
+panel_padding = 8 4 8
+panel_background_id = 1
+panel_position = bottom center horizontal
+panel_layer = top
+taskbar_mode = single_desktop
+taskbar_padding = 4 2 6
+task_text = 1
+task_icon = 1
+task_centered = 0
+task_font = DejaVu Sans 10
+task_font_color = #f0f0f5 100
+systray_padding = 6 4 6
+systray_icon_size = 20
+clock_format = %H:%M  %d/%m/%Y
+clock_font = DejaVu Sans Bold 10
+clock_font_color = #ffffff 100
+clock_padding = 10 4
+TINT
+
+# Clean dark gradient SVG wallpaper for KHC Boot Rescue OS
+mkdir -p /usr/share/backgrounds
+cat > /usr/share/backgrounds/khc-boot.svg <<'SVG'
+<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0e1426"/>
+      <stop offset="100%" stop-color="#18223e"/>
+    </linearGradient>
+  </defs>
+  <rect width="1920" height="1080" fill="url(#bg)"/>
+  <circle cx="1480" cy="400" r="320" fill="#0a84ff" fill-opacity="0.14"/>
+  <circle cx="460" cy="820" r="280" fill="#30d158" fill-opacity="0.11"/>
+  <text x="960" y="510" text-anchor="middle" fill="#ffffff" font-family="DejaVu Sans" font-size="88" font-weight="bold">KHC Boot</text>
+  <text x="960" y="575" text-anchor="middle" fill="#c8dcff" font-family="DejaVu Sans" font-size="26">Open-Source Rescue OS · Hardware Diagnostics · Data Recovery</text>
+</svg>
+SVG
 
 # Optional open-source RustDesk remote rescue client (non-fatal if upstream URL unavailable)
 if curl -fsSL -o /tmp/rustdesk.deb "https://github.com/rustdesk/rustdesk/releases/download/1.3.7/rustdesk-1.3.7-x86_64.deb" 2>/dev/null; then
@@ -144,6 +214,7 @@ export LIBGL_ALWAYS_SOFTWARE=1
 openbox &
 tint2 &
 nm-applet &
+feh --bg-fill /usr/share/backgrounds/khc-boot.svg 2>/dev/null || true
 pcmanfm --desktop &
 sleep 2
 /usr/local/bin/khc-boot &

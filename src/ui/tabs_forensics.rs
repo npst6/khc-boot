@@ -510,6 +510,71 @@ impl KhcBootApp {
         });
 
         ui.add_space(8.0);
+
+        // 5) 1-Click Rescue OS GUI Wrappers (chntpw, dislocker, ddrescue — zero CLI typing!)
+        apple_card(self.dark_mode).show(ui, |ui| {
+            ui.strong("5. Cứu Hộ 1 Chạm Trong KHC Boot Live OS (Không Cần Gõ Lệnh: Phá Pass Win · Mở BitLocker Linux · ddrescue)");
+            ui.add_space(4.0);
+            ui.horizontal_wrapped(|ui| {
+                ui.label("Mount Win:");
+                ui.add_sized([110.0, 24.0], egui::TextEdit::singleline(&mut self.offline_win.linux_win_mount));
+                ui.label("Tài khoản:");
+                ui.add_sized([120.0, 24.0], egui::TextEdit::singleline(&mut self.offline_win.sam_username));
+                if !self.offline_win.is_busy()
+                    && ui
+                        .add_enabled(
+                            self.offline_win.confirm_dangerous_op,
+                            egui::Button::new(
+                                egui::RichText::new("Xóa Pass & Mở Khóa SAM (chntpw)")
+                                    .color(egui::Color32::WHITE),
+                            )
+                            .fill(p.orange),
+                        )
+                        .clicked()
+                {
+                    self.offline_win.start_chntpw_unlock_async();
+                }
+            });
+            ui.horizontal_wrapped(|ui| {
+                ui.label("Ổ BitLocker (/dev/...):");
+                ui.add_sized([130.0, 24.0], egui::TextEdit::singleline(&mut self.offline_win.linux_bl_dev));
+                if !self.offline_win.is_busy()
+                    && ui
+                        .add(
+                            egui::Button::new(
+                                egui::RichText::new("Mở & Mount BitLocker (dislocker)")
+                                    .color(egui::Color32::WHITE),
+                            )
+                            .fill(p.blue),
+                        )
+                        .clicked()
+                {
+                    self.offline_win.start_dislocker_mount_async();
+                }
+            });
+            ui.horizontal_wrapped(|ui| {
+                ui.label("ddrescue Nguồn:");
+                ui.add_sized([120.0, 24.0], egui::TextEdit::singleline(&mut self.offline_win.ddrescue_src));
+                ui.label("Đích (.img):");
+                ui.add_sized([190.0, 24.0], egui::TextEdit::singleline(&mut self.offline_win.ddrescue_dst));
+                if !self.offline_win.is_busy()
+                    && ui
+                        .add_enabled(
+                            self.offline_win.confirm_dangerous_op,
+                            egui::Button::new(
+                                egui::RichText::new("Cứu Bad Sector (ddrescue)")
+                                    .color(egui::Color32::WHITE),
+                            )
+                            .fill(p.purple),
+                        )
+                        .clicked()
+                {
+                    self.offline_win.start_ddrescue_clone_async();
+                }
+            });
+        });
+
+        ui.add_space(8.0);
         if self.offline_win.is_busy() {
             ui.horizontal(|ui| {
                 ui.spinner();

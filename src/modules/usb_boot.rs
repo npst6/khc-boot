@@ -64,6 +64,13 @@ pub fn detect_iso_boot_kind(iso_path: &Path) -> IsoBootKind {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UsbFlashMode {
+    Auto,
+    DualPartitionUefi,
+    HybridRawDd,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UsbLayoutPlan {
     SingleFat32,
     DualNtfsDataAndFat32Boot { boot_mb: u32 },
@@ -113,6 +120,7 @@ pub struct UsbBootState {
     pub creator_iso_url: String,
     pub creator_expected_sha256: String,
     pub creator_iso_path: String,
+    pub creator_flash_mode: UsbFlashMode,
     pub creator_confirm_wipe: bool,
     pub usb_drives: Vec<UsbDriveInfo>,
     pub selected_usb_idx: usize,
@@ -134,6 +142,7 @@ impl Default for UsbBootState {
             creator_iso_url: OFFICIAL_RESCUE_ISO_URL.to_string(),
             creator_expected_sha256: String::new(),
             creator_iso_path: String::new(),
+            creator_flash_mode: UsbFlashMode::Auto,
             creator_confirm_wipe: false,
             usb_drives: Vec::new(),
             selected_usb_idx: 0,
@@ -412,14 +421,21 @@ impl UsbBootState {
 
         let shared = Arc::clone(&self.shared);
         let iso_kind = detect_iso_boot_kind(&iso_path);
+        let flash_mode = self.creator_flash_mode;
         thread::spawn(move || {
-            let msg = match (iso_kind, layout) {
-                // USB >= 8 GB with KHC Boot Signed UEFI Live ISO or WinPE ISO:
-                // Use Dual-Partition (NTFS Data + FAT32 2GB Boot) so user keeps full Data partition!
-                (IsoBootKind::LinuxHybridRaw, UsbLayoutPlan::SingleFat32) => {
-                    run_flash_hybrid_raw_iso(&disk, &iso_path, &shared)
-                }
-                _ => run_create_bootable_usb(&disk, &iso_path, layout),
+            let msg = match flash_mode {
+                UsbFlashMode::HybridRawDd => run_flash_hybrid_raw_iso(&disk, &iso_path, &shared),
+                UsbFlashMode::DualPartitionUefi => run_create_bootable_usb(&disk, &iso_path, layout),
+                UsbFlashMode::Auto => match (iso_kind, layout) {
+                    // Linux Hybrid ISO: Raw DD guarantees BOTH UEFI Secure Boot AND Legacy BIOS boot!
+                    (IsoBootKind::LinuxHybridRaw, _) => {
+                        run_flash_hybrid_raw_iso(&disk, &iso_path, &shared)
+                    }
+                    // Windows WinPE / Setup ISO: Dual-Partition NTFS Data + FAT32 Boot + bootsect /nt60
+                    (IsoBootKind::WindowsPeOrSetup, _) => {
+                        run_create_bootable_usb(&disk, &iso_path, layout)
+                    }
+                },
             };
             if let Ok(mut g) = shared.lock() {
                 g.running = false;

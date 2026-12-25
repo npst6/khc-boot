@@ -150,11 +150,42 @@ pub fn decode_ntfs_runlist(runlist: &[u8]) -> Vec<(i64, u64)> {
     out
 }
 
-/// Parses a single NTFS $MFT record and returns `Some(MftDeletedEntry)` if it is a deleted regular file.
-pub fn parse_mft_deleted_record(rec: &[u8], record_id: u64) -> Option<MftDeletedEntry> {
+/// Applies NTFS Update Sequence Array (USA) fixups to a mutable $MFT record copy so the last 2
+/// bytes of every 512-byte sector are restored to their real payload before attribute parsing.
+pub fn apply_ntfs_usa_fixup(rec: &mut [u8]) -> bool {
     if rec.len() < 48 || &rec[0..4] != b"FILE" {
+        return false;
+    }
+    let usa_off = u16::from_le_bytes([rec[4], rec[5]]) as usize;
+    let usa_cnt = u16::from_le_bytes([rec[6], rec[7]]) as usize;
+    if usa_cnt < 2 || usa_off < 42 || usa_off + usa_cnt * 2 > rec.len() {
+        return true; // synthetic or unfixup'd record: proceed safely
+    }
+    let usn = [rec[usa_off], rec[usa_off + 1]];
+    for s in 1..usa_cnt {
+        let sector_end = s * 512 - 2;
+        if sector_end + 2 > rec.len() {
+            break;
+        }
+        if rec[sector_end] != usn[0] || rec[sector_end + 1] != usn[1] {
+            return false; // torn write / corrupt sector
+        }
+        rec[sector_end] = rec[usa_off + s * 2];
+        rec[sector_end + 1] = rec[usa_off + s * 2 + 1];
+    }
+    true
+}
+
+/// Parses a single NTFS $MFT record and returns `Some(MftDeletedEntry)` if it is a deleted regular file.
+pub fn parse_mft_deleted_record(raw_rec: &[u8], record_id: u64) -> Option<MftDeletedEntry> {
+    if raw_rec.len() < 48 || &raw_rec[0..4] != b"FILE" {
         return None;
     }
+    let mut rec_owned = raw_rec.to_vec();
+    if !apply_ntfs_usa_fixup(&mut rec_owned) {
+        return None;
+    }
+    let rec = rec_owned.as_slice();
     let flags = u16::from_le_bytes([rec[22], rec[23]]);
     if (flags & 0x0001) != 0 || (flags & 0x0002) != 0 {
         return None;
@@ -953,6 +984,21 @@ mod tests {
         let found = carve_signatures_in_buffer(&raw, 0, None, 10, &mut seq);
         let kinds: Vec<&str> = found.iter().map(|f| f.kind).collect();
         assert_eq!(kinds, vec!["jpg", "png", "pdf"]);
+    }
+
+    #[test]
+    fn mft_usa_fixup_restores_sector_end_bytes_accurately() {
+        let mut rec = vec![0u8; 1024];
+        rec[0..4].copy_from_slice(b"FILE");
+        rec[4..6].copy_from_slice(&48u16.to_le_bytes()); // USA offset = 48
+        rec[6..8].copy_from_slice(&3u16.to_le_bytes()); // USN + 2 sectors (512B * 2)
+        // USN = 0xAB, 0xCD; original bytes for sector 0 end = 0x11,0x22; sector 1 end = 0x33,0x44
+        rec[48..54].copy_from_slice(&[0xAB, 0xCD, 0x11, 0x22, 0x33, 0x44]);
+        rec[510..512].copy_from_slice(&[0xAB, 0xCD]);
+        rec[1022..1024].copy_from_slice(&[0xAB, 0xCD]);
+        assert!(apply_ntfs_usa_fixup(&mut rec));
+        assert_eq!(&rec[510..512], &[0x11, 0x22]);
+        assert_eq!(&rec[1022..1024], &[0x33, 0x44]);
     }
 
     #[test]

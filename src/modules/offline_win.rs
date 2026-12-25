@@ -30,6 +30,13 @@ pub struct OfflineWinState {
     pub driver_export_dir: String,
     pub offline_win_drive: String,
 
+    // 5) 1-Click Rescue OS GUI Wrappers (chntpw, dislocker, ddrescue — zero CLI typing!)
+    pub linux_win_mount: String,
+    pub sam_username: String,
+    pub linux_bl_dev: String,
+    pub ddrescue_src: String,
+    pub ddrescue_dst: String,
+
     shared: Arc<Mutex<SharedOffline>>,
 }
 
@@ -45,6 +52,11 @@ impl Default for OfflineWinState {
             confirm_dangerous_op: false,
             driver_export_dir: default_user_dir("KHC Boot-Drivers"),
             offline_win_drive: "C".to_string(),
+            linux_win_mount: "/mnt/win".to_string(),
+            sam_username: "Administrator".to_string(),
+            linux_bl_dev: "/dev/nvme0n1p3".to_string(),
+            ddrescue_src: "/dev/sda".to_string(),
+            ddrescue_dst: "/mnt/backup/disk.img".to_string(),
             shared: Arc::new(Mutex::new(SharedOffline {
                 busy: false,
                 output: "Sẵn sàng kiểm tra/mở khóa BitLocker, sao lưu BCD, sao lưu phân vùng .WIM, trích xuất Driver & kiểm tra tài khoản."
@@ -61,6 +73,52 @@ pub fn is_valid_bitlocker_key(raw: &str) -> bool {
         && groups
             .iter()
             .all(|g| g.len() == 6 && g.bytes().all(|b| b.is_ascii_digit()))
+}
+
+fn is_safe_shell_path(p: &str) -> bool {
+    let s = p.trim();
+    !s.is_empty() && !s.chars().any(|c| c.is_whitespace() || ";|&$`\"'<>".contains(c))
+}
+
+pub fn build_chntpw_unlock_cmd(win_mount: &str, username: &str) -> Result<String, String> {
+    if !is_safe_shell_path(win_mount) {
+        return Err("Đường dẫn mount Windows không hợp lệ!".to_string());
+    }
+    let user: String = username
+        .trim()
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || "._- ".contains(*c))
+        .collect();
+    if user.is_empty() {
+        return Err("Tên tài khoản Windows không hợp lệ!".to_string());
+    }
+    let sam = format!("{}/Windows/System32/config/SAM", win_mount.trim_end_matches('/'));
+    Ok(format!(
+        "printf '1\\n2\\nq\\ny\\n' | chntpw -u '{}' '{}'",
+        user.replace('\'', ""),
+        sam
+    ))
+}
+
+pub fn build_dislocker_mount_cmd(dev: &str, recovery_key: &str, mount_dir: &str) -> Result<String, String> {
+    if !dev.trim().starts_with("/dev/") || !is_safe_shell_path(dev) || !is_safe_shell_path(mount_dir) {
+        return Err("Thiết bị /dev/... hoặc thư mục đích không hợp lệ!".to_string());
+    }
+    if !is_valid_bitlocker_key(recovery_key) {
+        return Err("Mã khôi phục BitLocker phải gồm đúng 48 số dạng 123456-...".to_string());
+    }
+    Ok(format!(
+        "mkdir -p /tmp/khc-bl-raw '{mount_dir}' && dislocker -V '{}' -p'{}' -- /tmp/khc-bl-raw && mount -o loop,ro /tmp/khc-bl-raw/dislocker-file '{mount_dir}'",
+        dev.trim(),
+        recovery_key.trim()
+    ))
+}
+
+pub fn build_ddrescue_cmd(src: &str, dst: &str) -> Result<String, String> {
+    if !is_safe_shell_path(src) || !is_safe_shell_path(dst) {
+        return Err("Đường dẫn nguồn hoặc đích ddrescue không hợp lệ!".to_string());
+    }
+    Ok(format!("ddrescue -f -n '{}' '{}' '{}.mapfile'", src.trim(), dst.trim(), dst.trim()))
 }
 
 impl OfflineWinState {
@@ -101,6 +159,76 @@ impl OfflineWinState {
         self.spawn_task(
             "Đang kiểm tra trạng thái mã hóa BitLocker / FileVault / LUKS...".to_string(),
             run_bitlocker_status,
+        );
+    }
+
+    pub fn start_chntpw_unlock_async(&self) {
+        if !self.confirm_dangerous_op {
+            if let Ok(mut g) = self.shared.lock() {
+                g.output = "CHẶN AN TOÀN: hãy tick xác nhận trước khi sửa tệp SAM (chntpw).".to_string();
+            }
+            return;
+        }
+        let mnt = self.linux_win_mount.trim().to_string();
+        if crate::modules::partition_pro::is_windows_hibernated_dirty(std::path::Path::new(&mnt)) {
+            if let Ok(mut g) = self.shared.lock() {
+                g.output = format!(
+                    "CHẶN AN TOÀN: Phát hiện hiberfil.sys tại {mnt}! Không sửa SAM khi Windows đang Hibernate để tránh hỏng NTFS."
+                );
+            }
+            return;
+        }
+        let cmd = match build_chntpw_unlock_cmd(&mnt, &self.sam_username) {
+            Ok(c) => c,
+            Err(e) => {
+                if let Ok(mut g) = self.shared.lock() {
+                    g.output = e;
+                }
+                return;
+            }
+        };
+        self.spawn_task(
+            format!("Đang xóa mật khẩu & mở khóa tài khoản '{}' (chntpw)...", self.sam_username),
+            move || run_rescue_shell_cmd("chntpw (Xóa pass Windows Offline)", &cmd),
+        );
+    }
+
+    pub fn start_dislocker_mount_async(&mut self) {
+        let key = std::mem::take(&mut self.recovery_key);
+        let cmd = match build_dislocker_mount_cmd(&self.linux_bl_dev, &key, "/mnt/khc-bitlocker") {
+            Ok(c) => c,
+            Err(e) => {
+                if let Ok(mut g) = self.shared.lock() {
+                    g.output = e;
+                }
+                return;
+            }
+        };
+        self.spawn_task(
+            format!("Đang mở khóa & mount BitLocker {} -> /mnt/khc-bitlocker (Read-Only)...", self.linux_bl_dev),
+            move || run_rescue_shell_cmd("dislocker (Mở BitLocker Linux)", &cmd),
+        );
+    }
+
+    pub fn start_ddrescue_clone_async(&self) {
+        if !self.confirm_dangerous_op {
+            if let Ok(mut g) = self.shared.lock() {
+                g.output = "CHẶN AN TOÀN: hãy tick xác nhận trước khi chạy ddrescue ghi tệp đích.".to_string();
+            }
+            return;
+        }
+        let cmd = match build_ddrescue_cmd(&self.ddrescue_src, &self.ddrescue_dst) {
+            Ok(c) => c,
+            Err(e) => {
+                if let Ok(mut g) = self.shared.lock() {
+                    g.output = e;
+                }
+                return;
+            }
+        };
+        self.spawn_task(
+            format!("Đang cứu ổ bad sector (ddrescue + .mapfile) {} -> {}...", self.ddrescue_src, self.ddrescue_dst),
+            move || run_rescue_shell_cmd("ddrescue (Cứu ổ Bad Sector có Resume)", &cmd),
         );
     }
 
@@ -423,9 +551,40 @@ fn run_list_accounts() -> String {
     }
 }
 
+fn run_rescue_shell_cmd(label: &str, cmd_str: &str) -> String {
+    #[cfg(target_os = "linux")]
+    {
+        let mut c = silent_cmd("sh");
+        c.args(["-c", cmd_str]);
+        fmt_cmd_output(run_cmd_with_timeout(c, Duration::from_secs(600)))
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        format!(
+            "{label} chạy trực tiếp bằng 1 chạm trong KHC-Boot-Live.iso (Linux Rescue OS).\nLệnh sẵn sàng: {cmd_str}"
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rescue_gui_command_builders_validate_inputs_and_block_injection() {
+        let c1 = build_chntpw_unlock_cmd("/mnt/win", "Administrator").unwrap();
+        assert!(c1.contains("chntpw -u 'Administrator' '/mnt/win/Windows/System32/config/SAM'"));
+        assert!(build_chntpw_unlock_cmd("/mnt/win;rm -rf /", "Admin").is_err());
+
+        let k = "123456-234567-345678-456789-567890-678901-789012-890123";
+        let c2 = build_dislocker_mount_cmd("/dev/nvme0n1p3", k, "/mnt/khc-bitlocker").unwrap();
+        assert!(c2.contains("dislocker -V '/dev/nvme0n1p3'"));
+        assert!(c2.contains("mount -o loop,ro"));
+        assert!(build_dislocker_mount_cmd("/dev/sda;id", k, "/mnt/x").is_err());
+
+        let c3 = build_ddrescue_cmd("/dev/sda", "/mnt/backup/disk.img").unwrap();
+        assert!(c3.contains("ddrescue -f -n '/dev/sda' '/mnt/backup/disk.img' '/mnt/backup/disk.img.mapfile'"));
+    }
 
     #[test]
     fn bitlocker_key_validator_enforces_48_digit_format() {

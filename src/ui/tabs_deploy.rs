@@ -1,4 +1,5 @@
 use crate::modules::downloader::DownloadKind;
+use crate::modules::usb_boot::UsbFlashMode;
 use crate::ui::theme::{
     apple_card, apple_page_header, copyable_log, palette, status_banner,
 };
@@ -201,6 +202,24 @@ impl KhcBootApp {
                 if ui.button("Chọn file...").clicked() {
                     self.usb_boot.pick_iso_file_async();
                 }
+            });
+            ui.horizontal_wrapped(|ui| {
+                ui.label("Chế độ nạp USB:");
+                ui.radio_value(
+                    &mut self.usb_boot.creator_flash_mode,
+                    UsbFlashMode::Auto,
+                    "Tự động (Linux → Raw DD UEFI+Legacy · WinPE → Dual NTFS+FAT32)",
+                );
+                ui.radio_value(
+                    &mut self.usb_boot.creator_flash_mode,
+                    UsbFlashMode::DualPartitionUefi,
+                    "Dual NTFS + FAT32 (giữ ổ Data >4GB, UEFI)",
+                );
+                ui.radio_value(
+                    &mut self.usb_boot.creator_flash_mode,
+                    UsbFlashMode::HybridRawDd,
+                    "Raw DD (UEFI + Legacy BIOS 100%)",
+                );
             });
             ui.horizontal(|ui| {
                 ui.checkbox(
