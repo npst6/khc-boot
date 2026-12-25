@@ -62,7 +62,7 @@ jobs:
             echo "::error::updater.rs test must not overwrite khc-boot.exe in target/out (breaks llvm-cov)!"
             exit 1
           fi
-          if grep -rn 'actions/checkout@v4' .github/workflows/; then
+          if grep -rn --exclude='ci-guard.yml' 'actions/checkout@v4' .github/workflows/; then
             echo "::error::Deprecated actions/checkout@v4 found in workflows!"
             exit 1
           fi
