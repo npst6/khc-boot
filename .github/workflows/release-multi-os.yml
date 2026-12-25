@@ -18,13 +18,14 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  # Stage 1: Fast fail-early verification (~1 min) before spending build minutes
+  # Stage 1 (ALL parallel at t=0): Verify + OS Builds fan out simultaneously (~2x faster wall-clock!)
+  # Publish still requires ALL verify + build + QEMU boot tests to pass (100% fail-closed).
   verify:
     name: Verify (${{ matrix.label }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     strategy:
-      fail-fast: true
+      fail-fast: false
       matrix:
         include:
           - label: Windows
@@ -37,18 +38,19 @@ jobs:
         with:
           components: clippy
       - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: khc-debug
+          cache-on-failure: true
       - name: Install Linux GUI dev libs
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev libssl-dev
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends libgtk-3-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev libssl-dev
       - name: Unit tests
-        run: cargo test --locked
+        run: cargo test --locked --no-fail-fast
       - name: Clippy lint
         run: cargo clippy --locked --all-targets -- -D warnings
 
-  # Stage 2: Dedicated per-OS build jobs (1 macOS runner builds BOTH ARM64 + Intel x64 to avoid queue starvation!)
   build-windows:
     name: Build Win x64
-    needs: verify
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
@@ -57,6 +59,9 @@ jobs:
         with:
           targets: x86_64-pc-windows-msvc
       - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: khc-release
+          cache-on-failure: true
       - name: Build Windows release
         run: cargo build --release --locked --target x86_64-pc-windows-msvc
       - name: Rename artifact
@@ -69,7 +74,6 @@ jobs:
 
   build-linux:
     name: Build Linux x64
-    needs: verify
     runs-on: ubuntu-22.04
     timeout-minutes: 20
     steps:
@@ -78,8 +82,11 @@ jobs:
         with:
           targets: x86_64-unknown-linux-gnu
       - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: khc-release
+          cache-on-failure: true
       - name: Install Linux GUI dev libs
-        run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev libssl-dev
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends libgtk-3-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev libssl-dev
       - name: Build & smoke-test Linux release
         run: |
           cargo build --release --locked --target x86_64-unknown-linux-gnu
@@ -93,7 +100,6 @@ jobs:
 
   build-macos:
     name: Build macOS (ARM64 + x64)
-    needs: verify
     runs-on: macos-15
     timeout-minutes: 25
     steps:
@@ -103,6 +109,9 @@ jobs:
           targets: aarch64-apple-darwin,x86_64-apple-darwin
           components: clippy
       - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: khc-release
+          cache-on-failure: true
       - name: Verify macOS tests & clippy
         run: cargo test --locked && cargo clippy --locked --all-targets -- -D warnings
       - name: Build & package macOS ARM64 + Intel x64
@@ -166,66 +175,57 @@ jobs:
         run: |
           chmod +x khc-boot-linux-x64 scripts/build-rescue-iso.sh
           ./scripts/build-rescue-iso.sh ./khc-boot-linux-x64 KHC-Boot-Live.iso
-      - name: Automated QEMU/OVMF UEFI Boot Smoke Test
+      - name: Parallel Automated QEMU Boot Smoke Tests (UEFI OVMF + Legacy BIOS)
         run: |
           OVMF_FW="/usr/share/OVMF/OVMF_CODE.fd"
           [ -f "$OVMF_FW" ] || OVMF_FW="/usr/share/OVMF/OVMF_CODE_4M.fd"
+
+          # Launch BOTH UEFI OVMF and Legacy BIOS VMs concurrently (cuts boot-test time in half!)
           timeout 120s qemu-system-x86_64 \
-            -bios "$OVMF_FW" \
-            -m 2048 -smp 2 \
-            -cdrom KHC-Boot-Live.iso \
-            -boot d \
-            -nographic -serial stdio -monitor none \
-            > qemu-boot.log 2>&1 &
-          QPID=$!
-          BOOT_OK=0
+            -bios "$OVMF_FW" -m 1536 -smp 2 -cdrom KHC-Boot-Live.iso -boot d \
+            -nographic -serial stdio -monitor none > qemu-uefi.log 2>&1 &
+          PID_UEFI=$!
+
+          timeout 120s qemu-system-x86_64 \
+            -m 1536 -smp 2 -cdrom KHC-Boot-Live.iso -boot d \
+            -nographic -serial stdio -monitor none > qemu-legacy.log 2>&1 &
+          PID_LEGACY=$!
+
+          UEFI_OK=0
+          LEGACY_OK=0
           for i in $(seq 1 110); do
-            if grep -q "KHC_BOOT_OK" qemu-boot.log 2>/dev/null; then
-              BOOT_OK=1
+            [ "$UEFI_OK" -eq 0 ] && grep -q "KHC_BOOT_OK" qemu-uefi.log 2>/dev/null && UEFI_OK=1 && kill "$PID_UEFI" 2>/dev/null || true
+            [ "$LEGACY_OK" -eq 0 ] && grep -q "KHC_BOOT_OK" qemu-legacy.log 2>/dev/null && LEGACY_OK=1 && kill "$PID_LEGACY" 2>/dev/null || true
+            if [ "$UEFI_OK" -eq 1 ] && [ "$LEGACY_OK" -eq 1 ]; then
               break
             fi
             sleep 1
           done
-          kill "$QPID" 2>/dev/null || true
-          tail -n 30 qemu-boot.log || true
-          if [ "$BOOT_OK" -ne 1 ]; then
-            echo "ERROR: KHC-Boot-Live.iso failed QEMU/OVMF UEFI boot smoke test!"
+          kill "$PID_UEFI" "$PID_LEGACY" 2>/dev/null || true
+
+          echo "=== QEMU UEFI (OVMF) Tail ==="
+          tail -n 20 qemu-uefi.log || true
+          echo "=== QEMU Legacy BIOS Tail ==="
+          tail -n 20 qemu-legacy.log || true
+
+          if [ "$UEFI_OK" -ne 1 ]; then
+            echo "::error::KHC-Boot-Live.iso failed QEMU/OVMF UEFI boot smoke test!"
             exit 1
           fi
-          echo "PASS: KHC-Boot-Live.iso booted cleanly under QEMU/OVMF UEFI!"
-      - name: Automated QEMU Legacy BIOS Boot Smoke Test
-        run: |
-          timeout 120s qemu-system-x86_64 \
-            -m 2048 -smp 2 \
-            -cdrom KHC-Boot-Live.iso \
-            -boot d \
-            -nographic -serial stdio -monitor none \
-            > qemu-legacy.log 2>&1 &
-          QPID=$!
-          BOOT_OK=0
-          for i in $(seq 1 110); do
-            if grep -q "KHC_BOOT_OK" qemu-legacy.log 2>/dev/null; then
-              BOOT_OK=1
-              break
-            fi
-            sleep 1
-          done
-          kill "$QPID" 2>/dev/null || true
-          tail -n 25 qemu-legacy.log || true
-          if [ "$BOOT_OK" -ne 1 ]; then
-            echo "ERROR: KHC-Boot-Live.iso failed QEMU Legacy BIOS boot smoke test!"
+          if [ "$LEGACY_OK" -ne 1 ]; then
+            echo "::error::KHC-Boot-Live.iso failed QEMU Legacy BIOS boot smoke test!"
             exit 1
           fi
-          echo "PASS: KHC-Boot-Live.iso booted cleanly under QEMU Legacy BIOS!"
+          echo "PASS: BOTH QEMU/OVMF UEFI AND QEMU Legacy BIOS booted cleanly in parallel!"
       - uses: actions/upload-artifact@v7
         with:
           name: KHC-Boot-Live.iso
           path: KHC-Boot-Live.iso
 
-  # Stage 3: Publish verified release + SHA256SUMS.txt
+  # Stage 3: Publish verified release + SHA256SUMS.txt (100% fail-closed: requires verify + all builds + QEMU ISO)
   publish:
     name: Publish
-    needs: [build-windows, build-linux, build-macos, build-rescue-iso]
+    needs: [verify, build-windows, build-linux, build-macos, build-rescue-iso]
     if: success() && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-22.04
     steps:
