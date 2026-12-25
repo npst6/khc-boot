@@ -1,8 +1,15 @@
-use crate::modules::platform::{default_user_dir, silent_cmd};
+use crate::modules::platform::{default_user_dir, run_cmd_with_timeout, silent_cmd};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::thread;
+use std::time::Duration;
+
+fn run_out(prog: &str, args: &[&str], timeout_secs: u64) -> Result<std::process::Output, String> {
+    let mut c = silent_cmd(prog);
+    c.args(args);
+    run_cmd_with_timeout(c, Duration::from_secs(timeout_secs))
+}
 
 struct SharedRescue {
     running: bool,
@@ -265,10 +272,7 @@ fn run_windows_profile_backup(dest: &str) -> String {
             "$dest='{}'; $roots=@(); if ($env:SystemDrive -eq 'X:') {{ foreach($d in [char[]]([int][char]'C'..[int][char]'Z')){{ if($d -ne 'X' -and (Test-Path \"$d`:\\Users\")){{ $roots += Get-ChildItem \"$d`:\\Users\" -Directory | Where-Object {{ $_.Name -notin @('Default','Default User','Public','All Users') }} | Select-Object -ExpandProperty FullName }} }} }} else {{ $roots=@($env:USERPROFILE) }}; if($roots.Count -eq 0){{ Write-Output 'Khong tim thay thu muc nguoi dung de sao luu!'; exit }}; foreach($u in $roots){{ $uname=Split-Path $u -Leaf; foreach($f in @('Desktop','Documents','Downloads')){{ $s=Join-Path $u $f; if(Test-Path $s){{ robocopy $s (Join-Path (Join-Path $dest $uname) $f) /E /R:1 /W:1 /MT:8 /NFL /NDL /NJH /NJS | Out-Null }} }} }}; Write-Output \"Sao luu Desktop/Documents/Downloads ($($roots.Count) tai khoan) HOAN TAT!\"",
             dest.replace('\'', "''")
         );
-        match silent_cmd("powershell")
-            .args(["-NoProfile", "-Command", &cmd])
-            .output()
-        {
+        match run_out("powershell", &["-NoProfile", "-Command", &cmd], 600) {
             Ok(out) => String::from_utf8_lossy(&out.stdout).trim().to_string(),
             Err(e) => format!("Lỗi sao lưu: {e}"),
         }
@@ -314,14 +318,8 @@ fn run_harvest_host_drivers(dest: &Path) -> String {
     #[cfg(target_os = "windows")]
     {
         let _ = fs::create_dir_all(dest);
-        match silent_cmd("dism.exe")
-            .args([
-                "/Online",
-                "/Export-Driver",
-                &format!("/Destination:{}", dest.display()),
-            ])
-            .output()
-        {
+        let dest_arg = format!("/Destination:{}", dest.display());
+        match run_out("dism.exe", &["/Online", "/Export-Driver", &dest_arg], 300) {
             Ok(out) if out.status.success() => format!(
                 "HOÀN TẤT! Đã trích xuất toàn bộ Driver (LAN/Wi-Fi/NVMe/Chipset) sang {}",
                 dest.display()
@@ -372,10 +370,7 @@ if (-not $xmls) {
 }
 Remove-Item -LiteralPath $tmpWifi -Recurse -Force -ErrorAction SilentlyContinue
 "#;
-        match silent_cmd("powershell")
-            .args(["-NoProfile", "-Command", script])
-            .output()
-        {
+        match run_out("powershell", &["-NoProfile", "-Command", script], 60) {
             Ok(out) => {
                 let text = String::from_utf8_lossy(&out.stdout).trim().to_string();
                 if !dest_dir.is_empty() {
@@ -403,7 +398,8 @@ fn run_boot_repair(win_drive: char, efi_drive: Option<char>) -> String {
     #[cfg(target_os = "windows")]
     {
         let args = build_bcdboot_args(win_drive, efi_drive);
-        let out = silent_cmd("bcdboot").args(&args).output();
+        let arg_refs: Vec<&str> = args.iter().map(String::as_str).collect();
+        let out = run_out("bcdboot", &arg_refs, 60);
         match out {
             Ok(o) => {
                 let body = format!(
@@ -437,25 +433,17 @@ fn run_sfc_and_dism(win_drive: char) -> String {
             .unwrap_or(false);
         let (d_out, s_out) = if in_winpe {
             let img_arg = format!("/Image:{win_drive}:\\");
-            let d = silent_cmd("dism")
-                .args([&img_arg, "/Cleanup-Image", "/RestoreHealth"])
-                .output();
-            let s = silent_cmd("sfc")
-                .args([
-                    "/scannow",
-                    &format!("/offbootdir={win_drive}:\\"),
-                    &format!("/offwindir={win_drive}:\\Windows"),
-                ])
-                .output();
+            let off_boot = format!("/offbootdir={win_drive}:\\");
+            let off_win = format!("/offwindir={win_drive}:\\Windows");
+            let d = run_out("dism", &[&img_arg, "/Cleanup-Image", "/RestoreHealth"], 600);
+            let s = run_out("sfc", &["/scannow", &off_boot, &off_win], 600);
             (d, s)
         } else {
-            let d = silent_cmd("dism")
-                .args(["/Online", "/Cleanup-Image", "/RestoreHealth"])
-                .output();
-            let s = silent_cmd("sfc").args(["/scannow"]).output();
+            let d = run_out("dism", &["/Online", "/Cleanup-Image", "/RestoreHealth"], 600);
+            let s = run_out("sfc", &["/scannow"], 600);
             (d, s)
         };
-        let fmt_out = |res: std::io::Result<std::process::Output>| -> String {
+        let fmt_out = |res: Result<std::process::Output, String>| -> String {
             match res {
                 Ok(o) => {
                     let body = format!(
@@ -499,10 +487,7 @@ Get-Disk | Sort-Object Number | ForEach-Object {
   }
 }
 "#;
-        match silent_cmd("powershell")
-            .args(["-NoProfile", "-Command", script])
-            .output()
-        {
+        match run_out("powershell", &["-NoProfile", "-Command", script], 60) {
             Ok(out) => String::from_utf8_lossy(&out.stdout).trim().to_string(),
             Err(e) => format!("Lỗi quét phân vùng: {e}"),
         }
@@ -534,10 +519,8 @@ fn run_mbr2gpt(disk: u32, convert: bool) -> String {
     #[cfg(target_os = "windows")]
     {
         let mode = if convert { "/convert" } else { "/validate" };
-        match silent_cmd("mbr2gpt")
-            .args([mode, &format!("/disk:{disk}"), "/allowFullOS"])
-            .output()
-        {
+        let disk_arg = format!("/disk:{disk}");
+        match run_out("mbr2gpt", &[mode, &disk_arg, "/allowFullOS"], 120) {
             Ok(o) => {
                 let txt = format!(
                     "{}{}",
@@ -568,10 +551,7 @@ fn run_quick_format(drive: char, fs_kind: &str) -> String {
         let script = format!(
             "Format-Volume -DriveLetter '{drive}' -FileSystem '{fs_kind}' -NewFileSystemLabel 'DATA' -Confirm:$false | Out-String"
         );
-        match silent_cmd("powershell")
-            .args(["-NoProfile", "-Command", &script])
-            .output()
-        {
+        match run_out("powershell", &["-NoProfile", "-Command", &script], 120) {
             Ok(o) if o.status.success() => {
                 format!("Format nhanh ổ {drive}: ({fs_kind}) THÀNH CÔNG!")
             }
@@ -610,10 +590,7 @@ Set-ItemProperty -Path $desk -Name "{20D04FE0-3AEA-1069-A2D8-08002B30309D}" -Val
 Remove-Item "$env:TEMP\*" -Recurse -Force -ErrorAction SilentlyContinue
 Write-Output "HOAN TAT TOI UU SAU CAI WIN: Hieu nang cao (Desktop + S0ix) · Mui gio VN · Hien This PC · Hien duoi file · Don Temp!"
 "#;
-        match silent_cmd("powershell")
-            .args(["-NoProfile", "-Command", script])
-            .output()
-        {
+        match run_out("powershell", &["-NoProfile", "-Command", script], 60) {
             Ok(o) => String::from_utf8_lossy(&o.stdout).trim().to_string(),
             Err(e) => format!("Lỗi tối ưu Windows: {e}"),
         }
@@ -671,5 +648,47 @@ mod tests {
         assert!(r.last_output().contains("CHẶN AN TOÀN"));
         assert!(is_protected_format_drive('C'));
         assert!(is_protected_format_drive('X'));
+    }
+
+    #[test]
+    fn rescue_workers_handle_mocked_success_and_error_paths_safely() {
+        use crate::modules::platform::{clear_test_cmd_mock, make_mock_output, set_test_cmd_mock};
+        let tmp = std::env::temp_dir().join(format!("khc_rescue_mock_{}", std::process::id()));
+        let _ = fs::create_dir_all(&tmp);
+        let tmp_s = tmp.to_string_lossy().into_owned();
+
+        // Success path for all 9 workers
+        set_test_cmd_mock(|prog, _| Ok(make_mock_output(true, &format!("OK-{prog}"), "")));
+        assert!(run_windows_profile_backup(&tmp_s).contains("OK") || run_windows_profile_backup(&tmp_s).contains("HOÀN TẤT"));
+        assert!(!run_harvest_host_drivers(&tmp).is_empty());
+        assert!(!run_export_oem_key_and_wifi(&tmp_s).is_empty());
+        assert!(!run_boot_repair('C', Some('S')).is_empty());
+        assert!(!run_sfc_and_dism('C').is_empty());
+        assert!(!run_list_partitions().is_empty());
+        assert!(!run_mbr2gpt(1, false).is_empty());
+        assert!(!run_mbr2gpt(1, true).is_empty());
+        assert!(!run_quick_format('E', "NTFS").is_empty());
+        assert!(!run_post_install_optimize().is_empty());
+
+        // Failure & error paths
+        set_test_cmd_mock(|_, _| Ok(make_mock_output(false, "FAIL", "ERR")));
+        assert!(!run_harvest_host_drivers(&tmp).is_empty());
+        assert!(!run_boot_repair('C', None).is_empty());
+        assert!(!run_mbr2gpt(1, false).is_empty());
+        assert!(!run_quick_format('E', "FAT32").is_empty());
+
+        set_test_cmd_mock(|_, _| Err("mock err".into()));
+        assert!(!run_windows_profile_backup(&tmp_s).is_empty());
+        assert!(!run_harvest_host_drivers(&tmp).is_empty());
+        assert!(!run_export_oem_key_and_wifi("").is_empty());
+        assert!(!run_boot_repair('C', None).is_empty());
+        assert!(!run_sfc_and_dism('C').is_empty());
+        assert!(!run_list_partitions().is_empty());
+        assert!(!run_mbr2gpt(1, false).is_empty());
+        assert!(!run_quick_format('E', "exFAT").is_empty());
+        assert!(!run_post_install_optimize().is_empty());
+
+        clear_test_cmd_mock();
+        let _ = fs::remove_dir_all(&tmp);
     }
 }

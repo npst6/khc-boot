@@ -1,10 +1,22 @@
-use crate::modules::platform::{make_executable, silent_cmd};
+use crate::modules::platform::{make_executable, run_cmd_with_timeout, silent_cmd};
 use serde::Deserialize;
 use std::fs::{self, File};
 use std::io::Read;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::thread;
+use std::time::Duration;
+
+fn run_curl_out(args: &[&str], timeout_secs: u64) -> Result<std::process::Output, String> {
+    let curl = if cfg!(target_os = "windows") {
+        "curl.exe"
+    } else {
+        "curl"
+    };
+    let mut c = silent_cmd(curl);
+    c.args(args);
+    run_cmd_with_timeout(c, Duration::from_secs(timeout_secs))
+}
 
 const RELEASE_API: &str = "https://api.github.com/repos/npst6/khc-boot/releases/latest";
 
@@ -286,13 +298,8 @@ fn run_usb_iso_update(usb_root: &Path) -> String {
     if !usb_root.is_dir() {
         return format!("Không tìm thấy ổ USB đích: {}", usb_root.display());
     }
-    let curl = if cfg!(target_os = "windows") {
-        "curl.exe"
-    } else {
-        "curl"
-    };
-    let out = match silent_cmd(curl)
-        .args([
+    let out = match run_curl_out(
+        &[
             "-fsSL",
             "--connect-timeout",
             "15",
@@ -301,12 +308,12 @@ fn run_usb_iso_update(usb_root: &Path) -> String {
             "-H",
             "User-Agent: KHC Boot",
             RELEASE_API,
-        ])
-        .output()
-    {
+        ],
+        35,
+    ) {
         Ok(o) if o.status.success() => o.stdout,
         Ok(o) => return format!("Không kết nối được GitHub ({}): kiểm tra mạng.", o.status),
-        Err(e) => return format!("Lỗi chạy {curl}: {e}"),
+        Err(e) => return format!("Lỗi chạy curl: {e}"),
     };
     let rel: GhRelease = match serde_json::from_slice(&out) {
         Ok(r) => r,
@@ -322,8 +329,9 @@ fn run_usb_iso_update(usb_root: &Path) -> String {
     };
     let tmp_iso = iso_dir.join("KHC-Boot-Live.iso.downloading");
     let final_iso = iso_dir.join("KHC-Boot-Live.iso");
-    let dl = silent_cmd(curl)
-        .args([
+    let tmp_iso_s = tmp_iso.to_string_lossy().into_owned();
+    let dl = run_curl_out(
+        &[
             "-fsSL",
             "--connect-timeout",
             "20",
@@ -333,14 +341,15 @@ fn run_usb_iso_update(usb_root: &Path) -> String {
             "User-Agent: KHC Boot",
             &iso_asset.browser_download_url,
             "-o",
-            &tmp_iso.to_string_lossy(),
-        ])
-        .status();
+            &tmp_iso_s,
+        ],
+        1210,
+    );
     match dl {
-        Ok(st) if st.success() => {
+        Ok(st) if st.status.success() => {
             if let Some(sha_asset) = rel.assets.iter().find(|a| a.name == "SHA256SUMS.txt") {
-                if let Ok(sha_out) = silent_cmd(curl)
-                    .args([
+                if let Ok(sha_out) = run_curl_out(
+                    &[
                         "-fsSL",
                         "--connect-timeout",
                         "15",
@@ -349,9 +358,9 @@ fn run_usb_iso_update(usb_root: &Path) -> String {
                         "-H",
                         "User-Agent: KHC Boot",
                         &sha_asset.browser_download_url,
-                    ])
-                    .output()
-                {
+                    ],
+                    35,
+                ) {
                     let manifest = String::from_utf8_lossy(&sha_out.stdout);
                     if manifest.contains("KHC-Boot-Live.iso") {
                         if let Err(e) = sha256_file_hex(&tmp_iso)
@@ -381,7 +390,7 @@ fn run_usb_iso_update(usb_root: &Path) -> String {
         }
         Ok(st) => {
             let _ = fs::remove_file(&tmp_iso);
-            format!("Tải KHC-Boot-Live.iso thất bại ({st}).")
+            format!("Tải KHC-Boot-Live.iso thất bại ({}).", st.status)
         }
         Err(e) => {
             let _ = fs::remove_file(&tmp_iso);
@@ -391,13 +400,8 @@ fn run_usb_iso_update(usb_root: &Path) -> String {
 }
 
 fn run_self_update() -> String {
-    let curl = if cfg!(target_os = "windows") {
-        "curl.exe"
-    } else {
-        "curl"
-    };
-    let out = match silent_cmd(curl)
-        .args([
+    let out = match run_curl_out(
+        &[
             "-fsSL",
             "--connect-timeout",
             "15",
@@ -406,9 +410,9 @@ fn run_self_update() -> String {
             "-H",
             "User-Agent: KHC Boot",
             RELEASE_API,
-        ])
-        .output()
-    {
+        ],
+        35,
+    ) {
         Ok(o) if o.status.success() => o.stdout,
         Ok(o) => {
             return format!(
@@ -416,7 +420,7 @@ fn run_self_update() -> String {
                 o.status
             );
         }
-        Err(e) => return format!("Lỗi chạy {curl}: {e}"),
+        Err(e) => return format!("Lỗi chạy curl: {e}"),
     };
 
     let rel: GhRelease = match serde_json::from_slice(&out) {
@@ -452,8 +456,9 @@ fn run_self_update() -> String {
     let tmp_path = dest_dir.join(format!("{}.downloading", asset.name));
     let out_path = dest_dir.join(&asset.name);
 
-    let dl_res = silent_cmd(curl)
-        .args([
+    let tmp_path_s = tmp_path.to_string_lossy().into_owned();
+    let dl_res = run_curl_out(
+        &[
             "-fsSL",
             "--connect-timeout",
             "15",
@@ -463,16 +468,17 @@ fn run_self_update() -> String {
             "User-Agent: KHC Boot",
             &asset.browser_download_url,
             "-o",
-            &tmp_path.to_string_lossy(),
-        ])
-        .status();
+            &tmp_path_s,
+        ],
+        130,
+    );
 
     match dl_res {
-        Ok(s) if s.success() => {
+        Ok(s) if s.status.success() => {
             // Fail-closed SHA-256 verification: if SHA256SUMS.txt is published, it MUST download and match
             if let Some(sha_asset) = rel.assets.iter().find(|a| a.name == "SHA256SUMS.txt") {
-                let sha_out = match silent_cmd(curl)
-                    .args([
+                let sha_out = match run_curl_out(
+                    &[
                         "-fsSL",
                         "--connect-timeout",
                         "15",
@@ -481,9 +487,9 @@ fn run_self_update() -> String {
                         "-H",
                         "User-Agent: KHC Boot",
                         &sha_asset.browser_download_url,
-                    ])
-                    .output()
-                {
+                    ],
+                    35,
+                ) {
                     Ok(o) if o.status.success() => o.stdout,
                     _ => {
                         let _ = fs::remove_file(&tmp_path);
@@ -513,7 +519,7 @@ fn run_self_update() -> String {
         }
         Ok(s) => {
             let _ = fs::remove_file(&tmp_path);
-            format!("Tải {} thất bại (mã thoát {}).", rel.tag_name, s)
+            format!("Tải {} thất bại (mã thoát {}).", rel.tag_name, s.status)
         }
         Err(e) => {
             let _ = fs::remove_file(&tmp_path);
@@ -557,5 +563,29 @@ mod tests {
 
         let err_usb = run_usb_iso_update(Path::new("Z:\\nonexistent_usb_999"));
         assert!(err_usb.contains("Không tìm thấy"));
+    }
+
+    #[test]
+    fn mocked_self_update_and_usb_update_handle_up_to_date_and_network_errors() {
+        use crate::modules::platform::{clear_test_cmd_mock, make_mock_output, set_test_cmd_mock};
+        let cur = env!("CARGO_PKG_VERSION");
+        let same_json = format!(r#"{{"tag_name":"v{cur}","assets":[]}}"#);
+        set_test_cmd_mock(move |_, _| Ok(make_mock_output(true, &same_json, "")));
+        assert!(run_self_update().contains("mới nhất"));
+
+        let tmp_usb = std::env::temp_dir().join(format!("khc_up_usb_{}", std::process::id()));
+        let _ = fs::create_dir_all(&tmp_usb);
+        assert!(run_usb_iso_update(&tmp_usb).contains("chưa có tệp KHC-Boot-Live.iso"));
+
+        set_test_cmd_mock(|_, _| Ok(make_mock_output(false, "", "net err")));
+        assert!(run_self_update().contains("Không kết nối được GitHub"));
+        assert!(run_usb_iso_update(&tmp_usb).contains("Không kết nối được GitHub"));
+
+        set_test_cmd_mock(|_, _| Err("timeout".into()));
+        assert!(run_self_update().contains("Lỗi chạy curl"));
+        assert!(run_usb_iso_update(&tmp_usb).contains("Lỗi chạy curl"));
+
+        clear_test_cmd_mock();
+        let _ = fs::remove_dir_all(&tmp_usb);
     }
 }

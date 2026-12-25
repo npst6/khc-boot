@@ -874,4 +874,41 @@ mod tests {
         }
         assert!(build_smart_partclone_cmd("ntfs", "/tmp/bad", "/mnt/b.zst").is_err());
     }
+
+    #[test]
+    fn mocked_partition_pro_scan_resize_create_and_os_migration_run_safely() {
+        use crate::modules::platform::{clear_test_cmd_mock, make_mock_output, set_test_cmd_mock};
+        set_test_cmd_mock(|prog, _| {
+            if prog.eq_ignore_ascii_case("powershell") {
+                let fake = "DISK|0|NVMe 512GB|GPT|NVMe|500.0|1\nPART|0|1|-|EFI|FAT32|System|0.1|0.05|0.1|0.1\nPART|0|2|C|Windows|NTFS|Basic|499.0|200.0|250.0|499.0\nDISK|1|New SSD 1TB|GPT|NVMe|950.0|0\n";
+                Ok(make_mock_output(true, fake, ""))
+            } else {
+                Ok(make_mock_output(true, &format!("OK:{prog}"), ""))
+            }
+        });
+        let disks = query_visual_disks();
+        #[cfg(target_os = "windows")]
+        assert_eq!(disks.len(), 2);
+        let _ = disks;
+
+        let (m1, _) = run_resize_partition(0, 2, 300 * 1024 * 1024 * 1024);
+        assert!(!m1.is_empty());
+        let (m2, _) = run_create_partition(1, "DATA", "NTFS", Some('E'));
+        assert!(!m2.is_empty());
+        let (m3, _) = run_os_migration('C', 1, true);
+        assert!(!m3.is_empty());
+        let (m4, _) = run_os_migration('C', 1, false);
+        assert!(!m4.is_empty());
+
+        // Also test error path
+        set_test_cmd_mock(|_, _| Err("mock err".into()));
+        let (me1, _) = run_resize_partition(0, 2, 100);
+        assert!(!me1.is_empty());
+        let (me2, _) = run_create_partition(1, "DATA", "exFAT", Some('E'));
+        assert!(!me2.is_empty());
+        let (me3, _) = run_os_migration('C', 1, false);
+        assert!(!me3.is_empty());
+
+        clear_test_cmd_mock();
+    }
 }

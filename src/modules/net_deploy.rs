@@ -1152,6 +1152,9 @@ fn write_short_http_response(stream: &mut TcpStream, resp: &str) -> std::io::Res
     stream.write_all(resp.as_bytes())?;
     stream.flush()?;
     let _ = stream.shutdown(std::net::Shutdown::Write);
+    let _ = stream.set_read_timeout(Some(Duration::from_millis(50)));
+    let mut drain = [0u8; 64];
+    let _ = stream.read(&mut drain);
     Ok(())
 }
 

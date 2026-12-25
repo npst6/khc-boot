@@ -1,9 +1,10 @@
-use crate::modules::platform::{copy_large_file, default_user_dir, silent_cmd};
+use crate::modules::platform::{copy_large_file, default_user_dir, run_cmd_with_timeout, silent_cmd};
 use crate::modules::updater::sha256_file_hex;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::thread;
+use std::time::Duration;
 
 pub const OFFICIAL_RESCUE_ISO_URL: &str =
     "https://github.com/npst6/khc-boot/releases/latest/download/KHC-Boot-Live.iso";
@@ -661,10 +662,9 @@ fn query_unix_mount_space_gb(mount: &Path) -> (f64, f64) {
 }
 
 fn probe_http_content_length(curl_bin: &str, url: &str) -> Option<u64> {
-    let out = silent_cmd(curl_bin)
-        .args(["-fsIL", "--connect-timeout", "10", url])
-        .output()
-        .ok()?;
+    let mut cmd = silent_cmd(curl_bin);
+    cmd.args(["-fsIL", "--connect-timeout", "10", url]);
+    let out = run_cmd_with_timeout(cmd, Duration::from_secs(15)).ok()?;
     if !out.status.success() {
         return None;
     }
@@ -743,10 +743,9 @@ Get-Disk | Where-Object { $_.BusType -eq 'USB' -and $_.Size -gt 500MB -and -not 
   "$n|$($_.FriendlyName)|$gb|$($_.PartitionStyle)|$letters"
 }
 "#;
-        let Ok(out) = silent_cmd("powershell")
-            .args(["-NoProfile", "-Command", script])
-            .output()
-        else {
+        let mut cmd = silent_cmd("powershell");
+        cmd.args(["-NoProfile", "-Command", script]);
+        let Ok(out) = run_cmd_with_timeout(cmd, Duration::from_secs(20)) else {
             return Vec::new();
         };
         String::from_utf8_lossy(&out.stdout)
@@ -1012,10 +1011,9 @@ exit
             boot_mb = boot_mb,
             multiboot_grub = multiboot_grub,
         );
-        match silent_cmd("powershell")
-            .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", &ps])
-            .output()
-        {
+        let mut cmd = silent_cmd("powershell");
+        cmd.args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", &ps]);
+        match run_cmd_with_timeout(cmd, Duration::from_secs(600)) {
             Ok(out) if out.status.success() => {
                 let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
                 if s.is_empty() {
@@ -1054,10 +1052,9 @@ Get-Volume | Where-Object { $_.DriveLetter -and ($_.DriveType -eq 'Removable' -o
   "$l`:|$($_.FileSystemLabel)|$($_.FileSystem)|$f|$t|$v"
 }
 "#;
-        let Ok(out) = silent_cmd("powershell")
-            .args(["-NoProfile", "-Command", script])
-            .output()
-        else {
+        let mut cmd = silent_cmd("powershell");
+        cmd.args(["-NoProfile", "-Command", script]);
+        let Ok(out) = run_cmd_with_timeout(cmd, Duration::from_secs(20)) else {
             return Vec::new();
         };
         String::from_utf8_lossy(&out.stdout)
@@ -1240,5 +1237,72 @@ mod tests {
         });
         st.copy_iso_to_usb_async(0);
         assert!(st.status().contains("FAT32"));
+    }
+
+    #[test]
+    fn mocked_usb_detection_probe_iso_scan_and_bootable_creator_work() {
+        use crate::modules::platform::{clear_test_cmd_mock, make_mock_output, set_test_cmd_mock};
+        let tmp = std::env::temp_dir().join(format!("khc_usb_mock_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(&tmp).unwrap();
+        let iso = tmp.join("KHC-Boot-Live.iso");
+        fs::write(&iso, b"CD001 KHC_BOOT_LIVE GRUB").unwrap();
+        assert_eq!(detect_iso_boot_kind(&iso), IsoBootKind::LinuxHybridRaw);
+        assert_eq!(scan_isos(&tmp.to_string_lossy(), 1).len(), 1);
+
+        // Mock HTTP HEAD content-length
+        set_test_cmd_mock(|_, _| {
+            Ok(make_mock_output(
+                true,
+                "HTTP/1.1 200 OK\r\nContent-Length: 734003200\r\n\r\n",
+                "",
+            ))
+        });
+        assert_eq!(probe_http_content_length("curl", "https://example.com/a.iso"), Some(734_003_200));
+
+        // Mock physical USB & removable drive detection + Dual/Hidden USB creation
+        set_test_cmd_mock(|_, args| {
+            let joined = args.join(" ");
+            if joined.contains("Get-Disk") && joined.contains("BusType -eq 'USB'") {
+                Ok(make_mock_output(true, "2|SanDisk Ultra|32.0|MBR|E:\n", ""))
+            } else if joined.contains("Get-Volume") && joined.contains("Removable") {
+                Ok(make_mock_output(true, "E:|KHC-BOOT-DATA|NTFS|24.0|30.0|1\n", ""))
+            } else {
+                Ok(make_mock_output(true, "HOAN TAT 100% MOCK USB", ""))
+            }
+        });
+        let phys = detect_physical_usb_disks();
+        #[cfg(target_os = "windows")]
+        assert_eq!(phys.len(), 1);
+        let _ = phys;
+        let drv = detect_removable_drives();
+        #[cfg(target_os = "windows")]
+        assert_eq!(drv.len(), 1);
+        let _ = drv;
+
+        let fake_disk = PhysicalUsbDisk {
+            disk_number: 2,
+            name: "SanDisk".into(),
+            size_gb: 32.0,
+            style: "MBR".into(),
+            letters: "E:".into(),
+        };
+        let res1 = run_create_bootable_usb(&fake_disk, &iso, UsbLayoutPlan::DualNtfsDataAndFat32Boot { boot_mb: 2048 }, true);
+        assert!(!res1.is_empty());
+        let res2 = run_create_bootable_usb(&fake_disk, &iso, UsbLayoutPlan::SingleFat32, false);
+        assert!(!res2.is_empty());
+
+        // Delete ISO on disk cleanly
+        let mut st = UsbBootState::default();
+        st.usb_isos.push(IsoFileEntry {
+            name: "KHC-Boot-Live.iso".into(),
+            full_path: iso.clone(),
+            size_gb: 0.01,
+        });
+        st.delete_usb_iso(0);
+        assert!(!iso.exists());
+
+        clear_test_cmd_mock();
+        let _ = fs::remove_dir_all(&tmp);
     }
 }
