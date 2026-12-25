@@ -80,7 +80,7 @@ Write-Host "[4/5] Kich hoat Full Windows 11 Desktop (Explorer, Start Menu, Wi-Fi
 $projRoot = Join-Path $PhoenixDir "Projects\PhoenixPE"
 $enableList = @(
   "Shell\001-Explorer.script",
-  "Shell\050-OpenShellMenu.script",
+  "Shell\051-StartAllBack.script",
   "Components\310-Networking.script",
   "Components\310-PENetwork.script",
   "Components\320-Audio.script",
