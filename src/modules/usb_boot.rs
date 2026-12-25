@@ -786,9 +786,6 @@ fn run_flash_hybrid_raw_iso(
 ) -> String {
     #[cfg(target_os = "windows")]
     {
-        use std::io::{Read, Write};
-        use std::os::windows::fs::OpenOptionsExt;
-
         let total_bytes = match fs::metadata(iso_path) {
             Ok(m) if m.len() > 0 => m.len(),
             _ => return "Không đọc được dung lượng tệp ISO!".to_string(),
@@ -829,62 +826,84 @@ if ($LASTEXITCODE -ne 0) {{ throw "diskpart clean thất bại (cần chạy KHC
 
         // Step 2: Stream ISO raw sectors (1 MiB aligned) directly to \\.\PhysicalDriveN (Rufus DD-mode)
         let dev_path = format!(r"\\.\PhysicalDrive{disk_num}");
-        const FILE_FLAG_WRITE_THROUGH: u32 = 0x8000_0000;
-        let mut src = match fs::File::open(iso_path) {
-            Ok(f) => f,
-            Err(e) => return format!("Không mở được file ISO: {e}"),
-        };
-        let mut dst = match fs::OpenOptions::new()
-            .write(true)
-            .custom_flags(FILE_FLAG_WRITE_THROUGH)
-            .open(&dev_path)
-        {
-            Ok(f) => f,
-            Err(e) => {
-                return format!(
-                    "Không mở được {dev_path} để ghi trực tiếp (cần chạy Administrator & đóng Explorer): {e}"
-                )
-            }
-        };
-
-        let mut buf = vec![0u8; 1024 * 1024];
-        let mut written: u64 = 0;
-        let total_mb = total_bytes as f64 / (1024.0 * 1024.0);
-        loop {
-            let n = match src.read(&mut buf) {
-                Ok(0) => break,
-                Ok(n) => n,
-                Err(e) => return format!("Lỗi đọc ISO khi ghi USB: {e}"),
-            };
-            // Pad final partial read to 512-byte sector boundary required by PhysicalDriveN
-            let write_len = (n + 511) & !511;
-            if write_len > n {
-                buf[n..write_len].fill(0);
-            }
-            if let Err(e) = dst.write_all(&buf[..write_len]) {
-                return format!("Lỗi ghi sector USB tại {:.1} MB: {e}", written as f64 / 1048576.0);
-            }
-            written += n as u64;
-            let pct = (written as f64 / total_bytes as f64).clamp(0.0, 1.0);
-            if let Ok(mut g) = shared.lock() {
-                g.progress = Some(pct as f32);
-                g.status = format!(
-                    "Đang ghi Raw Hybrid ISO vào Disk {disk_num}: {:.1} / {total_mb:.1} MB ({:.0}%)",
-                    written as f64 / (1024.0 * 1024.0),
-                    pct * 100.0
-                );
-            }
-        }
-        let _ = dst.flush();
-        format!(
-            "HOÀN TẤT 100%! Đã ghi Raw Hybrid ISO ({total_mb:.1} MB) vào USB Disk {disk_num} — sẵn sàng boot UEFI & Legacy BIOS!"
-        )
+        stream_iso_to_device(iso_path, Path::new(&dev_path), disk_num, total_bytes, true, shared)
     }
     #[cfg(not(target_os = "windows"))]
     {
         let _ = (disk, iso_path, shared);
         "Ghi Raw Hybrid ISO tự động hiện hỗ trợ trên Windows (Administrator). Trên Linux/macOS dùng: sudo dd if=<iso> of=/dev/sdX bs=4M status=progress conv=fsync".to_string()
     }
+}
+
+#[cfg(target_os = "windows")]
+fn stream_iso_to_device(
+    iso_path: &Path,
+    dst_path: &Path,
+    disk_num: u32,
+    total_bytes: u64,
+    write_through: bool,
+    shared: &Arc<Mutex<SharedUsb>>,
+) -> String {
+    use std::io::{Read, Write};
+    use std::os::windows::fs::OpenOptionsExt;
+
+    const FILE_FLAG_WRITE_THROUGH: u32 = 0x8000_0000;
+    let mut src = match fs::File::open(iso_path) {
+        Ok(f) => f,
+        Err(e) => return format!("Không mở được file ISO: {e}"),
+    };
+    let mut opts = fs::OpenOptions::new();
+    opts.write(true);
+    if write_through {
+        opts.custom_flags(FILE_FLAG_WRITE_THROUGH);
+    } else {
+        opts.create(true).truncate(true);
+    }
+    let mut dst = match opts.open(dst_path) {
+        Ok(f) => f,
+        Err(e) => {
+            return format!(
+                "Không mở được {} để ghi trực tiếp (cần chạy Administrator & đóng Explorer): {e}",
+                dst_path.display()
+            )
+        }
+    };
+
+    let mut buf = vec![0u8; 1024 * 1024];
+    let mut written: u64 = 0;
+    let total_mb = total_bytes as f64 / (1024.0 * 1024.0);
+    loop {
+        let n = match src.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => n,
+            Err(e) => return format!("Lỗi đọc ISO khi ghi USB: {e}"),
+        };
+        // Pad final partial read to 512-byte sector boundary required by PhysicalDriveN
+        let write_len = (n + 511) & !511;
+        if write_len > n {
+            buf[n..write_len].fill(0);
+        }
+        if let Err(e) = dst.write_all(&buf[..write_len]) {
+            return format!(
+                "Lỗi ghi sector USB tại {:.1} MB: {e}",
+                written as f64 / 1048576.0
+            );
+        }
+        written += n as u64;
+        let pct = (written as f64 / total_bytes as f64).clamp(0.0, 1.0);
+        if let Ok(mut g) = shared.lock() {
+            g.progress = Some(pct as f32);
+            g.status = format!(
+                "Đang ghi Raw Hybrid ISO vào Disk {disk_num}: {:.1} / {total_mb:.1} MB ({:.0}%)",
+                written as f64 / (1024.0 * 1024.0),
+                pct * 100.0
+            );
+        }
+    }
+    let _ = dst.flush();
+    format!(
+        "HOÀN TẤT 100%! Đã ghi Raw Hybrid ISO ({total_mb:.1} MB) vào USB Disk {disk_num} — sẵn sàng boot UEFI & Legacy BIOS!"
+    )
 }
 
 fn run_create_bootable_usb(
@@ -1390,6 +1409,17 @@ mod tests {
         set_test_cmd_mock(|_, _| Err("mock spawn err".into()));
         let msg_prep_err = run_flash_hybrid_raw_iso(&fake_disk, &src_iso, &shared);
         assert!(!msg_prep_err.is_empty());
+
+        // Exercise stream_iso_to_device 512-byte sector padding & error paths on temp file
+        #[cfg(target_os = "windows")]
+        {
+            let dst_img = tmp.join("dd_out.img");
+            let ok_dd = stream_iso_to_device(&src_iso, &dst_img, 2, 11, false, &shared);
+            assert!(ok_dd.contains("HOÀN TẤT 100%"));
+            assert_eq!(fs::metadata(&dst_img).unwrap().len(), 512);
+            assert!(stream_iso_to_device(Path::new("Z:\\missing_999.iso"), &dst_img, 2, 11, false, &shared).contains("Không mở được file ISO"));
+            assert!(stream_iso_to_device(&src_iso, Path::new("Z:\\missing_dir_999\\out.img"), 2, 11, true, &shared).contains("Không mở được"));
+        }
 
         // Exercise HybridRawDd mode through create_bootable_usb_async
         st2.creator_iso_path = src_iso.to_string_lossy().into_owned();

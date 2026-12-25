@@ -1033,6 +1033,12 @@ mod tests {
             is_dir: false,
             size_bytes: 10,
         });
+        st.copy_source = None;
+        st.paste_copied_here();
+        st.current_dir = "Z:\\missing_dir_999".into();
+        st.refresh_dir();
+        st.new_folder_name = "Sub".into();
+        st.create_folder();
         clear_test_cmd_mock();
 
         let _ = fs::remove_dir_all(&tmp);

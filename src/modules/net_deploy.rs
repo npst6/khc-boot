@@ -2058,6 +2058,32 @@ mod tests {
         nd.tftp_root = "Z:\\missing_tftp_999".into();
         nd.toggle_tftp_server();
         assert!(nd.tftp_status().contains("không tồn tại"));
+
+        // Port-in-use bind failure branches for HTTP & TFTP
+        let occupied_tcp = TcpListener::bind("127.0.0.1:0").unwrap();
+        let occ_port = occupied_tcp.local_addr().unwrap().port();
+        nd.http_root = dir.to_string_lossy().into_owned();
+        nd.http_bind_ip = "127.0.0.1".into();
+        nd.http_port = occ_port;
+        nd.toggle_http_server();
+        assert!(!nd.is_http_running());
+        drop(occupied_tcp);
+
+        let occupied_udp = UdpSocket::bind("0.0.0.0:0").unwrap();
+        let occ_udp_port = occupied_udp.local_addr().unwrap().port();
+        nd.tftp_root = dir.to_string_lossy().into_owned();
+        nd.tftp_port = occ_udp_port;
+        nd.toggle_tftp_server();
+        assert!(!nd.is_tftp_running());
+        drop(occupied_udp);
+
+        // Edge cases for parse_http_range & percent_decode
+        assert!(parse_http_range("0-5", 0).is_err());
+        assert!(parse_http_range("5-2", 10).is_err());
+        assert!(parse_http_range("bad", 10).is_err());
+        assert!(parse_http_range("0-abc", 10).is_err());
+        assert_eq!(percent_decode("a%ZZb%20c"), "a%ZZb c");
+
         nd.lan_clone_image = "../bad.pcl".into();
         nd.export_lan_clone_scripts();
         assert!(!nd.lan_clone_status.is_empty());

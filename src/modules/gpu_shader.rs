@@ -261,3 +261,173 @@ unsafe fn compile_shader(
     }
     Ok(shader)
 }
+
+#[cfg(all(test, target_os = "windows"))]
+mod tests {
+    use super::*;
+    use core::ffi::{c_char, c_int, c_void};
+
+    #[repr(C)]
+    struct PixelFormatDescriptor {
+        n_size: u16,
+        n_version: u16,
+        dw_flags: u32,
+        i_pixel_type: u8,
+        c_color_bits: u8,
+        c_red_bits: u8,
+        c_red_shift: u8,
+        c_green_bits: u8,
+        c_green_shift: u8,
+        c_blue_bits: u8,
+        c_blue_shift: u8,
+        c_alpha_bits: u8,
+        c_alpha_shift: u8,
+        c_accum_bits: u8,
+        c_accum_red_bits: u8,
+        c_accum_green_bits: u8,
+        c_accum_blue_bits: u8,
+        c_accum_alpha_bits: u8,
+        c_depth_bits: u8,
+        c_stencil_bits: u8,
+        c_aux_buffers: u8,
+        i_layer_type: u8,
+        b_reserved: u8,
+        dw_layer_mask: u32,
+        dw_visible_mask: u32,
+        dw_damage_mask: u32,
+    }
+
+    #[link(name = "user32")]
+    extern "system" {
+        fn CreateWindowExA(
+            ex_style: u32,
+            class_name: *const c_char,
+            window_name: *const c_char,
+            style: u32,
+            x: c_int,
+            y: c_int,
+            w: c_int,
+            h: c_int,
+            parent: *mut c_void,
+            menu: *mut c_void,
+            inst: *mut c_void,
+            param: *mut c_void,
+        ) -> *mut c_void;
+        fn DestroyWindow(hwnd: *mut c_void) -> c_int;
+        fn GetDC(hwnd: *mut c_void) -> *mut c_void;
+        fn ReleaseDC(hwnd: *mut c_void, hdc: *mut c_void) -> c_int;
+    }
+
+    #[link(name = "gdi32")]
+    extern "system" {
+        fn ChoosePixelFormat(hdc: *mut c_void, pfd: *const PixelFormatDescriptor) -> c_int;
+        fn SetPixelFormat(
+            hdc: *mut c_void,
+            fmt: c_int,
+            pfd: *const PixelFormatDescriptor,
+        ) -> c_int;
+    }
+
+    #[link(name = "opengl32")]
+    extern "system" {
+        fn wglCreateContext(hdc: *mut c_void) -> *mut c_void;
+        fn wglMakeCurrent(hdc: *mut c_void, hglrc: *mut c_void) -> c_int;
+        fn wglDeleteContext(hglrc: *mut c_void) -> c_int;
+        fn wglGetProcAddress(name: *const c_char) -> *const c_void;
+    }
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn LoadLibraryA(name: *const c_char) -> *mut c_void;
+        fn GetProcAddress(module: *mut c_void, name: *const c_char) -> *const c_void;
+    }
+
+    #[test]
+    fn gpu_shader_compiles_paints_allocates_vram_and_destroys_on_wgl() {
+        unsafe {
+            let hwnd = CreateWindowExA(
+                0,
+                c"STATIC".as_ptr(),
+                c"khc_gl_test".as_ptr(),
+                0,
+                0,
+                0,
+                16,
+                16,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+            );
+            assert!(!hwnd.is_null(), "CreateWindowExA failed");
+            let hdc = GetDC(hwnd);
+            assert!(!hdc.is_null(), "GetDC failed");
+
+            let pfd = PixelFormatDescriptor {
+                n_size: std::mem::size_of::<PixelFormatDescriptor>() as u16,
+                n_version: 1,
+                dw_flags: 0x0000_0004 | 0x0000_0020 | 0x0000_0001, // DRAW_TO_WINDOW | SUPPORT_OPENGL | DOUBLEBUFFER
+                i_pixel_type: 0,
+                c_color_bits: 32,
+                c_red_bits: 0,
+                c_red_shift: 0,
+                c_green_bits: 0,
+                c_green_shift: 0,
+                c_blue_bits: 0,
+                c_blue_shift: 0,
+                c_alpha_bits: 8,
+                c_alpha_shift: 0,
+                c_accum_bits: 0,
+                c_accum_red_bits: 0,
+                c_accum_green_bits: 0,
+                c_accum_blue_bits: 0,
+                c_accum_alpha_bits: 0,
+                c_depth_bits: 24,
+                c_stencil_bits: 8,
+                c_aux_buffers: 0,
+                i_layer_type: 0,
+                b_reserved: 0,
+                dw_layer_mask: 0,
+                dw_visible_mask: 0,
+                dw_damage_mask: 0,
+            };
+            let pf = ChoosePixelFormat(hdc, &pfd);
+            assert!(pf != 0 && SetPixelFormat(hdc, pf, &pfd) != 0);
+            let hglrc = wglCreateContext(hdc);
+            assert!(!hglrc.is_null() && wglMakeCurrent(hdc, hglrc) != 0);
+
+            let opengl_mod = LoadLibraryA(c"opengl32.dll".as_ptr());
+            let gl = glow::Context::from_loader_function(|s| {
+                let Ok(cname) = std::ffi::CString::new(s) else {
+                    return std::ptr::null();
+                };
+                let p = wglGetProcAddress(cname.as_ptr());
+                if !p.is_null() {
+                    p
+                } else {
+                    GetProcAddress(opengl_mod, cname.as_ptr())
+                }
+            });
+
+            // Only assert full GLSL 330 execution when the host driver exposes OpenGL 3.0+
+            if let Ok(mut renderer) = GpuShaderRenderer::new(&gl) {
+                renderer.paint(&gl, 0.5, false, 0);
+                assert_eq!(renderer.vram_allocated_mb, 0);
+                renderer.paint(&gl, 1.0, true, 32);
+                assert!(renderer.vram_allocated_mb <= 32);
+                renderer.paint(&gl, 1.5, true, 16);
+                assert!(renderer.vram_allocated_mb <= 16);
+                renderer.paint(&gl, 2.0, false, 0);
+                assert_eq!(renderer.vram_allocated_mb, 0);
+                renderer.destroy(&gl);
+            }
+            // Exercise compile_shader error path on invalid GLSL
+            let _ = compile_shader(&gl, glow::FRAGMENT_SHADER, "INVALID GLSL SYNTAX {{{");
+
+            wglMakeCurrent(std::ptr::null_mut(), std::ptr::null_mut());
+            wglDeleteContext(hglrc);
+            ReleaseDC(hwnd, hdc);
+            DestroyWindow(hwnd);
+        }
+    }
+}

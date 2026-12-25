@@ -203,6 +203,18 @@ pub fn append_app_log(category: &str, message: &str) {
 /// Cross-platform open URL or local file/directory in the OS default handler.
 /// On Windows, uses Win32 ShellExecuteW directly (zero CMD flash, zero command injection).
 pub fn open_target(target: &str) -> Result<(), String> {
+    #[cfg(test)]
+    {
+        let mock_fn = mock_store().read().ok().and_then(|g| g.clone());
+        if let Some(f) = mock_fn {
+            let out = f("open_target", &[target.to_string()])?;
+            return if out.status.success() {
+                Ok(())
+            } else {
+                Err(String::from_utf8_lossy(&out.stderr).into_owned())
+            };
+        }
+    }
     #[cfg(target_os = "windows")]
     {
         use std::os::windows::ffi::OsStrExt;
@@ -383,32 +395,48 @@ pub fn copy_large_file(src: &Path, dst_dir: &Path) -> Result<PathBuf, String> {
 /// Cross-platform reboot / shutdown command with non-systemd Linux & headless macOS fallbacks.
 pub fn system_power(reboot: bool) -> Result<(), String> {
     #[cfg(target_os = "windows")]
-    let res = silent_cmd("shutdown")
-        .args([if reboot { "/r" } else { "/s" }, "/t", "3"])
-        .spawn();
+    let mut cmd = {
+        let mut c = silent_cmd("shutdown");
+        c.args([if reboot { "/r" } else { "/s" }, "/t", "3"]);
+        c
+    };
     #[cfg(target_os = "macos")]
-    let res = silent_cmd("osascript")
-        .args([
+    let mut cmd = {
+        let mut c = silent_cmd("osascript");
+        c.args([
             "-e",
             if reboot {
                 "tell app \"System Events\" to restart"
             } else {
                 "tell app \"System Events\" to shut down"
             },
-        ])
-        .spawn()
-        .or_else(|_| {
-            silent_cmd("shutdown")
-                .args([if reboot { "-r" } else { "-h" }, "now"])
-                .spawn()
-        });
+        ]);
+        c
+    };
     #[cfg(target_os = "linux")]
-    let res = silent_cmd("systemctl")
-        .arg(if reboot { "reboot" } else { "poweroff" })
-        .spawn()
-        .or_else(|_| silent_cmd(if reboot { "reboot" } else { "poweroff" }).spawn());
-
-    res.map(|_| ()).map_err(|e| e.to_string())
+    let mut cmd = {
+        let mut c = silent_cmd("systemctl");
+        c.arg(if reboot { "reboot" } else { "poweroff" });
+        c
+    };
+    #[cfg(test)]
+    {
+        let mock_fn = mock_store().read().ok().and_then(|g| g.clone());
+        if let Some(f) = mock_fn {
+            let prog = cmd.get_program().to_string_lossy().into_owned();
+            let args: Vec<String> = cmd
+                .get_args()
+                .map(|a| a.to_string_lossy().into_owned())
+                .collect();
+            let out = f(&prog, &args)?;
+            return if out.status.success() {
+                Ok(())
+            } else {
+                Err(String::from_utf8_lossy(&out.stderr).into_owned())
+            };
+        }
+    }
+    cmd.spawn().map(|_| ()).map_err(|e| e.to_string())
 }
 
 /// Marks a downloaded binary as executable on Unix platforms (no-op on Windows).
@@ -528,6 +556,16 @@ mod tests {
         };
         let err = run_cmd_with_timeout(slow_cmd, std::time::Duration::from_millis(80)).unwrap_err();
         assert!(err.contains("Hết thời gian chờ"));
+
+        // open_target & system_power mocked safely (never reboots or opens Explorer)
+        set_test_cmd_mock(|_, _| Ok(make_mock_output(true, "OK", "")));
+        assert!(open_target("https://example.com").is_ok());
+        assert!(system_power(true).is_ok());
+        assert!(system_power(false).is_ok());
+        set_test_cmd_mock(|_, _| Ok(make_mock_output(false, "", "mock err")));
+        assert!(open_target("https://example.com").is_err());
+        assert!(system_power(true).is_err());
+        clear_test_cmd_mock();
 
         // open_target on non-existent file returns Err without popping a window
         #[cfg(target_os = "windows")]

@@ -1200,4 +1200,137 @@ mod tests {
         }
         let _ = app.free_gb_for_path("C:\\");
     }
+
+    #[test]
+    fn headless_egui_clicks_all_interactive_buttons_across_15_tabs() {
+        modules::platform::set_test_cmd_mock(|_, _| {
+            Ok(modules::platform::make_mock_output(true, "OK", ""))
+        });
+        let mut app = new_headless_app_for_test();
+        // Safe non-existent paths so button clicks exercise guards/dispatchers without slow I/O
+        app.disk_bench.target_dir = "Z:\\khc_ui_click_none".into();
+        app.usb_boot.creator_iso_url = "ftp://mock".into();
+        app.usb_boot.creator_iso_path = "Z:\\khc_ui_click_none.iso".into();
+        app.forensics.scan_source = "Z:\\khc_ui_click_none.img".into();
+        app.forensics.carve_source = "Z:\\khc_ui_click_none.img".into();
+        app.forensics.mft_volume = "Z:\\khc_ui_click_none.img".into();
+        app.forensics.img_source = "Z:\\khc_ui_click_none.img".into();
+        app.net_deploy.http_root = "Z:\\khc_ui_click_none".into();
+        app.net_deploy.tftp_root = "Z:\\khc_ui_click_none".into();
+        app.winpe_shell.scan_root = "Z:\\khc_ui_click_none".into();
+        app.rescue.backup_dest = "Z:\\khc_ui_click_none".into();
+        app.stress.ram_test_mb = 4;
+        app.last_report_html = Some("KHC_Mock.html".into());
+        app.launcher.tools.push(modules::launcher::CustomTool {
+            name: "MockTool".into(),
+            path: PathBuf::from("Z:\\khc_ui_click_none.exe"),
+        });
+
+        fn collect_shape_centers(
+            shape: &egui::Shape,
+            min_x: f32,
+            out: &mut Vec<egui::Pos2>,
+        ) {
+            match shape {
+                egui::Shape::Vec(v) => {
+                    for s in v {
+                        collect_shape_centers(s, min_x, out);
+                    }
+                }
+                egui::Shape::Rect(r) => {
+                    let w = r.rect.width();
+                    let h = r.rect.height();
+                    let c = r.rect.center();
+                    if c.x >= min_x
+                        && (12.0..=520.0).contains(&w)
+                        && (12.0..=52.0).contains(&h)
+                        && !out.iter().any(|p| p.distance(c) < 10.0)
+                    {
+                        out.push(c);
+                    }
+                }
+                egui::Shape::Text(t) => {
+                    let c = t.pos + egui::vec2(18.0, 8.0);
+                    if c.x >= min_x && !out.iter().any(|p| p.distance(c) < 12.0) {
+                        out.push(c);
+                    }
+                }
+                _ => {}
+            }
+        }
+
+        let ctx = egui::Context::default();
+        let raw_tall = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1280.0, 3200.0),
+            )),
+            ..Default::default()
+        };
+
+        let all_tabs = [
+            Tab::Launcher,
+            Tab::WinPeShell,
+            Tab::Report,
+            Tab::ProDiag,
+            Tab::Hardware,
+            Tab::Stress,
+            Tab::Disk,
+            Tab::Peripherals,
+            Tab::Partition,
+            Tab::Forensics,
+            Tab::OfflineWin,
+            Tab::NetDeploy,
+            Tab::Downloader,
+            Tab::UsbBoot,
+            Tab::Rescue,
+        ];
+
+        let mut total_clicked = 0usize;
+        for (tab_i, tab) in all_tabs.into_iter().enumerate() {
+            app.active_tab = tab;
+            app.peripherals.screen_test_active = false;
+            let out = ctx.run(raw_tall.clone(), |ctx| {
+                app.render_app_frame(ctx);
+            });
+            let mut targets: Vec<egui::Pos2> = Vec::new();
+            let min_x = if tab_i == 0 { 0.0 } else { 236.0 };
+            for clipped in &out.shapes {
+                collect_shape_centers(&clipped.shape, min_x, &mut targets);
+            }
+            for pos in targets {
+                app.active_tab = tab;
+                app.peripherals.screen_test_active = false;
+                let mut down = raw_tall.clone();
+                down.events.push(egui::Event::PointerMoved(pos));
+                down.events.push(egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed: true,
+                    modifiers: egui::Modifiers::NONE,
+                });
+                let _ = ctx.run(down, |ctx| {
+                    app.render_app_frame(ctx);
+                });
+                let mut up = raw_tall.clone();
+                up.events.push(egui::Event::PointerMoved(pos));
+                up.events.push(egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed: false,
+                    modifiers: egui::Modifiers::NONE,
+                });
+                let _ = ctx.run(up, |ctx| {
+                    app.render_app_frame(ctx);
+                });
+                app.stress.stop_cpu();
+                app.stress.cancel_ram_test();
+                app.forensics.cancel();
+                app.peripherals.screen_test_active = false;
+                total_clicked += 1;
+            }
+        }
+        assert!(total_clicked >= 40, "expected >=40 clickable widgets, got {total_clicked}");
+        modules::platform::clear_test_cmd_mock();
+    }
 }
