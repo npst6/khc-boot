@@ -1,6 +1,7 @@
 ---
 name: rigkit-dev
 description: Quy trình phát triển, kiểm tra 0 tên bên thứ 3, lint clippy đa nền tảng, build Rust release, cập nhật README tự động và phát hành RigKit.
+disable-model-invocation: true
 ---
 
 # RigKit Development & Release Skill
