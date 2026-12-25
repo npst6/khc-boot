@@ -29,6 +29,41 @@ pub struct PhysicalUsbDisk {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum IsoBootKind {
+    WindowsPeOrSetup,
+    LinuxHybridRaw,
+}
+
+/// Inspects the ISO9660 Primary Volume Descriptor (sector 16, offset 32768) and boot sector
+/// to distinguish hybrid Linux/GRUB ISOs (must be written raw DD-mode) from Windows WinPE ISOs.
+pub fn classify_iso_kind_from_header(pvd_and_mbr: &[u8]) -> IsoBootKind {
+    let upper = String::from_utf8_lossy(pvd_and_mbr).to_ascii_uppercase();
+    if upper.contains("RIGKIT_LIVE")
+        || upper.contains("UBUNTU")
+        || upper.contains("DEBIAN")
+        || upper.contains("FEDORA")
+        || upper.contains("ARCH_")
+        || upper.contains("GRUB")
+        || upper.contains("ISOLINUX")
+    {
+        IsoBootKind::LinuxHybridRaw
+    } else {
+        IsoBootKind::WindowsPeOrSetup
+    }
+}
+
+pub fn detect_iso_boot_kind(iso_path: &Path) -> IsoBootKind {
+    use std::io::Read;
+    let Ok(mut f) = fs::File::open(iso_path) else {
+        return IsoBootKind::WindowsPeOrSetup;
+    };
+    let mut buf = vec![0u8; 65536];
+    let n = f.read(&mut buf).unwrap_or(0);
+    buf.truncate(n);
+    classify_iso_kind_from_header(&buf)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UsbLayoutPlan {
     SingleFat32,
     DualNtfsDataAndFat32Boot { boot_mb: u32 },
@@ -376,10 +411,19 @@ impl UsbBootState {
         }
 
         let shared = Arc::clone(&self.shared);
+        let iso_kind = detect_iso_boot_kind(&iso_path);
         thread::spawn(move || {
-            let msg = run_create_bootable_usb(&disk, &iso_path, layout);
+            let msg = match iso_kind {
+                IsoBootKind::LinuxHybridRaw => {
+                    run_flash_hybrid_raw_iso(&disk, &iso_path, &shared)
+                }
+                IsoBootKind::WindowsPeOrSetup => {
+                    run_create_bootable_usb(&disk, &iso_path, layout)
+                }
+            };
             if let Ok(mut g) = shared.lock() {
                 g.running = false;
+                g.progress = None;
                 g.status = msg;
             }
         });
@@ -644,6 +688,115 @@ Get-Disk | Where-Object { $_.BusType -eq 'USB' -and $_.Size -gt 500MB -and -not 
     }
 }
 
+fn run_flash_hybrid_raw_iso(
+    disk: &PhysicalUsbDisk,
+    iso_path: &Path,
+    shared: &Arc<Mutex<SharedUsb>>,
+) -> String {
+    #[cfg(target_os = "windows")]
+    {
+        use std::io::{Read, Write};
+        use std::os::windows::fs::OpenOptionsExt;
+
+        let total_bytes = match fs::metadata(iso_path) {
+            Ok(m) if m.len() > 0 => m.len(),
+            _ => return "Không đọc được dung lượng tệp ISO!".to_string(),
+        };
+        let disk_num = disk.disk_number;
+
+        // Step 1: Verify disk is USB & non-system, then clean partition table so Windows releases all volume locks
+        let prep_ps = format!(
+            r#"
+$ErrorActionPreference = 'Stop'
+$d = Get-Disk -Number {disk_num}
+if ($d.BusType -ne 'USB' -or $d.IsSystem -or $d.IsBoot) {{
+  throw "CHẶN AN TOÀN: Disk {disk_num} không phải USB rời hợp lệ!"
+}}
+$dp = Join-Path $env:TEMP "rigkit_raw_clean_{disk_num}.txt"
+@"
+select disk {disk_num}
+clean
+offline disk
+attributes disk clear readonly
+online disk
+exit
+"@ | Set-Content -Path $dp -Encoding ASCII
+& diskpart.exe /s $dp | Out-Null
+if ($LASTEXITCODE -ne 0) {{ throw "diskpart clean thất bại (cần chạy RigKit bằng Administrator)!" }}
+"#
+        );
+        match silent_cmd("powershell")
+            .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", &prep_ps])
+            .output()
+        {
+            Ok(o) if o.status.success() => {}
+            Ok(o) => {
+                let err = String::from_utf8_lossy(&o.stderr).trim().to_string();
+                return format!("Không chuẩn bị được USB Disk {disk_num} để ghi Raw ISO: {err}");
+            }
+            Err(e) => return format!("Lỗi chạy PowerShell chuẩn bị USB: {e}"),
+        }
+
+        // Step 2: Stream ISO raw sectors (1 MiB aligned) directly to \\.\PhysicalDriveN (Rufus DD-mode)
+        let dev_path = format!(r"\\.\PhysicalDrive{disk_num}");
+        const FILE_FLAG_WRITE_THROUGH: u32 = 0x8000_0000;
+        let mut src = match fs::File::open(iso_path) {
+            Ok(f) => f,
+            Err(e) => return format!("Không mở được file ISO: {e}"),
+        };
+        let mut dst = match fs::OpenOptions::new()
+            .write(true)
+            .custom_flags(FILE_FLAG_WRITE_THROUGH)
+            .open(&dev_path)
+        {
+            Ok(f) => f,
+            Err(e) => {
+                return format!(
+                    "Không mở được {dev_path} để ghi trực tiếp (cần chạy Administrator & đóng Explorer): {e}"
+                )
+            }
+        };
+
+        let mut buf = vec![0u8; 1024 * 1024];
+        let mut written: u64 = 0;
+        let total_mb = total_bytes as f64 / (1024.0 * 1024.0);
+        loop {
+            let n = match src.read(&mut buf) {
+                Ok(0) => break,
+                Ok(n) => n,
+                Err(e) => return format!("Lỗi đọc ISO khi ghi USB: {e}"),
+            };
+            // Pad final partial read to 512-byte sector boundary required by PhysicalDriveN
+            let write_len = (n + 511) & !511;
+            if write_len > n {
+                buf[n..write_len].fill(0);
+            }
+            if let Err(e) = dst.write_all(&buf[..write_len]) {
+                return format!("Lỗi ghi sector USB tại {:.1} MB: {e}", written as f64 / 1048576.0);
+            }
+            written += n as u64;
+            let pct = (written as f64 / total_bytes as f64).clamp(0.0, 1.0);
+            if let Ok(mut g) = shared.lock() {
+                g.progress = Some(pct as f32);
+                g.status = format!(
+                    "Đang ghi Raw Hybrid ISO vào Disk {disk_num}: {:.1} / {total_mb:.1} MB ({:.0}%)",
+                    written as f64 / (1024.0 * 1024.0),
+                    pct * 100.0
+                );
+            }
+        }
+        let _ = dst.flush();
+        format!(
+            "HOÀN TẤT 100%! Đã ghi Raw Hybrid ISO ({total_mb:.1} MB) vào USB Disk {disk_num} — sẵn sàng boot UEFI & Legacy BIOS!"
+        )
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = (disk, iso_path, shared);
+        "Ghi Raw Hybrid ISO tự động hiện hỗ trợ trên Windows (Administrator). Trên Linux/macOS dùng: sudo dd if=<iso> of=/dev/sdX bs=4M status=progress conv=fsync".to_string()
+    }
+}
+
 fn run_create_bootable_usb(
     disk: &PhysicalUsbDisk,
     iso_path: &Path,
@@ -882,6 +1035,22 @@ mod tests {
     fn scan_isos_handles_missing_dir_gracefully() {
         let res = scan_isos("Z:\\rigkit_nonexistent_dir_12345", 1);
         assert!(res.is_empty());
+    }
+
+    #[test]
+    fn classify_iso_kind_distinguishes_linux_hybrid_and_windows_pe() {
+        assert_eq!(
+            classify_iso_kind_from_header(b"CD001 RIGKIT_LIVE GRUB"),
+            IsoBootKind::LinuxHybridRaw
+        );
+        assert_eq!(
+            classify_iso_kind_from_header(b"CD001 UBUNTU 26.04 LTS"),
+            IsoBootKind::LinuxHybridRaw
+        );
+        assert_eq!(
+            classify_iso_kind_from_header(b"CD001 RIGKIT_WINPE BOOTMGR"),
+            IsoBootKind::WindowsPeOrSetup
+        );
     }
 
     #[test]
