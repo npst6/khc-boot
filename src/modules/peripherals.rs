@@ -315,7 +315,11 @@ mod tests {
         assert!(t.audio_status.contains("TRÁI") || t.audio_status.contains("Không phát"));
         t.play_stereo_tone(1);
         t.play_stereo_tone(0);
-        t.play_stereo_tone_to_path(std::path::PathBuf::from("Z:\\khc_missing_dir_999\\t.wav"), 0);
+        // Cross-platform unwritable path: child inside an existing regular file fails on Windows, Linux & macOS
+        let blocker = std::env::temp_dir().join(format!("khc_wav_blk_{}", std::process::id()));
+        let _ = std::fs::write(&blocker, b"blk");
+        t.play_stereo_tone_to_path(blocker.join("t.wav"), 0);
+        let _ = std::fs::remove_file(&blocker);
         assert!(t.audio_status.contains("Lỗi tạo âm thanh"));
         crate::modules::platform::set_test_cmd_mock(|_, _| {
             Err("mock audio err".into())

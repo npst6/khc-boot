@@ -741,6 +741,14 @@ mod tests {
         assert!(run_usb_iso_update(&tmp_usb).contains("Lỗi chạy curl"));
 
         // Cover ISO dir with SHA256SUMS manifest NOT containing KHC-Boot-Live.iso + no SHA256SUMS asset
+        let upd_asset = format!("test-upd-{}", select_asset_suffix());
+        let json_no_sha = format!(
+            r#"{{"tag_name":"v99.0.0","assets":[{{"name":"KHC-Boot-Live.iso","browser_download_url":"https://x/iso"}},{{"name":"{upd_asset}","browser_download_url":"https://x/bin"}}]}}"#
+        );
+        let json_with_sha = format!(
+            r#"{{"tag_name":"v99.0.0","assets":[{{"name":"KHC-Boot-Live.iso","browser_download_url":"https://x/iso"}},{{"name":"{upd_asset}","browser_download_url":"https://x/bin"}},{{"name":"SHA256SUMS.txt","browser_download_url":"https://x/SHA256SUMS.txt"}}]}}"#
+        );
+        let j1 = json_no_sha.clone();
         set_test_cmd_mock(move |_, args| {
             if let Some(pos) = args.iter().position(|a| a == "-o") {
                 if let Some(out_file) = args.get(pos + 1) {
@@ -748,16 +756,13 @@ mod tests {
                 }
                 return Ok(make_mock_output(true, "", ""));
             }
-            Ok(make_mock_output(
-                true,
-                r#"{"tag_name":"v99.0.0","assets":[{"name":"KHC-Boot-Live.iso","browser_download_url":"https://x/iso"},{"name":"khc-boot-update-test.exe","browser_download_url":"https://x/exe"}]}"#,
-                "",
-            ))
+            Ok(make_mock_output(true, &j1, ""))
         });
         assert!(run_usb_iso_update(&tmp_usb).contains("HOÀN TẤT"));
         assert!(run_self_update().contains("Đã tải"));
 
         // Cover rename failure (curl succeeds without writing tmp file) & SHA256SUMS without ISO entry
+        let j2 = json_with_sha.clone();
         set_test_cmd_mock(move |_, args| {
             if args.iter().any(|a| a == "-o") {
                 return Ok(make_mock_output(true, "", ""));
@@ -765,15 +770,12 @@ mod tests {
             if args.iter().any(|a| a.contains("SHA256SUMS")) {
                 return Ok(make_mock_output(true, "0000 other.bin\n", ""));
             }
-            Ok(make_mock_output(
-                true,
-                r#"{"tag_name":"v99.0.0","assets":[{"name":"KHC-Boot-Live.iso","browser_download_url":"https://x/iso"},{"name":"khc-boot-update-test.exe","browser_download_url":"https://x/exe"},{"name":"SHA256SUMS.txt","browser_download_url":"https://x/SHA256SUMS.txt"}]}"#,
-                "",
-            ))
+            Ok(make_mock_output(true, &j2, ""))
         });
         assert!(run_usb_iso_update(&tmp_usb).contains("Không lưu được"));
         assert!(!run_self_update().is_empty());
         // Also cover self-update rename fail without SHA256SUMS & USB SHA256SUMS Err
+        let j3 = json_with_sha;
         set_test_cmd_mock(move |_, args| {
             if args.iter().any(|a| a == "-o") {
                 return Ok(make_mock_output(true, "", ""));
@@ -781,22 +783,15 @@ mod tests {
             if args.iter().any(|a| a.contains("SHA256SUMS")) {
                 return Err("sha err".into());
             }
-            Ok(make_mock_output(
-                true,
-                r#"{"tag_name":"v99.0.0","assets":[{"name":"KHC-Boot-Live.iso","browser_download_url":"https://x/iso"},{"name":"khc-boot-update-test.exe","browser_download_url":"https://x/exe"},{"name":"SHA256SUMS.txt","browser_download_url":"https://x/SHA256SUMS.txt"}]}"#,
-                "",
-            ))
+            Ok(make_mock_output(true, &j3, ""))
         });
         assert!(run_usb_iso_update(&tmp_usb).contains("Không lưu được"));
+        let j4 = json_no_sha;
         set_test_cmd_mock(move |_, args| {
             if args.iter().any(|a| a == "-o") {
                 return Ok(make_mock_output(true, "", ""));
             }
-            Ok(make_mock_output(
-                true,
-                r#"{"tag_name":"v99.0.0","assets":[{"name":"khc-boot-update-test.exe","browser_download_url":"https://x/exe"}]}"#,
-                "",
-            ))
+            Ok(make_mock_output(true, &j4, ""))
         });
         assert!(run_self_update().contains("Không thể lưu"));
 

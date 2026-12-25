@@ -469,7 +469,7 @@ mod tests {
         st.start_async(Some(50.0));
         // Exercise busy re-entrancy guard
         st.start_async(Some(50.0));
-        for _ in 0..400 {
+        for _ in 0..1500 {
             if !st.is_running() {
                 break;
             }

@@ -1431,6 +1431,9 @@ fn serve_tftp_file(
         "0.0.0.0:0"
     };
     let sock = UdpSocket::bind(bind_addr)?;
+    #[cfg(test)]
+    sock.set_read_timeout(Some(Duration::from_millis(80)))?;
+    #[cfg(not(test))]
     sock.set_read_timeout(Some(Duration::from_secs(3)))?;
     let mut file = File::open(&path)?;
     let file_size = file.metadata()?.len();
@@ -2126,6 +2129,7 @@ mod tests {
         assert!(generate_lan_partclone_sh("192.168.1.10", 8080, "img.pcl.zst", "btrfs", "/dev/sda1").unwrap().contains("partclone.btrfs"));
         assert_eq!(encode_uri_segment("a b+c"), "a%20b%2Bc");
         assert!(safe_join_rel(&dir, "./install.wim").is_some());
+        #[cfg(target_os = "windows")]
         assert!(safe_join_rel(&dir, "C:\\Windows").is_none());
         assert!(safe_join_rel(&dir, "/etc/passwd").is_some());
         assert_eq!(percent_decode("a%2"), "a%2");

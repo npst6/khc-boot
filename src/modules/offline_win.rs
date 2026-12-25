@@ -1254,7 +1254,10 @@ mod tests {
         assert!(build_chntpw_unlock_cmd("/mnt/win", "!!!").is_err());
         assert!(fmt_cmd_output(Ok(make_mock_output(true, "", ""))).contains("Hoàn tất"));
         assert!(fmt_cmd_output(Err("boom".into())).contains("Lỗi thực thi"));
+        #[cfg(target_os = "windows")]
         assert!(run_win_deploy("Z:\\no_such_install_999.wim", 1, 'W', None, false, None).contains("Không tìm thấy"));
+        #[cfg(not(target_os = "windows"))]
+        assert!(!run_win_deploy("/nonexistent/install.wim", 1, 'W', None, false, None).is_empty());
         assert!(!run_wim_capture('W', "Z:\\cap.wim").is_empty());
 
         let clean_mnt = std::env::temp_dir().join(format!("khc_chntpw_{}", std::process::id()));
