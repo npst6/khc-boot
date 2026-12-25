@@ -10,8 +10,8 @@ param(
 $ErrorActionPreference = 'Stop'
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 
-Write-Host "[1/2] Gom toan bo driver Storage (VMD/NVMe/RAID), LAN, Wi-Fi, USB tu DriverStore..." -ForegroundColor Cyan
-$regex = '^(iastor|stornvme|storahci|nvme|c_nvme|rcraid|rcbottom|netrt|netwtw|e1d|e1r|e2f|rt640|rtux|rtcx|ndis|rndis|mtkwl|qca|athw|bcmdhd|usbhub|usbxhci)'
+Write-Host "[1/2] Gom toan bo driver Storage (Intel VMD/RST, AMD RAID, NVMe), LAN, Wi-Fi, USB4, Touchpad I2C tu DriverStore..." -ForegroundColor Cyan
+$regex = '^(iastor|vmd|stornvme|storahci|nvme|c_nvme|rcraid|rcbottom|netrt|netwtw|rtwlane|e1d|e1r|e2f|rt640|rtux|rtcx|ndis|rndis|mtkwl|qca|athw|bcmdhd|usbhub|usbxhci|usb4|hidi2c|ialpss2_i2c|amdi2c|etd|synpd)'
 $dirs = Get-ChildItem 'C:\Windows\System32\DriverStore\FileRepository' -Directory -ErrorAction SilentlyContinue |
   Where-Object { $_.Name -match $regex }
 

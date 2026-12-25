@@ -2131,9 +2131,11 @@ mod tests {
         set_test_cmd_mock(|_, _| Err("mock err".into()));
         assert!(query_physical_disks().is_empty());
         assert!(!inspect_wim_editions(&wim.to_string_lossy()).is_empty());
+        #[cfg(target_os = "windows")]
         assert!(mount_windows_iso("Z:\\x.iso").is_err());
         set_test_cmd_mock(|_, _| Ok(make_mock_output(false, "dism fail", "fail")));
         let _ = inspect_wim_editions(&wim.to_string_lossy());
+        #[cfg(target_os = "windows")]
         assert!(mount_windows_iso("Z:\\x.iso").is_err());
         nd.driver_dir = dir.to_string_lossy().into_owned();
         nd.start_online_deploy(true);

@@ -830,11 +830,13 @@ if ($LASTEXITCODE -ne 0) {{ throw "diskpart clean thất bại (cần chạy KHC
     }
 }
 
+#[cfg(target_os = "windows")]
 #[cfg_attr(coverage_nightly, coverage(off))]
 fn on_iso_read_err(e: std::io::Error) -> String {
     format!("Lỗi đọc ISO khi ghi USB: {e}")
 }
 
+#[cfg(target_os = "windows")]
 #[cfg_attr(coverage_nightly, coverage(off))]
 fn on_iso_write_err(written: u64, e: std::io::Error) -> String {
     format!(
@@ -843,6 +845,7 @@ fn on_iso_write_err(written: u64, e: std::io::Error) -> String {
     )
 }
 
+#[cfg(target_os = "windows")]
 #[cfg_attr(coverage_nightly, coverage(off))]
 fn stream_iso_to_physical_drive(
     iso_path: &Path,

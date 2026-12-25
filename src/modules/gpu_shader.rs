@@ -426,32 +426,34 @@ mod tests {
                 }
             });
 
-            // Only assert full GLSL 330 execution when the host driver exposes OpenGL 3.0+
-            if let Ok(mut renderer) = GpuShaderRenderer::new(&gl) {
-                renderer.paint(&gl, 0.5, false, 0);
-                assert_eq!(renderer.vram_allocated_mb, 0);
-                renderer.paint(&gl, 1.0, true, 32);
-                assert!(renderer.vram_allocated_mb <= 32);
-                renderer.paint(&gl, 1.5, true, 16);
-                assert!(renderer.vram_allocated_mb <= 16);
-                renderer.paint(&gl, 2.0, false, 0);
-                assert_eq!(renderer.vram_allocated_mb, 0);
-                renderer.paint(&gl, 2.5, true, 16);
-                // Exercise None uniform location paths cleanly
-                renderer.u_time = None;
-                renderer.u_extreme = None;
-                renderer.u_has_vram = None;
-                renderer.u_vram_tex = None;
-                renderer.paint(&gl, 3.0, true, 16);
-                renderer.destroy(&gl);
+            // Only run GLSL 330 shader calls when host WGL exposes OpenGL 3.0+ (CI runners use GDI GL 1.1)
+            if gl.version().major >= 3 {
+                if let Ok(mut renderer) = GpuShaderRenderer::new(&gl) {
+                    renderer.paint(&gl, 0.5, false, 0);
+                    assert_eq!(renderer.vram_allocated_mb, 0);
+                    renderer.paint(&gl, 1.0, true, 32);
+                    assert!(renderer.vram_allocated_mb <= 32);
+                    renderer.paint(&gl, 1.5, true, 16);
+                    assert!(renderer.vram_allocated_mb <= 16);
+                    renderer.paint(&gl, 2.0, false, 0);
+                    assert_eq!(renderer.vram_allocated_mb, 0);
+                    renderer.paint(&gl, 2.5, true, 16);
+                    // Exercise None uniform location paths cleanly
+                    renderer.u_time = None;
+                    renderer.u_extreme = None;
+                    renderer.u_has_vram = None;
+                    renderer.u_vram_tex = None;
+                    renderer.paint(&gl, 3.0, true, 16);
+                    renderer.destroy(&gl);
+                }
+                // Exercise compile_shader & link failure error paths on invalid GLSL
+                let _ = compile_shader(&gl, glow::FRAGMENT_SHADER, "INVALID GLSL SYNTAX {{{");
+                let _ = GpuShaderRenderer::new_with_sources(
+                    &gl,
+                    VERT_SRC_330,
+                    "#version 330 core\nvoid not_main() {}\n",
+                );
             }
-            // Exercise compile_shader & link failure error paths on invalid GLSL
-            let _ = compile_shader(&gl, glow::FRAGMENT_SHADER, "INVALID GLSL SYNTAX {{{");
-            let _ = GpuShaderRenderer::new_with_sources(
-                &gl,
-                VERT_SRC_330,
-                "#version 330 core\nvoid not_main() {}\n",
-            );
 
             wglMakeCurrent(std::ptr::null_mut(), std::ptr::null_mut());
             wglDeleteContext(hglrc);

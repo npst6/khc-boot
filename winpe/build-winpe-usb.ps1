@@ -62,8 +62,8 @@ Write-Host "[2/6] Mount boot.wim bang ADK DISM..." -ForegroundColor Cyan
 if ($LASTEXITCODE -ne 0) { throw "Mount-Image that bai (exit $LASTEXITCODE)" }
 
 try {
-  # 4) Add essential WinPE Optional Components (WMI, PowerShell, StorageWMI, NetFX, Wi-Fi, RNDIS)
-  Write-Host "[3/6] Nhung goi WMI / PowerShell / StorageWMI / NetFX / Wi-Fi vao WinPE..." -ForegroundColor Cyan
+  # 4) Add essential WinPE Optional Components (WMI, PowerShell, StorageWMI, BitLocker SecureStartup, WinRE/SRT, ArchiveTools, NetFX, RNDIS, Dot3Svc)
+  Write-Host "[3/6] Nhung goi WMI / PowerShell / StorageWMI / BitLocker / WinRE / NetFX / Network vao WinPE..." -ForegroundColor Cyan
   $ocDir = Join-Path $winpeRoot "amd64\WinPE_OCs"
   $cabs = @(
     "WinPE-WMI.cab", "en-us\WinPE-WMI_en-us.cab",
@@ -72,9 +72,12 @@ try {
     "WinPE-StorageWMI.cab", "en-us\WinPE-StorageWMI_en-us.cab",
     "WinPE-DismCmdlets.cab", "en-us\WinPE-DismCmdlets_en-us.cab",
     "WinPE-EnhancedStorage.cab", "en-us\WinPE-EnhancedStorage_en-us.cab",
+    "WinPE-SecureStartup.cab", "en-us\WinPE-SecureStartup_en-us.cab",
+    "WinPE-WinReCfg.cab", "en-us\WinPE-WinReCfg_en-us.cab",
+    "WinPE-SRT.cab", "en-us\WinPE-SRT_en-us.cab",
+    "WinPE-ArchiveTools.cab",
     "WinPE-RNDIS.cab", "en-us\WinPE-RNDIS_en-us.cab",
-    "WinPE-Dot3Svc.cab", "en-us\WinPE-Dot3Svc_en-us.cab",
-    "WinPE-WiFi.cab", "en-us\WinPE-WiFi_en-us.cab"
+    "WinPE-Dot3Svc.cab", "en-us\WinPE-Dot3Svc_en-us.cab"
   )
   if (-not $LiteMode) {
     $cabs = @("WinPE-NetFX.cab", "en-us\WinPE-NetFX_en-us.cab") + $cabs
@@ -146,16 +149,29 @@ try {
     }
   }
 
-  $rkDir = Join-Path $mnt "KHC Boot"
+  # Use X:\KHC_Boot (no spaces) so startnet.cmd & pnputil paths match 100% cleanly!
+  $rkDir = Join-Path $mnt "KHC_Boot"
   New-Item -ItemType Directory -Force -Path $rkDir | Out-Null
+  New-Item -ItemType Directory -Force -Path (Join-Path $rkDir "Tools") | Out-Null
   if ($LiteMode) {
+    $exeOnly = Join-Path $ToolsSource "khc-boot.exe"
+    if (-not (Test-Path $exeOnly)) {
+      throw "Khong tim thay khc-boot.exe tai $exeOnly! Hay build release truoc."
+    }
+    Copy-Item $exeOnly (Join-Path $rkDir "khc-boot.exe") -Force
+    Write-Host "  + Che do LiteMode (USB 2 GB): nhung X:\KHC_Boot\khc-boot.exe + Mesa3D OpenGL + pdh.dll"
+  } else {
     $exeOnly = Join-Path $ToolsSource "khc-boot.exe"
     if (Test-Path $exeOnly) {
       Copy-Item $exeOnly (Join-Path $rkDir "khc-boot.exe") -Force
     }
-    Write-Host "  + Che do LiteMode (USB 2 GB): nhung khc-boot.exe + Mesa3D OpenGL + pdh.dll"
-  } else {
-    robocopy $ToolsSource $rkDir /E /MT:16 /R:1 /W:1 /NFL /NDL /NJH /NJS | Out-Null
+    $extraTools = Join-Path $ToolsSource "Tools"
+    if (Test-Path $extraTools) {
+      robocopy $extraTools (Join-Path $rkDir "Tools") /E /MT:16 /R:1 /W:1 /NFL /NDL /NJH /NJS | Out-Null
+    }
+    if (-not (Test-Path (Join-Path $rkDir "khc-boot.exe"))) {
+      throw "Khong tim thay khc-boot.exe trong $ToolsSource!"
+    }
   }
 
   # Configure WinPE auto-launch (startnet.cmd): software OpenGL + auto-drivers + Delta Update + Rescue Menu

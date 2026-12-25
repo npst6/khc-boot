@@ -93,6 +93,22 @@ Exec=gparted
 Icon=gparted
 Terminal=false
 EOF
+cat > /root/Desktop/TestDisk.desktop <<'EOF'
+[Desktop Entry]
+Type=Application
+Name=TestDisk Partition & Data Recovery
+Exec=xfce4-terminal -e "testdisk"
+Icon=drive-harddisk
+Terminal=false
+EOF
+cat > /root/Desktop/Clonezilla.desktop <<'EOF'
+[Desktop Entry]
+Type=Application
+Name=Clonezilla Disk Imaging
+Exec=xfce4-terminal -e "clonezilla"
+Icon=drive-harddisk
+Terminal=false
+EOF
 cat > /root/Desktop/Firefox.desktop <<'EOF'
 [Desktop Entry]
 Type=Application
