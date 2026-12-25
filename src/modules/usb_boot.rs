@@ -89,8 +89,13 @@ pub fn generate_multiboot_grub_cfg(extra_isos: &[String]) -> String {
            initrd /live/initrd\n\
          }\n\n\
          if [ -f /EFI/Microsoft/Boot/bootmgfw.efi ]; then\n\
-           menuentry \"KHC Boot WinPE / Windows Setup (UEFI)\" {\n\
+           menuentry \"KHC Boot Win11PE Pro / Windows Setup (UEFI Dual-Boot)\" {\n\
              chainloader /EFI/Microsoft/Boot/bootmgfw.efi\n\
+           }\n\
+         fi\n\
+         if [ \"$grub_platform\" = \"pc\" -a -f /bootmgr ]; then\n\
+           menuentry \"KHC Boot Win11PE Pro / Windows Setup (Legacy BIOS)\" {\n\
+             ntldr /bootmgr\n\
            }\n\
          fi\n\n",
     );

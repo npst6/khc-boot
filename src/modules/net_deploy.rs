@@ -1791,7 +1791,8 @@ mod tests {
         let sock = UdpSocket::bind("127.0.0.1:0").unwrap();
         sock.set_read_timeout(Some(Duration::from_millis(50))).unwrap();
         let addr = sock.local_addr().unwrap();
-        send_tftp_error(&sock, addr, 1, "File not found");
+        let err_rx = UdpSocket::bind("127.0.0.1:0").unwrap();
+        send_tftp_error(&sock, err_rx.local_addr().unwrap(), 1, "File not found");
 
         let running = Arc::new(AtomicBool::new(true));
         let hits = Arc::new(AtomicU64::new(0));
@@ -1800,16 +1801,20 @@ mod tests {
             let (d, r, h, s) = (dir.clone(), Arc::clone(&running), Arc::clone(&hits), Arc::clone(&status));
             move || run_tftp_loop(sock, d, r, h, s)
         });
-        // Send a missing-file RRQ and a valid RRQ to exercise run_tftp_loop dispatch
+        thread::sleep(Duration::from_millis(15));
+        // Send a missing-file RRQ and a valid RRQ to exercise run_tftp_loop dispatch cleanly
         let cli_rrq = UdpSocket::bind("127.0.0.1:0").unwrap();
-        let _ = cli_rrq.set_read_timeout(Some(Duration::from_millis(300)));
+        let _ = cli_rrq.set_read_timeout(Some(Duration::from_millis(500)));
         let _ = cli_rrq.send_to(b"\x00\x01missing.efi\x00octet\x00", addr);
         let mut rbuf_loop = [0u8; 1500];
         let _ = cli_rrq.recv_from(&mut rbuf_loop); // drain ERROR packet
         let _ = cli_rrq.send_to(b"\x00\x01boot.efi\x00octet\x00", addr);
-        if let Ok((_, srv_ep)) = cli_rrq.recv_from(&mut rbuf_loop) {
-            let _ = cli_rrq.send_to(&[0, 4, 0, 1], srv_ep); // ACK block 1 so worker exits in 1ms
+        if let Ok((n, srv_ep)) = cli_rrq.recv_from(&mut rbuf_loop) {
+            if n >= 4 && rbuf_loop[1] == 3 {
+                let _ = cli_rrq.send_to(&[0, 4, 0, 1], srv_ep); // ACK block 1 so worker exits immediately
+            }
         }
+        thread::sleep(Duration::from_millis(20));
         running.store(false, Ordering::SeqCst);
         let _ = handle.join();
         assert_eq!(status.lock().unwrap().as_str(), "Máy chủ PXE TFTP đã dừng.");

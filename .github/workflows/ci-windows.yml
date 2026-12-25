@@ -53,3 +53,28 @@ jobs:
           shared-key: khc-debug
           cache-on-failure: true
       - run: cargo clippy --locked --all-targets -- -D warnings
+
+  size-gate:
+    name: Release Size Gate (< 2.50 MB)
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: khc-release
+          cache-on-failure: true
+      - name: Build release & enforce < 2.50 MB budget
+        shell: pwsh
+        run: |
+          cargo build --release --locked
+          $bytes = (Get-Item target\release\khc-boot.exe).Length
+          $mb = [math]::Round($bytes / 1MB, 3)
+          Write-Host "Release khc-boot.exe = $bytes bytes ($mb MB)"
+          if ($bytes -ge 2621440) {
+            Write-Error "Binary size $mb MB exceeds 2.50 MB budget!"
+            exit 1
+          }
+          .\target\release\khc-boot.exe --version
+          .\target\release\khc-boot.exe --self-test

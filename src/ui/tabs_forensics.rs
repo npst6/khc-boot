@@ -687,6 +687,46 @@ impl KhcBootApp {
         });
 
         ui.add_space(8.0);
+        apple_card(self.dark_mode).show(ui, |ui| {
+            ui.strong("4b. Sửa Registry Offline · Tắt Driver/Service gây BSOD (Không vào được Windows)");
+            ui.label(
+                egui::RichText::new(
+                    "Nạp tệp Windows\\System32\\config\\SYSTEM của ổ Windows bị lỗi để liệt kê & tắt nhanh driver/service gây màn hình xanh (Start=4).",
+                )
+                .size(12.0)
+                .weak(),
+            );
+            ui.horizontal_wrapped(|ui| {
+                ui.label("Ổ Windows:");
+                ui.add_sized([40.0, 24.0], egui::TextEdit::singleline(&mut self.offline_win.offline_win_drive));
+                ui.label("Tên Service/Driver:");
+                ui.add_sized(
+                    [150.0, 24.0],
+                    egui::TextEdit::singleline(&mut self.offline_win.offline_reg_service)
+                        .hint_text("vd: nvlddmkm"),
+                );
+                if !self.offline_win.is_busy() {
+                    if ui.button("Liệt kê Boot Drivers").clicked() {
+                        self.offline_win.list_offline_boot_drivers_async();
+                    }
+                    if ui
+                        .add_enabled(
+                            self.offline_win.confirm_dangerous_op,
+                            egui::Button::new(
+                                egui::RichText::new("Tắt Service/Driver (Start=4)")
+                                    .color(egui::Color32::WHITE),
+                            )
+                            .fill(p.red),
+                        )
+                        .clicked()
+                    {
+                        self.offline_win.disable_offline_service_async();
+                    }
+                }
+            });
+        });
+
+        ui.add_space(8.0);
         if self.offline_win.is_busy() {
             ui.horizontal(|ui| {
                 ui.spinner();

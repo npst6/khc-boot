@@ -64,9 +64,10 @@ pub struct OfflineWinState {
     pub wim_inject_drivers: bool,
     pub confirm_dangerous_op: bool,
 
-    // 4) Driver Harvester (export signed host/offline drivers to USB)
+    // 4) Driver Harvester & Offline Registry BSOD Service/Driver Disabler
     pub driver_export_dir: String,
     pub offline_win_drive: String,
+    pub offline_reg_service: String,
 
     // 5) 1-Click Rescue OS GUI Wrappers (chntpw, dislocker, ddrescue — zero CLI typing!)
     pub linux_win_mount: String,
@@ -98,6 +99,7 @@ impl Default for OfflineWinState {
             confirm_dangerous_op: false,
             driver_export_dir: default_user_dir("KHC Boot-Drivers"),
             offline_win_drive: "C".to_string(),
+            offline_reg_service: String::new(),
             linux_win_mount: "/mnt/win".to_string(),
             sam_username: "Administrator".to_string(),
             linux_bl_dev: "/dev/nvme0n1p3".to_string(),
@@ -112,6 +114,15 @@ impl Default for OfflineWinState {
             })),
         }
     }
+}
+
+/// Validates a Windows service/driver key name for Offline Registry BSOD rescue (blocks injection).
+pub fn is_valid_service_name(raw: &str) -> bool {
+    let t = raw.trim();
+    !t.is_empty()
+        && t.len() <= 64
+        && t.chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'))
 }
 
 /// Validates a legitimate 48-digit BitLocker recovery password (8 groups of 6 digits separated by `-`).
@@ -565,6 +576,37 @@ impl OfflineWinState {
             run_list_accounts,
         );
     }
+
+    pub fn list_offline_boot_drivers_async(&self) {
+        let Some(drv) = sanitize_drive_letter(&self.offline_win_drive) else {
+            return;
+        };
+        self.spawn_task(
+            format!("Đang đọc danh sách Driver/Service khởi động từ {drv}:\\Windows\\System32\\config\\SYSTEM..."),
+            move || run_list_offline_boot_drivers(drv),
+        );
+    }
+
+    pub fn disable_offline_service_async(&self) {
+        if !self.confirm_dangerous_op {
+            let mut g = lock_mut(&self.shared);
+            g.output = "CHẶN AN TOÀN: hãy tick xác nhận trước khi tắt Driver/Service trong Registry Offline.".to_string();
+            return;
+        }
+        let Some(drv) = sanitize_drive_letter(&self.offline_win_drive) else {
+            return;
+        };
+        let svc = self.offline_reg_service.trim().to_string();
+        if !is_valid_service_name(&svc) {
+            let mut g = lock_mut(&self.shared);
+            g.output = "Tên Service/Driver không hợp lệ (chỉ cho phép chữ, số, _, -, . tối đa 64 ký tự)!".to_string();
+            return;
+        }
+        self.spawn_task(
+            format!("Đang tắt Driver/Service '{svc}' (Start=4) trong Registry Offline ổ {drv}:\\..."),
+            move || run_disable_offline_service(drv, &svc),
+        );
+    }
 }
 
 fn fmt_cmd_output(res: Result<std::process::Output, String>) -> String {
@@ -940,6 +982,42 @@ fn run_export_drivers(dest: &str, offline: bool, drv: char) -> String {
     }
 }
 
+fn run_list_offline_boot_drivers(win_drv: char) -> String {
+    #[cfg(target_os = "windows")]
+    {
+        let hive = format!("{win_drv}:\\Windows\\System32\\config\\SYSTEM");
+        let ps = format!(
+            "$ErrorActionPreference='Stop'; reg load HKLM\\KHC_OFFLINE_SYS '{hive}' | Out-Null; try {{ $cs=(Get-ItemProperty 'HKLM:\\KHC_OFFLINE_SYS\\Select').Current; if(-not $cs){{$cs=1}}; $key=(\"HKLM:\\KHC_OFFLINE_SYS\\ControlSet{{0:D3}}\\Services\" -f $cs); Get-ChildItem $key -ErrorAction SilentlyContinue | ForEach-Object {{ $p=Get-ItemProperty $_.PSPath -ErrorAction SilentlyContinue; if($p.Start -in 0,1,2 -and $p.ImagePath){{ \"{{0}} [Start={{1}}] -> {{2}}\" -f $_.PSChildName,$p.Start,$p.ImagePath }} }} | Select-Object -First 80 }} finally {{ [gc]::Collect(); Start-Sleep -Milliseconds 150; reg unload HKLM\\KHC_OFFLINE_SYS | Out-Null }}"
+        );
+        let mut cmd = silent_cmd("powershell");
+        cmd.args(["-NoProfile", "-Command", &ps]);
+        fmt_cmd_output(run_cmd_with_timeout(cmd, Duration::from_secs(30)))
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = win_drv;
+        "Đọc Registry Offline (SYSTEM hive) hỗ trợ trực tiếp trên Windows / WinPE.".to_string()
+    }
+}
+
+fn run_disable_offline_service(win_drv: char, service_name: &str) -> String {
+    #[cfg(target_os = "windows")]
+    {
+        let hive = format!("{win_drv}:\\Windows\\System32\\config\\SYSTEM");
+        let ps = format!(
+            "$ErrorActionPreference='Stop'; reg load HKLM\\KHC_OFFLINE_SYS '{hive}' | Out-Null; try {{ $cs=(Get-ItemProperty 'HKLM:\\KHC_OFFLINE_SYS\\Select').Current; if(-not $cs){{$cs=1}}; $svcPath=(\"HKLM:\\KHC_OFFLINE_SYS\\ControlSet{{0:D3}}\\Services\\{service_name}\" -f $cs); if(-not (Test-Path $svcPath)){{ throw 'Khong tim thay Service/Driver {service_name} trong SYSTEM hive!' }}; Set-ItemProperty -Path $svcPath -Name Start -Value 4 -Type DWord; Write-Output \"HOAN TAT: Da tat '{service_name}' (Start=4) trong {hive}!\" }} finally {{ [gc]::Collect(); Start-Sleep -Milliseconds 150; reg unload HKLM\\KHC_OFFLINE_SYS | Out-Null }}"
+        );
+        let mut cmd = silent_cmd("powershell");
+        cmd.args(["-NoProfile", "-Command", &ps]);
+        fmt_cmd_output(run_cmd_with_timeout(cmd, Duration::from_secs(30)))
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = (win_drv, service_name);
+        "Tắt Driver/Service trong Registry Offline hỗ trợ trực tiếp trên Windows / WinPE.".to_string()
+    }
+}
+
 fn run_list_accounts() -> String {
     #[cfg(target_os = "windows")]
     {
@@ -1237,6 +1315,26 @@ mod tests {
         let _ = run_win_deploy(&tmp_w.to_string_lossy(), 1, 'W', None, false, Some("Z:\\drv_999"));
         let _ = run_wim_capture('W', "");
         let _ = scan_linux_block_partitions();
+
+        // Offline Registry BSOD service/driver disabler validation + mocked execution
+        assert!(is_valid_service_name("nvlddmkm"));
+        assert!(is_valid_service_name("iaStorVD_1.0"));
+        assert!(!is_valid_service_name(""));
+        assert!(!is_valid_service_name("bad;rm -rf"));
+        set_test_cmd_mock(|_, _| Ok(make_mock_output(true, "HOAN TAT: Da tat 'nvlddmkm'", "")));
+        st.confirm_dangerous_op = false;
+        st.disable_offline_service_async();
+        st.confirm_dangerous_op = true;
+        st.offline_win_drive = "123".into();
+        st.list_offline_boot_drivers_async();
+        st.disable_offline_service_async();
+        st.offline_win_drive = "C".into();
+        st.offline_reg_service = "bad;svc".into();
+        st.disable_offline_service_async();
+        st.offline_reg_service = "nvlddmkm".into();
+        st.list_offline_boot_drivers_async(); wait_idle(&st);
+        st.disable_offline_service_async(); wait_idle(&st);
+        assert!(st.output().contains("nvlddmkm"));
 
         let _ = std::fs::remove_file(&tmp_w);
         clear_test_cmd_mock();
