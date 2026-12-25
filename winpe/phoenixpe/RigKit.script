@@ -1,0 +1,56 @@
+[Main]
+Title=RigKit Hardware Lab & Rescue Suite
+Author=RigKit Open-Source Project
+Level=5
+Version=2.3.0.0
+Description=Pure-Rust Cross-Platform PC Diagnostics, Disk Forensics, Partition Manager, BitLocker & Online OS Deploy Suite (with Mesa3D Software OpenGL for GPU-less WinPE).
+Date=2026-12-25
+Selected=True
+Mandatory=False
+
+[Variables]
+%ProgramFolder%="RigKit"
+%ProgramExe%="rigkit.exe"
+%StageDir%="%BaseDir%\Workbench\RigKit-Stage"
+
+[Process]
+Echo,"Processing RigKit Hardware Lab & Rescue Suite..."
+
+RunFromRam
+
+///////////////////////////////////////////////////////////////////////////////////
+// 1. Copy RigKit binary into X:\Program Files\RigKit
+DirMake,"%TargetPrograms%\%ProgramFolder%"
+If,ExistFile,"%StageDir%\rigkit.exe",FileCopy,"%StageDir%\rigkit.exe","%TargetPrograms%\%ProgramFolder%\rigkit.exe"
+Else,Echo,"WARNING: rigkit.exe not found in %StageDir%! Build with cargo build --release first.",Warn
+
+///////////////////////////////////////////////////////////////////////////////////
+// 2. Ensure pdh.dll, glu32.dll, and Mesa3D LLVMpipe OpenGL are present in System32
+If,ExistFile,"%StageDir%\pdh.dll",If,Not,ExistFile,"%TargetDir%\Windows\System32\pdh.dll",FileCopy,"%StageDir%\pdh.dll","%TargetDir%\Windows\System32\pdh.dll"
+If,ExistFile,"%StageDir%\glu32.dll",If,Not,ExistFile,"%TargetDir%\Windows\System32\glu32.dll",FileCopy,"%StageDir%\glu32.dll","%TargetDir%\Windows\System32\glu32.dll"
+If,ExistFile,"%StageDir%\opengl32.dll",FileCopy,"%StageDir%\opengl32.dll","%TargetDir%\Windows\System32\opengl32.dll"
+If,ExistFile,"%StageDir%\libgallium_wgl.dll",FileCopy,"%StageDir%\libgallium_wgl.dll","%TargetDir%\Windows\System32\libgallium_wgl.dll"
+
+///////////////////////////////////////////////////////////////////////////////////
+// 3. Configure Mesa LLVMpipe environment variables for GPU-less WinPE compatibility
+RegLoadHives
+RegWrite,HKLM,REG_SZ,"Tmp_System\ControlSet001\Control\Session Manager\Environment","GALLIUM_DRIVER","llvmpipe"
+RegWrite,HKLM,REG_SZ,"Tmp_System\ControlSet001\Control\Session Manager\Environment","LIBGL_ALWAYS_SOFTWARE","1"
+
+///////////////////////////////////////////////////////////////////////////////////
+// 4. Desktop, Start Menu & Taskbar Shortcuts
+If,%cb_DesktopShc%,Equal,True,AddShortcut,Desktop,"","RigKit","%PEPrograms%\%ProgramFolder%\%ProgramExe%","","%PEPrograms%\%ProgramFolder%"
+If,%cb_StartMenuShc%,Equal,True,AddShortcut,StartMenu,"RigKit","RigKit","%PEPrograms%\%ProgramFolder%\%ProgramExe%","","%PEPrograms%\%ProgramFolder%"
+If,%cb_PinToTaskbar%,Equal,True,PinShortcut,Taskbar,Auto,"%PEPrograms%\%ProgramFolder%\%ProgramExe%"
+If,%cb_PinToStartMenu%,Equal,True,PinShortcut,StartMenu,Auto,"%PEPrograms%\%ProgramFolder%\%ProgramExe%"
+
+///////////////////////////////////////////////////////////////////////////////////
+// 5. Optional Auto-Launch RigKit when WinPE Desktop loads
+If,%cb_AutoStart%,Equal,True,AddAutoRun,"RigKit","%PEPrograms%\%ProgramFolder%\%ProgramExe%","",3
+
+[Interface]
+cb_DesktopShc="Create Desktop Shortcut",1,3,16,16,220,18,True
+cb_StartMenuShc="Create Start Menu Shortcut",1,3,16,40,220,18,True
+cb_PinToTaskbar="Pin RigKit to Taskbar",1,3,16,64,220,18,True
+cb_PinToStartMenu="Pin RigKit to Start Menu",1,3,16,88,220,18,True
+cb_AutoStart="Auto-Launch RigKit on WinPE Boot",1,3,16,112,260,18,True

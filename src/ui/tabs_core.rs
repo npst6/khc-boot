@@ -1,7 +1,9 @@
 use crate::modules::launcher::ToolLauncher;
 use crate::modules::platform::open_target;
 use crate::modules::report::{export_report, InspectionReport, ProDiagReportSummary};
-use crate::ui::theme::{apple_card, apple_page_header, copyable_log, metric_tile, palette};
+use crate::ui::theme::{
+    apple_button, apple_card, apple_page_header, copyable_log, metric_tile, palette,
+};
 use crate::{Tab, RigKitApp};
 use chrono::Local;
 use eframe::egui;
@@ -69,8 +71,56 @@ impl RigKitApp {
         });
         ui.add_space(12.0);
 
+        // 6-Tile Hero Quick Actions (macOS Control Center style)
         ui.label(
-            egui::RichText::new("Chức năng tích hợp sẵn (100% thuần Rust)")
+            egui::RichText::new("Tác vụ kỹ thuật 1 chạm")
+                .strong()
+                .size(15.0),
+        );
+        ui.add_space(6.0);
+        let mut quick_nav: Option<Tab> = None;
+        let quick_actions = [
+            (Tab::UsbBoot, "⚡", p.green, "Tạo USB Boot 1 Chạm", "UEFI + Legacy BIOS · Dual-Partition"),
+            (Tab::Rescue, "🛡", p.blue, "Cứu Boot & Sửa Win", "bcdboot · DISM · SFC · Key OEM"),
+            (Tab::Partition, "◔", p.purple, "Phân Vùng & Clone OS", "Resize NTFS 0 mất dữ liệu · Clone SSD"),
+            (Tab::Forensics, "🔍", p.orange, "Cứu File & Bad Sector", "Surface Heatmap · Carver · .img SHA-256"),
+            (Tab::OfflineWin, "🔐", p.teal, "BitLocker & WIM Backup", "Mở khóa 48 số · Trích Driver · BCD"),
+            (Tab::NetDeploy, "🌐", p.red, "Cài Win Online & LAN", "HTTP Range · PXE TFTP · Auto-Driver"),
+        ];
+        ui.columns(3, |cols| {
+            for (idx, (tab, icon, accent, title, sub)) in quick_actions.iter().enumerate() {
+                let col = &mut cols[idx % 3];
+                apple_card(self.dark_mode).show(col, |ui| {
+                    ui.horizontal(|ui| {
+                        let bg = egui::Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 38);
+                        egui::Frame::none()
+                            .fill(bg)
+                            .rounding(egui::Rounding::same(8.0))
+                            .inner_margin(egui::Margin::symmetric(8.0, 5.0))
+                            .show(ui, |ui| {
+                                ui.label(egui::RichText::new(*icon).size(16.0).strong().color(*accent));
+                            });
+                        ui.vertical(|ui| {
+                            ui.spacing_mut().item_spacing.y = 1.0;
+                            ui.strong(*title);
+                            ui.label(egui::RichText::new(*sub).size(11.0).weak());
+                        });
+                    });
+                    ui.add_space(6.0);
+                    if apple_button(ui, "Mở ngay →", *accent).clicked() {
+                        quick_nav = Some(*tab);
+                    }
+                });
+                col.add_space(8.0);
+            }
+        });
+        if let Some(t) = quick_nav {
+            self.active_tab = t;
+        }
+        ui.add_space(6.0);
+
+        ui.label(
+            egui::RichText::new("Tất cả công cụ tích hợp (100% thuần Rust)")
                 .strong()
                 .size(15.0)
                 .color(p.blue),

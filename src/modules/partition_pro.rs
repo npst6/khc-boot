@@ -85,6 +85,7 @@ impl Default for PartitionProState {
     }
 }
 
+#[cfg(any(target_os = "windows", test))]
 pub fn classify_partition_role(part_type: &str, drive_letter: &str, label: &str) -> PartRole {
     let pt = part_type.to_ascii_lowercase();
     let lb = label.to_ascii_lowercase();

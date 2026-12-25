@@ -1,13 +1,21 @@
 use crate::modules::downloader::DownloadKind;
-use crate::ui::theme::{apple_card, copyable_log, palette};
+use crate::ui::theme::{
+    apple_card, apple_page_header, copyable_log, palette, status_banner,
+};
 use crate::RigKitApp;
 use eframe::egui;
 
 impl RigKitApp {
     pub fn ui_downloader(&mut self, ui: &mut egui::Ui) {
         let p = palette(self.dark_mode);
-        ui.heading("Tải Hệ điều hành & Bản Đa nền tảng chính chủ");
-        ui.add_space(6.0);
+        apple_page_header(
+            ui,
+            "⬇",
+            p.blue,
+            "Tải Hệ điều hành & Bộ Công Cụ Chính Chủ",
+            "Tải trực tiếp Windows 10/11, Office, Ubuntu, Fedora & bản RigKit đa nền tảng",
+            Some(("OFFICIAL", p.green)),
+        );
         ui.horizontal(|ui| {
             ui.label("Thư mục lưu file tải về:");
             ui.text_edit_singleline(&mut self.downloader.save_dir);
@@ -15,7 +23,8 @@ impl RigKitApp {
                 ui.spinner();
             }
         });
-        ui.label(egui::RichText::new(self.downloader.status()).color(p.blue));
+        ui.add_space(4.0);
+        status_banner(ui, &self.downloader.status(), p.blue);
         ui.add_space(8.0);
 
         let mut trigger_idx: Option<usize> = None;
@@ -90,7 +99,14 @@ impl RigKitApp {
     pub fn ui_usb_boot(&mut self, ui: &mut egui::Ui) {
         let p = palette(self.dark_mode);
         ui.horizontal(|ui| {
-            ui.heading("Quản lý USB Boot & Kho ISO");
+            apple_page_header(
+                ui,
+                "⚡",
+                p.green,
+                "Tạo USB Boot 1 Chạm & Kho ISO",
+                "Tự động tạo USB UEFI + Legacy BIOS (Compact 2 GB hoặc Dual-Partition NTFS Data + FAT32 Boot)",
+                Some(("UEFI + LEGACY", p.blue)),
+            );
             if ui.button("Quét lại USB & Kho ISO").clicked() {
                 self.usb_boot.refresh_all();
             }
@@ -98,7 +114,15 @@ impl RigKitApp {
                 ui.spinner();
             }
         });
-        ui.label(egui::RichText::new(self.usb_boot.status()).color(p.blue));
+        let st = self.usb_boot.status();
+        let st_col = if st.contains("HOÀN TẤT") || st.contains("thành công") || st.contains("xong") {
+            p.green
+        } else if st.contains("thất bại") || st.contains("Lỗi") || st.contains("CHẶN") {
+            p.red
+        } else {
+            p.blue
+        };
+        status_banner(ui, &st, st_col);
         ui.add_space(8.0);
 
         apple_card(self.dark_mode).show(ui, |ui| {
@@ -267,8 +291,14 @@ impl RigKitApp {
 
     pub fn ui_rescue(&mut self, ui: &mut egui::Ui) {
         let p = palette(self.dark_mode);
-        ui.heading("Cứu hộ · Sửa Boot · Đọc Key/Wi-Fi · Phân vùng MBR→GPT · Tối ưu sau cài Win");
-        ui.add_space(8.0);
+        apple_page_header(
+            ui,
+            "🛡",
+            p.blue,
+            "Cứu Hộ Windows & Sửa Lỗi Khởi Động",
+            "Sao lưu dữ liệu khách · Lấy Key OEM & Wi-Fi · Boot Repair (bcdboot) · DISM/SFC · MBR→GPT",
+            Some(("RESCUE", p.green)),
+        );
 
         apple_card(self.dark_mode).show(ui, |ui| {
             ui.strong("1. Sao lưu dữ liệu khách & Lấy Key OEM Mainboard + Mật khẩu Wi-Fi đã lưu");
@@ -416,16 +446,18 @@ impl RigKitApp {
 
     pub fn ui_net_deploy(&mut self, ui: &mut egui::Ui) {
         let p = palette(self.dark_mode);
-        ui.heading("Cài Windows Online & Máy chủ Boot LAN (Thuần Rust)");
         let ips = self.net_deploy.local_ips();
-        ui.label(
-            egui::RichText::new(format!(
-                "IP LAN máy này: {}  ·  Hỗ trợ HTTP Range + PXE TFTP (RFC 2348 blksize/tsize).",
+        apple_page_header(
+            ui,
+            "🌐",
+            p.purple,
+            "Cài Windows Online & Máy Chủ Boot LAN",
+            &format!(
+                "IP LAN: {}  ·  HTTP Range + PXE TFTP (RFC 2348) · Auto-Driver sau cài Win",
                 ips.join(", ")
-            ))
-            .weak(),
+            ),
+            Some(("PXE + HTTP", p.teal)),
         );
-        ui.add_space(10.0);
 
         apple_card(self.dark_mode).show(ui, |ui| {
             ui.strong("1. Máy chủ LAN (Phát ISO/WinPE cho máy khác tải hoặc boot qua dây mạng)");

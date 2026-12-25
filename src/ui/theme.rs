@@ -137,6 +137,39 @@ pub fn metric_tile(
     });
 }
 
+/// Apple HIG filled action button with generous padding & crisp rounded corners.
+pub fn apple_button(ui: &mut egui::Ui, label: &str, fill: egui::Color32) -> egui::Response {
+    ui.add(
+        egui::Button::new(
+            egui::RichText::new(label)
+                .size(13.0)
+                .strong()
+                .color(egui::Color32::WHITE),
+        )
+        .fill(fill)
+        .rounding(egui::Rounding::same(8.0))
+        .min_size(egui::vec2(0.0, 28.0)),
+    )
+}
+
+/// Translucent macOS notification / status banner.
+pub fn status_banner(ui: &mut egui::Ui, text: &str, color: egui::Color32) {
+    if text.trim().is_empty() {
+        return;
+    }
+    let bg = egui::Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), 28);
+    let border = egui::Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), 80);
+    egui::Frame::none()
+        .fill(bg)
+        .stroke(egui::Stroke::new(1.0_f32, border))
+        .rounding(egui::Rounding::same(10.0))
+        .inner_margin(egui::Margin::symmetric(12.0, 8.0))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.label(egui::RichText::new(text).size(12.5).color(color));
+        });
+}
+
 /// Renders a monospace diagnostic block with a 1-click Copy button and 2-second "Đã sao chép ✓" toast.
 pub fn copyable_log(ui: &mut egui::Ui, id_salt: &str, text: &str) {
     if text.trim().is_empty() {
