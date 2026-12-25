@@ -29,12 +29,13 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
+      - uses: taiki-e/install-action@nextest
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: khc-debug
           cache-on-failure: true
-      - name: Unit tests
-        run: cargo test --locked --no-fail-fast
+      - name: Unit tests (nextest isolated parallel processes)
+        run: cargo nextest run --locked --no-fail-fast --status-level fail
       - name: Headless CLI smoke test
         run: cargo run --locked -- --self-test
 

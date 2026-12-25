@@ -1,11 +1,12 @@
 <#
 .SYNOPSIS
   KHC Boot Local Automation Test Suite (Windows):
-  Runs Hygiene Guard -> Unit Tests -> Clippy (-D warnings) -> Optional Release Smoke Test (--self-test)
-  with per-stage timing so regressions are caught locally in seconds before pushing to CI.
+  Runs Hygiene Guard -> Unit Tests (cargo-nextest if installed) -> Clippy (-D warnings)
+  -> Optional Full-Project Coverage (cargo-llvm-cov) -> Headless Binary Smoke Test (--self-test).
 #>
 param(
-  [switch]$WithRelease
+  [switch]$WithRelease,
+  [switch]$WithCoverage
 )
 $ErrorActionPreference = 'Stop'
 $repoRoot = Split-Path -Parent $PSScriptRoot
@@ -23,9 +24,13 @@ if ($badPaths.Count -gt 0) {
 }
 Write-Host ("  PASS ({0:N2}s) - 0 hardcoded paths" -f $sw.Elapsed.TotalSeconds) -ForegroundColor Green
 
-Write-Host "=== [2/4] Unit Tests (cargo test --locked) ===" -ForegroundColor Cyan
+Write-Host "=== [2/4] Unit Tests ===" -ForegroundColor Cyan
 $sw.Restart()
-cargo test --locked
+if (Get-Command cargo-nextest -ErrorAction SilentlyContinue) {
+  cargo nextest run --locked --no-fail-fast --status-level fail
+} else {
+  cargo test --locked --no-fail-fast
+}
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 Write-Host ("  PASS ({0:N2}s)" -f $sw.Elapsed.TotalSeconds) -ForegroundColor Green
 
@@ -34,6 +39,14 @@ $sw.Restart()
 cargo clippy --locked --all-targets -- -D warnings
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 Write-Host ("  PASS ({0:N2}s)" -f $sw.Elapsed.TotalSeconds) -ForegroundColor Green
+
+if ($WithCoverage) {
+  Write-Host "=== [COV] Full-Project Code Coverage (cargo-llvm-cov) ===" -ForegroundColor Cyan
+  $sw.Restart()
+  cargo llvm-cov --locked --summary-only
+  if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+  Write-Host ("  COVERAGE DONE ({0:N2}s)" -f $sw.Elapsed.TotalSeconds) -ForegroundColor Green
+}
 
 Write-Host "=== [4/4] Binary Headless Automation Smoke Test (--version & --self-test) ===" -ForegroundColor Cyan
 $sw.Restart()
@@ -52,4 +65,4 @@ if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 Write-Host ("  PASS ({0:N2}s)" -f $sw.Elapsed.TotalSeconds) -ForegroundColor Green
 
-Write-Host ("`nALL 4 AUTOMATION GATES PASSED in {0:N2}s!" -f $total.Elapsed.TotalSeconds) -ForegroundColor Green
+Write-Host ("`nALL AUTOMATION GATES PASSED in {0:N2}s!" -f $total.Elapsed.TotalSeconds) -ForegroundColor Green
