@@ -1651,7 +1651,7 @@ dependencies = [
 
 [[package]]
 name = "rigkit"
-version = "2.4.0"
+version = "2.4.1"
 dependencies = [
  "chrono",
  "eframe",

@@ -1,6 +1,6 @@
 [package]
 name = "rigkit"
-version = "2.4.0"
+version = "2.4.1"
 edition = "2021"
 license = "MIT"
 repository = "https://github.com/npst6/rigkit"

@@ -67,6 +67,7 @@ pub struct IsoFileEntry {
 struct SharedUsb {
     running: bool,
     status: String,
+    progress: Option<f32>,
     downloaded_iso: Option<String>,
 }
 
@@ -108,6 +109,7 @@ impl Default for UsbBootState {
                 running: false,
                 status: "Bấm 'Quét lại USB & ISO' hoặc 'Tải Rescue ISO (1 chạm)' để bắt đầu tạo USB Boot."
                     .to_string(),
+                progress: None,
                 downloaded_iso: None,
             })),
         }
@@ -132,6 +134,23 @@ impl UsbBootState {
             .lock()
             .map(|g| g.status.clone())
             .unwrap_or_default()
+    }
+
+    pub fn progress(&self) -> Option<f32> {
+        self.shared.lock().ok().and_then(|g| g.progress)
+    }
+
+    pub fn pick_iso_file_async(&self) {
+        let shared = Arc::clone(&self.shared);
+        thread::spawn(move || {
+            let picked = pick_native_iso_file();
+            if let Some(path) = picked {
+                if let Ok(mut g) = shared.lock() {
+                    g.downloaded_iso = Some(path.clone());
+                    g.status = format!("Đã chọn tệp ISO: {path}");
+                }
+            }
+        });
     }
 
     pub fn sync_downloaded_iso_path(&mut self) {
@@ -176,12 +195,19 @@ impl UsbBootState {
         let shared = Arc::clone(&self.shared);
         thread::spawn(move || {
             let _ = fs::create_dir_all(&dest_dir);
+            let _ = fs::remove_file(&dest_path);
             let curl_bin = if cfg!(target_os = "windows") {
                 "curl.exe"
             } else {
                 "curl"
             };
-            let res = silent_cmd(curl_bin)
+            // Probe Content-Length via HEAD so we can show real % progress
+            let total_bytes = probe_http_content_length(curl_bin, &url);
+            if let Ok(mut g) = shared.lock() {
+                g.progress = Some(0.0);
+            }
+
+            let child = silent_cmd(curl_bin)
                 .args([
                     "-fSL",
                     "--retry",
@@ -192,10 +218,41 @@ impl UsbBootState {
                     &dest_path.to_string_lossy(),
                     &url,
                 ])
-                .output();
+                .spawn();
+
+            let res = match child {
+                Ok(mut ch) => {
+                    loop {
+                        match ch.try_wait() {
+                            Ok(Some(st)) => break Ok(st),
+                            Ok(None) => {
+                                let cur_bytes =
+                                    fs::metadata(&dest_path).map(|m| m.len()).unwrap_or(0);
+                                let cur_mb = cur_bytes as f64 / (1024.0 * 1024.0);
+                                if let Ok(mut g) = shared.lock() {
+                                    if let Some(tot) = total_bytes.filter(|&t| t > 0) {
+                                        let pct = (cur_bytes as f64 / tot as f64).clamp(0.0, 1.0);
+                                        let tot_mb = tot as f64 / (1024.0 * 1024.0);
+                                        g.progress = Some(pct as f32);
+                                        g.status = format!(
+                                            "Đang tải {file_name}: {cur_mb:.1} / {tot_mb:.1} MB ({:.0}%)",
+                                            pct * 100.0
+                                        );
+                                    } else {
+                                        g.status = format!("Đang tải {file_name}: {cur_mb:.1} MB...");
+                                    }
+                                }
+                                thread::sleep(std::time::Duration::from_millis(250));
+                            }
+                            Err(e) => break Err(e),
+                        }
+                    }
+                }
+                Err(e) => Err(e),
+            };
 
             let (ok_path, msg) = match res {
-                Ok(o) if o.status.success() && dest_path.is_file() => {
+                Ok(st) if st.success() && dest_path.is_file() => {
                     let size_mb = fs::metadata(&dest_path)
                         .map(|m| m.len() as f64 / (1024.0 * 1024.0))
                         .unwrap_or(0.0);
@@ -227,19 +284,16 @@ impl UsbBootState {
                         )
                     }
                 }
-                Ok(o) => (
+                Ok(st) => (
                     None,
-                    format!(
-                        "Tải ISO thất bại ({:?}): {}",
-                        o.status.code(),
-                        String::from_utf8_lossy(&o.stderr).trim()
-                    ),
+                    format!("Tải ISO thất bại (mã thoát {:?}) — kiểm tra lại đường link hoặc kết nối mạng.", st.code()),
                 ),
                 Err(e) => (None, format!("Không chạy được curl để tải ISO: {e}")),
             };
 
             if let Ok(mut g) = shared.lock() {
                 g.running = false;
+                g.progress = None;
                 g.status = msg;
                 if let Some(p) = ok_path {
                     g.downloaded_iso = Some(p);
@@ -476,6 +530,77 @@ fn query_unix_mount_space_gb(mount: &Path) -> (f64, f64) {
         }
     }
     (0.0, 0.0)
+}
+
+fn probe_http_content_length(curl_bin: &str, url: &str) -> Option<u64> {
+    let out = silent_cmd(curl_bin)
+        .args(["-fsIL", "--connect-timeout", "10", url])
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&out.stdout);
+    let mut last_len: Option<u64> = None;
+    for line in text.lines() {
+        let low = line.to_ascii_lowercase();
+        if let Some(val) = low.strip_prefix("content-length:") {
+            if let Ok(n) = val.trim().parse::<u64>() {
+                if n > 0 {
+                    last_len = Some(n);
+                }
+            }
+        }
+    }
+    last_len
+}
+
+fn pick_native_iso_file() -> Option<String> {
+    #[cfg(target_os = "windows")]
+    {
+        let script = r#"
+Add-Type -AssemblyName System.Windows.Forms
+$dlg = New-Object System.Windows.Forms.OpenFileDialog
+$dlg.Title = 'Chọn tệp WinPE / Rescue ISO'
+$dlg.Filter = 'ISO / WIM Images (*.iso;*.wim)|*.iso;*.wim|All Files (*.*)|*.*'
+if ($dlg.ShowDialog() -eq 'OK') { Write-Output $dlg.FileName }
+"#;
+        let out = silent_cmd("powershell")
+            .args(["-NoProfile", "-STA", "-Command", script])
+            .output()
+            .ok()?;
+        let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        if s.is_empty() { None } else { Some(s) }
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let out = silent_cmd("osascript")
+            .args([
+                "-e",
+                r#"POSIX path of (choose file with prompt "Chọn tệp ISO" of type {"iso", "public.iso-image"})"#,
+            ])
+            .output()
+            .ok()?;
+        let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        if s.is_empty() { None } else { Some(s) }
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let out = silent_cmd("zenity")
+            .args([
+                "--file-selection",
+                "--title=Chọn tệp Rescue ISO",
+                "--file-filter=ISO images | *.iso *.ISO",
+            ])
+            .output()
+            .ok()?;
+        let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        if s.is_empty() { None } else { Some(s) }
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
+    {
+        None
+    }
 }
 
 fn detect_physical_usb_disks() -> Vec<PhysicalUsbDisk> {

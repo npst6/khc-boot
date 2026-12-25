@@ -16,12 +16,14 @@ sudo mount --bind /dev/pts "$WORK/chroot/dev/pts"
 sudo mount -t proc proc "$WORK/chroot/proc"
 sudo mount -t sysfs sys "$WORK/chroot/sys"
 
-echo "=== [2/4] Installing kernel, live-boot, X11, Mesa software OpenGL & rescue CLI tools ==="
+echo "=== [2/4] Installing kernel, live-boot, Wi-Fi firmware, X11, Mesa software OpenGL & rescue CLI tools ==="
 sudo chroot "$WORK/chroot" /bin/bash -eux <<'CHROOT'
 export DEBIAN_FRONTEND=noninteractive
+sed -i 's/main$/main contrib non-free non-free-firmware/' /etc/apt/sources.list
 apt-get update
 apt-get install -y --no-install-recommends \
   linux-image-amd64 live-boot systemd-sysv \
+  firmware-iwlwifi firmware-realtek firmware-atheros firmware-misc-nonfree wpasupplicant \
   xserver-xorg-core xserver-xorg-video-fbdev xserver-xorg-video-vesa xserver-xorg-input-all \
   xinit openbox xterm libgtk-3-0 libgl1-mesa-dri libgl1-mesa-glx \
   fonts-dejavu-core network-manager iproute2 iputils-ping curl \

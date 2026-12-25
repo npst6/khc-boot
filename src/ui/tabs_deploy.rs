@@ -124,6 +124,15 @@ impl RigKitApp {
             p.blue
         };
         status_banner(ui, &st, st_col);
+        if let Some(pct) = self.usb_boot.progress() {
+            ui.add_space(4.0);
+            ui.add(
+                egui::ProgressBar::new(pct)
+                    .show_percentage()
+                    .animate(true)
+                    .desired_width(ui.available_width()),
+            );
+        }
         ui.add_space(8.0);
 
         apple_card(self.dark_mode).show(ui, |ui| {
@@ -185,10 +194,13 @@ impl RigKitApp {
             ui.horizontal(|ui| {
                 ui.label("Tệp ISO sẽ nạp:");
                 ui.add_sized(
-                    [420.0, 24.0],
+                    [360.0, 24.0],
                     egui::TextEdit::singleline(&mut self.usb_boot.creator_iso_path)
                         .hint_text("Đường dẫn tới RigKit-Rescue-Live.iso hoặc WinPE .iso"),
                 );
+                if ui.button("Chọn file...").clicked() {
+                    self.usb_boot.pick_iso_file_async();
+                }
             });
             ui.horizontal(|ui| {
                 ui.checkbox(
