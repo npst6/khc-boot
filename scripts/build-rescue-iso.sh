@@ -45,8 +45,8 @@ apt-get install -y --no-install-recommends \
   xserver-xorg-core xserver-xorg-video-fbdev xserver-xorg-video-vesa xserver-xorg-input-all \
   xinit openbox tint2 pcmanfm xfce4-terminal firefox-esr \
   libgtk-3-0 libgl1-mesa-dri libgl1-mesa-glx fonts-dejavu-core adwaita-icon-theme \
-  gparted partclone zstd testdisk gddrescue chntpw dislocker \
-  smartmontools nvme-cli parted gdisk ntfs-3g exfatprogs dosfstools btrfs-progs mdadm lvm2 \
+  gparted partclone clonezilla zstd testdisk gddrescue chntpw dislocker sleuthkit \
+  smartmontools nvme-cli parted gdisk ntfs-3g exfatprogs dosfstools btrfs-progs xfsprogs hfsprogs cryptsetup mdadm lvm2 \
   efibootmgr pciutils usbutils htop p7zip-full
 apt-get clean
 rm -rf /var/lib/apt/lists/*
@@ -210,13 +210,25 @@ configfile $prefix/grub.cfg
 STUB
 cp "$WORK/iso/EFI/debian/grub.cfg" "$WORK/iso/EFI/BOOT/grub.cfg"
 
-echo "=== [4/5] Building Signed UEFI FAT16 El Torito image + Legacy BIOS GRUB image ==="
-# Create FAT image containing Microsoft/Debian-signed Shim + GRUB for UEFI Secure Boot
-dd if=/dev/zero of="$WORK/efi.img" bs=1M count=8
+echo "=== [4/5] Building Signed UEFI x64 + UEFI 32-bit (IA32) FAT image + Legacy BIOS GRUB image ==="
+# Build 32-bit UEFI (BOOTIA32.EFI) for older Intel Atom / 32-bit UEFI tablets & laptops (boots 64-bit kernel via EFI Mixed Mode)
+if [ -d /usr/lib/grub/i386-efi ]; then
+  grub-mkstandalone \
+    --format=i386-efi \
+    --output="$WORK/iso/EFI/BOOT/BOOTIA32.EFI" \
+    --locales="" --fonts="" \
+    "boot/grub/grub.cfg=$WORK/iso/EFI/BOOT/grub.cfg"
+fi
+
+# Create FAT image containing Microsoft/Debian-signed Shim (x64) + GRUB + IA32 UEFI loader
+dd if=/dev/zero of="$WORK/efi.img" bs=1M count=12
 mkfs.vfat "$WORK/efi.img"
 mmd -i "$WORK/efi.img" ::/EFI ::/EFI/BOOT ::/EFI/debian
 mcopy -i "$WORK/efi.img" "$WORK/iso/EFI/BOOT/BOOTX64.EFI" ::/EFI/BOOT/BOOTX64.EFI
 mcopy -i "$WORK/efi.img" "$WORK/iso/EFI/BOOT/grubx64.efi" ::/EFI/BOOT/grubx64.efi
+if [ -f "$WORK/iso/EFI/BOOT/BOOTIA32.EFI" ]; then
+  mcopy -i "$WORK/efi.img" "$WORK/iso/EFI/BOOT/BOOTIA32.EFI" ::/EFI/BOOT/BOOTIA32.EFI
+fi
 mcopy -i "$WORK/efi.img" "$WORK/iso/EFI/debian/grub.cfg" ::/EFI/debian/grub.cfg
 mcopy -i "$WORK/efi.img" "$WORK/iso/EFI/BOOT/grub.cfg" ::/EFI/BOOT/grub.cfg
 if [ -f "$WORK/iso/EFI/BOOT/mmx64.efi" ]; then

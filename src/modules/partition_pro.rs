@@ -58,6 +58,9 @@ pub struct PartitionProState {
     // 1-Click OS Migration (Clone Windows -> New SSD)
     pub migrate_src_drive: String,
     pub migrate_dst_disk: u32,
+    pub partclone_src_dev: String,
+    pub partclone_fs: String,
+    pub partclone_out_file: String,
     pub confirm_destructive: bool,
 
     shared: Arc<Mutex<SharedPart>>,
@@ -74,6 +77,9 @@ impl Default for PartitionProState {
             new_part_label: "DATA".to_string(),
             migrate_src_drive: "C".to_string(),
             migrate_dst_disk: 1,
+            partclone_src_dev: "/dev/nvme0n1p3".to_string(),
+            partclone_fs: "NTFS".to_string(),
+            partclone_out_file: "/tmp/rigkit-partition.pcl.zst".to_string(),
             confirm_destructive: false,
             shared: Arc::new(Mutex::new(SharedPart {
                 busy: false,
@@ -106,6 +112,28 @@ pub fn classify_partition_role(part_type: &str, drive_letter: &str, label: &str)
 /// offline registry edits warn before risking filesystem corruption.
 pub fn is_windows_hibernated_dirty(mount_root: &std::path::Path) -> bool {
     mount_root.join("hiberfil.sys").is_file() || mount_root.join("HIBERFIL.SYS").is_file()
+}
+
+/// Builds a safe, block-aware Partclone + zstd backup command for Linux Rescue OS
+/// (copies only used filesystem blocks — 3-5x faster & smaller than raw dd).
+pub fn build_smart_partclone_cmd(fs_type: &str, src_dev: &str, out_file: &str) -> Result<String, String> {
+    let dev = src_dev.trim();
+    if !dev.starts_with("/dev/") || dev.chars().any(|c| c.is_whitespace() || ";|&$`\"'".contains(c)) {
+        return Err(format!("Thiết bị nguồn không hợp lệ cho Partclone: '{dev}'"));
+    }
+    let tool = match fs_type.to_ascii_lowercase().as_str() {
+        "ntfs" => "partclone.ntfs",
+        "ext4" | "ext3" | "ext2" => "partclone.extfs",
+        "fat32" | "fat16" | "vfat" => "partclone.fat",
+        "exfat" => "partclone.exfat",
+        "btrfs" => "partclone.btrfs",
+        "xfs" => "partclone.xfs",
+        _ => "partclone.dd",
+    };
+    let safe_out = out_file.replace('\'', "'\\''");
+    Ok(format!(
+        "{tool} -c -s {dev} 2>/dev/null | zstd -T0 -3 -o '{safe_out}' && sha256sum '{safe_out}' > '{safe_out}.sha256'"
+    ))
 }
 
 pub fn validate_resize_bounds(target_gb: f64, min_gb: f64, max_gb: f64) -> Result<u64, String> {
@@ -300,6 +328,52 @@ impl PartitionProState {
         self.spawn_op(
             format!("Đang tạo phân vùng mới ({fs_kind} · {label}) từ vùng trống Disk {d_num}..."),
             move || run_create_partition(d_num, &fs_kind, &label, letter),
+        );
+    }
+
+    pub fn start_smart_partclone_backup_async(&self) {
+        let cmd = match build_smart_partclone_cmd(
+            &self.partclone_fs,
+            &self.partclone_src_dev,
+            &self.partclone_out_file,
+        ) {
+            Ok(c) => c,
+            Err(e) => {
+                if let Ok(mut g) = self.shared.lock() {
+                    g.status = e;
+                }
+                return;
+            }
+        };
+        let out_file = self.partclone_out_file.clone();
+        self.spawn_op(
+            format!("Đang sao lưu nén thông minh (Partclone + zstd) -> {out_file}..."),
+            move || {
+                #[cfg(target_os = "linux")]
+                {
+                    match silent_cmd("sh").args(["-c", &cmd]).output() {
+                        Ok(o) if o.status.success() => (
+                            format!("HOÀN TẤT! Đã sao lưu nén thông minh kèm SHA-256 -> {out_file}"),
+                            vec![cmd, String::from_utf8_lossy(&o.stdout).trim().to_string()],
+                        ),
+                        Ok(o) => (
+                            format!(
+                                "Partclone báo lỗi (mã {:?}) — cần chạy bằng root/Rescue OS.",
+                                o.status.code()
+                            ),
+                            vec![cmd, String::from_utf8_lossy(&o.stderr).trim().to_string()],
+                        ),
+                        Err(e) => (format!("Không chạy được Partclone: {e}"), vec![cmd]),
+                    }
+                }
+                #[cfg(not(target_os = "linux"))]
+                {
+                    (
+                        "Sao lưu nén thông minh Partclone + zstd chạy trực tiếp trong RigKit Rescue OS (Linux). Trên Windows hãy dùng DISM .WIM ở tab Windows Offline.".to_string(),
+                        vec![format!("Lệnh Rescue OS sẵn sàng: {cmd}")],
+                    )
+                }
+            },
         );
     }
 
@@ -681,6 +755,16 @@ fn run_os_migration(src_drv: char, dst_disk: u32, dry_run: bool) -> (String, Vec
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn smart_partclone_cmd_selects_fs_tool_and_blocks_injection() {
+        let cmd = build_smart_partclone_cmd("NTFS", "/dev/nvme0n1p3", "/mnt/backup/win.pcl.zst").unwrap();
+        assert!(cmd.starts_with("partclone.ntfs -c -s /dev/nvme0n1p3"));
+        assert!(cmd.contains("zstd -T0 -3"));
+        assert!(cmd.contains("sha256sum"));
+        assert!(build_smart_partclone_cmd("ext4", "/dev/sda1;rm -rf /", "/tmp/a").is_err());
+        assert!(build_smart_partclone_cmd("ntfs", "C:\\Windows", "/tmp/a").is_err());
+    }
 
     #[test]
     fn hibernation_guard_detects_hiberfil_sys() {

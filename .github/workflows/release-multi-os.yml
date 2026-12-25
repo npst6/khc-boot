@@ -161,7 +161,7 @@ jobs:
       - name: Install ISO & QEMU/OVMF boot-test dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y debootstrap squashfs-tools xorriso grub-pc-bin grub-efi-amd64-bin mtools dosfstools qemu-system-x86 ovmf
+          sudo apt-get install -y debootstrap squashfs-tools xorriso grub-pc-bin grub-efi-amd64-bin grub-efi-ia32-bin mtools dosfstools qemu-system-x86 ovmf
       - name: Build hybrid UEFI Secure Boot + Legacy RigKit-Rescue-Live.iso
         run: |
           chmod +x rigkit-linux-x64 scripts/build-rescue-iso.sh
@@ -193,6 +193,30 @@ jobs:
             exit 1
           fi
           echo "PASS: RigKit-Rescue-Live.iso booted cleanly under QEMU/OVMF UEFI!"
+      - name: Automated QEMU Legacy BIOS Boot Smoke Test
+        run: |
+          timeout 120s qemu-system-x86_64 \
+            -m 2048 -smp 2 \
+            -cdrom RigKit-Rescue-Live.iso \
+            -boot d \
+            -nographic -serial stdio -monitor none \
+            > qemu-legacy.log 2>&1 &
+          QPID=$!
+          BOOT_OK=0
+          for i in $(seq 1 110); do
+            if grep -q "RIGKIT_BOOT_OK" qemu-legacy.log 2>/dev/null; then
+              BOOT_OK=1
+              break
+            fi
+            sleep 1
+          done
+          kill "$QPID" 2>/dev/null || true
+          tail -n 25 qemu-legacy.log || true
+          if [ "$BOOT_OK" -ne 1 ]; then
+            echo "ERROR: RigKit-Rescue-Live.iso failed QEMU Legacy BIOS boot smoke test!"
+            exit 1
+          fi
+          echo "PASS: RigKit-Rescue-Live.iso booted cleanly under QEMU Legacy BIOS!"
       - uses: actions/upload-artifact@v4
         with:
           name: RigKit-Rescue-Live.iso

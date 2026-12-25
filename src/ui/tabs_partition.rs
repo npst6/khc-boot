@@ -295,6 +295,43 @@ impl RigKitApp {
             );
         });
 
+        ui.add_space(8.0);
+        // 4) Smart Block-Aware Partition Backup (Partclone + zstd + SHA-256 on Rescue OS)
+        apple_card(self.dark_mode).show(ui, |ui| {
+            ui.strong("4. Sao Lưu Phân Vùng Nén Thông Minh (Partclone + zstd + SHA-256 · Chỉ Chép Block Có Dữ Liệu)");
+            ui.add_space(4.0);
+            ui.horizontal_wrapped(|ui| {
+                ui.label("Thiết bị:");
+                ui.add_sized(
+                    [130.0, 24.0],
+                    egui::TextEdit::singleline(&mut self.partition_pro.partclone_src_dev),
+                );
+                ui.label("FS:");
+                ui.add_sized(
+                    [62.0, 24.0],
+                    egui::TextEdit::singleline(&mut self.partition_pro.partclone_fs),
+                );
+                ui.label("Tệp đích:");
+                ui.add_sized(
+                    [210.0, 24.0],
+                    egui::TextEdit::singleline(&mut self.partition_pro.partclone_out_file),
+                );
+                if !self.partition_pro.is_busy()
+                    && ui
+                        .add(
+                            egui::Button::new(
+                                egui::RichText::new("Sao lưu Partclone + zstd")
+                                    .color(egui::Color32::WHITE),
+                            )
+                            .fill(p.blue),
+                        )
+                        .clicked()
+                {
+                    self.partition_pro.start_smart_partclone_backup_async();
+                }
+            });
+        });
+
         let logs = self.partition_pro.log();
         if !logs.is_empty() {
             ui.add_space(8.0);
