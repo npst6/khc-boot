@@ -61,7 +61,7 @@ struct AppSettings {
 }
 
 fn settings_file_path() -> std::path::PathBuf {
-    std::path::PathBuf::from(default_user_dir(".rigkit")).join("settings.json")
+    std::path::PathBuf::from(default_user_dir(".khc-boot")).join("settings.json")
 }
 
 fn load_settings() -> Option<AppSettings> {
@@ -79,7 +79,7 @@ fn save_settings(s: &AppSettings) {
     }
 }
 
-pub struct RigKitApp {
+pub struct KhcBootApp {
     pub active_tab: Tab,
     pub dark_mode: bool,
     pub is_admin: bool,
@@ -111,7 +111,7 @@ pub struct RigKitApp {
     pub last_report_html: Option<String>,
 }
 
-impl RigKitApp {
+impl KhcBootApp {
     fn new(cc: &eframe::CreationContext<'_>) -> Self {
         let saved = load_settings();
         let dark_mode = saved.as_ref().map(|s| s.dark_mode).unwrap_or(true);
@@ -124,7 +124,7 @@ impl RigKitApp {
             .as_ref()
             .map(|s| s.report_dir.clone())
             .filter(|s| !s.trim().is_empty())
-            .unwrap_or_else(|| default_user_dir("RigKit-Reports"));
+            .unwrap_or_else(|| default_user_dir("KHC Boot-Reports"));
         let technician_name = saved
             .as_ref()
             .map(|s| s.technician_name.clone())
@@ -365,7 +365,7 @@ pub fn longest_matching_disk_free_gb(
         .map(|d| d.free_gb)
 }
 
-impl eframe::App for RigKitApp {
+impl eframe::App for KhcBootApp {
     fn on_exit(&mut self, gl: Option<&eframe::glow::Context>) {
         save_settings(&AppSettings {
             dark_mode: self.dark_mode,
@@ -409,7 +409,7 @@ impl eframe::App for RigKitApp {
 
         let p = palette(self.dark_mode);
 
-        egui::SidePanel::left("rigkit_sidebar")
+        egui::SidePanel::left("khc_boot_sidebar")
             .resizable(false)
             .exact_width(232.0)
             .frame(
@@ -420,7 +420,7 @@ impl eframe::App for RigKitApp {
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
                     ui.label(
-                        egui::RichText::new("RigKit")
+                        egui::RichText::new("KHC Boot")
                             .strong()
                             .size(19.0)
                             .color(if self.dark_mode {
@@ -706,7 +706,7 @@ fn run_headless_self_test() -> Result<(), String> {
     }
     let ms = t0.elapsed().as_millis();
     println!(
-        "RIGKIT SELF-TEST PASS ({ms}ms) | v{} | CPU: {}T | RAM: {:.1} GB | SeqW: {:.0} MB/s | SeqR: {:.0} MB/s",
+        "KHC BOOT SELF-TEST PASS ({ms}ms) | v{} | CPU: {}T | RAM: {:.1} GB | SeqW: {:.0} MB/s | SeqR: {:.0} MB/s",
         env!("CARGO_PKG_VERSION"),
         probe.snapshot.cpu_threads,
         probe.snapshot.ram_total_gb,
@@ -739,14 +739,14 @@ fn show_windows_error_box(title: &str, msg: &str) {
 fn main() -> eframe::Result<()> {
     let args: Vec<String> = std::env::args().collect();
     if args.iter().any(|a| a == "--version" || a == "-V") {
-        println!("RigKit v{}", env!("CARGO_PKG_VERSION"));
+        println!("KHC Boot v{}", env!("CARGO_PKG_VERSION"));
         return Ok(());
     }
     if args.iter().any(|a| a == "--self-test") {
         match run_headless_self_test() {
             Ok(()) => return Ok(()),
             Err(e) => {
-                eprintln!("RIGKIT SELF-TEST FAIL: {e}");
+                eprintln!("KHC BOOT SELF-TEST FAIL: {e}");
                 std::process::exit(1);
             }
         }
@@ -761,21 +761,21 @@ fn main() -> eframe::Result<()> {
     };
     let res = eframe::run_native(
         &format!(
-            "RigKit v{} – Cross-Platform Hardware Lab",
+            "KHC Boot v{} – Cross-Platform Hardware Lab",
             env!("CARGO_PKG_VERSION")
         ),
         options,
-        Box::new(|cc| Ok(Box::new(RigKitApp::new(cc)))),
+        Box::new(|cc| Ok(Box::new(KhcBootApp::new(cc)))),
     );
     if let Err(ref e) = res {
-        let log_path = std::env::temp_dir().join("rigkit-crash.log");
+        let log_path = std::env::temp_dir().join("khc-boot-crash.log");
         let detail = format!(
-            "RigKit v{} failed to start GUI: {e}\n\nTip (WinPE): Ensure opengl32.dll (Mesa3D LLVMpipe) and pdh.dll are present alongside rigkit.exe or in X:\\Windows\\System32.",
+            "KHC Boot v{} failed to start GUI: {e}\n\nTip (WinPE): Ensure opengl32.dll (Mesa3D LLVMpipe) and pdh.dll are present alongside khc-boot.exe or in X:\\Windows\\System32.",
             env!("CARGO_PKG_VERSION")
         );
         let _ = std::fs::write(&log_path, &detail);
         #[cfg(target_os = "windows")]
-        show_windows_error_box("RigKit – Lỗi khởi động giao diện", &detail);
+        show_windows_error_box("KHC Boot – Lỗi khởi động giao diện", &detail);
     }
     res
 }

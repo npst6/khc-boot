@@ -19,10 +19,10 @@ cargo clippy --locked --all-targets -- -D warnings
 echo "=== [4/4] Headless Binary Smoke Test ==="
 if [ "${1:-}" = "--release" ]; then
   cargo build --release --locked
-  BIN="target/release/rigkit"
+  BIN="target/release/khc-boot"
 else
   cargo build --locked
-  BIN="target/debug/rigkit"
+  BIN="target/debug/khc-boot"
 fi
 "$BIN" --version
 "$BIN" --self-test

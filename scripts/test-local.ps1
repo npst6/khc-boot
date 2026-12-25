@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-  RigKit Local Automation Test Suite (Windows):
+  KHC Boot Local Automation Test Suite (Windows):
   Runs Hygiene Guard -> Unit Tests -> Clippy (-D warnings) -> Optional Release Smoke Test (--self-test)
   with per-stage timing so regressions are caught locally in seconds before pushing to CI.
 #>
@@ -40,11 +40,11 @@ $sw.Restart()
 if ($WithRelease) {
   cargo build --release --locked
   if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-  $bin = Join-Path $repoRoot 'target\release\rigkit.exe'
+  $bin = Join-Path $repoRoot 'target\release\khc-boot.exe'
 } else {
   cargo build --locked
   if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-  $bin = Join-Path $repoRoot 'target\debug\rigkit.exe'
+  $bin = Join-Path $repoRoot 'target\debug\khc-boot.exe'
 }
 & $bin --version
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

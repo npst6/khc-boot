@@ -61,11 +61,11 @@ jobs:
         run: cargo build --release --locked --target x86_64-pc-windows-msvc
       - name: Rename artifact
         shell: bash
-        run: cp target/x86_64-pc-windows-msvc/release/rigkit.exe rigkit-windows-x64.exe
+        run: cp target/x86_64-pc-windows-msvc/release/khc-boot.exe khc-boot-windows-x64.exe
       - uses: actions/upload-artifact@v4
         with:
-          name: rigkit-windows-x64.exe
-          path: rigkit-windows-x64.exe
+          name: khc-boot-windows-x64.exe
+          path: khc-boot-windows-x64.exe
 
   build-linux:
     name: Build Linux x64
@@ -83,13 +83,13 @@ jobs:
       - name: Build & smoke-test Linux release
         run: |
           cargo build --release --locked --target x86_64-unknown-linux-gnu
-          cp target/x86_64-unknown-linux-gnu/release/rigkit rigkit-linux-x64
-          ./rigkit-linux-x64 --version
-          ./rigkit-linux-x64 --self-test
+          cp target/x86_64-unknown-linux-gnu/release/khc-boot khc-boot-linux-x64
+          ./khc-boot-linux-x64 --version
+          ./khc-boot-linux-x64 --self-test
       - uses: actions/upload-artifact@v4
         with:
-          name: rigkit-linux-x64
-          path: rigkit-linux-x64
+          name: khc-boot-linux-x64
+          path: khc-boot-linux-x64
 
   build-macos:
     name: Build macOS (ARM64 + x64)
@@ -110,18 +110,18 @@ jobs:
           make_app() {
             local BIN="$1"
             local OUT="$2"
-            local APP="RigKit.app"
+            local APP="KHC-Boot.app"
             rm -rf "$APP"
             mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-            cp "$BIN" "$APP/Contents/MacOS/rigkit"
-            chmod +x "$APP/Contents/MacOS/rigkit"
+            cp "$BIN" "$APP/Contents/MacOS/khc-boot"
+            chmod +x "$APP/Contents/MacOS/khc-boot"
             cat > "$APP/Contents/Info.plist" <<'PLIST'
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
           <plist version="1.0"><dict>
-            <key>CFBundleName</key><string>RigKit</string>
-            <key>CFBundleExecutable</key><string>rigkit</string>
-            <key>CFBundleIdentifier</key><string>io.github.npst6.rigkit</string>
+            <key>CFBundleName</key><string>KHC Boot</string>
+            <key>CFBundleExecutable</key><string>khc-boot</string>
+            <key>CFBundleIdentifier</key><string>io.github.npst6.khc-boot</string>
             <key>CFBundlePackageType</key><string>APPL</string>
             <key>NSHighResolutionCapable</key><true/>
           </dict></plist>
@@ -130,22 +130,22 @@ jobs:
             rm -rf "$APP"
           }
           cargo build --release --locked --target aarch64-apple-darwin
-          cp target/aarch64-apple-darwin/release/rigkit rigkit-macos-arm64
-          ./rigkit-macos-arm64 --version
-          ./rigkit-macos-arm64 --self-test
-          make_app rigkit-macos-arm64 rigkit-macos-arm64.app.tar.gz
+          cp target/aarch64-apple-darwin/release/khc-boot khc-boot-macos-arm64
+          ./khc-boot-macos-arm64 --version
+          ./khc-boot-macos-arm64 --self-test
+          make_app khc-boot-macos-arm64 khc-boot-macos-arm64.app.tar.gz
 
           cargo build --release --locked --target x86_64-apple-darwin
-          cp target/x86_64-apple-darwin/release/rigkit rigkit-macos-x64
-          make_app rigkit-macos-x64 rigkit-macos-x64.app.tar.gz
+          cp target/x86_64-apple-darwin/release/khc-boot khc-boot-macos-x64
+          make_app khc-boot-macos-x64 khc-boot-macos-x64.app.tar.gz
       - uses: actions/upload-artifact@v4
         with:
-          name: rigkit-macos-all
+          name: khc-boot-macos-all
           path: |
-            rigkit-macos-arm64
-            rigkit-macos-arm64.app.tar.gz
-            rigkit-macos-x64
-            rigkit-macos-x64.app.tar.gz
+            khc-boot-macos-arm64
+            khc-boot-macos-arm64.app.tar.gz
+            khc-boot-macos-x64
+            khc-boot-macos-x64.app.tar.gz
 
   build-rescue-iso:
     name: Build Rescue Live ISO (UEFI+Legacy)
@@ -156,16 +156,16 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: rigkit-linux-x64
+          name: khc-boot-linux-x64
           path: .
       - name: Install ISO & QEMU/OVMF boot-test dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y debootstrap squashfs-tools xorriso grub-pc-bin grub-efi-amd64-bin grub-efi-ia32-bin mtools dosfstools qemu-system-x86 ovmf
-      - name: Build hybrid UEFI Secure Boot + Legacy RigKit-Rescue-Live.iso
+      - name: Build hybrid UEFI Secure Boot + Legacy KHC-Boot-Live.iso
         run: |
-          chmod +x rigkit-linux-x64 scripts/build-rescue-iso.sh
-          ./scripts/build-rescue-iso.sh ./rigkit-linux-x64 RigKit-Rescue-Live.iso
+          chmod +x khc-boot-linux-x64 scripts/build-rescue-iso.sh
+          ./scripts/build-rescue-iso.sh ./khc-boot-linux-x64 KHC-Boot-Live.iso
       - name: Automated QEMU/OVMF UEFI Boot Smoke Test
         run: |
           OVMF_FW="/usr/share/OVMF/OVMF_CODE.fd"
@@ -173,14 +173,14 @@ jobs:
           timeout 120s qemu-system-x86_64 \
             -bios "$OVMF_FW" \
             -m 2048 -smp 2 \
-            -cdrom RigKit-Rescue-Live.iso \
+            -cdrom KHC-Boot-Live.iso \
             -boot d \
             -nographic -serial stdio -monitor none \
             > qemu-boot.log 2>&1 &
           QPID=$!
           BOOT_OK=0
           for i in $(seq 1 110); do
-            if grep -q "RIGKIT_BOOT_OK" qemu-boot.log 2>/dev/null; then
+            if grep -q "KHC_BOOT_OK" qemu-boot.log 2>/dev/null; then
               BOOT_OK=1
               break
             fi
@@ -189,22 +189,22 @@ jobs:
           kill "$QPID" 2>/dev/null || true
           tail -n 30 qemu-boot.log || true
           if [ "$BOOT_OK" -ne 1 ]; then
-            echo "ERROR: RigKit-Rescue-Live.iso failed QEMU/OVMF UEFI boot smoke test!"
+            echo "ERROR: KHC-Boot-Live.iso failed QEMU/OVMF UEFI boot smoke test!"
             exit 1
           fi
-          echo "PASS: RigKit-Rescue-Live.iso booted cleanly under QEMU/OVMF UEFI!"
+          echo "PASS: KHC-Boot-Live.iso booted cleanly under QEMU/OVMF UEFI!"
       - name: Automated QEMU Legacy BIOS Boot Smoke Test
         run: |
           timeout 120s qemu-system-x86_64 \
             -m 2048 -smp 2 \
-            -cdrom RigKit-Rescue-Live.iso \
+            -cdrom KHC-Boot-Live.iso \
             -boot d \
             -nographic -serial stdio -monitor none \
             > qemu-legacy.log 2>&1 &
           QPID=$!
           BOOT_OK=0
           for i in $(seq 1 110); do
-            if grep -q "RIGKIT_BOOT_OK" qemu-legacy.log 2>/dev/null; then
+            if grep -q "KHC_BOOT_OK" qemu-legacy.log 2>/dev/null; then
               BOOT_OK=1
               break
             fi
@@ -213,14 +213,14 @@ jobs:
           kill "$QPID" 2>/dev/null || true
           tail -n 25 qemu-legacy.log || true
           if [ "$BOOT_OK" -ne 1 ]; then
-            echo "ERROR: RigKit-Rescue-Live.iso failed QEMU Legacy BIOS boot smoke test!"
+            echo "ERROR: KHC-Boot-Live.iso failed QEMU Legacy BIOS boot smoke test!"
             exit 1
           fi
-          echo "PASS: RigKit-Rescue-Live.iso booted cleanly under QEMU Legacy BIOS!"
+          echo "PASS: KHC-Boot-Live.iso booted cleanly under QEMU Legacy BIOS!"
       - uses: actions/upload-artifact@v4
         with:
-          name: RigKit-Rescue-Live.iso
-          path: RigKit-Rescue-Live.iso
+          name: KHC-Boot-Live.iso
+          path: KHC-Boot-Live.iso
 
   # Stage 3: Publish verified release + SHA256SUMS.txt
   publish:
@@ -237,10 +237,10 @@ jobs:
         working-directory: dist
         run: |
           ls -lh
-          for f in rigkit-windows-x64.exe rigkit-linux-x64 rigkit-macos-arm64 rigkit-macos-x64; do
+          for f in khc-boot-windows-x64.exe khc-boot-linux-x64 khc-boot-macos-arm64 khc-boot-macos-x64; do
             test -s "$f" || { echo "::error::Missing or empty $f"; exit 1; }
           done
-          sha256sum rigkit-* > SHA256SUMS.txt
+          sha256sum khc-boot-* > SHA256SUMS.txt
           cat SHA256SUMS.txt
       - name: Publish GitHub Release
         env:
@@ -249,5 +249,5 @@ jobs:
           TAG="${GITHUB_REF_NAME}"
           gh release create "$TAG" dist/* \
             --repo "${GITHUB_REPOSITORY}" \
-            --title "RigKit $TAG (Windows · Linux · macOS)" \
+            --title "KHC Boot $TAG (Windows · Linux · macOS)" \
             --generate-notes || gh release upload "$TAG" dist/* --repo "${GITHUB_REPOSITORY}" --clobber

@@ -1,10 +1,10 @@
 use crate::ui::theme::{apple_card, copyable_log, palette};
-use crate::RigKitApp;
+use crate::KhcBootApp;
 use eframe::{egui, egui_glow};
 use std::sync::Arc;
 use std::time::Instant;
 
-impl RigKitApp {
+impl KhcBootApp {
     pub fn ui_winpe_shell(&mut self, ui: &mut egui::Ui) {
         self.winpe_shell.poll_dir_refresh_if_needed();
         let p = palette(self.dark_mode);

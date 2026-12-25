@@ -66,7 +66,7 @@ impl Drop for NetDeployState {
 
 impl Default for NetDeployState {
     fn default() -> Self {
-        let default_iso_dir = default_user_dir("RigKit-ISOs");
+        let default_iso_dir = default_user_dir("KHC Boot-ISOs");
         let default_tftp_dir = default_iso_dir.clone();
 
         let fast_ip = detect_fast_primary_ip();
@@ -80,8 +80,8 @@ impl Default for NetDeployState {
             }
         });
 
-        let default_drv_dir = if PathBuf::from("X:\\RigKit\\Drivers").exists() {
-            "X:\\RigKit\\Drivers".to_string()
+        let default_drv_dir = if PathBuf::from("X:\\KHC Boot\\Drivers").exists() {
+            "X:\\KHC Boot\\Drivers".to_string()
         } else {
             String::new()
         };
@@ -319,7 +319,7 @@ impl NetDeployState {
                     ));
                 }
                 if auto_driver {
-                    push_log("[DRY-RUN] Ghi W:\\Windows\\Setup\\Scripts\\SetupComplete.cmd + RigKit-AutoDriver.ps1 (tự cài 100% driver chính chủ từ Microsoft Update khi vào Win lần đầu).".to_string());
+                    push_log("[DRY-RUN] Ghi W:\\Windows\\Setup\\Scripts\\SetupComplete.cmd + KHC Boot-AutoDriver.ps1 (tự cài 100% driver chính chủ từ Microsoft Update khi vào Win lần đầu).".to_string());
                 }
                 if let Ok(mut g) = shared.lock() {
                     g.running = false;
@@ -563,8 +563,8 @@ pub fn generate_unattend_xml(computer_name: &str) -> String {
 #[cfg(any(target_os = "windows", test))]
 pub fn generate_auto_driver_ps1() -> &'static str {
     r#"$ErrorActionPreference = 'SilentlyContinue'
-Start-Transcript -Path 'C:\Windows\Setup\Scripts\RigKit-AutoDriver.log' -Force | Out-Null
-Write-Output '[RigKit-AutoDriver] Quet PnP & kich hoat tai driver chinh chu Microsoft Update...'
+Start-Transcript -Path 'C:\Windows\Setup\Scripts\KHC Boot-AutoDriver.log' -Force | Out-Null
+Write-Output '[KHC Boot-AutoDriver] Quet PnP & kich hoat tai driver chinh chu Microsoft Update...'
 pnputil /scan-devices | Out-Null
 try {
   $session = New-Object -ComObject Microsoft.Update.Session
@@ -579,12 +579,12 @@ try {
     $installer = $session.CreateUpdateInstaller()
     $installer.Updates = $toDownload
     $installer.Install() | Out-Null
-    Write-Output "[RigKit-AutoDriver] Da cai xong $($toDownload.Count) goi driver chinh chu Microsoft."
+    Write-Output "[KHC Boot-AutoDriver] Da cai xong $($toDownload.Count) goi driver chinh chu Microsoft."
   } else {
-    Write-Output '[RigKit-AutoDriver] Khong con driver thieu tren Windows Update.'
+    Write-Output '[KHC Boot-AutoDriver] Khong con driver thieu tren Windows Update.'
   }
 } catch {
-  Write-Output "[RigKit-AutoDriver] Canh bao Windows Update: $_"
+  Write-Output "[KHC Boot-AutoDriver] Canh bao Windows Update: $_"
 }
 pnputil /scan-devices | Out-Null
 Stop-Transcript | Out-Null
@@ -722,7 +722,7 @@ fn execute_windows_online_deploy(
     };
 
     let temp = std::env::temp_dir();
-    let dp_file = temp.join("rigkit_diskpart.txt");
+    let dp_file = temp.join("khc_boot_diskpart.txt");
     fs::write(&dp_file, diskpart_script).map_err(|e| format!("Ghi diskpart script: {e}"))?;
 
     log("[1/4] Chia phân vùng UEFI GPT trên ổ đĩa đích...".to_string());
@@ -736,7 +736,7 @@ fn execute_windows_online_deploy(
     }
 
     let image_path = if is_http {
-        let dl_path = PathBuf::from("W:\\rigkit_install_image.esd");
+        let dl_path = PathBuf::from("W:\\khc_boot_install_image.esd");
         log(format!("[2/4] Đang tải ảnh Windows từ {source} về {}...", dl_path.display()));
         let st = silent_cmd("curl.exe")
             .args([
@@ -813,14 +813,14 @@ fn execute_windows_online_deploy(
         let scripts_dir = PathBuf::from("W:\\Windows\\Setup\\Scripts");
         fs::create_dir_all(&scripts_dir).map_err(|e| format!("Tạo thư mục Scripts: {e}"))?;
         fs::write(
-            scripts_dir.join("RigKit-AutoDriver.ps1"),
+            scripts_dir.join("KHC Boot-AutoDriver.ps1"),
             generate_auto_driver_ps1(),
         )
-        .map_err(|e| format!("Ghi RigKit-AutoDriver.ps1: {e}"))?;
-        let setup_cmd = "@echo off\r\npowershell -NoProfile -ExecutionPolicy Bypass -File \"C:\\Windows\\Setup\\Scripts\\RigKit-AutoDriver.ps1\"\r\n";
+        .map_err(|e| format!("Ghi KHC Boot-AutoDriver.ps1: {e}"))?;
+        let setup_cmd = "@echo off\r\npowershell -NoProfile -ExecutionPolicy Bypass -File \"C:\\Windows\\Setup\\Scripts\\KHC Boot-AutoDriver.ps1\"\r\n";
         fs::write(scripts_dir.join("SetupComplete.cmd"), setup_cmd)
             .map_err(|e| format!("Ghi SetupComplete.cmd: {e}"))?;
-        log("Đã nạp SetupComplete.cmd + RigKit-AutoDriver.ps1 (tự cài sạch 100% driver từ Microsoft Update ngay khi lên Win).".to_string());
+        log("Đã nạp SetupComplete.cmd + KHC Boot-AutoDriver.ps1 (tự cài sạch 100% driver từ Microsoft Update ngay khi lên Win).".to_string());
     }
 
     Ok(())
@@ -1140,7 +1140,7 @@ fn handle_http_client(mut stream: TcpStream, root: &Path) -> std::io::Result<()>
             "<!doctype html><html lang='vi'><head><meta charset='utf-8'><title>LAN Boot & ISO Server</title>\
             <style>body{font-family:Segoe UI,Arial,sans-serif;background:#1c1c1e;color:#f2f2f7;padding:24px}\
             a{color:#0a84ff;text-decoration:none}li{margin:8px 0}</style></head><body>\
-            <h2>RigKit – Máy chủ chia sẻ ISO / WinPE nội bộ</h2><ul>",
+            <h2>KHC Boot – Máy chủ chia sẻ ISO / WinPE nội bộ</h2><ul>",
         );
         if let Ok(entries) = fs::read_dir(&target) {
             let mut names: Vec<(String, bool, u64)> = entries
@@ -1445,10 +1445,10 @@ mod tests {
 
     #[test]
     fn http_server_serves_real_file_over_loopback() {
-        let dir = std::env::temp_dir().join("rigkit_http_test_dir");
+        let dir = std::env::temp_dir().join("khc_boot_http_test_dir");
         let _ = fs::create_dir_all(&dir);
         let fpath = dir.join("hello.txt");
-        fs::write(&fpath, b"RIGKIT-OK").unwrap();
+        fs::write(&fpath, b"KHC_BOOT-OK").unwrap();
 
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap();
@@ -1478,7 +1478,7 @@ mod tests {
                 Ok(0) => break,
                 Ok(n) => {
                     resp_bytes.extend_from_slice(&chunk[..n]);
-                    if resp_bytes.windows(10).any(|w| w == b"RIGKIT-OK") {
+                    if resp_bytes.windows(10).any(|w| w == b"KHC_BOOT-OK") {
                         break;
                     }
                 }
@@ -1499,7 +1499,7 @@ mod tests {
             hits.load(Ordering::Relaxed),
             status.lock().ok().map(|s| s.clone())
         );
-        assert!(resp.contains("RIGKIT-OK"));
+        assert!(resp.contains("KHC_BOOT-OK"));
         assert_eq!(hits.load(Ordering::Relaxed), 1);
     }
 

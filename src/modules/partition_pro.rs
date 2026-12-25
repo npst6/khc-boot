@@ -79,7 +79,7 @@ impl Default for PartitionProState {
             migrate_dst_disk: 1,
             partclone_src_dev: "/dev/nvme0n1p3".to_string(),
             partclone_fs: "NTFS".to_string(),
-            partclone_out_file: "/tmp/rigkit-partition.pcl.zst".to_string(),
+            partclone_out_file: "/tmp/khc-boot-partition.pcl.zst".to_string(),
             confirm_destructive: false,
             shared: Arc::new(Mutex::new(SharedPart {
                 busy: false,
@@ -369,7 +369,7 @@ impl PartitionProState {
                 #[cfg(not(target_os = "linux"))]
                 {
                     (
-                        "Sao lưu nén thông minh Partclone + zstd chạy trực tiếp trong RigKit Rescue OS (Linux). Trên Windows hãy dùng DISM .WIM ở tab Windows Offline.".to_string(),
+                        "Sao lưu nén thông minh Partclone + zstd chạy trực tiếp trong KHC Boot Rescue OS (Linux). Trên Windows hãy dùng DISM .WIM ở tab Windows Offline.".to_string(),
                         vec![format!("Lệnh Rescue OS sẵn sàng: {cmd}")],
                     )
                 }
@@ -680,7 +680,7 @@ fn run_os_migration(src_drv: char, dst_disk: u32, dry_run: bool) -> (String, Vec
 
     #[cfg(target_os = "windows")]
     {
-        let tmp = std::env::temp_dir().join("rigkit_migrate_dp.txt");
+        let tmp = std::env::temp_dir().join("khc_boot_migrate_dp.txt");
         if let Err(e) = std::fs::write(&tmp, &dp_script) {
             return (format!("Lỗi ghi kịch bản diskpart: {e}"), logs);
         }
@@ -768,7 +768,7 @@ mod tests {
 
     #[test]
     fn hibernation_guard_detects_hiberfil_sys() {
-        let tmp = std::env::temp_dir().join("rigkit_hiber_guard_test");
+        let tmp = std::env::temp_dir().join("khc_boot_hiber_guard_test");
         let _ = std::fs::remove_dir_all(&tmp);
         std::fs::create_dir_all(&tmp).unwrap();
         assert!(!is_windows_hibernated_dirty(&tmp));

@@ -73,7 +73,7 @@ impl Default for WinPeShellState {
             selected_ssid: String::new(),
             wifi_password: String::new(),
             scan_root,
-            recover_dest: default_user_dir("RigKit-Recovered"),
+            recover_dest: default_user_dir("KHC Boot-Recovered"),
             shared: Arc::new(Mutex::new(SharedShell {
                 busy: false,
                 status: "Sẵn sàng quản lý tệp, kết nối Wi-Fi, nạp nóng Driver và quét cứu dữ liệu."
@@ -685,7 +685,7 @@ fn connect_windows_wifi(ssid: &str, password: &str) -> String {
     #[cfg(target_os = "windows")]
     {
         let xml = generate_wifi_profile_xml(ssid, password);
-        let xml_path = std::env::temp_dir().join(format!("rigkit_wifi_{}.xml", std::process::id()));
+        let xml_path = std::env::temp_dir().join(format!("khc_boot_wifi_{}.xml", std::process::id()));
         if let Err(e) = fs::write(&xml_path, xml) {
             return format!("Lỗi ghi hồ sơ Wi-Fi: {e}");
         }
@@ -772,7 +772,7 @@ fn run_hot_load_drivers() -> String {
     #[cfg(target_os = "windows")]
     {
         let mut loaded_from = Vec::new();
-        let mut dirs = vec![PathBuf::from("X:\\RigKit\\Drivers")];
+        let mut dirs = vec![PathBuf::from("X:\\KHC Boot\\Drivers")];
         for c in b'C'..=b'Z' {
             let p = PathBuf::from(format!("{}:\\Drivers", c as char));
             if p.is_dir() {
@@ -828,7 +828,7 @@ mod tests {
 
     #[test]
     fn recovery_path_preserves_subfolders_and_prevents_overwrite() {
-        let tmp = std::env::temp_dir().join("rigkit_rec_test_v14");
+        let tmp = std::env::temp_dir().join("khc_boot_rec_test_v14");
         let _ = fs::remove_dir_all(&tmp);
         let root = tmp.join("Users");
         let dest = tmp.join("Out");

@@ -285,7 +285,7 @@ impl Default for DiskForensicsState {
             scan_source: default_src.clone(),
             scan_limit_mb: 256,
             carve_source: default_src.clone(),
-            carve_dest: default_user_dir("RigKit-Carved"),
+            carve_dest: default_user_dir("KHC-Boot-Carved"),
             carve_limit_mb: 256,
             carve_max_files: 200,
             mft_volume: if cfg!(target_os = "windows") {
@@ -293,10 +293,10 @@ impl Default for DiskForensicsState {
             } else {
                 "/dev/sda2".to_string()
             },
-            mft_dest: default_user_dir("RigKit-MFT-Undelete"),
+            mft_dest: default_user_dir("KHC-Boot-MFT-Undelete"),
             mft_max_records: 50_000,
             img_source: default_src,
-            img_dest: default_user_dir("RigKit-Backup.img"),
+            img_dest: default_user_dir("KHC-Boot-Backup.img"),
             img_limit_mb: 512,
             confirm_img_write: false,
             cancel: Arc::new(AtomicBool::new(false)),
@@ -1006,7 +1006,7 @@ mod tests {
 
     #[test]
     fn verified_image_writes_img_and_matching_sha256_sidecar() {
-        let tmp = std::env::temp_dir().join("rigkit_img_test");
+        let tmp = std::env::temp_dir().join("khc_boot_img_test");
         let _ = fs::remove_dir_all(&tmp);
         fs::create_dir_all(&tmp).unwrap();
         let src = tmp.join("src.bin");

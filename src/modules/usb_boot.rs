@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 
 pub const OFFICIAL_RESCUE_ISO_URL: &str =
-    "https://github.com/npst6/rigkit/releases/latest/download/RigKit-Rescue-Live.iso";
+    "https://github.com/npst6/khc-boot/releases/latest/download/KHC-Boot-Live.iso";
 
 pub fn validate_iso_download_url(url: &str) -> Result<String, String> {
     let trimmed = url.trim();
@@ -38,7 +38,7 @@ pub enum IsoBootKind {
 /// to distinguish hybrid Linux/GRUB ISOs (must be written raw DD-mode) from Windows WinPE ISOs.
 pub fn classify_iso_kind_from_header(pvd_and_mbr: &[u8]) -> IsoBootKind {
     let upper = String::from_utf8_lossy(pvd_and_mbr).to_ascii_uppercase();
-    if upper.contains("RIGKIT_LIVE")
+    if upper.contains("KHC_BOOT_LIVE")
         || upper.contains("UBUNTU")
         || upper.contains("DEBIAN")
         || upper.contains("FEDORA")
@@ -211,9 +211,9 @@ impl UsbBootState {
             .rsplit('/')
             .next()
             .filter(|s| s.to_ascii_lowercase().ends_with(".iso") && s.len() <= 80)
-            .unwrap_or("RigKit-Rescue-Live.iso")
+            .unwrap_or("KHC-Boot-Live.iso")
             .to_string();
-        let dest_dir = PathBuf::from(default_user_dir(".rigkit")).join("iso-cache");
+        let dest_dir = PathBuf::from(default_user_dir(".khc-boot")).join("iso-cache");
         let dest_path = dest_dir.join(&file_name);
 
         {
@@ -353,7 +353,7 @@ impl UsbBootState {
             if let Some(found) = self
                 .repo_isos
                 .iter()
-                .find(|i| i.name.to_ascii_lowercase().contains("rigkit"))
+                .find(|i| i.name.to_ascii_lowercase().contains("khc-boot"))
                 .or_else(|| self.repo_isos.first())
             {
                 self.creator_iso_path = found.full_path.to_string_lossy().to_string();
@@ -414,7 +414,7 @@ impl UsbBootState {
         let iso_kind = detect_iso_boot_kind(&iso_path);
         thread::spawn(move || {
             let msg = match (iso_kind, layout) {
-                // USB >= 8 GB with RigKit Signed UEFI Live ISO or WinPE ISO:
+                // USB >= 8 GB with KHC Boot Signed UEFI Live ISO or WinPE ISO:
                 // Use Dual-Partition (NTFS Data + FAT32 2GB Boot) so user keeps full Data partition!
                 (IsoBootKind::LinuxHybridRaw, UsbLayoutPlan::SingleFat32) => {
                     run_flash_hybrid_raw_iso(&disk, &iso_path, &shared)
@@ -712,7 +712,7 @@ $d = Get-Disk -Number {disk_num}
 if ($d.BusType -ne 'USB' -or $d.IsSystem -or $d.IsBoot) {{
   throw "CHẶN AN TOÀN: Disk {disk_num} không phải USB rời hợp lệ!"
 }}
-$dp = Join-Path $env:TEMP "rigkit_raw_clean_{disk_num}.txt"
+$dp = Join-Path $env:TEMP "khc_boot_raw_clean_{disk_num}.txt"
 @"
 select disk {disk_num}
 clean
@@ -722,7 +722,7 @@ online disk
 exit
 "@ | Set-Content -Path $dp -Encoding ASCII
 & diskpart.exe /s $dp | Out-Null
-if ($LASTEXITCODE -ne 0) {{ throw "diskpart clean thất bại (cần chạy RigKit bằng Administrator)!" }}
+if ($LASTEXITCODE -ne 0) {{ throw "diskpart clean thất bại (cần chạy KHC Boot bằng Administrator)!" }}
 "#
         );
         match silent_cmd("powershell")
@@ -834,7 +834,7 @@ if ($freeLetters.Count -lt 2) {{ throw "Không đủ ký tự ổ đĩa trống 
 $bootLetter = $freeLetters[0]
 $dataLetter = $freeLetters[1]
 
-$dpFile = Join-Path $env:TEMP "rigkit_usb_create_$diskNum.txt"
+$dpFile = Join-Path $env:TEMP "khc_boot_usb_create_$diskNum.txt"
 if ($dualMode) {{
   $totalMb = [math]::Floor($d.Size / 1MB)
   $dataMb = [math]::Max(1024, $totalMb - $bootMb - 16)
@@ -843,10 +843,10 @@ select disk $diskNum
 clean
 convert mbr
 create partition primary size=$dataMb
-format fs=ntfs quick label="RIGKIT-DATA"
+format fs=ntfs quick label="KHC-BOOT-DATA"
 assign letter=$dataLetter
 create partition primary
-format fs=fat32 quick label="RIGKIT-BOOT"
+format fs=fat32 quick label="KHC-BOOT-EFI"
 active
 assign letter=$bootLetter
 exit
@@ -857,7 +857,7 @@ select disk $diskNum
 clean
 convert mbr
 create partition primary
-format fs=fat32 quick label="RIGKIT-BOOT"
+format fs=fat32 quick label="KHC-BOOT-EFI"
 active
 assign letter=$bootLetter
 exit
@@ -865,7 +865,7 @@ exit
 }}
 
 & diskpart.exe /s $dpFile | Out-Null
-if ($LASTEXITCODE -ne 0) {{ throw "diskpart thất bại (mã $LASTEXITCODE) — hãy chạy RigKit bằng quyền Administrator!" }}
+if ($LASTEXITCODE -ne 0) {{ throw "diskpart thất bại (mã $LASTEXITCODE) — hãy chạy KHC Boot bằng quyền Administrator!" }}
 Start-Sleep -Seconds 2
 
 $mounted = Mount-DiskImage -ImagePath $isoPath -PassThru
@@ -888,7 +888,7 @@ if ($bootsect) {{
   & $bootsect /nt60 "${{bootLetter}}:" /force /mbr | Out-Null
 }}
 
-$appDest = if ($dualMode) {{ "${{dataLetter}}:\rigkit.exe" }} else {{ "${{bootLetter}}:\rigkit.exe" }}
+$appDest = if ($dualMode) {{ "${{dataLetter}}:\khc-boot.exe" }} else {{ "${{bootLetter}}:\khc-boot.exe" }}
 if ($exePath -and (Test-Path $exePath)) {{
   Copy-Item $exePath $appDest -Force -ErrorAction SilentlyContinue
 }}
@@ -1033,14 +1033,14 @@ mod tests {
 
     #[test]
     fn scan_isos_handles_missing_dir_gracefully() {
-        let res = scan_isos("Z:\\rigkit_nonexistent_dir_12345", 1);
+        let res = scan_isos("Z:\\khc_boot_nonexistent_dir_12345", 1);
         assert!(res.is_empty());
     }
 
     #[test]
     fn classify_iso_kind_distinguishes_linux_hybrid_and_windows_pe() {
         assert_eq!(
-            classify_iso_kind_from_header(b"CD001 RIGKIT_LIVE GRUB"),
+            classify_iso_kind_from_header(b"CD001 KHC_BOOT_LIVE GRUB"),
             IsoBootKind::LinuxHybridRaw
         );
         assert_eq!(
@@ -1048,7 +1048,7 @@ mod tests {
             IsoBootKind::LinuxHybridRaw
         );
         assert_eq!(
-            classify_iso_kind_from_header(b"CD001 RIGKIT_WINPE BOOTMGR"),
+            classify_iso_kind_from_header(b"CD001 KHC_BOOT_WINPE BOOTMGR"),
             IsoBootKind::WindowsPeOrSetup
         );
     }

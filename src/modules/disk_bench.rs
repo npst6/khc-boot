@@ -317,7 +317,7 @@ pub fn benchmark_full(dir: &str, size_mb: usize) -> Result<DiskBenchResult, Stri
         return Err(format!("Thư mục không tồn tại: {dir}"));
     }
     let seq = BENCH_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    file_path.push(format!("rigkit_bench_{}_{}.tmp", std::process::id(), seq));
+    file_path.push(format!("khc_boot_bench_{}_{}.tmp", std::process::id(), seq));
     let _guard = TempFileGuard(file_path.clone());
 
     let chunk = AlignedBuf::new_incompressible(1024 * 1024, 0x9E37_79B9_7F4A_7C15);

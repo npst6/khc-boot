@@ -1,22 +1,22 @@
 <#
 .SYNOPSIS
-  RigKit Win11PE Desktop Builder (powered by open-source PhoenixPE + PEBakery).
+  KHC Boot Win11PE Desktop Builder (powered by open-source PhoenixPE + PEBakery).
   Builds a FULL Windows 11 Desktop Rescue OS (Explorer, Taskbar, Start Menu,
   Wi-Fi/LAN Tray, Audio, Device Manager, Disk Management, WoW64, Drivers,
-  7-Zip, WinNTSetup, Mesa3D OpenGL & RigKit pinned + auto-launched).
+  7-Zip, WinNTSetup, Mesa3D OpenGL & KHC Boot pinned + auto-launched).
 #>
 param(
   [string]$Win11Iso     = "",
   [string]$PhoenixDir   = (Join-Path $env:TEMP "PhoenixPE"),
-  [string]$MesaDir      = (Join-Path $env:TEMP "RigKit-Mesa3D-x64"),
-  [string]$ExePath      = (Join-Path (Split-Path -Parent $PSScriptRoot) "target\release\rigkit.exe"),
+  [string]$MesaDir      = (Join-Path $env:TEMP "KHC-Boot-Mesa3D-x64"),
+  [string]$ExePath      = (Join-Path (Split-Path -Parent $PSScriptRoot) "target\release\khc-boot.exe"),
   [switch]$LaunchBuilder
 )
 
 $ErrorActionPreference = 'Stop'
 
 Write-Host "==================================================================" -ForegroundColor Cyan
-Write-Host "  RigKit Win11PE Desktop Builder (PhoenixPE Open-Source Engine)" -ForegroundColor Cyan
+Write-Host "  KHC Boot Win11PE Desktop Builder (PhoenixPE Open-Source Engine)" -ForegroundColor Cyan
 Write-Host "==================================================================" -ForegroundColor Cyan
 
 # 1) Ensure PhoenixPE is downloaded & extracted
@@ -24,7 +24,7 @@ $launcher = Join-Path $PhoenixDir "PEBakeryLauncher.exe"
 if (-not (Test-Path $launcher)) {
   Write-Host "[1/5] Dang tai PhoenixPE (MIT open-source Win11PE Desktop builder)..." -ForegroundColor Cyan
   New-Item -ItemType Directory -Force -Path $PhoenixDir | Out-Null
-  $rel = Invoke-RestMethod -Uri "https://api.github.com/repos/PhoenixPE/PhoenixPE/releases/latest" -Headers @{"User-Agent"="RigKit"}
+  $rel = Invoke-RestMethod -Uri "https://api.github.com/repos/PhoenixPE/PhoenixPE/releases/latest" -Headers @{"User-Agent"="KHC Boot"}
   $asset = $rel.assets | Where-Object { $_.name -match '\.7z$|\.zip$' } | Select-Object -First 1
   if (-not $asset) { throw "Khong tim thay goi tai PhoenixPE tren GitHub!" }
   $pkg = Join-Path $PhoenixDir $asset.name
@@ -38,15 +38,15 @@ if (-not (Test-Path $launcher)) {
 }
 Write-Host "[1/5] PhoenixPE san sang tai: $PhoenixDir" -ForegroundColor Green
 
-# 2) Stage RigKit.exe + pdh.dll + glu32.dll + Mesa3D LLVMpipe OpenGL
-Write-Host "[2/5] Dang chuan bi goi RigKit + Mesa3D OpenGL + pdh.dll..." -ForegroundColor Cyan
-$stageDir = Join-Path $PhoenixDir "Workbench\RigKit-Stage"
+# 2) Stage KHC Boot.exe + pdh.dll + glu32.dll + Mesa3D LLVMpipe OpenGL
+Write-Host "[2/5] Dang chuan bi goi KHC Boot + Mesa3D OpenGL + pdh.dll..." -ForegroundColor Cyan
+$stageDir = Join-Path $PhoenixDir "Workbench\KHC-Boot-Stage"
 New-Item -ItemType Directory -Force -Path $stageDir | Out-Null
 
 if (-not (Test-Path $ExePath)) {
-  throw "Khong tim thay rigkit.exe tai $ExePath! Hay chay 'cargo build --release' truoc."
+  throw "Khong tim thay khc-boot.exe tai $ExePath! Hay chay 'cargo build --release' truoc."
 }
-Copy-Item $ExePath (Join-Path $stageDir "rigkit.exe") -Force
+Copy-Item $ExePath (Join-Path $stageDir "khc-boot.exe") -Force
 
 foreach ($sysDll in @("pdh.dll", "glu32.dll")) {
   $srcDll = Join-Path "C:\Windows\System32" $sysDll
@@ -69,14 +69,14 @@ foreach ($mDll in @("opengl32.dll", "libgallium_wgl.dll")) {
   if (Test-Path $srcM) { Copy-Item $srcM (Join-Path $stageDir $mDll) -Force }
 }
 
-# 3) Install RigKit.script plugin into PhoenixPE
-Write-Host "[3/5] Dang cai dat plugin RigKit.script vao PhoenixPE..." -ForegroundColor Cyan
-$pluginSrc = Join-Path $PSScriptRoot "phoenixpe\RigKit.script"
-$pluginDst = Join-Path $PhoenixDir "Projects\PhoenixPE\Applications\System Tools\RigKit.script"
+# 3) Install KHC_Boot.script plugin into PhoenixPE
+Write-Host "[3/5] Dang cai dat plugin KHC_Boot.script vao PhoenixPE..." -ForegroundColor Cyan
+$pluginSrc = Join-Path $PSScriptRoot "phoenixpe\KHC_Boot.script"
+$pluginDst = Join-Path $PhoenixDir "Projects\PhoenixPE\Applications\System Tools\KHC_Boot.script"
 Copy-Item $pluginSrc $pluginDst -Force
 
 # 4) Enable full Windows 11 Desktop experience in PhoenixPE scripts
-Write-Host "[4/5] Kich hoat Full Windows 11 Desktop (Explorer, Start Menu, Wi-Fi, Audio, MMC, WoW64, RigKit)..." -ForegroundColor Cyan
+Write-Host "[4/5] Kich hoat Full Windows 11 Desktop (Explorer, Start Menu, Wi-Fi, Audio, MMC, WoW64, KHC Boot)..." -ForegroundColor Cyan
 $projRoot = Join-Path $PhoenixDir "Projects\PhoenixPE"
 $enableList = @(
   "Shell\001-Explorer.script",
@@ -88,7 +88,7 @@ $enableList = @(
   "Components\MMC.script",
   "Components\TaskMgr.script",
   "Components\MTP.script",
-  "Applications\System Tools\RigKit.script",
+  "Applications\System Tools\KHC_Boot.script",
   "Applications\System Tools\WinNTSetup.script",
   "Media Creation\800-CreateISO.script"
 )
@@ -124,9 +124,9 @@ if ($Win11Iso -and (Test-Path $Win11Iso)) {
 }
 
 Write-Host ""
-Write-Host "HOAN TAT CAU HINH PHOENIXPE + RIGKIT!" -ForegroundColor Green
+Write-Host "HOAN TAT CAU HINH PHOENIXPE + KHC_BOOT!" -ForegroundColor Green
 Write-Host "  - File ISO dau ra se nam tai: $PhoenixDir\Output\PhoenixPE.iso" -ForegroundColor Cyan
-Write-Host "  - Sau khi build xong, mo RigKit -> tab Quan ly USB Boot -> Tao USB Boot ngay!" -ForegroundColor Cyan
+Write-Host "  - Sau khi build xong, mo KHC Boot -> tab Quan ly USB Boot -> Tao USB Boot ngay!" -ForegroundColor Cyan
 
 if ($LaunchBuilder) {
   Start-Process -FilePath $launcher -WorkingDirectory $PhoenixDir -Verb RunAs

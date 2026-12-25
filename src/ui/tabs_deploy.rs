@@ -2,10 +2,10 @@ use crate::modules::downloader::DownloadKind;
 use crate::ui::theme::{
     apple_card, apple_page_header, copyable_log, palette, status_banner,
 };
-use crate::RigKitApp;
+use crate::KhcBootApp;
 use eframe::egui;
 
-impl RigKitApp {
+impl KhcBootApp {
     pub fn ui_downloader(&mut self, ui: &mut egui::Ui) {
         let p = palette(self.dark_mode);
         apple_page_header(
@@ -13,7 +13,7 @@ impl RigKitApp {
             "⬇",
             p.blue,
             "Tải Hệ điều hành & Bộ Công Cụ Chính Chủ",
-            "Tải trực tiếp Windows 10/11, Office, Ubuntu, Fedora & bản RigKit đa nền tảng",
+            "Tải trực tiếp Windows 10/11, Office, Ubuntu, Fedora & bản KHC Boot đa nền tảng",
             Some(("OFFICIAL", p.green)),
         );
         ui.horizontal(|ui| {
@@ -167,7 +167,7 @@ impl RigKitApp {
                 ui.add_sized(
                     [360.0, 24.0],
                     egui::TextEdit::singleline(&mut self.usb_boot.creator_iso_url)
-                        .hint_text("https://... (mặc định RigKit-Rescue-Live.iso hoặc link WinPE riêng)"),
+                        .hint_text("https://... (mặc định KHC-Boot-Live.iso hoặc link WinPE riêng)"),
                 );
                 if ui
                     .add_enabled(
@@ -196,7 +196,7 @@ impl RigKitApp {
                 ui.add_sized(
                     [360.0, 24.0],
                     egui::TextEdit::singleline(&mut self.usb_boot.creator_iso_path)
-                        .hint_text("Đường dẫn tới RigKit-Rescue-Live.iso hoặc WinPE .iso"),
+                        .hint_text("Đường dẫn tới KHC-Boot-Live.iso hoặc WinPE .iso"),
                 );
                 if ui.button("Chọn file...").clicked() {
                     self.usb_boot.pick_iso_file_async();
@@ -592,7 +592,7 @@ impl RigKitApp {
                 }
             });
             ui.horizontal(|ui| {
-                ui.label("Thư mục Driver offline (tùy chọn, VD X:\\RigKit\\Drivers):");
+                ui.label("Thư mục Driver offline (tùy chọn, VD X:\\KHC Boot\\Drivers):");
                 ui.add_sized(
                     [340.0, 24.0],
                     egui::TextEdit::singleline(&mut self.net_deploy.driver_dir),

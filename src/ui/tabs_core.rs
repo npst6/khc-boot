@@ -4,11 +4,11 @@ use crate::modules::report::{export_report, InspectionReport, ProDiagReportSumma
 use crate::ui::theme::{
     apple_button, apple_card, apple_page_header, copyable_log, metric_tile, palette,
 };
-use crate::{Tab, RigKitApp};
+use crate::{Tab, KhcBootApp};
 use chrono::Local;
 use eframe::egui;
 
-impl RigKitApp {
+impl KhcBootApp {
     pub fn ui_launcher(&mut self, ui: &mut egui::Ui) {
         let p = palette(self.dark_mode);
         ui.horizontal(|ui| {
@@ -16,7 +16,7 @@ impl RigKitApp {
                 ui,
                 "⊞",
                 p.blue,
-                "Bảng điều khiển RigKit",
+                "Bảng điều khiển KHC Boot",
                 "Chẩn đoán phần cứng · Cứu dữ liệu tầng sâu · Cài OS Online · Cứu hộ đa nền tảng thuần Rust",
                 Some((concat!("v", env!("CARGO_PKG_VERSION")), p.green)),
             );
@@ -151,7 +151,7 @@ impl RigKitApp {
             (
                 Tab::Downloader,
                 "Tải Hệ điều hành",
-                "Tải RigKit đa nền tảng, Windows 10/11, Office, Ubuntu, Fedora chính chủ",
+                "Tải KHC Boot đa nền tảng, Windows 10/11, Office, Ubuntu, Fedora chính chủ",
             ),
             (
                 Tab::UsbBoot,

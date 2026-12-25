@@ -1,15 +1,15 @@
 <#
 .SYNOPSIS
-  Flashes RigKit-WinPE-Lite.iso + Drivers + rigkit.exe onto a 2 GB USB (< 4 GB safety lock).
+  Flashes KHC-Boot-WinPE-Lite.iso + Drivers + khc-boot.exe onto a 2 GB USB (< 4 GB safety lock).
 #>
 param(
   [string]$IsoPath      = "",
-  [string]$DriverDir    = (Join-Path $env:TEMP "RigKit-Drivers-WinPE"),
-  [string]$ExePath      = (Join-Path (Split-Path -Parent $PSScriptRoot) "target\release\rigkit.exe"),
+  [string]$DriverDir    = (Join-Path $env:TEMP "KHC-Boot-Drivers-WinPE"),
+  [string]$ExePath      = (Join-Path (Split-Path -Parent $PSScriptRoot) "target\release\khc-boot.exe"),
   [string]$TargetLetter = ""
 )
 $ErrorActionPreference = 'Stop'
-Start-Transcript -Path (Join-Path $env:TEMP "rigkit-flash-usb-2gb.log") -Force | Out-Null
+Start-Transcript -Path (Join-Path $env:TEMP "khc-boot-flash-usb-2gb.log") -Force | Out-Null
 
 try {
   $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
@@ -17,14 +17,14 @@ try {
 
   if (-not $IsoPath -or -not (Test-Path $IsoPath)) {
     $candidates = @(
-      (Join-Path $env:TEMP "RigKit-WinPE-Lite.iso"),
-      (Join-Path $PSScriptRoot "RigKit-WinPE-Lite.iso"),
-      (Join-Path (Split-Path -Parent $PSScriptRoot) "RigKit-WinPE-Lite.iso")
+      (Join-Path $env:TEMP "KHC-Boot-WinPE-Lite.iso"),
+      (Join-Path $PSScriptRoot "KHC-Boot-WinPE-Lite.iso"),
+      (Join-Path (Split-Path -Parent $PSScriptRoot) "KHC-Boot-WinPE-Lite.iso")
     )
     $IsoPath = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
   }
   if (-not $IsoPath -or -not (Test-Path $IsoPath)) {
-    throw "Khong tim thay RigKit-WinPE-Lite.iso! Hay truyen -IsoPath 'duong\dan\RigKit-WinPE-Lite.iso' hoac dung tab Quan ly USB Boot trong RigKit."
+    throw "Khong tim thay KHC-Boot-WinPE-Lite.iso! Hay truyen -IsoPath 'duong\dan\KHC-Boot-WinPE-Lite.iso' hoac dung tab Quan ly USB Boot trong KHC Boot."
   }
 
   # Safety lock: ONLY select a USB disk smaller than 4 GB
@@ -44,13 +44,13 @@ try {
 
   # Format FAT32 + Active (boots both UEFI and Legacy BIOS)
   Write-Host "[2/4] Dang tao phan vung FAT32 bootable (UEFI + Legacy) -> ${TargetLetter}: ..." -ForegroundColor Cyan
-  $dpFile = Join-Path $env:TEMP "rigkit_flash_2gb.txt"
+  $dpFile = Join-Path $env:TEMP "khc_boot_flash_2gb.txt"
 @"
 select disk $diskNum
 clean
 convert mbr
 create partition primary
-format fs=fat32 quick label="RIGKIT-PE"
+format fs=fat32 quick label="KHC-BOOT-PE"
 active
 assign letter=$TargetLetter
 exit
@@ -59,8 +59,8 @@ exit
   if ($LASTEXITCODE -ne 0) { throw "diskpart that bai (exit $LASTEXITCODE)" }
   Start-Sleep -Seconds 2
 
-  # Mount RigKit-WinPE-Lite.iso and copy all boot files to USB root
-  Write-Host "[3/4] Dang nap RigKit-WinPE-Lite.iso vao ${TargetLetter}:\ ..." -ForegroundColor Cyan
+  # Mount KHC-Boot-WinPE-Lite.iso and copy all boot files to USB root
+  Write-Host "[3/4] Dang nap KHC-Boot-WinPE-Lite.iso vao ${TargetLetter}:\ ..." -ForegroundColor Cyan
   $mounted = Mount-DiskImage -ImagePath $IsoPath -PassThru
   try {
     $isoDrive = ($mounted | Get-Volume).DriveLetter
@@ -80,10 +80,10 @@ exit
     & $bootsect /nt60 "${TargetLetter}:" /force /mbr | Out-Null
   }
 
-  # Copy rigkit.exe + driver packages onto USB 2 GB
-  Write-Host "[4/4] Dang chep rigkit.exe + Driver VMD/LAN/Wi-Fi vao ${TargetLetter}:\ ..." -ForegroundColor Cyan
+  # Copy khc-boot.exe + driver packages onto USB 2 GB
+  Write-Host "[4/4] Dang chep khc-boot.exe + Driver VMD/LAN/Wi-Fi vao ${TargetLetter}:\ ..." -ForegroundColor Cyan
   if (Test-Path $ExePath) {
-    Copy-Item $ExePath "${TargetLetter}:\rigkit.exe" -Force
+    Copy-Item $ExePath "${TargetLetter}:\khc-boot.exe" -Force
   }
   if (Test-Path $DriverDir) {
     New-Item -ItemType Directory -Force -Path "${TargetLetter}:\Drivers" | Out-Null

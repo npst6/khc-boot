@@ -1,9 +1,9 @@
 use crate::modules::disk_forensics::BlockGrade;
 use crate::ui::theme::{apple_card, apple_page_header, copyable_log, palette, status_pill};
-use crate::RigKitApp;
+use crate::KhcBootApp;
 use eframe::egui;
 
-impl RigKitApp {
+impl KhcBootApp {
     pub fn ui_forensics(&mut self, ui: &mut egui::Ui) {
         let p = palette(self.dark_mode);
         let surf = self.forensics.surface_snapshot();

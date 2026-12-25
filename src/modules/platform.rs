@@ -81,13 +81,13 @@ pub fn default_user_dir(sub: &str) -> String {
     }
 }
 
-/// Appends a timestamped diagnostic entry to `~/.rigkit/rigkit.log` (capped at 1 MB).
+/// Appends a timestamped diagnostic entry to `~/.khc-boot/khc-boot.log` (capped at 1 MB).
 #[allow(dead_code)]
 pub fn append_app_log(category: &str, message: &str) {
     use std::io::Write;
-    let dir = PathBuf::from(default_user_dir(".rigkit"));
+    let dir = PathBuf::from(default_user_dir(".khc-boot"));
     let _ = std::fs::create_dir_all(&dir);
-    let path = dir.join("rigkit.log");
+    let path = dir.join("khc-boot.log");
     if let Ok(meta) = std::fs::metadata(&path) {
         if meta.len() > 1024 * 1024 {
             let _ = std::fs::remove_file(&path);
@@ -339,7 +339,7 @@ mod tests {
 
     #[test]
     fn default_user_dir_returns_non_empty_path() {
-        let d = default_user_dir("RigKit-Test");
-        assert!(d.contains("RigKit-Test"));
+        let d = default_user_dir("KHC Boot-Test");
+        assert!(d.contains("KHC Boot-Test"));
     }
 }

@@ -38,12 +38,12 @@ impl Default for OfflineWinState {
         Self {
             bitlocker_drive: "C".to_string(),
             recovery_key: String::new(),
-            bcd_backup_path: default_user_dir("RigKit-BCD.bak"),
+            bcd_backup_path: default_user_dir("KHC Boot-BCD.bak"),
             wim_capture_drive: "C".to_string(),
-            wim_file_path: default_user_dir("RigKit-WinBackup.wim"),
+            wim_file_path: default_user_dir("KHC Boot-WinBackup.wim"),
             wim_apply_drive: "W".to_string(),
             confirm_dangerous_op: false,
-            driver_export_dir: default_user_dir("RigKit-Drivers"),
+            driver_export_dir: default_user_dir("KHC Boot-Drivers"),
             offline_win_drive: "C".to_string(),
             shared: Arc::new(Mutex::new(SharedOffline {
                 busy: false,
@@ -340,7 +340,7 @@ fn run_wim_capture(drive: char, out_wim: &str) -> String {
             "/Capture-Image",
             &format!("/ImageFile:{out_wim}"),
             &format!("/CaptureDir:{drive}:\\"),
-            "/Name:RigKit-Backup",
+            "/Name:KHC Boot-Backup",
             "/Compress:fast",
             "/CheckIntegrity",
         ]);

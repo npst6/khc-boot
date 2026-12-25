@@ -23,7 +23,7 @@ pub struct RescueState {
 impl Default for RescueState {
     fn default() -> Self {
         Self {
-            backup_dest: default_user_dir("RigKit-Backup"),
+            backup_dest: default_user_dir("KHC Boot-Backup"),
             boot_win_drive: "C".to_string(),
             boot_efi_drive: "S".to_string(),
             mbr2gpt_disk: 0,
@@ -187,7 +187,7 @@ impl RescueState {
         if is_protected_format_drive(drv) {
             if let Ok(mut g) = self.shared.lock() {
                 g.last_output = format!(
-                    "CHẶN AN TOÀN: Không cho phép Format ổ {drv}: (ổ hệ thống Windows hoặc ổ đang chạy RigKit)!"
+                    "CHẶN AN TOÀN: Không cho phép Format ổ {drv}: (ổ hệ thống Windows hoặc ổ đang chạy KHC Boot)!"
                 );
             }
             return;
@@ -352,7 +352,7 @@ Write-Output "=== KEY BAN QUYEN OEM TRONG BIOS/MAINBOARD ==="
 Write-Output $(if ($key) { "OEM Product Key: $key" } else { "Khong co OEM Key nhung trong BIOS (hoac ban quyen ky thuat so Digital License)." })
 Write-Output ""
 Write-Output "=== MAT KHAU WI-FI DA LUU TREN MAY ==="
-$tmpWifi = Join-Path $env:TEMP ("rigkit_wifi_" + $PID)
+$tmpWifi = Join-Path $env:TEMP ("khc_boot_wifi_" + $PID)
 New-Item -ItemType Directory -Force -Path $tmpWifi | Out-Null
 netsh wlan export profile key=clear folder="$tmpWifi" | Out-Null
 $xmls = Get-ChildItem -Path $tmpWifi -Filter "*.xml" -ErrorAction SilentlyContinue

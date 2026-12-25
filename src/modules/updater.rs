@@ -6,7 +6,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::thread;
 
-const RELEASE_API: &str = "https://api.github.com/repos/npst6/rigkit/releases/latest";
+const RELEASE_API: &str = "https://api.github.com/repos/npst6/khc-boot/releases/latest";
 
 #[derive(Debug, Deserialize)]
 struct GhAsset {
@@ -59,7 +59,7 @@ impl SelfUpdater {
                 return;
             }
             g.busy = true;
-            g.status = "Đang kiểm tra bản mới từ GitHub (npst6/rigkit)...".to_string();
+            g.status = "Đang kiểm tra bản mới từ GitHub (npst6/khc-boot)...".to_string();
         }
         let shared = Arc::clone(&self.shared);
         thread::spawn(move || {
@@ -272,7 +272,7 @@ fn run_self_update() -> String {
             "--max-time",
             "30",
             "-H",
-            "User-Agent: RigKit",
+            "User-Agent: KHC Boot",
             RELEASE_API,
         ])
         .output()
@@ -310,7 +310,7 @@ fn run_self_update() -> String {
         .ok()
         .and_then(|p| p.parent().map(|d| d.to_path_buf()))
         .unwrap_or_else(std::env::temp_dir);
-    let probe_tmp = dest_dir.join(format!(".rigkit_dl_{}.tmp", std::process::id()));
+    let probe_tmp = dest_dir.join(format!(".khc-boot_dl_{}.tmp", std::process::id()));
     if fs::write(&probe_tmp, b"").is_ok() {
         let _ = fs::remove_file(&probe_tmp);
     } else {
@@ -328,7 +328,7 @@ fn run_self_update() -> String {
             "--max-time",
             "120",
             "-H",
-            "User-Agent: RigKit",
+            "User-Agent: KHC Boot",
             &asset.browser_download_url,
             "-o",
             &tmp_path.to_string_lossy(),
@@ -347,7 +347,7 @@ fn run_self_update() -> String {
                         "--max-time",
                         "30",
                         "-H",
-                        "User-Agent: RigKit",
+                        "User-Agent: KHC Boot",
                         &sha_asset.browser_download_url,
                     ])
                     .output()
@@ -409,8 +409,8 @@ mod tests {
             digest,
             "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
         );
-        let manifest = format!("{digest}  rigkit-windows-x64.exe\n");
-        assert!(verify_sha256_manifest(&manifest, "rigkit-windows-x64.exe", &digest).is_ok());
-        assert!(verify_sha256_manifest(&manifest, "rigkit-windows-x64.exe", "0000").is_err());
+        let manifest = format!("{digest}  khc-boot-windows-x64.exe\n");
+        assert!(verify_sha256_manifest(&manifest, "khc-boot-windows-x64.exe", &digest).is_ok());
+        assert!(verify_sha256_manifest(&manifest, "khc-boot-windows-x64.exe", "0000").is_err());
     }
 }

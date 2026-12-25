@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
 # Builds a 100% open-source, UEFI Secure Boot (Microsoft/Debian signed shim) + Legacy BIOS
-# bootable RigKit-Rescue-Live.iso:
+# bootable KHC-Boot-Live.iso:
 #   - Debian Bookworm + Kernel 6.12 LTS (bookworm-backports) for 2024-2026 Wi-Fi/NVMe/I2C hardware
 #   - Full Wi-Fi firmware (Intel, Realtek, Atheros, Broadcom, misc-nonfree)
 #   - Full Rescue Desktop: Xorg + Openbox + tint2 Taskbar + nm-applet Wi-Fi GUI + PCManFM + Firefox ESR
-#   - Pro Tools: RigKit GUI (auto-launched), GParted, Partclone + zstd, TestDisk/PhotoRec,
+#   - Pro Tools: KHC Boot GUI (auto-launched), GParted, Partclone + zstd, TestDisk/PhotoRec,
 #     ddrescue, chntpw (Windows password reset), dislocker (BitLocker), smartmontools, nvme-cli
 #   - Includes /EFI/BOOT/{BOOTX64.EFI,grubx64.efi,mmx64.efi} on ISO root for Dual-Partition USB boot!
 set -euo pipefail
 
-RIGKIT_BIN="${1:?Usage: build-rescue-iso.sh <path-to-rigkit-linux-x64> <output.iso>}"
-OUT_ISO="${2:-RigKit-Rescue-Live.iso}"
-WORK="$(mktemp -d /tmp/rigkit-live-XXXXXX)"
+KHC_BOOT_BIN="${1:?Usage: build-rescue-iso.sh <path-to-khc-boot-linux-x64> <output.iso>}"
+OUT_ISO="${2:-KHC-Boot-Live.iso}"
+WORK="$(mktemp -d /tmp/khc-boot-live-XXXXXX)"
 trap 'sudo umount -lf "$WORK/chroot/dev/pts" "$WORK/chroot/dev" "$WORK/chroot/proc" "$WORK/chroot/sys" 2>/dev/null || true; sudo rm -rf "$WORK"' EXIT
 
 echo "=== [1/5] Bootstrapping Debian Bookworm live rootfs ==="
@@ -50,24 +50,24 @@ apt-get install -y --no-install-recommends \
   efibootmgr pciutils usbutils htop p7zip-full
 apt-get clean
 rm -rf /var/lib/apt/lists/*
-echo "rigkit-rescue" > /etc/hostname
+echo "khc-boot-rescue" > /etc/hostname
 
 # Serial boot readiness marker (used by QEMU/OVMF automated CI boot verification)
-cat > /etc/systemd/system/rigkit-boot-marker.service <<'UNIT'
+cat > /etc/systemd/system/khc-boot-boot-marker.service <<'UNIT'
 [Unit]
-Description=RigKit Live OS Boot Readiness Marker
+Description=KHC Boot Live OS Boot Readiness Marker
 After=multi-user.target
 
 [Service]
 Type=oneshot
-ExecStart=/bin/sh -c 'echo "RIGKIT_BOOT_OK $(uname -r)" | tee /dev/console /dev/ttyS0 2>/dev/null || true'
+ExecStart=/bin/sh -c 'echo "KHC_BOOT_OK $(uname -r)" | tee /dev/console /dev/ttyS0 2>/dev/null || true'
 
 [Install]
 WantedBy=multi-user.target
 UNIT
-ln -sf /etc/systemd/system/rigkit-boot-marker.service /etc/systemd/system/multi-user.target.wants/rigkit-boot-marker.service
+ln -sf /etc/systemd/system/khc-boot-boot-marker.service /etc/systemd/system/multi-user.target.wants/khc-boot-boot-marker.service
 
-# Auto-login root on tty1 and launch Desktop + RigKit GUI automatically
+# Auto-login root on tty1 and launch Desktop + KHC Boot GUI automatically
 mkdir -p /etc/systemd/system/getty@tty1.service.d
 cat > /etc/systemd/system/getty@tty1.service.d/autologin.conf <<'EOF'
 [Service]
@@ -77,11 +77,11 @@ EOF
 
 # Desktop shortcuts for instant 1-click access
 mkdir -p /root/Desktop /root/.config/tint2
-cat > /root/Desktop/RigKit.desktop <<'EOF'
+cat > /root/Desktop/KHC-Boot.desktop <<'EOF'
 [Desktop Entry]
 Type=Application
-Name=RigKit Hardware Lab
-Exec=env LIBGL_ALWAYS_SOFTWARE=1 /usr/local/bin/rigkit
+Name=KHC Boot Hardware Lab
+Exec=env LIBGL_ALWAYS_SOFTWARE=1 /usr/local/bin/khc-boot
 Icon=utilities-system-monitor
 Terminal=false
 EOF
@@ -146,14 +146,14 @@ tint2 &
 nm-applet &
 pcmanfm --desktop &
 sleep 2
-/usr/local/bin/rigkit &
+/usr/local/bin/khc-boot &
 wait
 EOF
 chmod +x /root/.xinitrc
 CHROOT
 
-sudo cp "$RIGKIT_BIN" "$WORK/chroot/usr/local/bin/rigkit"
-sudo chmod +x "$WORK/chroot/usr/local/bin/rigkit"
+sudo cp "$KHC_BOOT_BIN" "$WORK/chroot/usr/local/bin/khc-boot"
+sudo chmod +x "$WORK/chroot/usr/local/bin/khc-boot"
 
 # Extract Microsoft/Debian-signed UEFI Secure Boot binaries BEFORE unmounting/cleaning
 mkdir -p "$WORK/iso/EFI/BOOT" "$WORK/iso/live" "$WORK/iso/boot/grub"
@@ -181,12 +181,12 @@ terminal_output console serial
 set default=0
 set timeout=3
 
-menuentry "RigKit Rescue OS (Full Desktop + Wi-Fi 6E/7 + GParted + Partclone + RigKit)" {
+menuentry "KHC Boot Rescue OS (Full Desktop + Wi-Fi 6E/7 + GParted + Partclone + KHC Boot)" {
     linux /live/vmlinuz boot=live quiet console=tty0 console=ttyS0,115200n8
     initrd /live/initrd
 }
 
-menuentry "RigKit Rescue OS (Safe Graphics - nomodeset)" {
+menuentry "KHC Boot Rescue OS (Safe Graphics - nomodeset)" {
     linux /live/vmlinuz boot=live nomodeset console=tty0 console=ttyS0,115200n8
     initrd /live/initrd
 }
@@ -250,7 +250,7 @@ echo "=== [5/5] Building hybrid UEFI Secure Boot + Legacy BIOS ISO -> $OUT_ISO =
 xorriso -as mkisofs \
   -iso-level 3 \
   -full-iso9660-filenames \
-  -volid "RIGKIT_LIVE" \
+  -volid "KHC_BOOT_LIVE" \
   -eltorito-boot boot/grub/bios.img \
     -no-emul-boot -boot-load-size 4 -boot-info-table \
     --eltorito-catalog boot/grub/boot.cat \

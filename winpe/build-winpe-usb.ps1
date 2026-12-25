@@ -1,14 +1,14 @@
 <#
 .SYNOPSIS
-  RigKit-WinPE-Pro Builder: Builds a clean Win11PE amd64 ISO from Microsoft ADK
-  with WMI/PowerShell/StorageWMI/Wi-Fi + Vietnamese Fonts + Drivers + rigkit.exe.
+  KHC Boot-WinPE-Pro Builder: Builds a clean Win11PE amd64 ISO from Microsoft ADK
+  with WMI/PowerShell/StorageWMI/Wi-Fi + Vietnamese Fonts + Drivers + khc-boot.exe.
 #>
 param(
-  [string]$WorkDir     = (Join-Path $env:TEMP "RigKit-WinPE-Work"),
+  [string]$WorkDir     = (Join-Path $env:TEMP "KHC-Boot-WinPE-Work"),
   [string]$ToolsSource = (Join-Path (Split-Path -Parent $PSScriptRoot) "target\release"),
-  [string]$DriverDir   = (Join-Path $env:TEMP "RigKit-Drivers-WinPE"),
-  [string]$MesaDir     = (Join-Path $env:TEMP "RigKit-Mesa3D-x64"),
-  [string]$OutIso      = (Join-Path $env:TEMP "RigKit-WinPE-Pro.iso"),
+  [string]$DriverDir   = (Join-Path $env:TEMP "KHC-Boot-Drivers-WinPE"),
+  [string]$MesaDir     = (Join-Path $env:TEMP "KHC-Boot-Mesa3D-x64"),
+  [string]$OutIso      = (Join-Path $env:TEMP "KHC-Boot-WinPE-Pro.iso"),
   [string]$UsbLetter   = "",
   [switch]$LiteMode,
   [switch]$ExportHostDrivers
@@ -46,7 +46,7 @@ if (Test-Path $staleMnt) {
   & $adkDism /Cleanup-Wim | Out-Null
 }
 if (Test-Path $WorkDir) { Remove-Item $WorkDir -Recurse -Force }
-$copyCmd = Join-Path $env:TEMP "rigkit_copype.cmd"
+$copyCmd = Join-Path $env:TEMP "khc_boot_copype.cmd"
 @"
 @echo off
 call "$adkRoot\Deployment Tools\DandISetEnv.bat"
@@ -79,7 +79,7 @@ try {
   if (-not $LiteMode) {
     $cabs = @("WinPE-NetFX.cab", "en-us\WinPE-NetFX_en-us.cab") + $cabs
   } else {
-    Write-Host "  + LiteMode: bo qua WinPE-NetFX (~150 MB) vi RigKit 100% thuan Rust"
+    Write-Host "  + LiteMode: bo qua WinPE-NetFX (~150 MB) vi KHC Boot 100% thuan Rust"
   }
   foreach ($c in $cabs) {
     $p = Join-Path $ocDir $c
@@ -102,8 +102,8 @@ try {
     & $adkDism /Image:"$mnt" /Add-Driver /Driver:"$DriverDir" /Recurse /ForceUnsigned | Out-Null
   }
 
-  # 5) Embed missing WinPE system DLLs (pdh.dll, glu32.dll) + Mesa3D Software OpenGL (LLVMpipe) + Fonts + RigKit
-  Write-Host "[4/6] Nhung DLL WinPE (pdh.dll, Mesa3D OpenGL), Font Tieng Viet & RigKit..." -ForegroundColor Cyan
+  # 5) Embed missing WinPE system DLLs (pdh.dll, glu32.dll) + Mesa3D Software OpenGL (LLVMpipe) + Fonts + KHC Boot
+  Write-Host "[4/6] Nhung DLL WinPE (pdh.dll, Mesa3D OpenGL), Font Tieng Viet & KHC Boot..." -ForegroundColor Cyan
   $sys32Mnt = Join-Path $mnt "Windows\System32"
   foreach ($sysDll in @("pdh.dll", "glu32.dll")) {
     $srcDll = Join-Path "C:\Windows\System32" $sysDll
@@ -114,7 +114,7 @@ try {
     }
   }
 
-  # Embed Mesa3D LLVMpipe software OpenGL into X:\Windows\System32 so RigKit GUI renders 100% without GPU drivers
+  # Embed Mesa3D LLVMpipe software OpenGL into X:\Windows\System32 so KHC Boot GUI renders 100% without GPU drivers
   if (-not (Test-Path (Join-Path $MesaDir "opengl32.dll"))) {
     New-Item -ItemType Directory -Force -Path $MesaDir | Out-Null
     $mesaUrl = "https://github.com/pal1000/mesa-dist-win/releases/download/26.3.3/mesa3d-26.3.3-release-mingw.7z"
@@ -146,14 +146,14 @@ try {
     }
   }
 
-  $rkDir = Join-Path $mnt "RigKit"
+  $rkDir = Join-Path $mnt "KHC Boot"
   New-Item -ItemType Directory -Force -Path $rkDir | Out-Null
   if ($LiteMode) {
-    $exeOnly = Join-Path $ToolsSource "rigkit.exe"
+    $exeOnly = Join-Path $ToolsSource "khc-boot.exe"
     if (Test-Path $exeOnly) {
-      Copy-Item $exeOnly (Join-Path $rkDir "rigkit.exe") -Force
+      Copy-Item $exeOnly (Join-Path $rkDir "khc-boot.exe") -Force
     }
-    Write-Host "  + Che do LiteMode (USB 2 GB): nhung rigkit.exe + Mesa3D OpenGL + pdh.dll"
+    Write-Host "  + Che do LiteMode (USB 2 GB): nhung khc-boot.exe + Mesa3D OpenGL + pdh.dll"
   } else {
     robocopy $ToolsSource $rkDir /E /MT:16 /R:1 /W:1 /NFL /NDL /NJH /NJS | Out-Null
   }
@@ -163,35 +163,35 @@ try {
   $startnet = Join-Path $mnt "Windows\System32\startnet.cmd"
   $startBody = @"
 @echo off
-title RigKit WinPE Rescue Console
+title KHC Boot WinPE Rescue Console
 echo ============================================================
-echo   RigKit WinPE Rescue Environment - Dang khoi tao phan cung...
+echo   KHC Boot WinPE Rescue Environment - Dang khoi tao phan cung...
 echo ============================================================
 wpeinit
 net start wlansvc >nul 2>&1
-if exist "X:\RigKit\Drivers" pnputil /add-driver "X:\RigKit\Drivers\*.inf" /subdirs /install >nul 2>&1
+if exist "X:\KHC_Boot\Drivers" pnputil /add-driver "X:\KHC_Boot\Drivers\*.inf" /subdirs /install >nul 2>&1
 set "GALLIUM_DRIVER=llvmpipe"
 set "LIBGL_ALWAYS_SOFTWARE=1"
-set "RIGKIT_APP=X:\RigKit\rigkit.exe"
+set "KHC_BOOT_APP=X:\KHC_Boot\khc-boot.exe"
 for %%D in (C D E F G H I J K L M N O P Q R S T U V W Y Z) do (
   if exist "%%D:\Drivers" pnputil /add-driver "%%D:\Drivers\*.inf" /subdirs /install >nul 2>&1
-  if exist "%%D:\rigkit.exe" set "RIGKIT_APP=%%D:\rigkit.exe"
-  if exist "%%D:\05_Portable-Tools\rigkit.exe" set "RIGKIT_APP=%%D:\05_Portable-Tools\rigkit.exe"
+  if exist "%%D:\khc-boot.exe" set "KHC_BOOT_APP=%%D:\khc-boot.exe"
+  if exist "%%D:\05_Portable-Tools\khc-boot.exe" set "KHC_BOOT_APP=%%D:\05_Portable-Tools\khc-boot.exe"
 )
-echo [OK] Dang mo giao dien RigKit: %RIGKIT_APP%
-start "" "%RIGKIT_APP%"
+echo [OK] Dang mo giao dien KHC Boot: %KHC_BOOT_APP%
+start "" "%KHC_BOOT_APP%"
 
 :MENU
 echo.
-echo ---------------- RigKit WinPE Rescue Menu ----------------
-echo   [1] Mo lai RigKit GUI        [5] Notepad
+echo ---------------- KHC Boot WinPE Rescue Menu ----------------
+echo   [1] Mo lai KHC Boot GUI        [5] Notepad
 echo   [2] Command Prompt (CMD)     [6] Task Manager
 echo   [3] PowerShell               [7] Regedit
 echo   [4] DiskPart                 [8] Khoi dong lai (Reboot)
 echo                                [9] Tat may (Shutdown)
 echo ----------------------------------------------------------
 set /p "CH=Chon phim (1-9): "
-if "%CH%"=="1" start "" "%RIGKIT_APP%"
+if "%CH%"=="1" start "" "%KHC_BOOT_APP%"
 if "%CH%"=="2" start "" cmd.exe
 if "%CH%"=="3" start "" powershell.exe
 if "%CH%"=="4" start "" diskpart.exe
@@ -226,7 +226,7 @@ goto MENU
 # 6) Build bootable UEFI+Legacy ISO & copy directly to USB Boot
 New-Item -ItemType Directory -Force -Path (Split-Path $OutIso -Parent) | Out-Null
 Write-Host "[6/6] Tao file ISO boot UEFI/Legacy -> $OutIso..." -ForegroundColor Cyan
-$isoCmd = Join-Path $env:TEMP "rigkit_makeiso.cmd"
+$isoCmd = Join-Path $env:TEMP "khc_boot_makeiso.cmd"
 @"
 @echo off
 call "$adkRoot\Deployment Tools\DandISetEnv.bat"

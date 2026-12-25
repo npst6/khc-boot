@@ -1,6 +1,6 @@
-# Contributing to RigKit
+# Contributing to KHC Boot
 
-Thank you for your interest in **RigKit** (MIT License) — an open-source, pure-Rust, cross-platform hardware diagnostics, OS deployment, and rescue suite for **Windows, WinPE, Linux, and macOS**.
+Thank you for your interest in **KHC Boot** (MIT License) — an open-source, pure-Rust, cross-platform hardware diagnostics, OS deployment, and rescue suite for **Windows, WinPE, Linux, and macOS**.
 
 ## Architecture
 - `src/main.rs` — Application shell, sidebar navigation, shortcuts, Drag & Drop, settings persistence.

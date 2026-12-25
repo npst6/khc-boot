@@ -5,11 +5,11 @@ fn main() {
         if std::path::Path::new("assets/app-icon.ico").exists() {
             res.set_icon("assets/app-icon.ico");
         }
-        res.set("ProductName", "RigKit");
-        res.set("FileDescription", "RigKit - Hardware Diagnostics, OS Deploy & Rescue");
-        res.set("CompanyName", "RigKit");
-        res.set("LegalCopyright", "Copyright (c) 2026 RigKit");
-        res.set("OriginalFilename", "rigkit.exe");
+        res.set("ProductName", "KHC Boot");
+        res.set("FileDescription", "KHC Boot - Hardware Diagnostics, OS Deploy & Rescue");
+        res.set("CompanyName", "KHC Boot");
+        res.set("LegalCopyright", "Copyright (c) 2026 KHC Boot");
+        res.set("OriginalFilename", "khc-boot.exe");
         let level = if std::env::var("PROFILE").as_deref() == Ok("release") {
             "requireAdministrator"
         } else {

@@ -1,10 +1,10 @@
 ---
-name: rigkit-dev
-description: Quy trình phát triển, kiểm tra 0 tên bên thứ 3, lint clippy đa nền tảng, build Rust release, cập nhật README tự động và phát hành RigKit.
+name: khc-boot-dev
+description: Quy trình phát triển, kiểm tra 0 tên bên thứ 3, lint clippy đa nền tảng, build Rust release, cập nhật README tự động và phát hành KHC Boot.
 disable-model-invocation: true
 ---
 
-# RigKit Development & Release Skill
+# KHC Boot Development & Release Skill
 
 ## 1. Quy tắc bất di bất dịch
 - **0 tên phần mềm bên thứ 3 & 0 thương hiệu nội bộ** trong toàn bộ `src/`, `docs/`, `winpe/`, `scripts/`, `README.md`.

@@ -1,6 +1,6 @@
 [Main]
-Title=RigKit Hardware Lab & Rescue Suite
-Author=RigKit Open-Source Project
+Title=KHC Boot Hardware Lab & Rescue Suite
+Author=KHC Boot Open-Source Project
 Level=5
 Version=2.3.0.0
 Description=Pure-Rust Cross-Platform PC Diagnostics, Disk Forensics, Partition Manager, BitLocker & Online OS Deploy Suite (with Mesa3D Software OpenGL for GPU-less WinPE).
@@ -9,21 +9,21 @@ Selected=True
 Mandatory=False
 
 [Variables]
-%ProgramFolder%="RigKit"
-%ProgramExe%="rigkit.exe"
-%StageDir%="%BaseDir%\Workbench\RigKit-Stage"
+%ProgramFolder%="KHC Boot"
+%ProgramExe%="khc-boot.exe"
+%StageDir%="%BaseDir%\Workbench\KHC-Boot-Stage"
 
 [Process]
-Echo,"Processing RigKit Hardware Lab & Rescue Suite..."
+Echo,"Processing KHC Boot Hardware Lab & Rescue Suite..."
 
 RunFromRam
 
 ///////////////////////////////////////////////////////////////////////////////////
-// 1. Copy RigKit binary + local Mesa3D LLVMpipe OpenGL into X:\Program Files\RigKit
-//    (Keeping Mesa3D side-by-side with rigkit.exe avoids altering System32 opengl32.dll for other apps)
+// 1. Copy KHC Boot binary + local Mesa3D LLVMpipe OpenGL into X:\Program Files\KHC Boot
+//    (Keeping Mesa3D side-by-side with khc-boot.exe avoids altering System32 opengl32.dll for other apps)
 DirMake,"%TargetPrograms%\%ProgramFolder%"
-If,ExistFile,"%StageDir%\rigkit.exe",FileCopy,"%StageDir%\rigkit.exe","%TargetPrograms%\%ProgramFolder%\rigkit.exe"
-Else,Echo,"WARNING: rigkit.exe not found in %StageDir%! Build with cargo build --release first.",Warn
+If,ExistFile,"%StageDir%\khc-boot.exe",FileCopy,"%StageDir%\khc-boot.exe","%TargetPrograms%\%ProgramFolder%\khc-boot.exe"
+Else,Echo,"WARNING: khc-boot.exe not found in %StageDir%! Build with cargo build --release first.",Warn
 
 If,ExistFile,"%StageDir%\opengl32.dll",FileCopy,"%StageDir%\opengl32.dll","%TargetPrograms%\%ProgramFolder%\opengl32.dll"
 If,ExistFile,"%StageDir%\libgallium_wgl.dll",FileCopy,"%StageDir%\libgallium_wgl.dll","%TargetPrograms%\%ProgramFolder%\libgallium_wgl.dll"
@@ -42,18 +42,18 @@ RegHiveUnLoad,Tmp_System
 
 ///////////////////////////////////////////////////////////////////////////////////
 // 4. Desktop, Start Menu & Taskbar Shortcuts
-If,%cb_DesktopShc%,Equal,True,AddShortcut,Desktop,"","RigKit","%PEPrograms%\%ProgramFolder%\%ProgramExe%","","%PEPrograms%\%ProgramFolder%"
-If,%cb_StartMenuShc%,Equal,True,AddShortcut,StartMenu,"RigKit","RigKit","%PEPrograms%\%ProgramFolder%\%ProgramExe%","","%PEPrograms%\%ProgramFolder%"
-If,%cb_PinToTaskbar%,Equal,True,PinShortcut,Taskbar,Auto,"%PEPrograms%\%ProgramFolder%\%ProgramExe%","RigKit"
-If,%cb_PinToStartMenu%,Equal,True,PinShortcut,StartMenu,Auto,"%PEPrograms%\%ProgramFolder%\%ProgramExe%","RigKit"
+If,%cb_DesktopShc%,Equal,True,AddShortcut,Desktop,"","KHC Boot","%PEPrograms%\%ProgramFolder%\%ProgramExe%","","%PEPrograms%\%ProgramFolder%"
+If,%cb_StartMenuShc%,Equal,True,AddShortcut,StartMenu,"KHC Boot","KHC Boot","%PEPrograms%\%ProgramFolder%\%ProgramExe%","","%PEPrograms%\%ProgramFolder%"
+If,%cb_PinToTaskbar%,Equal,True,PinShortcut,Taskbar,Auto,"%PEPrograms%\%ProgramFolder%\%ProgramExe%","KHC Boot"
+If,%cb_PinToStartMenu%,Equal,True,PinShortcut,StartMenu,Auto,"%PEPrograms%\%ProgramFolder%\%ProgramExe%","KHC Boot"
 
 ///////////////////////////////////////////////////////////////////////////////////
-// 5. Optional Auto-Launch RigKit after WinPE Desktop Shell loads
-If,%cb_AutoStart%,Equal,True,AddAutoRun,PostShell,NoWait,"RigKit","%PEPrograms%\%ProgramFolder%\%ProgramExe%"
+// 5. Optional Auto-Launch KHC Boot after WinPE Desktop Shell loads
+If,%cb_AutoStart%,Equal,True,AddAutoRun,PostShell,NoWait,"KHC Boot","%PEPrograms%\%ProgramFolder%\%ProgramExe%"
 
 [Interface]
 cb_DesktopShc="Create Desktop Shortcut",1,3,16,16,220,18,True
 cb_StartMenuShc="Create Start Menu Shortcut",1,3,16,40,220,18,True
-cb_PinToTaskbar="Pin RigKit to Taskbar",1,3,16,64,220,18,True
-cb_PinToStartMenu="Pin RigKit to Start Menu",1,3,16,88,220,18,True
-cb_AutoStart="Auto-Launch RigKit on WinPE Boot",1,3,16,112,260,18,True
+cb_PinToTaskbar="Pin KHC Boot to Taskbar",1,3,16,64,220,18,True
+cb_PinToStartMenu="Pin KHC Boot to Start Menu",1,3,16,88,220,18,True
+cb_AutoStart="Auto-Launch KHC Boot on WinPE Boot",1,3,16,112,260,18,True

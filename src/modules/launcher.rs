@@ -144,7 +144,7 @@ mod tests {
     #[test]
     fn launcher_handles_missing_tools_dir_gracefully() {
         let mut out = Vec::new();
-        scan_custom_tools(Path::new("Z:\\rigkit_missing_tools_999"), 0, 1, &mut out);
+        scan_custom_tools(Path::new("Z:\\khc_boot_missing_tools_999"), 0, 1, &mut out);
         assert!(out.is_empty());
     }
 }

@@ -32,15 +32,15 @@ pub struct DownloaderState {
 
 impl Default for DownloaderState {
     fn default() -> Self {
-        let default_dir = default_user_dir("RigKit-ISOs");
+        let default_dir = default_user_dir("KHC Boot-ISOs");
 
         let items = vec![
             DownloadItem {
-                name: "RigKit – Tải bản đa nền tảng (Windows / Linux / macOS)",
+                name: "KHC Boot – Tải bản đa nền tảng (Windows / Linux / macOS)",
                 category: "Bộ công cụ Đa nền tảng",
                 desc: "Mở trang phát hành chính thức tải bản Windows (.exe), Linux (x64) và macOS",
                 kind: DownloadKind::OpenBrowser,
-                url: "https://github.com/npst6/rigkit/releases/latest",
+                url: "https://github.com/npst6/khc-boot/releases/latest",
                 out_filename: "",
             },
             DownloadItem {

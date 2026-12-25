@@ -1,9 +1,9 @@
 use crate::modules::partition_pro::PartRole;
 use crate::ui::theme::{apple_card, apple_page_header, copyable_log, palette, status_pill};
-use crate::RigKitApp;
+use crate::KhcBootApp;
 use eframe::egui;
 
-impl RigKitApp {
+impl KhcBootApp {
     pub fn ui_partition(&mut self, ui: &mut egui::Ui) {
         let p = palette(self.dark_mode);
         let disks = self.partition_pro.disks();
@@ -288,7 +288,7 @@ impl RigKitApp {
             );
             ui.label(
                 egui::RichText::new(
-                    "Mẹo thợ: Chạy Clone OS trong WinPE để không bị khóa file hệ thống. RigKit tự chặn tuyệt đối không xóa nhầm ổ USB hoặc ổ đang Boot.",
+                    "Mẹo thợ: Chạy Clone OS trong WinPE để không bị khóa file hệ thống. KHC Boot tự chặn tuyệt đối không xóa nhầm ổ USB hoặc ổ đang Boot.",
                 )
                 .small()
                 .weak(),
