@@ -603,7 +603,10 @@ fn run_rescue_shell_cmd(label: &str, cmd_str: &str) -> String {
     {
         let mut c = silent_cmd("sh");
         c.args(["-c", cmd_str]);
-        fmt_cmd_output(run_cmd_with_timeout(c, Duration::from_secs(600)))
+        format!(
+            "=== {label} ===\n{}",
+            fmt_cmd_output(run_cmd_with_timeout(c, Duration::from_secs(600)))
+        )
     }
     #[cfg(not(target_os = "linux"))]
     {
