@@ -17,7 +17,7 @@ jobs:
     runs-on: ubuntu-22.04
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Check zero personal paths in src/
         run: |
           if grep -rnE 'D:\\04_Cai-Dat|D:\\05_Portable-Tools|D:\\Dev-Data' src/; then
