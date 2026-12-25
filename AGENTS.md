@@ -4,3 +4,4 @@
 3. **Cài tự động hooks & skills trên máy mới:** Chạy `.\scripts\setup-skills.ps1` (Windows) hoặc `./scripts/setup-skills.sh` (macOS/Linux).
 4. **Cổng trước khi push/release:** `0` tên bên thứ 3 · `cargo test` 100% PASS · `cargo clippy` 0 warning · `cargo build --release` 0 warning · `README.md` tự động đồng bộ qua `.githooks/pre-commit`.
 5. **Giao tiếp & Context:** Chỉ nói điều cần thiết, báo cáo dữ kiện giúp ra quyết định kèm giải thích rõ; ưu tiên CLI hơn MCP; giao khảo sát rộng cho subagent; giữ file hướng dẫn dưới 200 dòng.
+6. **Liên tục đối chiếu & tự tối ưu (`docs/BENCHMARK-AND-OPTIMIZATION.md`):** Chủ động học hỏi ưu điểm, khắc phục nhược điểm so với các bộ cứu hộ/WinPE/Multiboot hàng đầu; luôn giữ ngân sách tài nguyên chặt: binary `< 2.5 MB`, RAM nghỉ `< 45 MB`, CPU nghỉ `< 1%`, khởi động `< 400 ms`, ISO `< 900 MB`, 0 tác vụ chặn UI thread.
