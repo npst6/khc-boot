@@ -27,16 +27,18 @@ sudo chroot "$WORK/chroot" /bin/bash -eux <<'CHROOT'
 export DEBIAN_FRONTEND=noninteractive
 cat > /etc/apt/sources.list <<'APT'
 deb http://deb.debian.org/debian bookworm main contrib non-free non-free-firmware
+deb http://deb.debian.org/debian bookworm-updates main contrib non-free non-free-firmware
+deb http://security.debian.org/debian-security bookworm-security main contrib non-free non-free-firmware
 deb http://deb.debian.org/debian bookworm-backports main contrib non-free non-free-firmware
 APT
 apt-get update
 
-# Install modern 6.12 LTS kernel from bookworm-backports (fallback to default bookworm kernel if unavailable)
-apt-get install -y --no-install-recommends -t bookworm-backports linux-image-amd64 || \
+# Install modern 6.12 LTS kernel from bookworm-backports without upgrading unrelated base libs
+apt-get install -y --no-install-recommends linux-image-amd64/bookworm-backports || \
   apt-get install -y --no-install-recommends linux-image-amd64
 
 apt-get install -y --no-install-recommends \
-  live-boot systemd-sysv dbus-x11 \
+  live-boot systemd-sysv dbus-x11 polkitd \
   shim-signed grub-efi-amd64-signed \
   firmware-iwlwifi firmware-realtek firmware-atheros firmware-brcm80211 firmware-misc-nonfree \
   wpasupplicant network-manager network-manager-gnome iproute2 iputils-ping curl ca-certificates \
