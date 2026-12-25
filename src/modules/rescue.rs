@@ -706,7 +706,7 @@ mod tests {
         };
         let tmp = std::env::temp_dir().join(format!("khc_resc_async_{}", std::process::id()));
         let _ = fs::create_dir_all(&tmp);
-        let r = RescueState {
+        let mut r = RescueState {
             backup_dest: tmp.to_string_lossy().into_owned(),
             confirm_disk_op: true,
             format_drive: "Z".into(),
@@ -721,7 +721,21 @@ mod tests {
         r.start_mbr2gpt_async(false); wait_idle(&r);
         r.start_mbr2gpt_async(true); wait_idle(&r);
         r.start_quick_format_async(); wait_idle(&r);
+        r.format_fs = "EXFAT".into();
+        r.start_quick_format_async(); wait_idle(&r);
+        r.format_fs = "FAT32".into();
+        r.start_quick_format_async(); wait_idle(&r);
+        r.format_drive = "123".into();
+        r.start_quick_format_async();
         r.start_post_install_optimize_async(); wait_idle(&r);
+        let prev_sd = std::env::var("SystemDrive").ok();
+        std::env::set_var("SystemDrive", "X:");
+        let _ = run_sfc_and_dism('D');
+        if let Some(v) = prev_sd {
+            std::env::set_var("SystemDrive", v);
+        }
+        set_test_cmd_mock(|_, _| Err("mock err".into()));
+        let _ = run_sfc_and_dism('C');
         assert!(!r.last_output().is_empty());
         clear_test_cmd_mock();
         let _ = fs::remove_dir_all(&tmp);

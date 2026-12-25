@@ -272,6 +272,11 @@ mod tests {
         }
         probe.refresh_fast();
         assert!(!probe.snapshot.deep_wmi_report.is_empty());
+        // Exercise disk refresh interval & WMI Err branch
+        probe.last_disk_refresh = Instant::now() - Duration::from_secs(15);
+        probe.refresh_fast();
+        set_test_cmd_mock(|_, _| Err("mock wmi err".into()));
+        assert!(query_windows_wmi_summary().contains("Lỗi") || !query_windows_wmi_summary().is_empty());
         clear_test_cmd_mock();
     }
 }

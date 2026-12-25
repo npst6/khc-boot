@@ -234,6 +234,17 @@ mod tests {
             assert!(d.status().contains("Lỗi chạy"));
             clear_test_cmd_mock();
         }
+        // Exercise out-of-bounds index + OpenBrowser item (both Ok and Err via mock)
+        d.trigger_item(999);
+        if let Some(b_idx) = d.items.iter().position(|i| i.kind == DownloadKind::OpenBrowser) {
+            set_test_cmd_mock(|_, _| Ok(make_mock_output(true, "", "")));
+            d.trigger_item(b_idx);
+            assert!(d.status().contains("Đã mở trang tải"));
+            set_test_cmd_mock(|_, _| Ok(make_mock_output(false, "", "no browser")));
+            d.trigger_item(b_idx);
+            assert!(d.status().contains("Không mở được"));
+            clear_test_cmd_mock();
+        }
         let _ = std::fs::remove_dir_all(&tmp);
     }
 }

@@ -443,5 +443,31 @@ mod tests {
         let (h_path, j_path) = export_report(&tmp.to_string_lossy(), &rep).unwrap();
         assert!(h_path.is_file() && j_path.is_file());
         let _ = fs::remove_dir_all(&tmp);
+
+        // Clean Grade A report + Grade C minor-fault report + gpu_fps & deep_wmi_report branches
+        let mut clean = rep.clone();
+        clean.ram_test_result = "ĐẠT 100%".into();
+        clean.pro_diag.smart_report = "NVMe0 | OK".into();
+        clean.pro_diag.peak_cpu_temp_c = 65.0;
+        clean.pro_diag.driver_error_count = 0;
+        clean.pro_diag.bitlocker_active = false;
+        clean.pro_diag.gpu_telemetry.available = false;
+        clean.pro_diag.gpu_fps = 144.0;
+        clean.hardware.deep_wmi_report = "Mainboard: B660M".into();
+        assert_eq!(compute_verdict(&clean).0, "ĐẠT TIÊU CHUẨN");
+        assert_eq!(compute_grade_score(&clean).1, "HẠNG A");
+        let html_clean = render_html_report(&clean);
+        assert!(html_clean.contains("VGA Stress FPS: 144.0"));
+        assert!(html_clean.contains("Mainboard: B660M"));
+
+        let mut grade_c = clean.clone();
+        grade_c.pro_diag.peak_cpu_temp_c = 95.0;
+        grade_c.pro_diag.driver_error_count = 1;
+        grade_c.ram_test_result = "KHÔNG ĐỦ RAM TRỐNG".into();
+        assert_eq!(compute_grade_score(&grade_c).1, "HẠNG C");
+
+        let mut ram_fail = clean.clone();
+        ram_fail.ram_test_result = "LỖI RAM: 3 lỗi".into();
+        assert!(compute_grade_score(&ram_fail).0 <= 60);
     }
 }
