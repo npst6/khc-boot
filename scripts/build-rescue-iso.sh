@@ -182,11 +182,13 @@ set default=0
 set timeout=3
 
 menuentry "KHC Boot Rescue OS (Full Desktop + Wi-Fi 6E/7 + GParted + Partclone + KHC Boot)" {
+    search --no-floppy --file --set=root /live/vmlinuz
     linux /live/vmlinuz boot=live quiet console=tty0 console=ttyS0,115200n8
     initrd /live/initrd
 }
 
 menuentry "KHC Boot Rescue OS (Safe Graphics - nomodeset)" {
+    search --no-floppy --file --set=root /live/vmlinuz
     linux /live/vmlinuz boot=live nomodeset console=tty0 console=ttyS0,115200n8
     initrd /live/initrd
 }
