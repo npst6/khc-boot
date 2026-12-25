@@ -235,12 +235,12 @@ pub fn load_vietnamese_fonts(ctx: &egui::Context) {
         if let Ok(bytes) = std::fs::read(path) {
             fonts
                 .font_data
-                .insert("rk_prop".to_owned(), egui::FontData::from_owned(bytes));
+                .insert("khc_prop".to_owned(), egui::FontData::from_owned(bytes));
             fonts
                 .families
                 .entry(egui::FontFamily::Proportional)
                 .or_default()
-                .push("rk_prop".to_owned());
+                .push("khc_prop".to_owned());
             loaded_prop = true;
             break;
         }
@@ -251,12 +251,12 @@ pub fn load_vietnamese_fonts(ctx: &egui::Context) {
         if let Ok(bytes) = std::fs::read(path) {
             fonts
                 .font_data
-                .insert("rk_mono".to_owned(), egui::FontData::from_owned(bytes));
+                .insert("khc_mono".to_owned(), egui::FontData::from_owned(bytes));
             fonts
                 .families
                 .entry(egui::FontFamily::Monospace)
                 .or_default()
-                .push("rk_mono".to_owned());
+                .push("khc_mono".to_owned());
             loaded_mono = true;
             break;
         }
@@ -267,17 +267,17 @@ pub fn load_vietnamese_fonts(ctx: &egui::Context) {
             if let Ok(bytes) = std::fs::read(path) {
                 fonts
                     .font_data
-                    .insert("rk_sym".to_owned(), egui::FontData::from_owned(bytes));
+                    .insert("khc_sym".to_owned(), egui::FontData::from_owned(bytes));
                 fonts
                     .families
                     .entry(egui::FontFamily::Proportional)
                     .or_default()
-                    .push("rk_sym".to_owned());
+                    .push("khc_sym".to_owned());
                 fonts
                     .families
                     .entry(egui::FontFamily::Monospace)
                     .or_default()
-                    .push("rk_sym".to_owned());
+                    .push("khc_sym".to_owned());
                 break;
             }
         }
@@ -285,13 +285,13 @@ pub fn load_vietnamese_fonts(ctx: &egui::Context) {
             .families
             .entry(egui::FontFamily::Monospace)
             .or_default()
-            .push("rk_prop".to_owned());
+            .push("khc_prop".to_owned());
         if !loaded_mono {
             fonts
                 .families
                 .entry(egui::FontFamily::Monospace)
                 .or_default()
-                .insert(0, "rk_prop".to_owned());
+                .insert(0, "khc_prop".to_owned());
         }
         ctx.set_fonts(fonts);
     }

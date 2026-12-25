@@ -202,7 +202,7 @@ impl KhcBootApp {
             if !carved.is_empty() {
                 ui.add_space(4.0);
                 egui::ScrollArea::vertical()
-                    .id_salt("rk_carved_scroll")
+                    .id_salt("khc_carved_scroll")
                     .max_height(130.0)
                     .show(ui, |ui| {
                         for (idx, cf) in carved.iter().take(80).enumerate() {

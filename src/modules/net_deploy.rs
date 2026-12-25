@@ -1478,7 +1478,7 @@ mod tests {
                 Ok(0) => break,
                 Ok(n) => {
                     resp_bytes.extend_from_slice(&chunk[..n]);
-                    if resp_bytes.windows(10).any(|w| w == b"KHC_BOOT-OK") {
+                    if resp_bytes.windows(b"KHC_BOOT-OK".len()).any(|w| w == b"KHC_BOOT-OK") {
                         break;
                     }
                 }
