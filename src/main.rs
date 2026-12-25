@@ -716,6 +716,26 @@ fn run_headless_self_test() -> Result<(), String> {
     Ok(())
 }
 
+#[cfg(target_os = "windows")]
+fn show_windows_error_box(title: &str, msg: &str) {
+    #[link(name = "user32")]
+    extern "system" {
+        fn MessageBoxW(
+            hwnd: *mut core::ffi::c_void,
+            text: *const u16,
+            caption: *const u16,
+            utype: u32,
+        ) -> i32;
+    }
+    let mut t: Vec<u16> = title.encode_utf16().collect();
+    t.push(0);
+    let mut m: Vec<u16> = msg.encode_utf16().collect();
+    m.push(0);
+    unsafe {
+        MessageBoxW(core::ptr::null_mut(), m.as_ptr(), t.as_ptr(), 0x10);
+    }
+}
+
 fn main() -> eframe::Result<()> {
     let args: Vec<String> = std::env::args().collect();
     if args.iter().any(|a| a == "--version" || a == "-V") {
@@ -739,14 +759,25 @@ fn main() -> eframe::Result<()> {
             .with_icon(Arc::new(build_app_window_icon())),
         ..Default::default()
     };
-    eframe::run_native(
+    let res = eframe::run_native(
         &format!(
             "RigKit v{} – Cross-Platform Hardware Lab",
             env!("CARGO_PKG_VERSION")
         ),
         options,
         Box::new(|cc| Ok(Box::new(RigKitApp::new(cc)))),
-    )
+    );
+    if let Err(ref e) = res {
+        let log_path = std::env::temp_dir().join("rigkit-crash.log");
+        let detail = format!(
+            "RigKit v{} failed to start GUI: {e}\n\nTip (WinPE): Ensure opengl32.dll (Mesa3D LLVMpipe) and pdh.dll are present alongside rigkit.exe or in X:\\Windows\\System32.",
+            env!("CARGO_PKG_VERSION")
+        );
+        let _ = std::fs::write(&log_path, &detail);
+        #[cfg(target_os = "windows")]
+        show_windows_error_box("RigKit – Lỗi khởi động giao diện", &detail);
+    }
+    res
 }
 
 #[cfg(test)]

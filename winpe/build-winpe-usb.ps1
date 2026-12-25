@@ -7,6 +7,7 @@ param(
   [string]$WorkDir     = (Join-Path $env:TEMP "RigKit-WinPE-Work"),
   [string]$ToolsSource = (Join-Path (Split-Path -Parent $PSScriptRoot) "target\release"),
   [string]$DriverDir   = (Join-Path $env:TEMP "RigKit-Drivers-WinPE"),
+  [string]$MesaDir     = (Join-Path $env:TEMP "RigKit-Mesa3D-x64"),
   [string]$OutIso      = (Join-Path $env:TEMP "RigKit-WinPE-Pro.iso"),
   [string]$UsbLetter   = "",
   [switch]$LiteMode,
@@ -101,8 +102,42 @@ try {
     & $adkDism /Image:"$mnt" /Add-Driver /Driver:"$DriverDir" /Recurse /ForceUnsigned | Out-Null
   }
 
-  # 5) Embed Vietnamese system fonts + RigKit into X:\RigKit\
-  Write-Host "[4/6] Nhung Font Tieng Viet & RigKit vao X:\RigKit\..." -ForegroundColor Cyan
+  # 5) Embed missing WinPE system DLLs (pdh.dll, glu32.dll) + Mesa3D Software OpenGL (LLVMpipe) + Fonts + RigKit
+  Write-Host "[4/6] Nhung DLL WinPE (pdh.dll, Mesa3D OpenGL), Font Tieng Viet & RigKit..." -ForegroundColor Cyan
+  $sys32Mnt = Join-Path $mnt "Windows\System32"
+  foreach ($sysDll in @("pdh.dll", "glu32.dll")) {
+    $srcDll = Join-Path "C:\Windows\System32" $sysDll
+    $dstDll = Join-Path $sys32Mnt $sysDll
+    if ((Test-Path $srcDll) -and -not (Test-Path $dstDll)) {
+      Copy-Item $srcDll $dstDll -Force
+      Write-Host "  + Da bo sung $sysDll vao X:\Windows\System32"
+    }
+  }
+
+  # Embed Mesa3D LLVMpipe software OpenGL into X:\Windows\System32 so RigKit GUI renders 100% without GPU drivers
+  if (-not (Test-Path (Join-Path $MesaDir "opengl32.dll"))) {
+    New-Item -ItemType Directory -Force -Path $MesaDir | Out-Null
+    $mesaUrl = "https://github.com/pal1000/mesa-dist-win/releases/download/26.3.3/mesa3d-26.3.3-release-mingw.7z"
+    $mesaArc = Join-Path $MesaDir "mesa3d-release-mingw.7z"
+    $sevenZip = (Get-Command 7z -ErrorAction SilentlyContinue).Source
+    if (-not $sevenZip -and (Test-Path "C:\Program Files\7-Zip\7z.exe")) { $sevenZip = "C:\Program Files\7-Zip\7z.exe" }
+    if ($sevenZip) {
+      Write-Host "  + Dang tai Mesa3D LLVMpipe (open-source software OpenGL) cho WinPE..."
+      & curl.exe -fsSL -o $mesaArc $mesaUrl
+      if ($LASTEXITCODE -ne 0) { throw "Tai Mesa3D that bai (exit $LASTEXITCODE)" }
+      & $sevenZip e $mesaArc "x64\opengl32.dll" "x64\libgallium_wgl.dll" "x64\libglapi.dll" -o"$MesaDir" -y | Out-Null
+    } else {
+      Write-Host "  ! Khong co 7z.exe de giai nen Mesa3D; hay cai 7-Zip hoac truyen -MesaDir chua opengl32.dll" -ForegroundColor Yellow
+    }
+  }
+  foreach ($mDll in @("opengl32.dll", "libgallium_wgl.dll", "libglapi.dll")) {
+    $srcMesa = Join-Path $MesaDir $mDll
+    if (Test-Path $srcMesa) {
+      Copy-Item $srcMesa (Join-Path $sys32Mnt $mDll) -Force
+      Write-Host "  + Da nhung Mesa3D $mDll vao X:\Windows\System32"
+    }
+  }
+
   foreach ($f in @("segoeui.ttf","segoeuib.ttf","seguisym.ttf","consola.ttf","tahoma.ttf","arial.ttf")) {
     $srcFont = Join-Path "C:\Windows\Fonts" $f
     $dstFont = Join-Path $mnt "Windows\Fonts\$f"
@@ -118,25 +153,54 @@ try {
     if (Test-Path $exeOnly) {
       Copy-Item $exeOnly (Join-Path $rkDir "rigkit.exe") -Force
     }
-    Write-Host "  + Che do LiteMode (~500 MB cho USB 2 GB): chi nhung rigkit.exe"
+    Write-Host "  + Che do LiteMode (USB 2 GB): nhung rigkit.exe + Mesa3D OpenGL + pdh.dll"
   } else {
     robocopy $ToolsSource $rkDir /E /MT:16 /R:1 /W:1 /NFL /NDL /NJH /NJS | Out-Null
   }
 
-  # Configure WinPE auto-launch (startnet.cmd): auto-load USB drivers + prefer newer USB rigkit.exe (Delta Update!)
+  # Configure WinPE auto-launch (startnet.cmd): software OpenGL + auto-drivers + Delta Update + Rescue Menu
   & $adkDism /Image:"$mnt" /Set-ScratchSpace:512 | Out-Null
   $startnet = Join-Path $mnt "Windows\System32\startnet.cmd"
   $startBody = @"
 @echo off
+title RigKit WinPE Rescue Console
+echo ============================================================
+echo   RigKit WinPE Rescue Environment - Dang khoi tao phan cung...
+echo ============================================================
 wpeinit
+net start wlansvc >nul 2>&1
 if exist "X:\RigKit\Drivers" pnputil /add-driver "X:\RigKit\Drivers\*.inf" /subdirs /install >nul 2>&1
+set "GALLIUM_DRIVER=llvmpipe"
+set "LIBGL_ALWAYS_SOFTWARE=1"
 set "RIGKIT_APP=X:\RigKit\rigkit.exe"
 for %%D in (C D E F G H I J K L M N O P Q R S T U V W Y Z) do (
   if exist "%%D:\Drivers" pnputil /add-driver "%%D:\Drivers\*.inf" /subdirs /install >nul 2>&1
   if exist "%%D:\rigkit.exe" set "RIGKIT_APP=%%D:\rigkit.exe"
   if exist "%%D:\05_Portable-Tools\rigkit.exe" set "RIGKIT_APP=%%D:\05_Portable-Tools\rigkit.exe"
 )
+echo [OK] Dang mo giao dien RigKit: %RIGKIT_APP%
 start "" "%RIGKIT_APP%"
+
+:MENU
+echo.
+echo ---------------- RigKit WinPE Rescue Menu ----------------
+echo   [1] Mo lai RigKit GUI        [5] Notepad
+echo   [2] Command Prompt (CMD)     [6] Task Manager
+echo   [3] PowerShell               [7] Regedit
+echo   [4] DiskPart                 [8] Khoi dong lai (Reboot)
+echo                                [9] Tat may (Shutdown)
+echo ----------------------------------------------------------
+set /p "CH=Chon phim (1-9): "
+if "%CH%"=="1" start "" "%RIGKIT_APP%"
+if "%CH%"=="2" start "" cmd.exe
+if "%CH%"=="3" start "" powershell.exe
+if "%CH%"=="4" start "" diskpart.exe
+if "%CH%"=="5" start "" notepad.exe
+if "%CH%"=="6" start "" taskmgr.exe
+if "%CH%"=="7" start "" regedit.exe
+if "%CH%"=="8" wpeutil reboot
+if "%CH%"=="9" wpeutil shutdown
+goto MENU
 "@
   [System.IO.File]::WriteAllText($startnet, $startBody, (New-Object System.Text.UTF8Encoding $false))
 

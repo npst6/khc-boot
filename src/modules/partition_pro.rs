@@ -85,7 +85,6 @@ impl Default for PartitionProState {
     }
 }
 
-#[cfg(any(target_os = "windows", test))]
 pub fn classify_partition_role(part_type: &str, drive_letter: &str, label: &str) -> PartRole {
     let pt = part_type.to_ascii_lowercase();
     let lb = label.to_ascii_lowercase();
@@ -667,6 +666,24 @@ fn run_os_migration(src_drv: char, dst_disk: u32, dry_run: bool) -> (String, Vec
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn classify_partition_role_identifies_all_roles() {
+        assert_eq!(classify_partition_role("System", "", "EFI"), PartRole::Efi);
+        assert_eq!(
+            classify_partition_role("Recovery", "", "WinRE"),
+            PartRole::Recovery
+        );
+        assert_eq!(
+            classify_partition_role("Unallocated", "", ""),
+            PartRole::Unallocated
+        );
+        assert_eq!(classify_partition_role("Basic", "C", "OS"), PartRole::Os);
+        assert_eq!(
+            classify_partition_role("Basic", "D", "Data"),
+            PartRole::Data
+        );
+    }
 
     #[test]
     fn resize_bounds_validator_blocks_unsafe_sizes() {

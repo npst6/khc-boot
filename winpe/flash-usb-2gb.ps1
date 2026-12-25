@@ -3,10 +3,10 @@
   Flashes RigKit-WinPE-Lite.iso + Drivers + rigkit.exe onto a 2 GB USB (< 4 GB safety lock).
 #>
 param(
-  [string]$IsoPath      = (Join-Path $env:TEMP "RigKit-WinPE-Lite.iso"),
+  [string]$IsoPath      = "",
   [string]$DriverDir    = (Join-Path $env:TEMP "RigKit-Drivers-WinPE"),
   [string]$ExePath      = (Join-Path (Split-Path -Parent $PSScriptRoot) "target\release\rigkit.exe"),
-  [string]$TargetLetter = "K"
+  [string]$TargetLetter = ""
 )
 $ErrorActionPreference = 'Stop'
 Start-Transcript -Path (Join-Path $env:TEMP "rigkit-flash-usb-2gb.log") -Force | Out-Null
@@ -15,12 +15,27 @@ try {
   $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
   if (-not $isAdmin) { throw "Can chay bang quyen Administrator!" }
 
-  if (-not (Test-Path $IsoPath)) { throw "Khong tim thay $IsoPath" }
+  if (-not $IsoPath -or -not (Test-Path $IsoPath)) {
+    $candidates = @(
+      (Join-Path $env:TEMP "RigKit-WinPE-Lite.iso"),
+      (Join-Path $PSScriptRoot "RigKit-WinPE-Lite.iso"),
+      (Join-Path (Split-Path -Parent $PSScriptRoot) "RigKit-WinPE-Lite.iso")
+    )
+    $IsoPath = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+  }
+  if (-not $IsoPath -or -not (Test-Path $IsoPath)) {
+    throw "Khong tim thay RigKit-WinPE-Lite.iso! Hay truyen -IsoPath 'duong\dan\RigKit-WinPE-Lite.iso' hoac dung tab Quan ly USB Boot trong RigKit."
+  }
 
   # Safety lock: ONLY select a USB disk smaller than 4 GB
-  $usb = Get-Disk | Where-Object { $_.BusType -eq 'USB' -and $_.Size -gt 500MB -and $_.Size -lt 4GB } | Select-Object -First 1
+  $usb = Get-Disk | Where-Object { $_.BusType -eq 'USB' -and $_.Size -gt 500MB -and $_.Size -lt 4GB -and -not $_.IsSystem -and -not $_.IsBoot } | Select-Object -First 1
   if (-not $usb) {
-    throw "KHONG TIM THAY USB 2 GB (< 4 GB) dang cam! (An toan: khong dung o C:, D: T5 hay USB H: 64GB)"
+    throw "KHONG TIM THAY USB 2 GB (< 4 GB) dang cam! (An toan: khong dung o he thong hay USB dung luong lon)"
+  }
+
+  if (-not $TargetLetter) {
+    $used = (Get-Volume | Where-Object { $_.DriveLetter }).DriveLetter
+    $TargetLetter = ([char[]]([char]'Z'..[char]'E') | Where-Object { $used -notcontains $_ } | Select-Object -First 1).ToString()
   }
 
   $diskNum = $usb.Number
@@ -53,6 +68,16 @@ exit
     & robocopy.exe "${isoDrive}:\" "${TargetLetter}:\" /E /MT:8 /R:1 /W:1 /NFL /NDL /NJH /NJS | Out-Null
   } finally {
     Dismount-DiskImage -ImagePath $IsoPath | Out-Null
+  }
+
+  # Write Legacy BIOS MBR + PBR boot sector so BOTH UEFI and Legacy BIOS boot cleanly
+  $bootsect = @(
+    "${TargetLetter}:\boot\bootsect.exe",
+    "C:\Program Files (x86)\Windows Kits\10\Assessment and Deployment Kit\Deployment Tools\AMD64\BCDBoot\bootsect.exe",
+    "C:\Windows\System32\bootsect.exe"
+  ) | Where-Object { Test-Path $_ } | Select-Object -First 1
+  if ($bootsect) {
+    & $bootsect /nt60 "${TargetLetter}:" /force /mbr | Out-Null
   }
 
   # Copy rigkit.exe + driver packages onto USB 2 GB

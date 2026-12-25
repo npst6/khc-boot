@@ -5,6 +5,34 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 
 #[derive(Debug, Clone)]
+pub struct PhysicalUsbDisk {
+    pub disk_number: u32,
+    pub name: String,
+    pub size_gb: f64,
+    pub style: String,
+    pub letters: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UsbLayoutPlan {
+    SingleFat32,
+    DualNtfsDataAndFat32Boot { boot_mb: u32 },
+}
+
+pub fn plan_usb_layout(size_gb: f64) -> Result<UsbLayoutPlan, String> {
+    if size_gb < 1.2 {
+        return Err(format!(
+            "USB quá nhỏ ({size_gb:.2} GB < 1.2 GB) — không đủ chứa WinPE!"
+        ));
+    }
+    if size_gb < 6.0 {
+        Ok(UsbLayoutPlan::SingleFat32)
+    } else {
+        Ok(UsbLayoutPlan::DualNtfsDataAndFat32Boot { boot_mb: 1536 })
+    }
+}
+
+#[derive(Debug, Clone)]
 pub struct UsbDriveInfo {
     pub letter: String,
     pub label: String,
@@ -28,6 +56,10 @@ struct SharedUsb {
 
 pub struct UsbBootState {
     pub iso_repo_dir: String,
+    pub physical_usbs: Vec<PhysicalUsbDisk>,
+    pub selected_phys_idx: usize,
+    pub creator_iso_path: String,
+    pub creator_confirm_wipe: bool,
     pub usb_drives: Vec<UsbDriveInfo>,
     pub selected_usb_idx: usize,
     pub repo_isos: Vec<IsoFileEntry>,
@@ -43,6 +75,10 @@ impl Default for UsbBootState {
             .unwrap_or_else(|_| ".".to_string());
         Self {
             iso_repo_dir,
+            physical_usbs: Vec::new(),
+            selected_phys_idx: 0,
+            creator_iso_path: String::new(),
+            creator_confirm_wipe: false,
             usb_drives: Vec::new(),
             selected_usb_idx: 0,
             repo_isos: Vec::new(),
@@ -50,7 +86,7 @@ impl Default for UsbBootState {
             pending_delete_idx: None,
             shared: Arc::new(Mutex::new(SharedUsb {
                 running: false,
-                status: "Bấm 'Quét lại USB & ISO' để nhận diện ổ USB (không chặn khởi động app)."
+                status: "Bấm 'Quét lại USB & ISO' để nhận diện ổ USB vật lý (kể cả USB RAW/chưa format) và kho ISO."
                     .to_string(),
             })),
         }
@@ -79,12 +115,85 @@ impl UsbBootState {
 
     pub fn refresh_all(&mut self) {
         self.pending_delete_idx = None;
+        self.creator_confirm_wipe = false;
+        self.physical_usbs = detect_physical_usb_disks();
+        if self.selected_phys_idx >= self.physical_usbs.len() {
+            self.selected_phys_idx = 0;
+        }
         self.usb_drives = detect_removable_drives();
         if self.selected_usb_idx >= self.usb_drives.len() {
             self.selected_usb_idx = 0;
         }
         self.repo_isos = scan_isos(&self.iso_repo_dir, 2);
+        if self.creator_iso_path.trim().is_empty() {
+            if let Some(found) = self
+                .repo_isos
+                .iter()
+                .find(|i| i.name.to_ascii_lowercase().contains("rigkit"))
+                .or_else(|| self.repo_isos.first())
+            {
+                self.creator_iso_path = found.full_path.to_string_lossy().to_string();
+            }
+        }
         self.refresh_usb_isos();
+    }
+
+    pub fn create_bootable_usb_async(&mut self) {
+        if !self.creator_confirm_wipe {
+            if let Ok(mut g) = self.shared.lock() {
+                g.status = "Vui lòng tick ô xác nhận xóa toàn bộ dữ liệu trên USB trước khi tạo USB Boot!".to_string();
+            }
+            return;
+        }
+        let Some(disk) = self.physical_usbs.get(self.selected_phys_idx).cloned() else {
+            if let Ok(mut g) = self.shared.lock() {
+                g.status = "Chưa chọn ổ USB vật lý nào! Bấm 'Quét lại USB & ISO' trước.".to_string();
+            }
+            return;
+        };
+        let iso_path = PathBuf::from(self.creator_iso_path.trim());
+        if !iso_path.is_file() {
+            if let Ok(mut g) = self.shared.lock() {
+                g.status = format!(
+                    "Không tìm thấy tệp WinPE ISO: '{}'. Hãy chọn hoặc nhập đúng đường dẫn file .iso!",
+                    self.creator_iso_path
+                );
+            }
+            return;
+        }
+        let layout = match plan_usb_layout(disk.size_gb) {
+            Ok(l) => l,
+            Err(e) => {
+                if let Ok(mut g) = self.shared.lock() {
+                    g.status = e;
+                }
+                return;
+            }
+        };
+
+        self.creator_confirm_wipe = false;
+        {
+            let Ok(mut g) = self.shared.lock() else {
+                return;
+            };
+            if g.running {
+                return;
+            }
+            g.running = true;
+            g.status = format!(
+                "Đang tạo USB Boot UEFI + Legacy trên Disk {} ({} — {:.1} GB)...",
+                disk.disk_number, disk.name, disk.size_gb
+            );
+        }
+
+        let shared = Arc::clone(&self.shared);
+        thread::spawn(move || {
+            let msg = run_create_bootable_usb(&disk, &iso_path, layout);
+            if let Ok(mut g) = shared.lock() {
+                g.running = false;
+                g.status = msg;
+            }
+        });
     }
 
     pub fn refresh_usb_isos(&mut self) {
@@ -234,6 +343,185 @@ fn query_unix_mount_space_gb(mount: &Path) -> (f64, f64) {
     (0.0, 0.0)
 }
 
+fn detect_physical_usb_disks() -> Vec<PhysicalUsbDisk> {
+    #[cfg(target_os = "windows")]
+    {
+        let script = r#"
+Get-Disk | Where-Object { $_.BusType -eq 'USB' -and $_.Size -gt 500MB -and -not $_.IsSystem -and -not $_.IsBoot } | Sort-Object Number | ForEach-Object {
+  $n = $_.Number
+  $letters = (Get-Partition -DiskNumber $n -ErrorAction SilentlyContinue | Where-Object { $_.DriveLetter } | ForEach-Object { "$($_.DriveLetter):" }) -join ','
+  if (-not $letters) { $letters = 'RAW/Chưa gắn chữ' }
+  $gb = [math]::Round($_.Size / 1GB, 2)
+  "$n|$($_.FriendlyName)|$gb|$($_.PartitionStyle)|$letters"
+}
+"#;
+        let Ok(out) = silent_cmd("powershell")
+            .args(["-NoProfile", "-Command", script])
+            .output()
+        else {
+            return Vec::new();
+        };
+        String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .filter_map(|line| {
+                let p: Vec<&str> = line.trim().split('|').collect();
+                if p.len() < 5 {
+                    return None;
+                }
+                Some(PhysicalUsbDisk {
+                    disk_number: p[0].parse().ok()?,
+                    name: p[1].to_string(),
+                    size_gb: p[2].parse().unwrap_or(0.0),
+                    style: p[3].to_string(),
+                    letters: p[4].to_string(),
+                })
+            })
+            .collect()
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        Vec::new()
+    }
+}
+
+fn run_create_bootable_usb(
+    disk: &PhysicalUsbDisk,
+    iso_path: &Path,
+    layout: UsbLayoutPlan,
+) -> String {
+    #[cfg(target_os = "windows")]
+    {
+        let exe_path = std::env::current_exe()
+            .map(|p| p.to_string_lossy().to_string())
+            .unwrap_or_default();
+        let iso_str = iso_path.to_string_lossy().replace('\'', "''");
+        let exe_str = exe_path.replace('\'', "''");
+        let dual_mode = matches!(layout, UsbLayoutPlan::DualNtfsDataAndFat32Boot { .. });
+        let boot_mb = match layout {
+            UsbLayoutPlan::SingleFat32 => 0,
+            UsbLayoutPlan::DualNtfsDataAndFat32Boot { boot_mb } => boot_mb,
+        };
+        let ps = format!(
+            r#"
+$ErrorActionPreference = 'Stop'
+$diskNum = {disk_num}
+$isoPath = '{iso}'
+$exePath = '{exe}'
+$dualMode = ${dual}
+$bootMb = {boot_mb}
+
+$d = Get-Disk -Number $diskNum
+if ($d.BusType -ne 'USB' -or $d.IsSystem -or $d.IsBoot) {{
+  throw "CHẶN AN TOÀN: Disk $diskNum không phải USB rời hợp lệ!"
+}}
+
+$used = (Get-Volume | Where-Object {{ $_.DriveLetter }}).DriveLetter
+$freeLetters = [char[]]([char]'Z'..[char]'E') | Where-Object {{ $used -notcontains $_ }}
+if ($freeLetters.Count -lt 2) {{ throw "Không đủ ký tự ổ đĩa trống để gán cho USB!" }}
+$bootLetter = $freeLetters[0]
+$dataLetter = $freeLetters[1]
+
+$dpFile = Join-Path $env:TEMP "rigkit_usb_create_$diskNum.txt"
+if ($dualMode) {{
+  $totalMb = [math]::Floor($d.Size / 1MB)
+  $dataMb = [math]::Max(1024, $totalMb - $bootMb - 16)
+  @"
+select disk $diskNum
+clean
+convert mbr
+create partition primary size=$dataMb
+format fs=ntfs quick label="RIGKIT-DATA"
+assign letter=$dataLetter
+create partition primary
+format fs=fat32 quick label="RIGKIT-BOOT"
+active
+assign letter=$bootLetter
+exit
+"@ | Set-Content -Path $dpFile -Encoding ASCII
+}} else {{
+  @"
+select disk $diskNum
+clean
+convert mbr
+create partition primary
+format fs=fat32 quick label="RIGKIT-BOOT"
+active
+assign letter=$bootLetter
+exit
+"@ | Set-Content -Path $dpFile -Encoding ASCII
+}}
+
+& diskpart.exe /s $dpFile | Out-Null
+if ($LASTEXITCODE -ne 0) {{ throw "diskpart thất bại (mã $LASTEXITCODE) — hãy chạy RigKit bằng quyền Administrator!" }}
+Start-Sleep -Seconds 2
+
+$mounted = Mount-DiskImage -ImagePath $isoPath -PassThru
+try {{
+  $isoDrive = ($mounted | Get-Volume).DriveLetter
+  if (-not $isoDrive) {{ throw "Không lấy được ký tự ổ sau khi mount ISO!" }}
+  & robocopy.exe "${{isoDrive}}:\" "${{bootLetter}}:\" /E /MT:8 /R:1 /W:1 /NFL /NDL /NJH /NJS | Out-Null
+  if ($LASTEXITCODE -ge 8) {{ throw "robocopy thất bại khi chép tệp boot từ ISO (mã $LASTEXITCODE)" }}
+}} finally {{
+  Dismount-DiskImage -ImagePath $isoPath | Out-Null
+}}
+
+# Write Legacy BIOS MBR + PBR boot sector (bootsect /nt60) so BOTH UEFI and Legacy BIOS boot!
+$bootsect = @(
+  "${{bootLetter}}:\boot\bootsect.exe",
+  "C:\Program Files (x86)\Windows Kits\10\Assessment and Deployment Kit\Deployment Tools\AMD64\BCDBoot\bootsect.exe",
+  "C:\Windows\System32\bootsect.exe"
+) | Where-Object {{ Test-Path $_ }} | Select-Object -First 1
+if ($bootsect) {{
+  & $bootsect /nt60 "${{bootLetter}}:" /force /mbr | Out-Null
+}}
+
+$appDest = if ($dualMode) {{ "${{dataLetter}}:\rigkit.exe" }} else {{ "${{bootLetter}}:\rigkit.exe" }}
+if ($exePath -and (Test-Path $exePath)) {{
+  Copy-Item $exePath $appDest -Force -ErrorAction SilentlyContinue
+}}
+
+if ($dualMode) {{
+  Write-Output "HOÀN TẤT 100%! USB Dual-Partition (Data NTFS ${{dataLetter}}:\ + Boot FAT32 ${{bootLetter}}:\) đã sẵn sàng boot UEFI & Legacy BIOS!"
+}} else {{
+  Write-Output "HOÀN TẤT 100%! USB FAT32 Boot (${{bootLetter}}:\) đã sẵn sàng boot UEFI & Legacy BIOS!"
+}}
+"#,
+            disk_num = disk.disk_number,
+            iso = iso_str,
+            exe = exe_str,
+            dual = if dual_mode { "true" } else { "false" },
+            boot_mb = boot_mb,
+        );
+        match silent_cmd("powershell")
+            .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", &ps])
+            .output()
+        {
+            Ok(out) if out.status.success() => {
+                let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
+                if s.is_empty() {
+                    "Đã tạo USB Boot thành công! Bấm Quét lại để kiểm tra.".to_string()
+                } else {
+                    s
+                }
+            }
+            Ok(out) => {
+                let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+                let stdout = String::from_utf8_lossy(&out.stdout).trim().to_string();
+                format!(
+                    "Tạo USB Boot thất bại (cần chạy Administrator): {}",
+                    if !err.is_empty() { err } else { stdout }
+                )
+            }
+            Err(e) => format!("Không chạy được PowerShell tạo USB Boot: {e}"),
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = (disk, iso_path, layout);
+        "Tạo USB Boot WinPE 1 chạm hiện hỗ trợ trên Windows (chạy với quyền Administrator).".to_string()
+    }
+}
+
 fn detect_removable_drives() -> Vec<UsbDriveInfo> {
     #[cfg(target_os = "windows")]
     {
@@ -334,6 +622,17 @@ mod tests {
     fn scan_isos_handles_missing_dir_gracefully() {
         let res = scan_isos("Z:\\rigkit_nonexistent_dir_12345", 1);
         assert!(res.is_empty());
+    }
+
+    #[test]
+    fn plan_usb_layout_selects_compact_or_dual_partition() {
+        assert!(plan_usb_layout(0.5).is_err());
+        assert_eq!(plan_usb_layout(1.9).unwrap(), UsbLayoutPlan::SingleFat32);
+        assert_eq!(plan_usb_layout(3.8).unwrap(), UsbLayoutPlan::SingleFat32);
+        assert_eq!(
+            plan_usb_layout(16.0).unwrap(),
+            UsbLayoutPlan::DualNtfsDataAndFat32Boot { boot_mb: 1536 }
+        );
     }
 
     #[test]

@@ -102,7 +102,67 @@ impl RigKitApp {
         ui.add_space(8.0);
 
         apple_card(self.dark_mode).show(ui, |ui| {
-            ui.strong("1. Ổ USB đang cắm trên máy:");
+            ui.strong("★ Tạo USB Boot 1 Chạm (UEFI + Legacy BIOS — Chuẩn Dual-Partition / Compact 2 GB)");
+            ui.label(
+                egui::RichText::new(
+                    "USB ≤ 4 GB: tự tạo 1 phân vùng FAT32 Active boot UEFI+Legacy. USB ≥ 8 GB: tự chia 2 phân vùng (Data NTFS chứa ISO >4GB + Boot FAT32 Active 1.5 GB).",
+                )
+                .small()
+                .weak(),
+            );
+            ui.add_space(4.0);
+            if self.usb_boot.physical_usbs.is_empty() {
+                ui.label("Chưa thấy ổ USB vật lý nào. Cắm USB rồi bấm 'Quét lại USB & ISO'.");
+            } else {
+                for (idx, d) in self.usb_boot.physical_usbs.iter().enumerate() {
+                    let mode_hint = if d.size_gb < 6.0 {
+                        "Compact FAT32"
+                    } else {
+                        "Dual NTFS Data + FAT32 Boot"
+                    };
+                    let lbl = format!(
+                        "Disk {} — {} ({:.1} GB, {}, {}) → [{}]",
+                        d.disk_number, d.name, d.size_gb, d.style, d.letters, mode_hint
+                    );
+                    ui.radio_value(&mut self.usb_boot.selected_phys_idx, idx, lbl);
+                }
+            }
+            ui.add_space(4.0);
+            ui.horizontal(|ui| {
+                ui.label("Tệp WinPE ISO:");
+                ui.add_sized(
+                    [420.0, 24.0],
+                    egui::TextEdit::singleline(&mut self.usb_boot.creator_iso_path)
+                        .hint_text("Đường dẫn tới RigKit-WinPE-Lite.iso hoặc RigKit-WinPE-Pro.iso"),
+                );
+            });
+            ui.horizontal(|ui| {
+                ui.checkbox(
+                    &mut self.usb_boot.creator_confirm_wipe,
+                    "Tôi xác nhận XÓA SẠCH ổ USB đã chọn để tạo USB Boot",
+                );
+                let can_create = !self.usb_boot.is_running()
+                    && !self.usb_boot.physical_usbs.is_empty()
+                    && self.usb_boot.creator_confirm_wipe
+                    && !self.usb_boot.creator_iso_path.trim().is_empty();
+                if ui
+                    .add_enabled(
+                        can_create,
+                        egui::Button::new(
+                            egui::RichText::new("Tạo USB Boot ngay").color(egui::Color32::WHITE),
+                        )
+                        .fill(p.green),
+                    )
+                    .clicked()
+                {
+                    self.usb_boot.create_bootable_usb_async();
+                }
+            });
+        });
+
+        ui.add_space(8.0);
+        apple_card(self.dark_mode).show(ui, |ui| {
+            ui.strong("1. Ổ USB đang cắm trên máy (quản lý file ISO):");
             if self.usb_boot.usb_drives.is_empty() {
                 ui.label("Không tìm thấy ổ USB Removable nào. Cắm USB rồi bấm Quét lại.");
             } else {
