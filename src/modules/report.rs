@@ -2,6 +2,7 @@ use crate::modules::disk_bench::DiskBenchResult;
 use crate::modules::peripherals::PeripheralSummary;
 use crate::modules::pro_diag::{CpuRamBenchResult, GpuTelemetry};
 use crate::modules::sysinfo_probe::HardwareSnapshot;
+use crate::modules::updater::Sha256Hasher;
 use chrono::Local;
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -11,6 +12,8 @@ use std::path::PathBuf;
 pub struct ProDiagReportSummary {
     pub main_driver_report: String,
     pub smart_report: String,
+    #[serde(default)]
+    pub battery_report: String,
     pub net_report: String,
     pub cpu_ram_bench: Option<CpuRamBenchResult>,
     pub gpu_fps: f32,
@@ -57,6 +60,83 @@ pub fn compute_verdict(r: &InspectionReport) -> (&'static str, &'static str) {
     }
 }
 
+/// Computes an overall 0–100 hardware quality score and A/B/C/F grade for customer handoff reports.
+pub fn compute_grade_score(r: &InspectionReport) -> (u8, &'static str, &'static str) {
+    let mut score: i32 = 100;
+    let smart_lower = r.pro_diag.smart_report.to_ascii_lowercase();
+    if r.ram_test_result.contains("LỖI") || r.ram_test_result.contains("LOI") {
+        score -= 40;
+    } else if r.ram_test_result.contains("KHÔNG ĐỦ RAM") {
+        score -= 10;
+    }
+    if smart_lower.contains("unhealthy") || smart_lower.contains("failed") || smart_lower.contains("failing") {
+        score -= 40;
+    } else if smart_lower.contains("warning") {
+        score -= 15;
+    }
+    if r.pro_diag.peak_cpu_temp_c >= 90.0 || r.pro_diag.gpu_telemetry.peak_temp_c >= 90.0 {
+        score -= 20;
+    }
+    if r.pro_diag.driver_error_count > 0 || r.pro_diag.main_driver_report.contains("[LOI Code") {
+        score -= 15;
+    }
+    if r.peripherals.double_click_faults > 0 {
+        score -= 15;
+    }
+    if r.pro_diag.bitlocker_active {
+        score -= 5;
+    }
+    let s = score.clamp(0, 100) as u8;
+    let (grade, col) = match s {
+        90..=100 => ("HẠNG A", "#16a34a"),
+        75..=89 => ("HẠNG B", "#2563eb"),
+        55..=74 => ("HẠNG C", "#d97706"),
+        _ => ("HẠNG F", "#dc2626"),
+    };
+    (s, grade, col)
+}
+
+fn compute_report_fingerprint(r: &InspectionReport) -> String {
+    let mut h = Sha256Hasher::new();
+    h.update(r.created_at.as_bytes());
+    h.update(b"|");
+    h.update(r.device_serial.as_bytes());
+    h.update(b"|");
+    h.update(r.hardware.host_name.as_bytes());
+    h.update(b"|");
+    h.update(r.ram_test_result.as_bytes());
+    h.update(b"|");
+    h.update(r.pro_diag.smart_report.as_bytes());
+    h.finalize_hex()
+}
+
+fn render_verification_svg(hex: &str) -> String {
+    let bytes = hex.as_bytes();
+    let mut rects = String::new();
+    for row in 0..9 {
+        for col in 0..9 {
+            // Finder border corners + deterministic payload bits from SHA-256 hex
+            let is_corner = (row < 3 && col < 3) || (row < 3 && col >= 6) || (row >= 6 && col < 3);
+            let bit = if is_corner {
+                row == 0 || row == 2 || row == 6 || row == 8 || col == 0 || col == 2 || col == 6 || col == 8 || (row == 1 && col == 1) || (row == 1 && col == 7) || (row == 7 && col == 1)
+            } else {
+                let idx = (row * 9 + col) % bytes.len().max(1);
+                ((bytes[idx] as usize) + row + col).is_multiple_of(2)
+            };
+            if bit {
+                rects.push_str(&format!(
+                    "<rect x=\"{}\" y=\"{}\" width=\"6\" height=\"6\" fill=\"#0f172a\"/>",
+                    col * 6 + 3,
+                    row * 6 + 3
+                ));
+            }
+        }
+    }
+    format!(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"60\" height=\"60\" viewBox=\"0 0 60 60\" style=\"border:1px solid #cbd5e1;border-radius:6px;background:#fff\">{rects}</svg>"
+    )
+}
+
 fn clean_report_block(raw: &str) -> &str {
     let trimmed = raw.trim();
     if trimmed.is_empty() || trimmed.starts_with("Bấm '") {
@@ -76,6 +156,15 @@ fn escape_html(input: &str) -> String {
 
 pub fn render_html_report(r: &InspectionReport) -> String {
     let (verdict_text, verdict_color) = compute_verdict(r);
+    let (score, grade_label, grade_color) = compute_grade_score(r);
+    let fp = compute_report_fingerprint(r);
+    let stamp_id = format!(
+        "KHC-{}-{}-{}",
+        fp[0..4].to_ascii_uppercase(),
+        fp[4..8].to_ascii_uppercase(),
+        fp[8..12].to_ascii_uppercase()
+    );
+    let stamp_svg = render_verification_svg(&fp);
     let disks_rows: String = r
         .hardware
         .disks
@@ -151,7 +240,14 @@ pre{{background:#f8fafc;border:1px solid #e2e8f0;padding:10px;font-size:12px;whi
 @media print{{button{{display:none}}}}
 </style></head><body>
 <h1>BIÊN BẢN KIỂM TRA PHẦN CỨNG</h1>
-<div class="badge" style="background:{vcolor}">KẾT LUẬN: {vtext}</div>
+<div style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:10px">
+  <div>
+    <div class="badge" style="background:{vcolor}">KẾT LUẬN: {vtext}</div>
+    <div class="badge" style="background:{gcolor};margin-left:6px">{glabel} · {score}/100 ĐIỂM</div>
+    <div style="font-size:11px;color:#64748b">Mã xác thực SHA-256: <code>{stamp_id}</code></div>
+  </div>
+  <div>{stamp_svg}</div>
+</div>
 <div class="meta">Ngày lập: {created} · Kỹ thuật viên: <b>{tech}</b> · Khách hàng: <b>{cust}</b> · Serial/Mã máy: <b>{serial}</b></div>
 <button onclick="window.print()">In / Lưu PDF</button>
 <h3>1. Cấu hình máy</h3>
@@ -172,10 +268,11 @@ pre{{background:#f8fafc;border:1px solid #e2e8f0;padding:10px;font-size:12px;whi
 <tr><th>Bàn phím / Chuột</th><td>Đã test {keys} phím · Chuột trái {ml} / phải {mr} · Polling đỉnh: {hz} Hz · Lỗi double-click: {dbl}</td></tr>
 <tr><th>Ghi chú kỹ thuật</th><td>{notes}</td></tr>
 </table>
-<h3>4. Chi tiết phần cứng sâu (Main / Driver Code 43 / SMART / Mạng / Pin / BitLocker)</h3>
+<h3>4. Chi tiết phần cứng sâu (Main / Driver Code 43 / SMART / Pin / Mạng / BitLocker)</h3>
 <pre>{wmi}</pre>
 <pre>{pro_main}</pre>
 <pre>{pro_smart}</pre>
+<pre>{pro_batt}</pre>
 <pre>{pro_net}</pre>
 <div class="sign">
   <div><b>Khách hàng xác nhận</b><br><br><br>(Ký, ghi rõ họ tên)</div>
@@ -184,6 +281,11 @@ pre{{background:#f8fafc;border:1px solid #e2e8f0;padding:10px;font-size:12px;whi
 </body></html>"#,
         vcolor = verdict_color,
         vtext = verdict_text,
+        gcolor = grade_color,
+        glabel = grade_label,
+        score = score,
+        stamp_id = stamp_id,
+        stamp_svg = stamp_svg,
         created = escape_html(&r.created_at),
         tech = escape_html(&r.technician_name),
         cust = escape_html(&r.customer_name),
@@ -215,6 +317,7 @@ pre{{background:#f8fafc;border:1px solid #e2e8f0;padding:10px;font-size:12px;whi
         }),
         pro_main = escape_html(clean_report_block(&r.pro_diag.main_driver_report)),
         pro_smart = escape_html(clean_report_block(&r.pro_diag.smart_report)),
+        pro_batt = escape_html(clean_report_block(&r.pro_diag.battery_report)),
         pro_net = escape_html(clean_report_block(&r.pro_diag.net_report))
     )
 }
@@ -294,5 +397,11 @@ mod tests {
         assert!(compute_verdict(&rep).0.contains("CẢNH BÁO"));
         rep.pro_diag.smart_report = "NVMe0 | HealthStatus: Unhealthy".into();
         assert!(compute_verdict(&rep).0.contains("LỖI"));
+        let (score, grade, _) = compute_grade_score(&rep);
+        assert!(score <= 55);
+        assert_eq!(grade, "HẠNG F");
+        let html = render_html_report(&rep);
+        assert!(html.contains("Mã xác thực SHA-256:"));
+        assert!(html.contains("<svg "));
     }
 }

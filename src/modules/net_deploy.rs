@@ -52,6 +52,12 @@ pub struct NetDeployState {
     tftp_hits: Arc<AtomicU64>,
     tftp_status: Arc<Mutex<String>>,
 
+    // Multi-PC LAN Partclone / WIM Broadcast Kit
+    pub lan_clone_image: String,
+    pub lan_clone_fs: String,
+    pub lan_clone_target_dev: String,
+    pub lan_clone_status: String,
+
     local_ips: Arc<Mutex<Vec<String>>>,
 }
 
@@ -115,6 +121,10 @@ impl Default for NetDeployState {
             tftp_status: Arc::new(Mutex::new(
                 "Máy chủ PXE TFTP (UDP 69) đang tắt.".to_string(),
             )),
+            lan_clone_image: "win11-master.pcl.zst".to_string(),
+            lan_clone_fs: "ntfs".to_string(),
+            lan_clone_target_dev: "/dev/nvme0n1p3".to_string(),
+            lan_clone_status: String::new(),
             local_ips: ips_arc,
         }
     }
@@ -177,6 +187,42 @@ impl NetDeployState {
 
     pub fn tftp_hits(&self) -> u64 {
         self.tftp_hits.load(Ordering::Relaxed)
+    }
+
+    pub fn export_lan_clone_scripts(&mut self) {
+        let ip = self
+            .local_ips()
+            .into_iter()
+            .next()
+            .unwrap_or_else(|| "127.0.0.1".to_string());
+        let port = self.http_port;
+        let sh = match generate_lan_partclone_sh(
+            &ip,
+            port,
+            &self.lan_clone_image,
+            &self.lan_clone_fs,
+            &self.lan_clone_target_dev,
+        ) {
+            Ok(s) => s,
+            Err(e) => {
+                self.lan_clone_status = e;
+                return;
+            }
+        };
+        let root = PathBuf::from(&self.http_root);
+        let _ = fs::create_dir_all(&root);
+        let sh_path = root.join("deploy-partclone.sh");
+        match fs::write(&sh_path, sh) {
+            Ok(()) => {
+                self.lan_clone_status = format!(
+                    "Đã tạo {}. Trên các máy trạm (KHC-Boot-Live), chạy: curl -fsSL http://{ip}:{port}/deploy-partclone.sh | sh",
+                    sh_path.display()
+                );
+            }
+            Err(e) => {
+                self.lan_clone_status = format!("Lỗi ghi deploy-partclone.sh: {e}");
+            }
+        }
     }
 
     pub fn tftp_status(&self) -> String {
@@ -1409,6 +1455,39 @@ fn serve_tftp_file(
     Ok(())
 }
 
+pub fn generate_lan_partclone_sh(
+    server_ip: &str,
+    port: u16,
+    image_file: &str,
+    fs_type: &str,
+    target_dev: &str,
+) -> Result<String, String> {
+    let img = image_file.trim();
+    let dev = target_dev.trim();
+    if img.is_empty()
+        || img.contains("..")
+        || img.chars().any(|c| c.is_whitespace() || ";|&$`\"'<>\\".contains(c))
+    {
+        return Err("Tên tệp ảnh Partclone (.pcl.zst) không hợp lệ!".to_string());
+    }
+    if !dev.starts_with("/dev/")
+        || dev.chars().any(|c| c.is_whitespace() || ";|&$`\"'<>".contains(c))
+    {
+        return Err("Thiết bị đích phải có dạng /dev/nvme0n1p3 hoặc /dev/sda2!".to_string());
+    }
+    let pcl = match fs_type.trim().to_ascii_lowercase().as_str() {
+        "ntfs" => "partclone.ntfs",
+        "ext4" => "partclone.ext4",
+        "fat32" => "partclone.fat32",
+        "exfat" => "partclone.exfat",
+        "btrfs" => "partclone.btrfs",
+        _ => "partclone.dd",
+    };
+    Ok(format!(
+        "#!/bin/sh\nset -eu\necho \"=== KHC Boot LAN Multi-PC Clone: http://{server_ip}:{port}/{img} -> {dev} ===\"\numount '{dev}' 2>/dev/null || true\ncurl -fsSL 'http://{server_ip}:{port}/{img}' | zstd -d -T0 | {pcl} -r -s - -o '{dev}'\nsync\necho \"HOAN TAT CLONE LAN -> {dev}!\"\n"
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1540,5 +1619,21 @@ mod tests {
         ];
         assert!(is_disk_protected(0, &disks));
         assert!(!is_disk_protected(1, &disks));
+    }
+
+    #[test]
+    fn lan_clone_script_generates_streaming_partclone_and_blocks_bad_names() {
+        let sh = generate_lan_partclone_sh(
+            "192.168.1.10",
+            8090,
+            "win11-master.pcl.zst",
+            "ntfs",
+            "/dev/nvme0n1p3",
+        )
+        .unwrap();
+        assert!(sh.contains("http://192.168.1.10:8090/win11-master.pcl.zst"));
+        assert!(sh.contains("zstd -d -T0 | partclone.ntfs -r -s - -o '/dev/nvme0n1p3'"));
+        assert!(generate_lan_partclone_sh("192.168.1.10", 8090, "../evil.zst", "ntfs", "/dev/sda1").is_err());
+        assert!(generate_lan_partclone_sh("192.168.1.10", 8090, "ok.zst", "ntfs", "/tmp/notdev").is_err());
     }
 }

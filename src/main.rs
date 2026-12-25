@@ -398,13 +398,25 @@ impl eframe::App for KhcBootApp {
             }
             self.last_refresh = Instant::now();
         }
-        if self.pro_diag.gpu_stress_active
-            || self.pro_diag.psu_combo_active
-            || self.forensics.is_busy()
-        {
+        let any_bg_active = self.forensics.is_busy()
+            || self.usb_boot.is_running()
+            || self.offline_win.is_busy()
+            || self.partition_pro.is_busy()
+            || self.winpe_shell.is_busy()
+            || self.downloader.is_running()
+            || self.updater.is_busy()
+            || self.net_deploy.is_deploy_running()
+            || self.disk_bench.is_running()
+            || self.stress.is_running()
+            || self.stress.is_ram_running()
+            || self.quick_pass == QuickPassStage::RunningAll;
+
+        if self.pro_diag.gpu_stress_active || self.pro_diag.psu_combo_active {
             ctx.request_repaint();
+        } else if any_bg_active {
+            ctx.request_repaint_after(Duration::from_millis(120));
         } else {
-            ctx.request_repaint_after(Duration::from_millis(200));
+            ctx.request_repaint_after(Duration::from_secs(1));
         }
 
         let p = palette(self.dark_mode);

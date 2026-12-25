@@ -736,6 +736,7 @@ impl KhcBootApp {
                         ProDiagReportSummary {
                             main_driver_report: main_rep,
                             smart_report: self.pro_diag.smart_report(),
+                            battery_report: self.pro_diag.battery_report(),
                             net_report: self.pro_diag.net_report(),
                             cpu_ram_bench: self.pro_diag.bench_result(),
                             gpu_fps: self.pro_diag.gpu_fps,

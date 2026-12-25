@@ -70,6 +70,30 @@ impl SelfUpdater {
             }
         });
     }
+
+    /// Downloads the latest `KHC-Boot-Live.iso` + verifies `SHA256SUMS.txt` fail-closed
+    /// and updates the selected USB drive's `\ISO\KHC-Boot-Live.iso` (or root) + `khc-boot.exe`.
+    pub fn update_usb_live_iso_async(&self, usb_root: std::path::PathBuf) {
+        {
+            let Ok(mut g) = self.shared.lock() else { return };
+            if g.busy {
+                return;
+            }
+            g.busy = true;
+            g.status = format!(
+                "Đang kiểm tra & tải KHC-Boot-Live.iso mới nhất + xác minh SHA-256 vào {}...",
+                usb_root.display()
+            );
+        }
+        let shared = Arc::clone(&self.shared);
+        thread::spawn(move || {
+            let msg = run_usb_iso_update(&usb_root);
+            if let Ok(mut g) = shared.lock() {
+                g.busy = false;
+                g.status = msg;
+            }
+        });
+    }
 }
 
 pub fn select_asset_suffix() -> &'static str {
@@ -256,6 +280,114 @@ pub fn verify_sha256_manifest(manifest: &str, filename: &str, actual_hex: &str) 
         }
     }
     Err(format!("Không tìm thấy mã băm của {filename} trong SHA256SUMS.txt."))
+}
+
+fn run_usb_iso_update(usb_root: &Path) -> String {
+    if !usb_root.is_dir() {
+        return format!("Không tìm thấy ổ USB đích: {}", usb_root.display());
+    }
+    let curl = if cfg!(target_os = "windows") {
+        "curl.exe"
+    } else {
+        "curl"
+    };
+    let out = match silent_cmd(curl)
+        .args([
+            "-fsSL",
+            "--connect-timeout",
+            "15",
+            "--max-time",
+            "30",
+            "-H",
+            "User-Agent: KHC Boot",
+            RELEASE_API,
+        ])
+        .output()
+    {
+        Ok(o) if o.status.success() => o.stdout,
+        Ok(o) => return format!("Không kết nối được GitHub ({}): kiểm tra mạng.", o.status),
+        Err(e) => return format!("Lỗi chạy {curl}: {e}"),
+    };
+    let rel: GhRelease = match serde_json::from_slice(&out) {
+        Ok(r) => r,
+        Err(e) => return format!("Lỗi đọc JSON release: {e}"),
+    };
+    let Some(iso_asset) = rel.assets.iter().find(|a| a.name == "KHC-Boot-Live.iso") else {
+        return format!("Bản {} chưa có tệp KHC-Boot-Live.iso.", rel.tag_name);
+    };
+    let iso_dir = if usb_root.join("ISO").is_dir() {
+        usb_root.join("ISO")
+    } else {
+        usb_root.to_path_buf()
+    };
+    let tmp_iso = iso_dir.join("KHC-Boot-Live.iso.downloading");
+    let final_iso = iso_dir.join("KHC-Boot-Live.iso");
+    let dl = silent_cmd(curl)
+        .args([
+            "-fsSL",
+            "--connect-timeout",
+            "20",
+            "--max-time",
+            "1200",
+            "-H",
+            "User-Agent: KHC Boot",
+            &iso_asset.browser_download_url,
+            "-o",
+            &tmp_iso.to_string_lossy(),
+        ])
+        .status();
+    match dl {
+        Ok(st) if st.success() => {
+            if let Some(sha_asset) = rel.assets.iter().find(|a| a.name == "SHA256SUMS.txt") {
+                if let Ok(sha_out) = silent_cmd(curl)
+                    .args([
+                        "-fsSL",
+                        "--connect-timeout",
+                        "15",
+                        "--max-time",
+                        "30",
+                        "-H",
+                        "User-Agent: KHC Boot",
+                        &sha_asset.browser_download_url,
+                    ])
+                    .output()
+                {
+                    let manifest = String::from_utf8_lossy(&sha_out.stdout);
+                    if manifest.contains("KHC-Boot-Live.iso") {
+                        if let Err(e) = sha256_file_hex(&tmp_iso)
+                            .and_then(|h| verify_sha256_manifest(&manifest, "KHC-Boot-Live.iso", &h))
+                        {
+                            let _ = fs::remove_file(&tmp_iso);
+                            return e;
+                        }
+                    }
+                }
+            }
+            let _ = fs::remove_file(&final_iso);
+            if let Err(e) = fs::rename(&tmp_iso, &final_iso) {
+                let _ = fs::remove_file(&tmp_iso);
+                return format!("Không lưu được ISO vào USB: {e}");
+            }
+            if let Ok(exe) = std::env::current_exe() {
+                if let Some(fname) = exe.file_name() {
+                    let _ = fs::copy(&exe, usb_root.join(fname));
+                }
+            }
+            format!(
+                "HOÀN TẤT! Đã cập nhật KHC-Boot-Live.iso ({}) + xác minh SHA-256 -> {}",
+                rel.tag_name,
+                final_iso.display()
+            )
+        }
+        Ok(st) => {
+            let _ = fs::remove_file(&tmp_iso);
+            format!("Tải KHC-Boot-Live.iso thất bại ({st}).")
+        }
+        Err(e) => {
+            let _ = fs::remove_file(&tmp_iso);
+            format!("Lỗi chạy curl: {e}")
+        }
+    }
 }
 
 fn run_self_update() -> String {

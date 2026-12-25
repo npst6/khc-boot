@@ -273,6 +273,34 @@ impl KhcBootApp {
                 if changed {
                     self.usb_boot.refresh_usb_isos();
                 }
+                if let Some(sel_usb) = self.usb_boot.usb_drives.get(self.usb_boot.selected_usb_idx) {
+                    let usb_root = crate::modules::usb_boot::usb_root_path(&sel_usb.letter);
+                    ui.add_space(4.0);
+                    ui.horizontal_wrapped(|ui| {
+                        if ui
+                            .add_enabled(
+                                !self.updater.is_busy(),
+                                egui::Button::new(
+                                    egui::RichText::new(
+                                        "Cập nhật USB 1 chạm (Tải KHC-Boot-Live.iso mới + SHA-256)",
+                                    )
+                                    .color(egui::Color32::WHITE),
+                                )
+                                .fill(p.blue),
+                            )
+                            .clicked()
+                        {
+                            self.updater.update_usb_live_iso_async(usb_root);
+                        }
+                        if self.updater.is_busy() {
+                            ui.spinner();
+                        }
+                    });
+                    let up_st = self.updater.status();
+                    if !up_st.is_empty() {
+                        ui.label(egui::RichText::new(up_st).small().color(p.blue));
+                    }
+                }
             }
         });
 
@@ -582,6 +610,44 @@ impl KhcBootApp {
                 self.net_deploy.tftp_status(),
                 self.net_deploy.tftp_hits()
             ));
+
+            ui.separator();
+            ui.strong("Clone hàng loạt qua mạng LAN (Multi-PC Streaming Partclone + zstd — Không tốn ổ tạm):");
+            ui.horizontal_wrapped(|ui| {
+                ui.label("Tệp ảnh:");
+                ui.add_sized(
+                    [165.0, 24.0],
+                    egui::TextEdit::singleline(&mut self.net_deploy.lan_clone_image),
+                );
+                ui.label("FS:");
+                for fs in ["ntfs", "ext4", "fat32", "dd"] {
+                    ui.radio_value(&mut self.net_deploy.lan_clone_fs, fs.to_string(), fs);
+                }
+                ui.label("Đích máy trạm:");
+                ui.add_sized(
+                    [125.0, 24.0],
+                    egui::TextEdit::singleline(&mut self.net_deploy.lan_clone_target_dev),
+                );
+                if ui
+                    .add(
+                        egui::Button::new(
+                            egui::RichText::new("Tạo Script Clone LAN")
+                                .color(egui::Color32::WHITE),
+                        )
+                        .fill(p.blue),
+                    )
+                    .clicked()
+                {
+                    self.net_deploy.export_lan_clone_scripts();
+                }
+            });
+            if !self.net_deploy.lan_clone_status.is_empty() {
+                ui.label(
+                    egui::RichText::new(&self.net_deploy.lan_clone_status)
+                        .small()
+                        .color(p.green),
+                );
+            }
         });
 
         ui.add_space(10.0);
