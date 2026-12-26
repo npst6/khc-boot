@@ -102,4 +102,13 @@ khc-boot/
 ```bash
 cargo test && cargo build --release
 ```
+---
+
+## 6. Code Signing Policy & Privacy
+
+- **Code Signing:** Free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
+- **Build & Approval Process:** Official Windows release binaries are built exclusively from tagged commits (`v*`) on `main` via GitHub Actions ([release-multi-os.yml](.github/workflows/release-multi-os.yml)) with `--locked` dependencies, zero Clippy warnings, and 100% passing test suite. Only the project maintainer (`@npst6`) holds commit and signing approval permissions.
+- **Privacy Policy:** **KHC Boot** runs 100% locally with **zero telemetry, zero analytics, and zero background data collection**. Network requests occur only when explicitly triggered by the technician (e.g., checking GitHub Releases for updates or downloading official OS images).
+- **Security & Integrity:** Every release ships with `SHA256SUMS.txt` verified fail-closed by the built-in updater ([docs/SIGNING-GUIDE.md](docs/SIGNING-GUIDE.md)).
+
 Giấy phép: **[MIT License](LICENSE)** · Kho mã nguồn: https://github.com/npst6/khc-boot
