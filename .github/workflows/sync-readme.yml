@@ -19,13 +19,13 @@ jobs:
       - name: Sync README.md metadata and module tree
         shell: pwsh
         run: ./scripts/update-readme.ps1
-      - name: Commit updated README if changed
+      - name: Commit updated README & website if changed
         shell: bash
         run: |
-          if ! git diff --quiet README.md; then
+          if ! git diff --quiet README.md website/index.html; then
             git config user.name "KHC Boot Auto-Sync Bot"
             git config user.email "bot@khc-boot.local"
-            git add README.md
-            git commit -m "docs(readme): auto-sync version, tests, and module tree [skip ci]"
+            git add README.md website/index.html
+            git commit -m "docs: auto-sync README & website version/tests [skip ci]"
             git push
           fi

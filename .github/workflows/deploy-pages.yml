@@ -5,7 +5,11 @@ on:
     branches: [main]
     paths:
       - 'website/**'
+      - 'Cargo.toml'
+      - 'src/**'
       - '.github/workflows/deploy-pages.yml'
+  release:
+    types: [published]
   workflow_dispatch:
 
 permissions:
@@ -25,6 +29,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      - name: Auto-sync version & unit test count into website before publish
+        run: |
+          VER=$(grep -m1 '^version = ' Cargo.toml | sed -E 's/version = "([^"]+)"/\1/')
+          TESTS=$(grep -rh '#\[test\]' src/ | wc -l | tr -d ' ')
+          sed -i -E "s/KHC Boot v[0-9]+\.[0-9]+\.[0-9]+/KHC Boot v${VER}/g" website/index.html
+          sed -i -E "s|<small>v[0-9]+\.[0-9]+\.[0-9]+</small>|<small>v${VER}</small>|g" website/index.html
+          sed -i -E "s|[0-9]+/[0-9]+ unit tests|${TESTS}/${TESTS} unit tests|g" website/index.html
+          echo "Website auto-synced -> v${VER} (${TESTS}/${TESTS} unit tests)"
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

@@ -104,4 +104,15 @@ $readme = [regex]::Replace(
 )
 
 [System.IO.File]::WriteAllText($readmePath, $readme, (New-Object System.Text.UTF8Encoding $false))
-Write-Host "README.md synced -> v$version ($testCount tests, $($modNames.Count) modules, $sizeStr)"
+
+# 6) Auto-sync version & unit test count into website/index.html
+$webPath = Join-Path $repoRoot 'website\index.html'
+if (Test-Path $webPath) {
+  $web = Get-Content $webPath -Raw -Encoding UTF8
+  $web = [regex]::Replace($web, 'KHC Boot v\d+\.\d+\.\d+', "KHC Boot v$version")
+  $web = [regex]::Replace($web, '<small>v\d+\.\d+\.\d+</small>', "<small>v$version</small>")
+  $web = [regex]::Replace($web, '\d+/\d+ unit tests', "$testCount/$testCount unit tests")
+  [System.IO.File]::WriteAllText($webPath, $web, (New-Object System.Text.UTF8Encoding $false))
+}
+
+Write-Host "README.md & website/index.html synced -> v$version ($testCount tests, $($modNames.Count) modules, $sizeStr)"
