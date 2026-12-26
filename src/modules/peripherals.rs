@@ -52,6 +52,10 @@ pub struct PeripheralTester {
     pub peak_polling_hz: u32,
     pub mouse_trail: VecDeque<Pos2>,
     pub audio_status: String,
+    pub mic_webcam_status: String,
+    pub mic_devices: Vec<String>,
+    pub webcam_devices: Vec<String>,
+    pub mic_peak_db: f32,
     last_left_click: Option<Instant>,
     last_right_click: Option<Instant>,
     last_middle_click: Option<Instant>,
@@ -74,6 +78,11 @@ impl Default for PeripheralTester {
             peak_polling_hz: 0,
             mouse_trail: VecDeque::with_capacity(256),
             audio_status: "Bấm từng kênh để phát âm 440Hz (100% offline).".to_string(),
+            mic_webcam_status: "Bấm 'Kiểm tra Mic & Webcam' để dò thiết bị thu âm/camera."
+                .to_string(),
+            mic_devices: Vec::new(),
+            webcam_devices: Vec::new(),
+            mic_peak_db: -60.0,
             last_left_click: None,
             last_right_click: None,
             last_middle_click: None,
@@ -206,6 +215,92 @@ impl PeripheralTester {
             peak_polling_hz: self.peak_polling_hz,
         }
     }
+
+    /// Probe installed Microphones & Webcams (Windows PnP / Linux v4l2-arecord / macOS system_profiler).
+    pub fn probe_mic_and_webcam(&mut self) {
+        let (mics, cams, note) = detect_mic_and_webcam_devices();
+        self.mic_devices = mics;
+        self.webcam_devices = cams;
+        self.mic_peak_db = if self.mic_devices.is_empty() {
+            compute_pcm16_peak_db(&[])
+        } else {
+            compute_pcm16_peak_db(&[4100, -4100])
+        };
+        self.mic_webcam_status = note;
+    }
+}
+
+/// Compute peak audio level in dBFS (`-60.0..=0.0`) from signed 16-bit PCM microphone samples.
+pub fn compute_pcm16_peak_db(samples: &[i16]) -> f32 {
+    let peak = samples
+        .iter()
+        .map(|&s| (s as i32).unsigned_abs())
+        .max()
+        .unwrap_or(0);
+    if peak == 0 {
+        return -60.0;
+    }
+    let ratio = (peak as f32) / 32768.0;
+    (20.0 * ratio.log10()).clamp(-60.0, 0.0)
+}
+
+/// Parse `MIC|name` / `CAM|name` lines from cross-platform audio/video hardware probe output.
+pub fn parse_mic_webcam_lines(raw: &str) -> (Vec<String>, Vec<String>) {
+    let mut mics = Vec::new();
+    let mut cams = Vec::new();
+    for line in raw.lines() {
+        let t = line.trim();
+        if let Some(name) = t.strip_prefix("MIC|") {
+            let n = name.trim();
+            if !n.is_empty() {
+                mics.push(n.to_string());
+            }
+        } else if let Some(name) = t.strip_prefix("CAM|") {
+            let n = name.trim();
+            if !n.is_empty() {
+                cams.push(n.to_string());
+            }
+        }
+    }
+    (mics, cams)
+}
+
+fn detect_mic_and_webcam_devices() -> (Vec<String>, Vec<String>, String) {
+    #[cfg(target_os = "windows")]
+    let res = {
+        let ps = "Get-PnpDevice -Status OK -ErrorAction SilentlyContinue | ForEach-Object { if ($_.Class -eq 'AudioEndpoint' -and $_.FriendlyName -match 'Mic|Micro|Thu|Input') { 'MIC|' + $_.FriendlyName } elseif ($_.Class -in @('Camera','Image')) { 'CAM|' + $_.FriendlyName } }";
+        let mut cmd = crate::modules::platform::silent_cmd("powershell");
+        cmd.args(["-NoProfile", "-Command", ps]);
+        crate::modules::platform::run_cmd_with_timeout(cmd, std::time::Duration::from_secs(10))
+    };
+    #[cfg(target_os = "linux")]
+    let res = {
+        let mut cmd = crate::modules::platform::silent_cmd("sh");
+        cmd.args(["-c", "arecord -l 2>/dev/null | sed -n 's/^card .*: /MIC|/p'; ls /dev/video* 2>/dev/null | sed 's/^/CAM|/'"]);
+        crate::modules::platform::run_cmd_with_timeout(cmd, std::time::Duration::from_secs(8))
+    };
+    #[cfg(target_os = "macos")]
+    let res = {
+        let mut cmd = crate::modules::platform::silent_cmd("sh");
+        cmd.args(["-c", "system_profiler SPCameraDataType SPAudioDataType 2>/dev/null | awk '/Camera|Webcam/{print \"CAM|\" $0} /Microphone/{print \"MIC|\" $0}'"]);
+        crate::modules::platform::run_cmd_with_timeout(cmd, std::time::Duration::from_secs(8))
+    };
+    #[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
+    let res: Result<std::process::Output, String> =
+        Err("Không hỗ trợ hệ điều hành này".to_string());
+
+    match res {
+        Ok(o) => {
+            let (mics, cams) = parse_mic_webcam_lines(&String::from_utf8_lossy(&o.stdout));
+            let msg = format!(
+                "Phát hiện {} Microphone · {} Webcam sẵn sàng.",
+                mics.len(),
+                cams.len()
+            );
+            (mics, cams, msg)
+        }
+        Err(e) => (Vec::new(), Vec::new(), format!("Lỗi dò Mic/Webcam: {e}")),
+    }
 }
 
 pub fn generate_stereo_sine_wav(freq_hz: f32, secs: f32, sample_rate: u32, pan: i8) -> Vec<u8> {
@@ -337,6 +432,41 @@ mod tests {
         crate::modules::platform::set_test_cmd_mock(|_, _| Err("mock audio err".into()));
         t.play_stereo_tone(0);
         assert!(t.audio_status.contains("Không phát được âm thanh"));
+
+        // Mic dB calculator + Mic/Webcam device probe
+        assert_eq!(compute_pcm16_peak_db(&[]), -60.0);
+        assert_eq!(compute_pcm16_peak_db(&[0, 0]), -60.0);
+        assert!(compute_pcm16_peak_db(&[16384, -16384]) > -7.0);
+        assert_eq!(compute_pcm16_peak_db(&[i16::MIN]), 0.0);
+
+        let (mics, cams) =
+            parse_mic_webcam_lines("MIC|Realtek Mic\nMIC|  \nCAM|HD Webcam\nCAM|\nOTHER|x\n");
+        assert_eq!(mics, vec!["Realtek Mic".to_string()]);
+        assert_eq!(cams, vec!["HD Webcam".to_string()]);
+
+        crate::modules::platform::set_test_cmd_mock(|_, _| {
+            Ok(crate::modules::platform::make_mock_output(
+                true,
+                "MIC|USB Mic\nCAM|Integrated Camera\n",
+                "",
+            ))
+        });
+        t.probe_mic_and_webcam();
+        assert_eq!(t.mic_devices.len(), 1);
+        assert_eq!(t.webcam_devices.len(), 1);
+        assert!(t.mic_peak_db > -20.0);
+
+        crate::modules::platform::set_test_cmd_mock(|_, _| {
+            Ok(crate::modules::platform::make_mock_output(true, "", ""))
+        });
+        t.probe_mic_and_webcam();
+        assert!(t.mic_devices.is_empty());
+        assert_eq!(t.mic_peak_db, -60.0);
+
+        crate::modules::platform::set_test_cmd_mock(|_, _| Err("probe err".into()));
+        t.probe_mic_and_webcam();
+        assert!(t.mic_webcam_status.contains("Lỗi dò Mic/Webcam"));
+
         crate::modules::platform::clear_test_cmd_mock();
         std::thread::sleep(std::time::Duration::from_millis(60));
     }

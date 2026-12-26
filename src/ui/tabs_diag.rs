@@ -29,6 +29,10 @@ impl KhcBootApp {
                 {
                     self.winpe_shell.hot_load_usb_drivers_async();
                 }
+                if !self.winpe_shell.is_busy() && ui.button("USB Tethering (Mạng ĐT)").clicked()
+                {
+                    self.winpe_shell.enable_usb_tethering_async();
+                }
                 if cfg!(target_os = "windows") {
                     if ui.button("CMD Admin").clicked() {
                         self.rescue.open_tool("cmd", &["/c", "start", "cmd"]);

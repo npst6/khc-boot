@@ -5,7 +5,9 @@ mod net_drivers;
 mod tests;
 
 use crate::modules::platform::{default_user_dir, lock_mut, open_target, system_power};
-use net_drivers::{connect_windows_wifi, run_hot_load_drivers, scan_wifi_networks};
+use net_drivers::{
+    connect_windows_wifi, run_enable_usb_tethering, run_hot_load_drivers, scan_wifi_networks,
+};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -458,6 +460,25 @@ impl WinPeShellState {
             let mut g = lock_mut(&self.shared);
             g.status = msg;
         }
+    }
+
+    /// 1-click USB Tethering (RNDIS mobile data sharing over USB cable in WinPE/Windows).
+    pub fn enable_usb_tethering_async(&self) {
+        {
+            let mut g = lock_mut(&self.shared);
+            if g.busy {
+                return;
+            }
+            g.busy = true;
+            g.status = "Đang kích hoạt USB Tethering (RNDIS) & xin cấp IPv4...".to_string();
+        }
+        let shared = Arc::clone(&self.shared);
+        thread::spawn(move || {
+            let msg = run_enable_usb_tethering();
+            let mut g = lock_mut(&shared);
+            g.busy = false;
+            g.status = msg;
+        });
     }
 }
 

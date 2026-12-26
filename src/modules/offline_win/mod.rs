@@ -13,10 +13,11 @@ use crate::modules::platform::{run_cmd_with_timeout, silent_cmd};
 use crate::modules::rescue::sanitize_drive_letter;
 use commands::{
     query_bios_oem_edition, run_bcd_export, run_bcd_import, run_bitlocker_status,
-    run_bitlocker_unlock, run_boot_repair, run_boot_repair_pro, run_disable_offline_service,
-    run_export_drivers, run_list_accounts, run_list_boot_entries, run_list_offline_boot_drivers,
-    run_reboot_to_firmware, run_rescue_shell_cmd, run_set_uefi_bootnext, run_wim_apply,
-    run_wim_capture, run_wim_info, run_win_deploy,
+    run_bitlocker_turn_off, run_bitlocker_unlock, run_boot_repair, run_boot_repair_pro,
+    run_disable_offline_service, run_export_drivers, run_install_hdd_boot, run_list_accounts,
+    run_list_boot_entries, run_list_offline_boot_drivers, run_reboot_to_firmware,
+    run_rescue_shell_cmd, run_set_uefi_bootnext, run_wim_apply, run_wim_capture, run_wim_info,
+    run_win_deploy,
 };
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -105,6 +106,9 @@ pub struct OfflineWinState {
     pub boot_repair_efi_drive: String,
     pub boot_repair_mode: String,
     pub uefi_bootnext_hex: String,
+    pub hdd_boot_drive: String,
+    pub hdd_boot_wim: String,
+    pub hdd_boot_sdi: String,
 
     // 3) WinDeploy (.WIM/.ESD Windows Installer — WinNTSetup / DISM++ replacement)
     pub wim_capture_drive: String,
@@ -141,6 +145,9 @@ impl Default for OfflineWinState {
             boot_repair_efi_drive: String::new(),
             boot_repair_mode: "ALL".to_string(),
             uefi_bootnext_hex: "0001".to_string(),
+            hdd_boot_drive: "C".to_string(),
+            hdd_boot_wim: "D:\\sources\\boot.wim".to_string(),
+            hdd_boot_sdi: "D:\\boot\\boot.sdi".to_string(),
             wim_capture_drive: "C".to_string(),
             wim_file_path: default_user_dir("KHC Boot-WinBackup.wim"),
             wim_apply_drive: "W".to_string(),
@@ -826,6 +833,49 @@ impl OfflineWinState {
                 Ok(msg) => msg,
                 Err(e) => e,
             },
+        );
+    }
+
+    /// Turn off BitLocker encryption on an unlocked drive (`manage-bde -off`).
+    pub fn turn_off_bitlocker_async(&self) {
+        if !self.confirm_dangerous_op {
+            lock_mut(&self.shared).output = Arc::from(
+                "CHẶN AN TOÀN: hãy tick xác nhận trước khi tắt mã hóa BitLocker (giải mã ổ đĩa).",
+            );
+            return;
+        }
+        let Some(drv) = sanitize_drive_letter(&self.bitlocker_drive) else {
+            lock_mut(&self.shared).output = Arc::from("Ký tự ổ đĩa BitLocker không hợp lệ.");
+            return;
+        };
+        self.spawn_task(
+            format!("Đang tắt mã hóa BitLocker trên ổ {drv}: (manage-bde -off)..."),
+            move || run_bitlocker_turn_off(drv),
+        );
+    }
+
+    /// Install KHC Boot WinPE onto internal HDD BCD menu (boot WinPE without USB stick).
+    pub fn install_hdd_boot_async(&self, dry_run: bool) {
+        if !dry_run && !self.confirm_dangerous_op {
+            lock_mut(&self.shared).output =
+                Arc::from("CHẶN AN TOÀN: hãy tick xác nhận trước khi cài HDD Boot WinPE vào BCD.");
+            return;
+        }
+        let Some(drv) = sanitize_drive_letter(&self.hdd_boot_drive) else {
+            lock_mut(&self.shared).output = Arc::from("Ký tự ổ đĩa cài HDD Boot không hợp lệ.");
+            return;
+        };
+        let wim = self.hdd_boot_wim.trim().to_string();
+        let sdi = self.hdd_boot_sdi.trim().to_string();
+        if wim.is_empty() || sdi.is_empty() {
+            return;
+        }
+        self.spawn_task(
+            format!(
+                "Đang {} cài HDD Boot WinPE trên {drv}:\\KHC-Boot\\...",
+                if dry_run { "mô phỏng" } else { "ghi" }
+            ),
+            move || run_install_hdd_boot(drv, &wim, &sdi, dry_run),
         );
     }
 }

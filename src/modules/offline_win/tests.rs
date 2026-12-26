@@ -536,5 +536,45 @@ Boot0003*
     assert!(list_uefi_boot_entries().is_err());
     assert!(set_uefi_boot_target("{bootmgr}", false).is_err());
 
+    // 5) BitLocker Turn-Off & HDD Boot (dry-run + real + guards)
+    st.confirm_dangerous_op = false;
+    st.turn_off_bitlocker_async();
+    assert!(st.output().contains("CHẶN AN TOÀN"));
+    st.install_hdd_boot_async(false);
+    assert!(st.output().contains("CHẶN AN TOÀN"));
+
+    st.confirm_dangerous_op = true;
+    st.bitlocker_drive = "123".into();
+    st.turn_off_bitlocker_async();
+    st.bitlocker_drive = "C".into();
+    set_test_cmd_mock(|_, _| Ok(make_mock_output(true, "Decryption in progress", "")));
+    st.turn_off_bitlocker_async();
+    wait_idle(&st);
+
+    st.hdd_boot_drive = "123".into();
+    st.install_hdd_boot_async(true);
+    st.hdd_boot_drive = "C".into();
+    st.hdd_boot_wim.clear();
+    st.install_hdd_boot_async(true);
+
+    let tmp_dir = std::env::temp_dir().join(format!("khc_hdd_boot_t_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&tmp_dir);
+    std::fs::create_dir_all(&tmp_dir).unwrap();
+    let wim_p = tmp_dir.join("boot.wim");
+    let sdi_p = tmp_dir.join("boot.sdi");
+    std::fs::write(&wim_p, b"MSWIM").unwrap();
+    std::fs::write(&sdi_p, b"SDI00").unwrap();
+    st.hdd_boot_wim = wim_p.to_string_lossy().into_owned();
+    st.hdd_boot_sdi = sdi_p.to_string_lossy().into_owned();
+    st.install_hdd_boot_async(true);
+    wait_idle(&st);
+    assert!(st.output().contains("MÔ PHỎNG CÀI HDD BOOT"));
+
+    // Missing source files guard on real install
+    st.hdd_boot_wim = tmp_dir.join("missing.wim").to_string_lossy().into_owned();
+    st.install_hdd_boot_async(false);
+    wait_idle(&st);
+
+    let _ = std::fs::remove_dir_all(&tmp_dir);
     clear_test_cmd_mock();
 }

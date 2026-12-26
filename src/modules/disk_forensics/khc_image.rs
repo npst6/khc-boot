@@ -12,6 +12,7 @@ const TAG_ZERO: u8 = 0x00;
 const TAG_RAW: u8 = 0x01;
 const TAG_RLE: u8 = 0x02;
 const TAG_LZ4: u8 = 0x03;
+const TAG_SAME: u8 = 0x04;
 const TAG_EOF: u8 = 0xFF;
 const CHUNK_SIZE: usize = 1024 * 1024; // 1 MiB streaming window
 
@@ -22,6 +23,7 @@ pub struct CompressedImageReport {
     pub zero_chunks: usize,
     pub lz4_chunks: usize,
     pub raw_chunks: usize,
+    pub unchanged_chunks: usize,
     pub bad_blocks: usize,
     pub sha256: String,
 }
@@ -267,7 +269,8 @@ fn read_chunk_resilient(
     }
 }
 
-/// Stream a disk/partition into a compressed `.khcimg` archive (sparse zero-skip + RLE + SHA-256).
+/// Stream a disk/partition into a compressed `.khcimg` archive (sparse zero-skip + LZ4 + SHA-256).
+/// Automatically runs in Incremental mode (`TAG_SAME`) if a prior `<dest>.khcidx` chunk index exists.
 pub fn create_compressed_image(
     source: &str,
     dest: &Path,
@@ -276,12 +279,36 @@ pub fn create_compressed_image(
     on_progress: &mut dyn FnMut(f32),
 ) -> Result<CompressedImageReport, String> {
     let mut src = File::open(source).map_err(|e| format!("Không mở được nguồn {source}: {e}"))?;
-    create_compressed_image_from_reader(&mut src, dest, limit_mb, cancel, on_progress)
+    let idx_path = PathBuf::from(format!("{}.khcidx", dest.display()));
+    let base = load_chunk_index(&idx_path);
+    let base_opt = (!base.is_empty()).then_some(base.as_slice());
+    create_compressed_image_with_base(&mut src, dest, base_opt, limit_mb, cancel, on_progress)
 }
 
+#[cfg(test)]
 pub fn create_compressed_image_from_reader(
     src: &mut dyn RawBlockReader,
     dest: &Path,
+    limit_mb: usize,
+    cancel: &AtomicBool,
+    on_progress: &mut dyn FnMut(f32),
+) -> Result<CompressedImageReport, String> {
+    create_compressed_image_with_base(src, dest, None, limit_mb, cancel, on_progress)
+}
+
+/// Load a `.khcidx` chunk SHA-256 index file (1 hex hash per 1 MiB chunk) for incremental backups.
+pub fn load_chunk_index(path: &Path) -> Vec<String> {
+    fs::read_to_string(path)
+        .map(|s| s.lines().map(|l| l.trim().to_string()).collect())
+        .unwrap_or_default()
+}
+
+/// Stream a disk/partition into a compressed `.khcimg` archive (Full or Incremental when `base_index` is given).
+/// Always writes a `.khcidx` chunk-hash sidecar so subsequent runs can skip unchanged 1 MiB blocks (`TAG_SAME`).
+pub fn create_compressed_image_with_base(
+    src: &mut dyn RawBlockReader,
+    dest: &Path,
+    base_index: Option<&[String]>,
     limit_mb: usize,
     cancel: &AtomicBool,
     on_progress: &mut dyn FnMut(f32),
@@ -300,12 +327,15 @@ pub fn create_compressed_image_from_reader(
 
     let mut buf = vec![0u8; CHUNK_SIZE];
     let mut hasher = Sha256Hasher::new();
+    let mut chunk_hashes = Vec::new();
     let mut raw_bytes: u64 = 0;
     let mut compressed_bytes: u64 = header.len() as u64;
     let mut zero_chunks = 0usize;
     let mut lz4_chunks = 0usize;
     let mut raw_chunks = 0usize;
+    let mut unchanged_chunks = 0usize;
     let mut bad_blocks = 0usize;
+    let mut chunk_idx = 0usize;
 
     while raw_bytes < total_bytes {
         if cancel.load(Ordering::Relaxed) {
@@ -319,8 +349,22 @@ pub fn create_compressed_image_from_reader(
         }
         let slice = &buf[..n];
         hasher.update(slice);
+        let mut ch = Sha256Hasher::new();
+        ch.update(slice);
+        let chunk_sha = ch.finalize_hex();
 
-        if slice.iter().all(|&b| b == 0) {
+        let is_same = base_index
+            .and_then(|idx| idx.get(chunk_idx))
+            .is_some_and(|prev| prev == &chunk_sha);
+        chunk_hashes.push(chunk_sha);
+        chunk_idx += 1;
+
+        if is_same {
+            dst.write_all(&[TAG_SAME]).map_err(fmt_err)?;
+            dst.write_all(&(n as u32).to_le_bytes()).map_err(fmt_err)?;
+            compressed_bytes += 5;
+            unchanged_chunks += 1;
+        } else if slice.iter().all(|&b| b == 0) {
             dst.write_all(&[TAG_ZERO]).map_err(fmt_err)?;
             dst.write_all(&(n as u32).to_le_bytes()).map_err(fmt_err)?;
             compressed_bytes += 5;
@@ -356,11 +400,13 @@ pub fn create_compressed_image_from_reader(
     compressed_bytes += 1 + 8 + 8 + 64;
 
     let sha_path = PathBuf::from(format!("{}.sha256", dest.display()));
+    let idx_path = PathBuf::from(format!("{}.khcidx", dest.display()));
     let fname = dest
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or(String::from("image.khcimg"));
     let _ = fs::write(&sha_path, format!("{sha_hex}  {fname} (raw)\n"));
+    let _ = fs::write(&idx_path, chunk_hashes.join("\n"));
 
     Ok(CompressedImageReport {
         raw_bytes,
@@ -368,6 +414,7 @@ pub fn create_compressed_image_from_reader(
         zero_chunks,
         lz4_chunks,
         raw_chunks,
+        unchanged_chunks,
         bad_blocks,
         sha256: sha_hex,
     })

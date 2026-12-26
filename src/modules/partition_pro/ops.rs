@@ -427,3 +427,82 @@ pub(super) fn run_mbr2gpt(disk_num: u32, validate_only: bool) -> (String, Vec<St
         )
     }
 }
+
+/// Build a safe `diskpart` script to assign or remove a drive letter on a volume (e.g. mount EFI `S:`).
+pub(super) fn build_drive_letter_script(
+    vol_num: u32,
+    letter: Option<char>,
+) -> Result<String, String> {
+    if vol_num > 64 {
+        return Err(format!("Số Volume không hợp lệ ({vol_num} > 64)."));
+    }
+    match letter {
+        Some(c) if c.is_ascii_alphabetic() => {
+            let up = c.to_ascii_uppercase();
+            Ok(format!(
+                "select volume {vol_num}\nassign letter={up}\nexit\n"
+            ))
+        }
+        Some(bad) => Err(format!("Ký tự ổ đĩa không hợp lệ: '{bad}'.")),
+        None => Ok(format!("select volume {vol_num}\nremove\nexit\n")),
+    }
+}
+
+pub(super) fn run_change_drive_letter(vol_num: u32, letter: Option<char>) -> (String, Vec<String>) {
+    let script = match build_drive_letter_script(vol_num, letter) {
+        Ok(s) => s,
+        Err(e) => return (e, Vec::new()),
+    };
+    crate::modules::platform::append_app_log(
+        "DRIVE_LETTER",
+        &format!("Volume {vol_num} letter change -> {letter:?}"),
+    );
+    #[cfg(target_os = "windows")]
+    {
+        let dp_path = std::env::temp_dir().join(format!(
+            "khc_boot_vol_letter_{}_{}.txt",
+            std::process::id(),
+            vol_num
+        ));
+        if let Err(e) = std::fs::write(&dp_path, &script) {
+            return on_diskpart_write_err(e, vec![script]);
+        }
+        let mut cmd = silent_cmd("diskpart");
+        cmd.args(["/s", &dp_path.to_string_lossy()]);
+        let res = run_cmd_with_timeout(cmd, Duration::from_secs(20));
+        let _ = std::fs::remove_file(&dp_path);
+        match res {
+            Ok(o) if o.status.success() => (
+                match letter {
+                    Some(c) => format!(
+                        "Đã gán ký tự {}:\\ cho Volume {vol_num}!",
+                        c.to_ascii_uppercase()
+                    ),
+                    None => format!("Đã gỡ ký tự ổ đĩa của Volume {vol_num}!"),
+                },
+                vec![
+                    script,
+                    String::from_utf8_lossy(&o.stdout).trim().to_string(),
+                ],
+            ),
+            Ok(o) => (
+                format!(
+                    "diskpart báo lỗi mã {:?} (cần quyền Admin).",
+                    o.status.code()
+                ),
+                vec![
+                    script,
+                    String::from_utf8_lossy(&o.stdout).trim().to_string(),
+                ],
+            ),
+            Err(e) => (format!("Lỗi chạy diskpart: {e}"), vec![script]),
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        (
+            "Đổi/gán ký tự ổ đĩa bằng diskpart chỉ hỗ trợ trên Windows / WinPE.".to_string(),
+            vec![script],
+        )
+    }
+}

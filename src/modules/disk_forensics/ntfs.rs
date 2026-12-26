@@ -6,15 +6,40 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
-/// Deleted file recovered from NTFS $MFT (preserves original UTF-16 filename).
+/// Deleted file recovered from NTFS $MFT (preserves original UTF-16 filename & parent folder reference).
 #[derive(Debug, Clone)]
 pub struct MftDeletedEntry {
     pub record_id: u64,
+    pub parent_ref: u64,
     pub name: String,
     pub size_bytes: u64,
     pub resident_data: Option<Vec<u8>>,
     pub data_runs: Vec<(i64, u64)>,
     pub saved_path: Option<PathBuf>,
+}
+
+/// Reconstruct original folder path (e.g. `Users/Admin/Desktop/file.pdf`) from NTFS MFT parent references.
+/// Cycle-safe (caps at 16 levels and stops at NTFS root record #5).
+pub fn resolve_mft_relative_path(
+    parent_ref: u64,
+    filename: &str,
+    dir_map: &std::collections::HashMap<u64, (u64, String)>,
+) -> String {
+    let mut parts = vec![filename.to_string()];
+    let mut cur = parent_ref;
+    let mut visited = std::collections::HashSet::new();
+    for _ in 0..16 {
+        if cur == 5 || cur == 0 || !visited.insert(cur) {
+            break;
+        }
+        let Some((next_parent, dir_name)) = dir_map.get(&cur) else {
+            break;
+        };
+        parts.push(dir_name.clone());
+        cur = *next_parent;
+    }
+    parts.reverse();
+    parts.join("/")
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -170,7 +195,7 @@ pub fn parse_mft_deleted_record_with_sector(
         return None;
     }
     let mut off = u16::from_le_bytes([rec[20], rec[21]]) as usize;
-    let mut best_name: Option<(u8, String)> = None;
+    let mut best_name: Option<(u8, u64, String)> = None;
     let mut size_bytes: u64 = 0;
     let mut resident_data: Option<Vec<u8>> = None;
     let mut data_runs: Vec<(i64, u64)> = Vec::new();
@@ -191,6 +216,16 @@ pub fn parse_mft_deleted_record_with_sector(
             let val_off = u16::from_le_bytes([rec[off + 20], rec[off + 21]]) as usize;
             let body = off + val_off;
             if body + 66 <= off + attr_len {
+                let parent_ref = u64::from_le_bytes([
+                    rec[body],
+                    rec[body + 1],
+                    rec[body + 2],
+                    rec[body + 3],
+                    rec[body + 4],
+                    rec[body + 5],
+                    0,
+                    0,
+                ]);
                 let fn_len = rec[body + 64] as usize;
                 let ns = rec[body + 65];
                 let str_end = body + 66 + fn_len * 2;
@@ -204,10 +239,10 @@ pub fn parse_mft_deleted_record_with_sector(
                     if !name.starts_with('$') {
                         let prefer = best_name
                             .as_ref()
-                            .map(|(old_ns, _)| *old_ns == 2 && ns != 2)
+                            .map(|(old_ns, _, _)| *old_ns == 2 && ns != 2)
                             .unwrap_or(true);
                         if prefer {
-                            best_name = Some((ns, name));
+                            best_name = Some((ns, parent_ref, name));
                         }
                     }
                 }
@@ -231,12 +266,13 @@ pub fn parse_mft_deleted_record_with_sector(
         off += attr_len;
     }
 
-    let (_, name) = best_name?;
+    let (_, parent_ref, name) = best_name?;
     if size_bytes == 0 || (resident_data.is_none() && data_runs.is_empty()) {
         return None;
     }
     Some(MftDeletedEntry {
         record_id,
+        parent_ref,
         name,
         size_bytes,
         resident_data,
@@ -276,6 +312,7 @@ pub(super) fn run_ntfs_mft_undelete(
     let _ = fs::create_dir_all(dest_dir);
 
     let mut rec_buf = vec![0u8; info.mft_record_size];
+    let dir_map: std::collections::HashMap<u64, (u64, String)> = std::collections::HashMap::new();
     let mut recovered = 0usize;
     let max_single_recover: u64 = 64 * 1024 * 1024;
 
@@ -292,8 +329,8 @@ pub(super) fn run_ntfs_mft_undelete(
             idx as u64,
             info.bytes_per_sector as usize,
         ) {
-            let safe_name: String = entry
-                .name
+            let rel = resolve_mft_relative_path(entry.parent_ref, &entry.name, &dir_map);
+            let safe_name: String = rel
                 .chars()
                 .map(|c| if "\\/:*?\"<>|".contains(c) { '_' } else { c })
                 .collect();

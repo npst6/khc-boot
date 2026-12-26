@@ -62,6 +62,162 @@ pub(super) fn run_bitlocker_unlock(drive: char, key: &str) -> String {
     }
 }
 
+pub(super) fn run_bitlocker_turn_off(drive: char) -> String {
+    crate::modules::platform::append_app_log(
+        "BITLOCKER_OFF",
+        &format!("Turn off BitLocker decryption requested on {drive}:"),
+    );
+    #[cfg(target_os = "windows")]
+    {
+        let mut cmd = silent_cmd("manage-bde");
+        cmd.args(["-off", &format!("{drive}:")]);
+        fmt_cmd_output(run_cmd_with_timeout(cmd, Duration::from_secs(30)))
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = drive;
+        "Tắt mã hóa BitLocker (manage-bde -off) chỉ hỗ trợ trên Windows / WinPE.".to_string()
+    }
+}
+
+/// Build safe `bcdedit` command plan to register KHC Boot WinPE on internal HDD (no USB needed).
+pub(super) fn build_hdd_boot_plan(drive: char) -> Vec<Vec<String>> {
+    let drv = drive.to_ascii_uppercase();
+    let dev = format!("ramdisk=[{drv}:]\\KHC-Boot\\boot.wim,{{ramdiskoptions}}");
+    vec![
+        vec![
+            "/create".into(),
+            "{ramdiskoptions}".into(),
+            "/d".into(),
+            "KHC Boot Ramdisk".into(),
+        ],
+        vec![
+            "/set".into(),
+            "{ramdiskoptions}".into(),
+            "ramdisksdidevice".into(),
+            format!("partition={drv}:"),
+        ],
+        vec![
+            "/set".into(),
+            "{ramdiskoptions}".into(),
+            "ramdisksdipath".into(),
+            "\\KHC-Boot\\boot.sdi".into(),
+        ],
+        vec![
+            "/create".into(),
+            "/d".into(),
+            "KHC Boot WinPE".into(),
+            "/application".into(),
+            "osloader".into(),
+        ],
+        vec!["/set".into(), "{ID}".into(), "device".into(), dev.clone()],
+        vec!["/set".into(), "{ID}".into(), "osdevice".into(), dev],
+        vec![
+            "/set".into(),
+            "{ID}".into(),
+            "path".into(),
+            "\\windows\\system32\\boot\\winload.efi".into(),
+        ],
+        vec![
+            "/set".into(),
+            "{ID}".into(),
+            "systemroot".into(),
+            "\\windows".into(),
+        ],
+        vec![
+            "/set".into(),
+            "{ID}".into(),
+            "detecthal".into(),
+            "yes".into(),
+        ],
+        vec!["/set".into(), "{ID}".into(), "winpe".into(), "yes".into()],
+        vec!["/displayorder".into(), "{ID}".into(), "/addlast".into()],
+    ]
+}
+
+pub(super) fn run_install_hdd_boot(
+    drive: char,
+    wim_src: &str,
+    sdi_src: &str,
+    dry_run: bool,
+) -> String {
+    let drv = drive.to_ascii_uppercase();
+    let plan = build_hdd_boot_plan(drv);
+    if dry_run {
+        let preview = plan
+            .iter()
+            .map(|a| format!("bcdedit {}", a.join(" ")))
+            .collect::<Vec<_>>()
+            .join("\n");
+        return format!(
+            "MÔ PHỎNG CÀI HDD BOOT (ổ {drv}:\\KHC-Boot\\ — chưa ghi gì):\nNguồn WIM: {wim_src}\nNguồn SDI: {sdi_src}\n{preview}"
+        );
+    }
+    crate::modules::platform::append_app_log(
+        "HDD_BOOT",
+        &format!("Install KHC Boot WinPE HDD Boot on {drv}:\\KHC-Boot"),
+    );
+    #[cfg(target_os = "windows")]
+    {
+        execute_hdd_boot_windows(drv, wim_src, sdi_src, plan)
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = (wim_src, sdi_src);
+        "Cài HDD Boot WinPE vào BCD chỉ hỗ trợ trên Windows / WinPE.".to_string()
+    }
+}
+
+#[cfg(target_os = "windows")]
+#[cfg_attr(coverage_nightly, coverage(off))]
+fn execute_hdd_boot_windows(
+    drv: char,
+    wim_src: &str,
+    sdi_src: &str,
+    plan: Vec<Vec<String>>,
+) -> String {
+    if !PathBuf::from(wim_src).is_file() || !PathBuf::from(sdi_src).is_file() {
+        return format!("Không tìm thấy tệp boot.wim ({wim_src}) hoặc boot.sdi ({sdi_src}).");
+    }
+    let dst_dir = PathBuf::from(format!("{drv}:\\KHC-Boot"));
+    if let Err(e) = std::fs::create_dir_all(&dst_dir) {
+        return format!("Không tạo được thư mục {}: {e}", dst_dir.display());
+    }
+    if let Err(e) = std::fs::copy(wim_src, dst_dir.join("boot.wim")) {
+        return format!("Lỗi chép boot.wim: {e}");
+    }
+    if let Err(e) = std::fs::copy(sdi_src, dst_dir.join("boot.sdi")) {
+        return format!("Lỗi chép boot.sdi: {e}");
+    }
+    let mut created_id = String::new();
+    for args in plan {
+        let resolved: Vec<String> = args
+            .into_iter()
+            .map(|a| if a == "{ID}" { created_id.clone() } else { a })
+            .collect();
+        let mut cmd = silent_cmd("bcdedit");
+        cmd.args(&resolved);
+        let out = match run_cmd_with_timeout(cmd, Duration::from_secs(15)) {
+            Ok(o) => o,
+            Err(e) => return format!("Lỗi chạy bcdedit: {e}"),
+        };
+        let txt = String::from_utf8_lossy(&out.stdout);
+        if resolved.iter().any(|a| a == "osloader") {
+            if let (Some(s), Some(e)) = (txt.find('{'), txt.find('}')) {
+                if e > s {
+                    created_id = txt[s..=e].to_string();
+                }
+            }
+            if created_id.is_empty() {
+                return format!("Không lấy được GUID mục boot từ bcdedit: {}", txt.trim());
+            }
+        }
+    }
+    format!(
+        "HOÀN TẤT CÀI HDD BOOT ({created_id}) trên {drv}:\\KHC-Boot\\! Khởi động lại máy để chọn 'KHC Boot WinPE' mà không cần cắm USB."
+    )
+}
+
 pub(super) fn run_list_boot_entries() -> String {
     #[cfg(target_os = "windows")]
     {

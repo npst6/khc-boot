@@ -320,8 +320,43 @@ fn winpe_shell_file_manager_navigates_creates_folder_and_scans_customer_data() {
     st.selected_ssid = "KHC_5G".into();
     st.connect_wifi_async();
     st.hot_load_usb_drivers_async();
+    st.enable_usb_tethering_async();
     st.scan_customer_data_async(false);
     lock_mut(&st.shared).busy = false;
+
+    // USB Tethering RNDIS (IPv4 found, no IPv4, spawn error)
+    set_test_cmd_mock(|_, _| {
+        Ok(make_mock_output(
+            true,
+            "   IPv4 Address. . . : 192.168.42.10\n",
+            "",
+        ))
+    });
+    st.enable_usb_tethering_async();
+    for _ in 0..80 {
+        if !st.is_busy() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    #[cfg(target_os = "windows")]
+    assert!(st.status().contains("192.168.42.10"));
+    set_test_cmd_mock(|_, _| Ok(make_mock_output(true, "No adapter", "")));
+    st.enable_usb_tethering_async();
+    for _ in 0..80 {
+        if !st.is_busy() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    set_test_cmd_mock(|_, _| Err("ipconfig err".into()));
+    st.enable_usb_tethering_async();
+    for _ in 0..80 {
+        if !st.is_busy() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
     // Utility edge cases
     assert!(!is_important_customer_file(Path::new("no_ext_file")));
     assert!(is_self_subpath(&nested_src, &nested_src.join("Inner")));

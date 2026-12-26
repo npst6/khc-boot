@@ -965,6 +965,45 @@ fn khc_image_rle_streaming_backup_verify_restore_and_fault_injection() {
     let leg_ver = restore_or_verify_khc_image(&legacy_rle_img, None, &cancel, &mut |_| {}).unwrap();
     assert_eq!(leg_ver.restored_bytes, 64);
 
+    // Incremental .khcimg using .khcidx block-hash index (skips unchanged 1 MiB chunks via TAG_SAME)
+    use super::khc_image::{create_compressed_image_with_base, load_chunk_index};
+    let idx_path = PathBuf::from(format!("{}.khcidx", img_path.display()));
+    let base_hashes = load_chunk_index(&idx_path);
+    assert_eq!(base_hashes.len(), 3);
+    assert!(load_chunk_index(&tmp.join("missing.khcidx")).is_empty());
+    let inc_path = tmp.join("inc.khcimg");
+    let mut src_f = std::fs::File::open(&src_path).unwrap();
+    let inc_rep = create_compressed_image_with_base(
+        &mut src_f,
+        &inc_path,
+        Some(&base_hashes),
+        4,
+        &cancel,
+        &mut |_| {},
+    )
+    .unwrap();
+    assert_eq!(inc_rep.unchanged_chunks, 3);
+    assert!(inc_rep.compressed_bytes < 256);
+
+    // NTFS $MFT folder tree path resolution (parent_ref -> relative path, cycle-safe)
+    use super::ntfs::resolve_mft_relative_path;
+    let mut dirs = std::collections::HashMap::new();
+    dirs.insert(10u64, (5u64, "Users".to_string()));
+    dirs.insert(20u64, (10u64, "Admin".to_string()));
+    dirs.insert(30u64, (20u64, "Desktop".to_string()));
+    assert_eq!(
+        resolve_mft_relative_path(30, "HopDong.pdf", &dirs),
+        "Users/Admin/Desktop/HopDong.pdf"
+    );
+    assert_eq!(resolve_mft_relative_path(5, "root.txt", &dirs), "root.txt");
+    assert_eq!(
+        resolve_mft_relative_path(999, "orphan.txt", &dirs),
+        "orphan.txt"
+    );
+    dirs.insert(50u64, (51u64, "LoopA".to_string()));
+    dirs.insert(51u64, (50u64, "LoopB".to_string()));
+    assert!(resolve_mft_relative_path(50, "x.txt", &dirs).ends_with("x.txt"));
+
     // Verify-only & full restore
     let ver = restore_or_verify_khc_image(&img_path, None, &cancel, &mut |_| {}).unwrap();
     assert_eq!(ver.restored_bytes, rep.raw_bytes);

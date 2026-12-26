@@ -332,6 +332,38 @@ impl KhcBootApp {
                 .small()
                 .weak(),
             );
+            ui.add_space(6.0);
+            ui.separator();
+            ui.strong("Đổi / Gán / Gỡ Ký Tự Ổ Đĩa (Mount phân vùng EFI S: / Recovery trong WinPE)");
+            ui.horizontal_wrapped(|ui| {
+                ui.label("Volume #:");
+                ui.add(egui::DragValue::new(&mut self.partition_pro.vol_letter_num).range(0..=64));
+                ui.label("Ký tự (A-Z):");
+                ui.add_sized(
+                    [36.0, 24.0],
+                    egui::TextEdit::singleline(&mut self.partition_pro.vol_new_letter),
+                );
+                if !self.partition_pro.is_busy() {
+                    if ui
+                        .add_enabled(
+                            self.partition_pro.confirm_destructive,
+                            egui::Button::new("Gán ký tự ổ"),
+                        )
+                        .clicked()
+                    {
+                        self.partition_pro.change_volume_letter_async(true);
+                    }
+                    if ui
+                        .add_enabled(
+                            self.partition_pro.confirm_destructive,
+                            egui::Button::new("Gỡ ký tự ổ"),
+                        )
+                        .clicked()
+                    {
+                        self.partition_pro.change_volume_letter_async(false);
+                    }
+                }
+            });
         });
 
         ui.add_space(8.0);

@@ -597,6 +597,16 @@ impl KhcBootApp {
                 {
                     self.offline_win.unlock_bitlocker_async();
                 }
+                if !self.offline_win.is_busy()
+                    && ui
+                        .add_enabled(
+                            self.offline_win.confirm_dangerous_op,
+                            egui::Button::new("Tắt hẳn BitLocker (-off)"),
+                        )
+                        .clicked()
+                {
+                    self.offline_win.turn_off_bitlocker_async();
+                }
             });
         });
 
@@ -693,6 +703,39 @@ impl KhcBootApp {
                     }
                     if ui.button("Quét Mục UEFI Firmware").clicked() {
                         self.offline_win.refresh_uefi_entries_async();
+                    }
+                }
+            });
+            ui.add_space(4.0);
+            ui.horizontal_wrapped(|ui| {
+                ui.strong("HDD Boot (Chạy WinPE không cần USB):");
+                ui.label("Ổ:");
+                ui.add_sized(
+                    [30.0, 24.0],
+                    egui::TextEdit::singleline(&mut self.offline_win.hdd_boot_drive),
+                );
+                ui.label("WIM:");
+                ui.add_sized(
+                    [150.0, 24.0],
+                    egui::TextEdit::singleline(&mut self.offline_win.hdd_boot_wim),
+                );
+                ui.label("SDI:");
+                ui.add_sized(
+                    [140.0, 24.0],
+                    egui::TextEdit::singleline(&mut self.offline_win.hdd_boot_sdi),
+                );
+                if !self.offline_win.is_busy() {
+                    if ui.button("Mô phỏng HDD Boot").clicked() {
+                        self.offline_win.install_hdd_boot_async(true);
+                    }
+                    if ui
+                        .add_enabled(
+                            self.offline_win.confirm_dangerous_op,
+                            egui::Button::new("Cài HDD Boot"),
+                        )
+                        .clicked()
+                    {
+                        self.offline_win.install_hdd_boot_async(false);
                     }
                 }
             });

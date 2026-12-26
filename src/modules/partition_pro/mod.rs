@@ -9,7 +9,8 @@ use crate::modules::platform::lock_mut;
 use crate::modules::platform::{run_cmd_with_timeout, silent_cmd};
 use crate::modules::rescue::sanitize_drive_letter;
 use ops::{
-    query_visual_disks, run_create_partition, run_mbr2gpt, run_os_migration, run_resize_partition,
+    query_visual_disks, run_change_drive_letter, run_create_partition, run_mbr2gpt,
+    run_os_migration, run_resize_partition,
 };
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -67,6 +68,8 @@ pub struct PartitionProState {
     pub new_drive_letter: String,
     pub new_part_fs: String,
     pub new_part_label: String,
+    pub vol_letter_num: u32,
+    pub vol_new_letter: String,
 
     // 1-Click OS Migration (Clone Windows -> New SSD)
     pub migrate_src_drive: String,
@@ -88,6 +91,8 @@ impl Default for PartitionProState {
             new_drive_letter: "E".to_string(),
             new_part_fs: "NTFS".to_string(),
             new_part_label: "DATA".to_string(),
+            vol_letter_num: 1,
+            vol_new_letter: "S".to_string(),
             migrate_src_drive: "C".to_string(),
             migrate_dst_disk: 1,
             partclone_src_dev: "/dev/nvme0n1p3".to_string(),
@@ -559,6 +564,34 @@ impl PartitionProState {
             )
         };
         self.spawn_op(msg, move || run_mbr2gpt(d_num, validate_only));
+    }
+
+    /// Assign or remove a drive letter on a Windows/WinPE Volume (e.g. mount EFI `S:` before `bcdboot`).
+    pub fn change_volume_letter_async(&self, assign: bool) {
+        if !self.confirm_destructive {
+            lock_mut(&self.shared).status =
+                "CHẶN AN TOÀN: hãy tick xác nhận trước khi đổi/gỡ ký tự ổ đĩa.".to_string();
+            return;
+        }
+        let vol = self.vol_letter_num;
+        let letter = if assign {
+            let trimmed = self.vol_new_letter.trim();
+            match trimmed.chars().next().filter(|c| c.is_ascii_alphabetic()) {
+                Some(c) => Some(c.to_ascii_uppercase()),
+                None => {
+                    lock_mut(&self.shared).status =
+                        "Ký tự ổ đĩa mới không hợp lệ (chọn A-Z).".to_string();
+                    return;
+                }
+            }
+        } else {
+            None
+        };
+        let msg = match letter {
+            Some(c) => format!("Đang gán ký tự {c}:\\ cho Volume {vol} (diskpart)..."),
+            None => format!("Đang gỡ ký tự ổ đĩa của Volume {vol} (diskpart)..."),
+        };
+        self.spawn_op(msg, move || run_change_drive_letter(vol, letter));
     }
 }
 

@@ -789,6 +789,30 @@ impl KhcBootApp {
                 }
             });
             ui.label(&self.peripherals.audio_status);
+            ui.add_space(6.0);
+            ui.separator();
+            ui.horizontal_wrapped(|ui| {
+                ui.strong("Microphone (dB) & Webcam:");
+                if ui.button("Kiểm tra Mic & Webcam").clicked() {
+                    self.peripherals.probe_mic_and_webcam();
+                }
+                let db_norm = ((self.peripherals.mic_peak_db + 60.0) / 60.0).clamp(0.0, 1.0);
+                ui.add(
+                    egui::ProgressBar::new(db_norm)
+                        .desired_width(140.0)
+                        .text(format!("{:.0} dB", self.peripherals.mic_peak_db)),
+                );
+            });
+            ui.label(&self.peripherals.mic_webcam_status);
+            if !self.peripherals.mic_devices.is_empty()
+                || !self.peripherals.webcam_devices.is_empty()
+            {
+                ui.monospace(format!(
+                    "Mic: {} | Webcam: {}",
+                    self.peripherals.mic_devices.join(", "),
+                    self.peripherals.webcam_devices.join(", ")
+                ));
+            }
         });
     }
 

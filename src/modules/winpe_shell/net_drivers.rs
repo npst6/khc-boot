@@ -265,3 +265,35 @@ pub(super) fn run_hot_load_drivers() -> String {
         "Nạp nóng driver pnputil chỉ hỗ trợ trên Windows / WinPE.".to_string()
     }
 }
+
+/// Enable / renew USB Tethering (RNDIS mobile data sharing over USB cable in WinPE/Windows).
+pub(super) fn run_enable_usb_tethering() -> String {
+    #[cfg(target_os = "windows")]
+    {
+        let mut scan = silent_cmd("pnputil");
+        scan.arg("/scan-devices");
+        let _ = run_cmd_with_timeout(scan, Duration::from_secs(15));
+        let mut renew = silent_cmd("ipconfig");
+        renew.arg("/renew");
+        match run_cmd_with_timeout(renew, Duration::from_secs(20)) {
+            Ok(o) => {
+                let txt = String::from_utf8_lossy(&o.stdout);
+                let ips: Vec<&str> = txt
+                    .lines()
+                    .filter(|l| l.contains("IPv4"))
+                    .map(str::trim)
+                    .collect();
+                if ips.is_empty() {
+                    "Đã quét RNDIS USB Tethering nhưng chưa nhận IPv4 — hãy bật 'Chia sẻ kết nối qua USB' trên điện thoại rồi thử lại.".to_string()
+                } else {
+                    format!("USB Tethering / Mạng sẵn sàng: {}", ips.join(" | "))
+                }
+            }
+            Err(e) => format!("Lỗi làm mới IP mạng USB Tethering: {e}"),
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        "Kích hoạt USB Tethering RNDIS WinPE chỉ áp dụng trên Windows / WinPE (Linux/macOS tự nhận usb0).".to_string()
+    }
+}

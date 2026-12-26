@@ -430,5 +430,48 @@ fn partition_pro_async_dispatchers_run_cleanly_with_mocked_commands() {
     st_guard.create_partition_in_free_space_async();
     lock_mut(&st_guard.shared).busy = false;
 
+    // Drive Letter Changer (assign/remove/validation/mocked diskpart)
+    use super::ops::{build_drive_letter_script, run_change_drive_letter};
+    assert!(build_drive_letter_script(99, Some('S')).is_err());
+    assert!(build_drive_letter_script(1, Some('1')).is_err());
+    assert!(build_drive_letter_script(2, Some('s'))
+        .unwrap()
+        .contains("assign letter=S"));
+    assert!(build_drive_letter_script(2, None)
+        .unwrap()
+        .contains("remove"));
+
+    st_guard.confirm_destructive = false;
+    st_guard.change_volume_letter_async(true);
+    assert!(st_guard.status().contains("CHẶN AN TOÀN"));
+
+    st_guard.confirm_destructive = true;
+    st_guard.vol_new_letter = "9".into();
+    st_guard.change_volume_letter_async(true);
+    assert!(st_guard.status().contains("không hợp lệ"));
+
+    st_guard.vol_letter_num = 2;
+    st_guard.vol_new_letter = "S".into();
+    set_test_cmd_mock(|_, _| Ok(make_mock_output(true, "DiskPart succeeded", "")));
+    st_guard.change_volume_letter_async(true);
+    wait_idle(&st_guard);
+    st_guard.change_volume_letter_async(false);
+    wait_idle(&st_guard);
+
+    assert!(run_change_drive_letter(99, Some('S'))
+        .0
+        .contains("không hợp lệ"));
+    #[cfg(target_os = "windows")]
+    {
+        set_test_cmd_mock(|_, _| Ok(make_mock_output(false, "", "dp fail")));
+        assert!(run_change_drive_letter(2, Some('S'))
+            .0
+            .contains("diskpart báo lỗi"));
+        set_test_cmd_mock(|_, _| Err("dp spawn err".into()));
+        assert!(run_change_drive_letter(2, None)
+            .0
+            .contains("Lỗi chạy diskpart"));
+    }
+
     clear_test_cmd_mock();
 }
