@@ -449,62 +449,19 @@ pub(super) fn build_drive_letter_script(
 }
 
 pub(super) fn run_change_drive_letter(vol_num: u32, letter: Option<char>) -> (String, Vec<String>) {
-    let script = match build_drive_letter_script(vol_num, letter) {
-        Ok(s) => s,
-        Err(e) => return (e, Vec::new()),
+    let ok_msg = match letter {
+        Some(c) => format!(
+            "Đã gán ký tự {}:\\ cho Volume {vol_num}!",
+            c.to_ascii_uppercase()
+        ),
+        None => format!("Đã gỡ ký tự ổ đĩa của Volume {vol_num}!"),
     };
-    crate::modules::platform::append_app_log(
+    run_diskpart_simple(
         "DRIVE_LETTER",
-        &format!("Volume {vol_num} letter change -> {letter:?}"),
-    );
-    #[cfg(target_os = "windows")]
-    {
-        let dp_path = std::env::temp_dir().join(format!(
-            "khc_boot_vol_letter_{}_{}.txt",
-            std::process::id(),
-            vol_num
-        ));
-        if let Err(e) = std::fs::write(&dp_path, &script) {
-            return on_diskpart_write_err(e, vec![script]);
-        }
-        let mut cmd = silent_cmd("diskpart");
-        cmd.args(["/s", &dp_path.to_string_lossy()]);
-        let res = run_cmd_with_timeout(cmd, Duration::from_secs(20));
-        let _ = std::fs::remove_file(&dp_path);
-        match res {
-            Ok(o) if o.status.success() => (
-                match letter {
-                    Some(c) => format!(
-                        "Đã gán ký tự {}:\\ cho Volume {vol_num}!",
-                        c.to_ascii_uppercase()
-                    ),
-                    None => format!("Đã gỡ ký tự ổ đĩa của Volume {vol_num}!"),
-                },
-                vec![
-                    script,
-                    String::from_utf8_lossy(&o.stdout).trim().to_string(),
-                ],
-            ),
-            Ok(o) => (
-                format!(
-                    "diskpart báo lỗi mã {:?} (cần quyền Admin).",
-                    o.status.code()
-                ),
-                vec![
-                    script,
-                    String::from_utf8_lossy(&o.stdout).trim().to_string(),
-                ],
-            ),
-            Err(e) => (format!("Lỗi chạy diskpart: {e}"), vec![script]),
-        }
-    }
-    #[cfg(not(target_os = "windows"))]
-    {
-        (
-            "Đổi/gán ký tự ổ đĩa bằng diskpart chỉ hỗ trợ trên Windows / WinPE.".to_string(),
-            vec![script],
-        )
-    }
+        build_drive_letter_script(vol_num, letter),
+        &ok_msg,
+        "Đổi/gán ký tự ổ đĩa bằng diskpart chỉ hỗ trợ trên Windows / WinPE.",
+    )
 }
 
 /// Build safe `diskpart` script to Hide or Unhide a volume (`attributes volume set/clear hidden`).
@@ -521,56 +478,15 @@ pub(super) fn build_volume_hidden_script(vol_num: u32, hide: bool) -> Result<Str
 }
 
 pub(super) fn run_set_volume_hidden(vol_num: u32, hide: bool) -> (String, Vec<String>) {
-    let script = match build_volume_hidden_script(vol_num, hide) {
-        Ok(s) => s,
-        Err(e) => return (e, Vec::new()),
-    };
-    crate::modules::platform::append_app_log(
+    run_diskpart_simple(
         "VOL_HIDDEN",
-        &format!("Volume {vol_num} hidden={hide}"),
-    );
-    #[cfg(target_os = "windows")]
-    {
-        let dp_path = std::env::temp_dir().join(format!(
-            "khc_boot_vol_hide_{}_{}.txt",
-            std::process::id(),
-            vol_num
-        ));
-        if let Err(e) = std::fs::write(&dp_path, &script) {
-            return on_diskpart_write_err(e, vec![script]);
-        }
-        let mut cmd = silent_cmd("diskpart");
-        cmd.args(["/s", &dp_path.to_string_lossy()]);
-        let res = run_cmd_with_timeout(cmd, Duration::from_secs(20));
-        let _ = std::fs::remove_file(&dp_path);
-        match res {
-            Ok(o) if o.status.success() => (
-                format!(
-                    "Đã {} Volume {vol_num} thành công!",
-                    if hide { "ẨN" } else { "HIỆN" }
-                ),
-                vec![
-                    script,
-                    String::from_utf8_lossy(&o.stdout).trim().to_string(),
-                ],
-            ),
-            Ok(o) => (
-                format!("diskpart báo lỗi mã {:?}.", o.status.code()),
-                vec![
-                    script,
-                    String::from_utf8_lossy(&o.stdout).trim().to_string(),
-                ],
-            ),
-            Err(e) => (format!("Lỗi chạy diskpart: {e}"), vec![script]),
-        }
-    }
-    #[cfg(not(target_os = "windows"))]
-    {
-        (
-            "Ẩn/Hiện Volume bằng diskpart chỉ hỗ trợ trên Windows / WinPE.".to_string(),
-            vec![script],
-        )
-    }
+        build_volume_hidden_script(vol_num, hide),
+        &format!(
+            "Đã {} Volume {vol_num} thành công!",
+            if hide { "ẨN" } else { "HIỆN" }
+        ),
+        "Ẩn/Hiện Volume bằng diskpart chỉ hỗ trợ trên Windows / WinPE.",
+    )
 }
 
 /// Convert a FAT32 volume to NTFS without losing data (`convert <drv>: /fs:ntfs /nosecurity`).
@@ -605,6 +521,39 @@ pub(super) fn run_convert_fat32_to_ntfs(letter: char) -> (String, Vec<String>) {
             format!("Chuyển FAT32 -> NTFS không mất dữ liệu (convert {drv}: /fs:ntfs) chỉ hỗ trợ trên Windows / WinPE."),
             Vec::new(),
         )
+    }
+}
+
+#[cfg(target_os = "windows")]
+#[cfg_attr(coverage_nightly, coverage(off))]
+fn exec_diskpart_temp_file(
+    dp_path: &std::path::Path,
+    script: String,
+    ok_msg: &str,
+) -> (String, Vec<String>) {
+    if let Err(e) = std::fs::write(dp_path, &script) {
+        return on_diskpart_write_err(e, vec![script]);
+    }
+    let mut cmd = silent_cmd("diskpart");
+    cmd.args(["/s", &dp_path.to_string_lossy()]);
+    let res = run_cmd_with_timeout(cmd, Duration::from_secs(30));
+    let _ = std::fs::remove_file(dp_path);
+    match res {
+        Ok(o) if o.status.success() => (
+            ok_msg.to_string(),
+            vec![
+                script,
+                String::from_utf8_lossy(&o.stdout).trim().to_string(),
+            ],
+        ),
+        Ok(o) => (
+            format!("diskpart báo lỗi mã {:?}.", o.status.code()),
+            vec![
+                script,
+                String::from_utf8_lossy(&o.stdout).trim().to_string(),
+            ],
+        ),
+        Err(e) => (format!("Lỗi chạy diskpart: {e}"), vec![script]),
     }
 }
 
@@ -647,30 +596,7 @@ pub(super) fn run_diskpart_simple(
             tag.to_ascii_lowercase(),
             std::process::id()
         ));
-        if let Err(e) = std::fs::write(&dp_path, &script) {
-            return on_diskpart_write_err(e, vec![script]);
-        }
-        let mut cmd = silent_cmd("diskpart");
-        cmd.args(["/s", &dp_path.to_string_lossy()]);
-        let res = run_cmd_with_timeout(cmd, Duration::from_secs(30));
-        let _ = std::fs::remove_file(&dp_path);
-        match res {
-            Ok(o) if o.status.success() => (
-                ok_msg.to_string(),
-                vec![
-                    script,
-                    String::from_utf8_lossy(&o.stdout).trim().to_string(),
-                ],
-            ),
-            Ok(o) => (
-                format!("diskpart báo lỗi mã {:?}.", o.status.code()),
-                vec![
-                    script,
-                    String::from_utf8_lossy(&o.stdout).trim().to_string(),
-                ],
-            ),
-            Err(e) => (format!("Lỗi chạy diskpart: {e}"), vec![script]),
-        }
+        exec_diskpart_temp_file(&dp_path, script, ok_msg)
     }
     #[cfg(not(target_os = "windows"))]
     {

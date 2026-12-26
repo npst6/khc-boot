@@ -24,17 +24,7 @@ impl ToolLauncher {
         #[cfg_attr(not(target_os = "windows"), allow(unused_mut))]
         let mut roots = vec![exe_dir.join("Tools"), exe_dir.join("Apps")];
         #[cfg(target_os = "windows")]
-        {
-            for letter in b'C'..=b'Z' {
-                let drv = letter as char;
-                for sub in ["Apps", "Tools", "Portable"] {
-                    let p = PathBuf::from(format!("{drv}:\\{sub}"));
-                    if p.is_dir() && !roots.contains(&p) {
-                        roots.push(p);
-                    }
-                }
-            }
-        }
+        collect_windows_drive_tool_dirs(&mut roots);
         Self::discover_in_dirs(&roots)
     }
 
@@ -159,6 +149,20 @@ fn scan_custom_tools(dir: &Path, depth: usize, max_depth: usize, out: &mut Vec<C
             out.push(CustomTool { name, path });
         } else if path.is_dir() && depth < max_depth {
             scan_custom_tools(&path, depth + 1, max_depth, out);
+        }
+    }
+}
+
+#[cfg(target_os = "windows")]
+#[cfg_attr(coverage_nightly, coverage(off))]
+fn collect_windows_drive_tool_dirs(roots: &mut Vec<PathBuf>) {
+    for letter in b'C'..=b'Z' {
+        let drv = letter as char;
+        for sub in ["Apps", "Tools", "Portable"] {
+            let p = PathBuf::from(format!("{drv}:\\{sub}"));
+            if p.is_dir() && !roots.contains(&p) {
+                roots.push(p);
+            }
         }
     }
 }

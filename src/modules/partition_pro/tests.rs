@@ -591,7 +591,9 @@ fn partition_pro_async_dispatchers_run_cleanly_with_mocked_commands() {
     }
 
     // Delete Partition, Set Volume Label & 4K SSD Alignment Audit
-    use super::format_disk_4k_audit;
+    use super::{format_4k_align_label, format_disk_4k_audit};
+    assert_eq!(format_4k_align_label(4096), "ĐẠT (4096B)");
+    assert_eq!(format_4k_align_label(512), "LỆCH 4K");
     use super::ops::{
         build_delete_partition_script, run_delete_partition, run_set_volume_label,
         sanitize_volume_label,

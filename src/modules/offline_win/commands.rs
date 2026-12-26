@@ -754,14 +754,7 @@ pub(super) fn run_mount_virtual_image(raw_path: &str, unmount: bool) -> String {
             } else {
                 format!("select vdisk file=\"{path}\"\nattach vdisk readonly\nexit\n")
             };
-            if let Err(e) = std::fs::write(&script_path, dp_body) {
-                return format!("Không tạo được script diskpart tạm: {e}");
-            }
-            let mut cmd = silent_cmd("diskpart");
-            cmd.args(["/s", &script_path.to_string_lossy()]);
-            let out = fmt_cmd_output(run_cmd_with_timeout(cmd, Duration::from_secs(30)));
-            let _ = std::fs::remove_file(&script_path);
-            out
+            run_diskpart_script_text(&script_path, &dp_body)
         }
     }
     #[cfg(not(target_os = "windows"))]
@@ -1014,10 +1007,20 @@ pub(super) fn restore_regback_hives(
 
 pub(super) fn run_restore_regback(win_drv: char, dry_run: bool) -> String {
     let config_dir = std::path::PathBuf::from(format!("{win_drv}:\\Windows\\System32\\config"));
-    match restore_regback_hives(&config_dir, dry_run) {
-        Ok(msg) => msg,
-        Err(e) => e,
+    restore_regback_hives(&config_dir, dry_run).unwrap_or_else(std::convert::identity)
+}
+
+#[cfg(target_os = "windows")]
+#[cfg_attr(coverage_nightly, coverage(off))]
+fn run_diskpart_script_text(path: &std::path::Path, body: &str) -> String {
+    if let Err(e) = std::fs::write(path, body) {
+        return format!("Không tạo được script diskpart tạm: {e}");
     }
+    let mut cmd = silent_cmd("diskpart");
+    cmd.args(["/s", &path.to_string_lossy()]);
+    let out = fmt_cmd_output(run_cmd_with_timeout(cmd, Duration::from_secs(30)));
+    let _ = std::fs::remove_file(path);
+    out
 }
 
 /// Validates a DISM Windows Update package identity (e.g. `Package_for_RollupFix~31bf3856ad364e35~amd64~~22621.1.1.1`).

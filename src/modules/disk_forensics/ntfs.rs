@@ -201,7 +201,12 @@ pub fn parse_mft_dir_record_with_sector(
         if attr_type == 0x30 && non_resident == 0 && attr_len >= 22 {
             let val_off = u16::from_le_bytes([rec[off + 20], rec[off + 21]]) as usize;
             let body = off + val_off;
-            if body + 66 <= off + attr_len {
+            let fn_len = if body + 66 <= off + attr_len {
+                rec[body + 64] as usize
+            } else {
+                0
+            };
+            if fn_len > 0 && body + 66 + fn_len * 2 <= off + attr_len {
                 let parent_ref = u64::from_le_bytes([
                     rec[body],
                     rec[body + 1],
@@ -212,25 +217,20 @@ pub fn parse_mft_dir_record_with_sector(
                     0,
                     0,
                 ]);
-                let fn_len = rec[body + 64] as usize;
                 let ns = rec[body + 65];
-                let str_end = body + 66 + fn_len * 2;
-                if fn_len > 0 && str_end <= off + attr_len {
-                    let mut utf16 = Vec::with_capacity(fn_len);
-                    for j in 0..fn_len {
-                        let p = body + 66 + j * 2;
-                        utf16.push(u16::from_le_bytes([rec[p], rec[p + 1]]));
-                    }
-                    let name = String::from_utf16_lossy(&utf16);
-                    if !name.starts_with('$') {
-                        let prefer = best_name
-                            .as_ref()
-                            .map(|(old_ns, _, _)| *old_ns == 2 && ns != 2)
-                            .unwrap_or(true);
-                        if prefer {
-                            best_name = Some((ns, parent_ref, name));
-                        }
-                    }
+                let mut utf16 = Vec::with_capacity(fn_len);
+                for j in 0..fn_len {
+                    let p = body + 66 + j * 2;
+                    utf16.push(u16::from_le_bytes([rec[p], rec[p + 1]]));
+                }
+                let name = String::from_utf16_lossy(&utf16);
+                let prefer = !name.starts_with('$')
+                    && best_name
+                        .as_ref()
+                        .map(|(old_ns, _, _)| *old_ns == 2 && ns != 2)
+                        .unwrap_or(true);
+                if prefer {
+                    best_name = Some((ns, parent_ref, name));
                 }
             }
         }
@@ -397,9 +397,12 @@ pub fn export_mft_list_csv(entries: &[MftDeletedEntry], out_path: &Path) -> Resu
     if entries.is_empty() {
         return Err("Chưa có kết quả quét $MFT nào để xuất CSV.".to_string());
     }
-    if let Some(parent) = out_path.parent().filter(|p| !p.as_os_str().is_empty()) {
-        fs::create_dir_all(parent).map_err(crate::modules::platform::fmt_err)?;
-    }
+    out_path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .map(fs::create_dir_all)
+        .transpose()
+        .map_err(crate::modules::platform::fmt_err)?;
     let mut csv = String::from("record_id,parent_ref,size_bytes,relative_path,saved_path\n");
     for e in entries {
         let esc = |s: &str| format!("\"{}\"", s.replace('"', "\"\""));

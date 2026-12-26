@@ -744,7 +744,6 @@ pub fn format_disk_4k_audit(disk: &VisualDisk) -> Vec<String> {
     }
     let mut cursor_bytes: u64 = 1024 * 1024; // standard 1 MiB GPT/MBR aligned start
     for p in &disk.partitions {
-        let aligned = is_4k_aligned(cursor_bytes);
         lines.push(format!(
             "  Part {} ({} {}) · {:.1} GB · {} · 4K Align: {}",
             p.part_number,
@@ -756,16 +755,21 @@ pub fn format_disk_4k_audit(disk: &VisualDisk) -> Vec<String> {
             p.label,
             p.size_gb,
             p.file_system,
-            if aligned {
-                "ĐẠT (4096B)"
-            } else {
-                "LỆCH 4K"
-            }
+            format_4k_align_label(cursor_bytes)
         ));
         let part_bytes = ((p.size_gb * 1024.0 * 1024.0 * 1024.0) as u64) & !4095;
         cursor_bytes = cursor_bytes.saturating_add(part_bytes.max(4096));
     }
     lines
+}
+
+/// Human-readable 4K SSD alignment status label for a partition start offset.
+pub fn format_4k_align_label(offset_bytes: u64) -> &'static str {
+    if is_4k_aligned(offset_bytes) {
+        "ĐẠT (4096B)"
+    } else {
+        "LỆCH 4K"
+    }
 }
 
 /// Check 4K sector alignment for SSDs (misaligned partitions lose 30-50% random write speed).

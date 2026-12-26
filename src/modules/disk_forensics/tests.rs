@@ -1498,6 +1498,7 @@ fn ntfs_mft_dir_tree_and_incremental_khcimg_restore_work_end_to_end() {
     use super::ntfs::preview_bytes_text_or_hex;
     assert!(preview_bytes_text_or_hex(b"").contains("Không có dữ liệu"));
     assert!(preview_bytes_text_or_hex(b"Hello KHC Boot\nLine 2").contains("TEXT PREVIEW"));
+    assert!(preview_bytes_text_or_hex(b"\x01\x02\x03\x04\x05").contains("HEX PREVIEW"));
     assert!(
         preview_bytes_text_or_hex(&[0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10]).contains("HEX PREVIEW")
     );
@@ -1516,6 +1517,18 @@ fn ntfs_mft_dir_tree_and_incremental_khcimg_restore_work_end_to_end() {
             data_runs: Vec::new(),
             saved_path: None,
         });
+    st_csv.export_mft_csv_report();
+    let mut st_dry = DiskForensicsState {
+        mft_volume: csv_tmp
+            .join("missing_vol.img")
+            .to_string_lossy()
+            .into_owned(),
+        ..Default::default()
+    };
+    st_dry.start_ntfs_mft_scan(true);
+    wait_forensics_idle(&st_dry);
+    st_dry.mft_volume.clear();
+    st_dry.start_ntfs_mft_scan(true);
     st_csv.preview_mft_entry(1);
     assert!(st_csv.hex_dump_snapshot().contains("DE AD BE EF"));
     lock_mut(&st_csv.shared)
@@ -1577,6 +1590,21 @@ fn ntfs_mft_dir_tree_and_incremental_khcimg_restore_work_end_to_end() {
     // Regular file (flags=0x0001) -> None
     let reg = make_dir_rec(0x0001, &0xFFFF_FFFFu32.to_le_bytes());
     assert!(parse_mft_dir_record_with_sector(&reg, 512).is_none());
+
+    // Directory with non-0x30 attr & empty fn_len -> None
+    let mut empty_attrs = Vec::new();
+    let mut non_fn = vec![0u8; 24];
+    non_fn[0..4].copy_from_slice(&0x10u32.to_le_bytes());
+    non_fn[4..8].copy_from_slice(&24u32.to_le_bytes());
+    empty_attrs.extend_from_slice(&non_fn);
+    empty_attrs.extend_from_slice(&make_fn_attr(5, 1, ""));
+    let mut short_fn = vec![0u8; 32];
+    short_fn[0..4].copy_from_slice(&0x30u32.to_le_bytes());
+    short_fn[4..8].copy_from_slice(&32u32.to_le_bytes());
+    short_fn[20..22].copy_from_slice(&24u16.to_le_bytes());
+    empty_attrs.extend_from_slice(&short_fn);
+    empty_attrs.extend_from_slice(&0xFFFF_FFFFu32.to_le_bytes());
+    assert!(parse_mft_dir_record_with_sector(&make_dir_rec(0x0003, &empty_attrs), 512).is_none());
 
     // Directory with DOS name followed by Win32 name -> prefers Win32 name; skips $ meta names
     let mut attrs = Vec::new();

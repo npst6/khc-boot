@@ -650,6 +650,7 @@ Boot0003*
     assert!(super::commands::restore_regback_hives(&cfg_dir, true).is_err());
     std::fs::write(cfg_dir.join("SYSTEM"), b"OLD_BROKEN_HIVE").unwrap();
     std::fs::write(cfg_rb.join("SYSTEM"), b"GOOD_BACKUP_HIVE").unwrap();
+    std::fs::write(cfg_rb.join("SOFTWARE"), b"GOOD_SW_HIVE").unwrap();
     assert!(super::commands::restore_regback_hives(&cfg_dir, true)
         .unwrap()
         .contains("MÔ PHỎNG"));
@@ -705,6 +706,8 @@ Boot0003*
     st_img.blank_offline_sam_password_async();
     wait_idle(&st_img);
     st_img.restore_regback_async(true);
+    wait_idle(&st_img);
+    st_img.restore_regback_async(false);
     wait_idle(&st_img);
 
     // Offline Windows Update Uninstaller + Offline SFC/DISM + Offline CHKDSK
