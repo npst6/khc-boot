@@ -356,6 +356,13 @@ pub fn build_app_window_icon() -> egui::IconData {
 }
 
 pub fn apply_app_style(ctx: &egui::Context, dark: bool) {
+    ctx.options_mut(|o| {
+        o.theme_preference = if dark {
+            egui::ThemePreference::Dark
+        } else {
+            egui::ThemePreference::Light
+        };
+    });
     let p = palette(dark);
     let mut visuals = if dark {
         egui::Visuals::dark()

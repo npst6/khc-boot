@@ -227,10 +227,16 @@ fn http_server_handles_dir_listing_head_range_404_403_405_and_lan_clone_export()
 
     // 1) Directory listing
     let r_dir = send_req("GET / HTTP/1.1\r\nHost: localhost\r\n\r\n");
-    assert!(r_dir.contains("200 OK") && r_dir.contains("data.bin"));
+    assert!(
+        r_dir.contains("200 OK") && r_dir.contains("data.bin"),
+        "unexpected r_dir={r_dir:?}"
+    );
     // 2) HTTP Range 206 Partial Content
     let r_206 = send_req("GET /data.bin HTTP/1.1\r\nHost: localhost\r\nRange: bytes=2-5\r\n\r\n");
-    assert!(r_206.contains("206 Partial Content") && r_206.contains("2345"));
+    assert!(
+        r_206.contains("206 Partial Content") && r_206.contains("2345"),
+        "unexpected r_206={r_206:?}"
+    );
     // 3) HTTP Range 416 Invalid
     let r_416 =
         send_req("GET /data.bin HTTP/1.1\r\nHost: localhost\r\nRange: bytes=99-120\r\n\r\n");

@@ -6,7 +6,8 @@
 param(
   [string]$IsoPath = (Join-Path $env:TEMP "KHC-Boot-WinPE-Pro.iso"),
   [switch]$Uefi,
-  [int]$RamMb = 2048
+  [int]$RamMb = 3072,
+  [switch]$NoWhpx
 )
 $ErrorActionPreference = 'Stop'
 
@@ -24,6 +25,7 @@ if (-not $qemu) {
 }
 
 $argsList = @(
+  "-machine", "q35",
   "-m", "$RamMb",
   "-smp", "2",
   "-cdrom", (Resolve-Path $IsoPath).Path,
@@ -32,6 +34,11 @@ $argsList = @(
   "-netdev", "user,id=n0",
   "-device", "e1000,netdev=n0"
 )
+if ($NoWhpx) {
+  $argsList = @("-accel", "tcg", "-cpu", "max") + $argsList
+} else {
+  $argsList = @("-accel", "whpx", "-cpu", "host") + $argsList
+}
 
 if ($Uefi) {
   $ovmf = @(
@@ -41,7 +48,9 @@ if ($Uefi) {
   if (-not $ovmf) {
     throw "Khong tim thay OVMF/EDK2 UEFI firmware trong C:\Program Files\qemu\share\"
   }
-  $argsList += @("-drive", "if=pflash,format=raw,readonly=on,file=$ovmf")
+  $ovmfLocal = Join-Path $env:TEMP "khc-boot-ovmf-code.fd"
+  Copy-Item -Path $ovmf -Destination $ovmfLocal -Force
+  $argsList += @("-drive", "if=pflash,format=raw,readonly=on,file=$ovmfLocal")
   Write-Host "=== Booting $IsoPath in QEMU UEFI x64 ($RamMb MB RAM) ===" -ForegroundColor Cyan
 } else {
   Write-Host "=== Booting $IsoPath in QEMU Legacy BIOS ($RamMb MB RAM) ===" -ForegroundColor Cyan

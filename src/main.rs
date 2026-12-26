@@ -400,6 +400,9 @@ impl eframe::App for KhcBootApp {
 
     #[cfg_attr(coverage_nightly, coverage(off))]
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        if ctx.style().visuals.dark_mode != self.dark_mode {
+            apply_app_style(ctx, self.dark_mode);
+        }
         self.render_app_frame(ctx);
     }
 }
@@ -788,11 +791,17 @@ fn main() -> eframe::Result<()> {
         }
     }
 
+    let is_winpe_env =
+        cfg!(target_os = "windows") && std::path::Path::new("X:\\Windows\\System32").exists();
+    let mut viewport = egui::ViewportBuilder::default()
+        .with_inner_size([1160.0, 750.0])
+        .with_min_inner_size([920.0, 600.0])
+        .with_icon(Arc::new(build_app_window_icon()));
+    if is_winpe_env {
+        viewport = viewport.with_maximized(true);
+    }
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
-            .with_inner_size([1160.0, 750.0])
-            .with_min_inner_size([920.0, 600.0])
-            .with_icon(Arc::new(build_app_window_icon())),
+        viewport,
         ..Default::default()
     };
     let res = eframe::run_native(
