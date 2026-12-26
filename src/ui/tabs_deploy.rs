@@ -132,6 +132,7 @@ impl KhcBootApp {
         }
     }
 
+    #[inline(never)]
     pub fn ui_usb_boot(&mut self, ui: &mut egui::Ui) {
         self.usb_boot.sync_downloaded_iso_path();
         let p = palette(self.dark_mode);
@@ -649,6 +650,23 @@ impl KhcBootApp {
                     if ui.button("CMD (Shell)").clicked() {
                         self.rescue.open_tool("cmd", &["/c", "start", "cmd"]);
                     }
+                } else if cfg!(target_os = "macos") {
+                    if ui.button("Disk Utility").clicked() {
+                        self.rescue.open_tool("open", &["-a", "Disk Utility"]);
+                    }
+                    if ui.button("Activity Monitor").clicked() {
+                        self.rescue.open_tool("open", &["-a", "Activity Monitor"]);
+                    }
+                    if ui.button("Terminal").clicked() {
+                        self.rescue.open_tool("open", &["-a", "Terminal"]);
+                    }
+                } else {
+                    if ui.button("GParted").clicked() {
+                        self.rescue.open_tool("gparted", &[]);
+                    }
+                    if ui.button("Terminal").clicked() {
+                        self.rescue.open_tool("x-terminal-emulator", &[]);
+                    }
                 }
             });
         });
@@ -657,6 +675,7 @@ impl KhcBootApp {
         copyable_log(ui, "rescue_log", &self.rescue.last_output());
     }
 
+    #[inline(never)]
     pub fn ui_net_deploy(&mut self, ui: &mut egui::Ui) {
         let p = palette(self.dark_mode);
         let ips = self.net_deploy.local_ips();

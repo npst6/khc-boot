@@ -635,11 +635,68 @@ impl UsbBootState {
                         Err(e) => format!("Lỗi chạy diskpart: {e}"),
                     }
                 }
-                #[cfg(not(target_os = "windows"))]
+                #[cfg(target_os = "linux")]
                 {
                     let _ = script;
-                    "Khóa chỉ-đọc USB (diskpart attributes disk set readonly) chỉ hỗ trợ trên Windows / WinPE."
-                        .to_string()
+                    let dev = disk.letters.trim();
+                    if !dev.starts_with("/dev/sd") {
+                        format!("CHẶN AN TOÀN: Thiết bị '{dev}' không phải ổ USB /dev/sdX hợp lệ!")
+                    } else {
+                        let flag = if readonly { "--setro" } else { "--setrw" };
+                        let mut c = silent_cmd("blockdev");
+                        c.args([flag, dev]);
+                        match run_cmd_with_timeout(c, Duration::from_secs(15)) {
+                            Ok(o) if o.status.success() => format!(
+                                "ĐÃ {} cho USB {dev} ({}) trên Linux!",
+                                if readonly {
+                                    "KHÓA CHỈ-ĐỌC"
+                                } else {
+                                    "MỞ KHÓA GHI"
+                                },
+                                disk.name
+                            ),
+                            Ok(o) => format!(
+                                "blockdev lỗi (cần sudo): {}",
+                                String::from_utf8_lossy(&o.stderr).trim()
+                            ),
+                            Err(e) => format!("Lỗi chạy blockdev: {e}"),
+                        }
+                    }
+                }
+                #[cfg(target_os = "macos")]
+                {
+                    let _ = script;
+                    let dev = disk.letters.trim();
+                    if !dev.starts_with("/dev/disk") || dev == "/dev/disk0" {
+                        format!("CHẶN AN TOÀN: Thiết bị '{dev}' không phải ổ USB rời hợp lệ!")
+                    } else {
+                        let mut c = silent_cmd("diskutil");
+                        if readonly {
+                            c.args(["mountDisk", "readOnly", dev]);
+                        } else {
+                            c.args(["mountDisk", dev]);
+                        }
+                        match run_cmd_with_timeout(c, Duration::from_secs(15)) {
+                            Ok(o) if o.status.success() => format!(
+                                "ĐÃ {} cho USB {dev} trên macOS!",
+                                if readonly {
+                                    "GẮN CHỈ-ĐỌC"
+                                } else {
+                                    "MỞ KHÓA GHI"
+                                }
+                            ),
+                            Ok(o) => format!(
+                                "diskutil lỗi: {}",
+                                String::from_utf8_lossy(&o.stderr).trim()
+                            ),
+                            Err(e) => format!("Lỗi chạy diskutil: {e}"),
+                        }
+                    }
+                }
+                #[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
+                {
+                    let _ = script;
+                    "Khóa chỉ-đọc USB chưa hỗ trợ trên nền tảng này.".to_string()
                 }
             };
             let mut g = lock_mut(&shared);

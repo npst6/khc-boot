@@ -295,6 +295,28 @@ pub fn pick_two_free_drive_letters() -> (char, char) {
     }
 }
 
+/// Formats stdout + stderr of a completed command into a clean single string.
+#[inline(never)]
+pub fn fmt_cmd_output(res: Result<std::process::Output, String>) -> String {
+    match res {
+        Ok(o) => {
+            let txt = format!(
+                "{}{}",
+                String::from_utf8_lossy(&o.stdout),
+                String::from_utf8_lossy(&o.stderr)
+            )
+            .trim()
+            .to_string();
+            if txt.is_empty() {
+                format!("Hoàn tất (mã thoát {:?}).", o.status.code())
+            } else {
+                txt
+            }
+        }
+        Err(e) => format!("Lỗi thực thi: {e}"),
+    }
+}
+
 /// Writes `script` to `path`, runs `diskpart /s <path>` with `timeout`, and deletes the temp file.
 #[cfg(target_os = "windows")]
 #[cfg_attr(coverage_nightly, coverage(off))]

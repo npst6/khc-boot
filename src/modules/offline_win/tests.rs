@@ -1,5 +1,5 @@
-use super::commands::fmt_cmd_output;
 use super::*;
+use crate::modules::platform::fmt_cmd_output;
 use std::time::Duration;
 
 #[test]

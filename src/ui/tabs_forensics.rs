@@ -8,6 +8,7 @@ use eframe::egui;
 
 #[cfg_attr(coverage_nightly, coverage(off))]
 impl KhcBootApp {
+    #[inline(never)]
     pub fn ui_forensics(&mut self, ui: &mut egui::Ui) {
         let p = palette(self.dark_mode);
         let surf = self.forensics.surface_snapshot();

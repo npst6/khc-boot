@@ -739,3 +739,21 @@ fn partition_pro_async_dispatchers_run_cleanly_with_mocked_commands() {
 
     clear_test_cmd_mock();
 }
+
+#[test]
+fn macos_diskutil_visual_disk_parser_populates_efi_apfs_and_sizes() {
+    let sample = "\
+/dev/disk0 (internal, physical):\n\
+   #:                       TYPE NAME                    SIZE       IDENTIFIER\n\
+   0:      GUID_partition_scheme                        *500.3 GB   disk0\n\
+   1:                        EFI EFI                     314.6 MB   disk0s1\n\
+   2:                 Apple_APFS Container disk3         499.9 GB   disk0s2\n";
+    let disks = ops::parse_macos_visual_disks(sample);
+    assert_eq!(disks.len(), 1);
+    assert_eq!(disks[0].style, "GPT");
+    assert!((disks[0].total_gb - 500.3).abs() < 0.1);
+    assert_eq!(disks[0].partitions.len(), 2);
+    assert_eq!(disks[0].partitions[0].role, PartRole::Efi);
+    assert_eq!(disks[0].partitions[1].role, PartRole::Os);
+    assert!((disks[0].partitions[1].size_gb - 499.9).abs() < 0.1);
+}

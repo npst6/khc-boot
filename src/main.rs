@@ -57,6 +57,10 @@ fn default_true() -> bool {
     true
 }
 
+fn default_zoom() -> f32 {
+    1.0
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct AppSettings {
     dark_mode: bool,
@@ -65,6 +69,8 @@ struct AppSettings {
     iso_repo_dir: String,
     #[serde(default = "default_true")]
     auto_update: bool,
+    #[serde(default = "default_zoom")]
+    ui_zoom: f32,
 }
 
 fn settings_file_path() -> std::path::PathBuf {
@@ -163,6 +169,10 @@ impl KhcBootApp {
     ) -> Self {
         let dark_mode = saved.as_ref().map(|s| s.dark_mode).unwrap_or(true);
         let auto_update = saved.as_ref().map(|s| s.auto_update).unwrap_or(true);
+        let ui_zoom = saved
+            .as_ref()
+            .map(|s| s.ui_zoom.clamp(0.75, 1.75))
+            .unwrap_or(1.0);
         let probe = HardwareProbe::new();
         let threads = probe.snapshot.cpu_threads.max(1);
         let default_report_dir = saved
@@ -187,7 +197,7 @@ impl KhcBootApp {
         Self {
             active_tab: Tab::Launcher,
             dark_mode,
-            ui_zoom: 1.0,
+            ui_zoom,
             is_admin: is_elevated(),
             winpe_maximize_pending: cfg!(target_os = "windows")
                 && std::path::Path::new("X:\\Windows\\System32").exists(),
@@ -469,6 +479,7 @@ impl eframe::App for KhcBootApp {
             report_dir: self.report_dir.clone(),
             iso_repo_dir: self.usb_boot.iso_repo_dir.clone(),
             auto_update: self.auto_update,
+            ui_zoom: self.ui_zoom,
         });
         if let (Some(gl), Some(shader)) = (gl, self.gpu_shader.take()) {
             if let Ok(mut r) = shader.lock() {
@@ -1302,6 +1313,7 @@ mod tests {
                 report_dir: std::env::temp_dir().to_string_lossy().into_owned(),
                 iso_repo_dir: std::env::temp_dir().to_string_lossy().into_owned(),
                 auto_update: false,
+                ui_zoom: 1.0,
             }),
             None,
         );

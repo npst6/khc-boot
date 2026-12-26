@@ -1,9 +1,9 @@
 #[cfg(target_os = "windows")]
 use super::classify_partition_role;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos", test))]
 use super::PartRole;
 use super::VisualDisk;
-#[cfg(any(target_os = "windows", target_os = "linux"))]
+#[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos", test))]
 use super::VisualPartition;
 use crate::modules::platform::{run_cmd_with_timeout, silent_cmd};
 use std::time::Duration;
@@ -162,32 +162,94 @@ Get-Disk | Sort-Object Number | ForEach-Object {
         let Ok(out) = run_cmd_with_timeout(cmd, Duration::from_secs(10)) else {
             return Vec::new();
         };
-        let mut disks = Vec::new();
-        let mut idx = 0u32;
-        for line in String::from_utf8_lossy(&out.stdout).lines() {
-            if line.starts_with("/dev/disk") {
-                disks.push(VisualDisk {
-                    number: idx,
-                    name: line.trim().to_string(),
-                    style: "APFS/GPT".to_string(),
-                    bus_type: if line.contains("external") {
-                        "USB".into()
-                    } else {
-                        "Internal".into()
-                    },
-                    total_gb: 0.0,
-                    is_boot_or_usb: line.contains("internal") || line.contains("external"),
-                    partitions: Vec::new(),
-                });
-                idx += 1;
-            }
-        }
-        disks
+        parse_macos_visual_disks(&String::from_utf8_lossy(&out.stdout))
     }
     #[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
     {
         Vec::new()
     }
+}
+
+/// Parses macOS `diskutil list` output into real `VisualDisk` + `VisualPartition` bars (EFI / APFS / Data).
+#[cfg(any(target_os = "macos", test))]
+pub(super) fn parse_macos_visual_disks(raw: &str) -> Vec<VisualDisk> {
+    let parse_size_gb = |s: &str| -> f64 {
+        let parts: Vec<&str> = s.split_whitespace().collect();
+        for w in parts.windows(2) {
+            if let Ok(v) = w[0].trim_start_matches(['*', '+']).parse::<f64>() {
+                if w[1].eq_ignore_ascii_case("TB") {
+                    return v * 1024.0;
+                } else if w[1].eq_ignore_ascii_case("GB") {
+                    return v;
+                } else if w[1].eq_ignore_ascii_case("MB") {
+                    return v / 1024.0;
+                }
+            }
+        }
+        0.0
+    };
+    let mut disks: Vec<VisualDisk> = Vec::new();
+    let mut idx = 0u32;
+    for line in raw.lines() {
+        let t = line.trim();
+        if t.starts_with("/dev/disk") {
+            let is_ext = t.contains("external");
+            disks.push(VisualDisk {
+                number: idx,
+                name: t.to_string(),
+                style: "APFS/GPT".to_string(),
+                bus_type: if is_ext {
+                    "USB".into()
+                } else {
+                    "Internal".into()
+                },
+                total_gb: 0.0,
+                is_boot_or_usb: t.contains("internal") || is_ext,
+                partitions: Vec::new(),
+            });
+            idx += 1;
+        } else if let Some(last) = disks.last_mut() {
+            if t.starts_with("0:") {
+                last.total_gb = parse_size_gb(t);
+                if t.contains("FDisk_partition_scheme") {
+                    last.style = "MBR".to_string();
+                } else if t.contains("GUID_partition_scheme") {
+                    last.style = "GPT".to_string();
+                }
+            } else if let Some((num_s, rest)) = t.split_once(':') {
+                if let Ok(p_num) = num_s.trim().parse::<u32>() {
+                    if p_num > 0 {
+                        let sz = parse_size_gb(rest);
+                        let fs = rest.split_whitespace().next().unwrap_or("APFS").to_string();
+                        let dev_id = rest.split_whitespace().last().unwrap_or("").to_string();
+                        let role = if fs.eq_ignore_ascii_case("EFI") {
+                            PartRole::Efi
+                        } else if fs.contains("APFS") || rest.contains("Macintosh") {
+                            PartRole::Os
+                        } else if rest.contains("Recovery") {
+                            PartRole::Recovery
+                        } else {
+                            PartRole::Data
+                        };
+                        last.partitions.push(VisualPartition {
+                            disk_number: last.number,
+                            part_number: p_num,
+                            drive_letter: dev_id,
+                            label: fs.clone(),
+                            file_system: fs,
+                            part_type: "Partition".to_string(),
+                            size_gb: sz,
+                            free_gb: 0.0,
+                            min_resize_gb: 0.0,
+                            max_resize_gb: 0.0,
+                            role,
+                        });
+                    }
+                }
+            }
+        }
+    }
+    disks
 }
 
 pub(super) fn run_resize_partition(disk: u32, part: u32, size_bytes: u64) -> (String, Vec<String>) {

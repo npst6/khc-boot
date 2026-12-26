@@ -177,28 +177,81 @@ pub fn mark_usb_updated(usb_root: &Path, latest_tag: &str) {
     let _ = fs::write(usb_root.join(".khc-boot-version"), latest_tag.trim());
 }
 
-fn run_auto_sync_all(usb_roots: &[PathBuf], silent_if_current: bool) -> Option<String> {
+#[inline(never)]
+fn fetch_latest_release(max_time: &str, timeout_secs: u64) -> Result<GhRelease, String> {
     let out = match run_curl_out(
         &[
             "-fsSL",
             "--connect-timeout",
-            "8",
+            "10",
             "--max-time",
-            "15",
+            max_time,
             "-H",
             "User-Agent: KHC Boot",
             RELEASE_API,
         ],
-        18,
+        timeout_secs,
+    ) {
+        Ok(o) if o.status.success() => o.stdout,
+        Ok(o) => {
+            return Err(format!(
+                "Không kết nối được GitHub ({}): kiểm tra mạng.",
+                o.status
+            ))
+        }
+        Err(e) => return Err(format!("Lỗi chạy curl: {e}")),
+    };
+    serde_json::from_slice::<GhRelease>(&out)
+        .map_err(|e| format!("Lỗi đọc thông tin bản phát hành: {e}"))
+}
+
+#[inline(never)]
+fn verify_downloaded_with_manifest(
+    rel: &GhRelease,
+    tmp_file: &Path,
+    asset_name: &str,
+) -> Result<(), String> {
+    let Some(sha_asset) = rel.assets.iter().find(|a| a.name == "SHA256SUMS.txt") else {
+        let _ = fs::remove_file(tmp_file);
+        return Err(
+            "CHẶN AN TOÀN: Bản phát hành thiếu SHA256SUMS.txt — đã hủy cập nhật!".to_string(),
+        );
+    };
+    let sha_out = match run_curl_out(
+        &[
+            "-fsSL",
+            "--connect-timeout",
+            "15",
+            "--max-time",
+            "30",
+            "-H",
+            "User-Agent: KHC Boot",
+            &sha_asset.browser_download_url,
+        ],
+        35,
     ) {
         Ok(o) if o.status.success() => o.stdout,
         _ => {
-            return (!silent_if_current)
-                .then(|| "Không có mạng để kiểm tra cập nhật tự động.".to_string());
+            let _ = fs::remove_file(tmp_file);
+            return Err(
+                "Không tải được SHA256SUMS.txt để xác minh an toàn — đã hủy cập nhật!".to_string(),
+            );
         }
     };
-    let Ok(rel) = serde_json::from_slice::<GhRelease>(&out) else {
-        return None;
+    let manifest = String::from_utf8_lossy(&sha_out);
+    if let Err(e) =
+        sha256_file_hex(tmp_file).and_then(|h| verify_sha256_manifest(&manifest, asset_name, &h))
+    {
+        let _ = fs::remove_file(tmp_file);
+        return Err(e);
+    }
+    Ok(())
+}
+
+fn run_auto_sync_all(usb_roots: &[PathBuf], silent_if_current: bool) -> Option<String> {
+    let Ok(rel) = fetch_latest_release("15", 18) else {
+        return (!silent_if_current)
+            .then(|| "Không có mạng để kiểm tra cập nhật tự động.".to_string());
     };
     let current = env!("CARGO_PKG_VERSION");
     let mut notes = Vec::new();
@@ -442,26 +495,9 @@ fn run_usb_iso_update(usb_root: &Path) -> String {
     if !usb_root.is_dir() {
         return format!("Không tìm thấy ổ USB đích: {}", usb_root.display());
     }
-    let out = match run_curl_out(
-        &[
-            "-fsSL",
-            "--connect-timeout",
-            "15",
-            "--max-time",
-            "30",
-            "-H",
-            "User-Agent: KHC Boot",
-            RELEASE_API,
-        ],
-        35,
-    ) {
-        Ok(o) if o.status.success() => o.stdout,
-        Ok(o) => return format!("Không kết nối được GitHub ({}): kiểm tra mạng.", o.status),
-        Err(e) => return format!("Lỗi chạy curl: {e}"),
-    };
-    let rel: GhRelease = match serde_json::from_slice(&out) {
+    let rel = match fetch_latest_release("30", 35) {
         Ok(r) => r,
-        Err(e) => return format!("Lỗi đọc JSON release: {e}"),
+        Err(e) => return e,
     };
     let Some(iso_asset) = rel.assets.iter().find(|a| a.name == "KHC-Boot-Live.iso") else {
         return format!("Bản {} chưa có tệp KHC-Boot-Live.iso.", rel.tag_name);
@@ -491,37 +527,7 @@ fn run_usb_iso_update(usb_root: &Path) -> String {
     );
     match dl {
         Ok(st) if st.status.success() => {
-            // Fail-closed SHA-256 verification (AUD-01): SHA256SUMS.txt is MANDATORY
-            let Some(sha_asset) = rel.assets.iter().find(|a| a.name == "SHA256SUMS.txt") else {
-                let _ = fs::remove_file(&tmp_iso);
-                return "CHẶN AN TOÀN: Bản phát hành thiếu SHA256SUMS.txt — đã hủy cập nhật ISO!"
-                    .to_string();
-            };
-            let sha_out = match run_curl_out(
-                &[
-                    "-fsSL",
-                    "--connect-timeout",
-                    "15",
-                    "--max-time",
-                    "30",
-                    "-H",
-                    "User-Agent: KHC Boot",
-                    &sha_asset.browser_download_url,
-                ],
-                35,
-            ) {
-                Ok(o) if o.status.success() => o.stdout,
-                _ => {
-                    let _ = fs::remove_file(&tmp_iso);
-                    return "Không tải được SHA256SUMS.txt để xác minh ISO — đã hủy cập nhật!"
-                        .to_string();
-                }
-            };
-            let manifest = String::from_utf8_lossy(&sha_out);
-            if let Err(e) = sha256_file_hex(&tmp_iso)
-                .and_then(|h| verify_sha256_manifest(&manifest, "KHC-Boot-Live.iso", &h))
-            {
-                let _ = fs::remove_file(&tmp_iso);
+            if let Err(e) = verify_downloaded_with_manifest(&rel, &tmp_iso, "KHC-Boot-Live.iso") {
                 return e;
             }
             if let Err(msg) =
@@ -548,29 +554,9 @@ fn run_usb_iso_update(usb_root: &Path) -> String {
 }
 
 fn run_self_update() -> String {
-    let out = match run_curl_out(
-        &[
-            "-fsSL",
-            "--connect-timeout",
-            "15",
-            "--max-time",
-            "30",
-            "-H",
-            "User-Agent: KHC Boot",
-            RELEASE_API,
-        ],
-        35,
-    ) {
-        Ok(o) if o.status.success() => o.stdout,
-        Ok(o) => {
-            return format!("Không kết nối được GitHub ({}): kiểm tra mạng.", o.status);
-        }
-        Err(e) => return format!("Lỗi chạy curl: {e}"),
-    };
-
-    let rel: GhRelease = match serde_json::from_slice(&out) {
+    let rel = match fetch_latest_release("30", 35) {
         Ok(r) => r,
-        Err(e) => return format!("Lỗi đọc thông tin bản phát hành: {e}"),
+        Err(e) => return e,
     };
 
     let current = env!("CARGO_PKG_VERSION");
@@ -609,37 +595,7 @@ fn run_self_update() -> String {
 
     match dl_res {
         Ok(s) if s.status.success() => {
-            // Fail-closed SHA-256 verification (AUD-01): SHA256SUMS.txt is MANDATORY
-            let Some(sha_asset) = rel.assets.iter().find(|a| a.name == "SHA256SUMS.txt") else {
-                let _ = fs::remove_file(&tmp_path);
-                return "CHẶN AN TOÀN: Bản phát hành thiếu SHA256SUMS.txt — đã hủy cập nhật!"
-                    .to_string();
-            };
-            let sha_out = match run_curl_out(
-                &[
-                    "-fsSL",
-                    "--connect-timeout",
-                    "15",
-                    "--max-time",
-                    "30",
-                    "-H",
-                    "User-Agent: KHC Boot",
-                    &sha_asset.browser_download_url,
-                ],
-                35,
-            ) {
-                Ok(o) if o.status.success() => o.stdout,
-                _ => {
-                    let _ = fs::remove_file(&tmp_path);
-                    return "Không tải được SHA256SUMS.txt để xác minh an toàn — đã hủy cập nhật!"
-                        .to_string();
-                }
-            };
-            let manifest = String::from_utf8_lossy(&sha_out);
-            if let Err(e) = sha256_file_hex(&tmp_path)
-                .and_then(|h| verify_sha256_manifest(&manifest, &asset.name, &h))
-            {
-                let _ = fs::remove_file(&tmp_path);
+            if let Err(e) = verify_downloaded_with_manifest(&rel, &tmp_path, &asset.name) {
                 return e;
             }
             if let Err(msg) =

@@ -828,31 +828,24 @@ impl DiskForensicsState {
         }
         let stripe_kb = self.raid_stripe_kb;
         let limit_mb = self.raid_limit_mb;
-        {
-            let mut g = lock_mut(&self.shared);
-            if g.busy {
-                return;
-            }
-            g.busy = true;
-            g.status = format!(
-                "Đang ghép ảo RAID-0 (stripe {stripe_kb} KB) -> {}...",
-                out.display()
-            );
-        }
-        let shared = Arc::clone(&self.shared);
-        thread::spawn(move || {
-            let res = reassemble_raid0_two_disks(&d0, &d1, stripe_kb, limit_mb, &out);
-            let mut g = lock_mut(&shared);
-            g.busy = false;
-            g.status = match res {
-                Ok(bytes) => format!(
-                    "GHÉP ẢO RAID-0 THÀNH CÔNG ({:.1} MB) -> {}! Bạn có thể quét $MFT hoặc RAW Carver trực tiếp trên tệp này.",
-                    (bytes as f64) / (1024.0 * 1024.0),
-                    out.display()
-                ),
-                Err(e) => format!("Ghép ảo RAID-0 thất bại: {e}"),
-            };
-        });
+        let msg = format!(
+            "Đang ghép ảo RAID-0 (stripe {stripe_kb} KB) -> {}...",
+            out.display()
+        );
+        self.spawn_status_task(
+            20.0,
+            msg,
+            Box::new(
+                move || match reassemble_raid0_two_disks(&d0, &d1, stripe_kb, limit_mb, &out) {
+                    Ok(bytes) => format!(
+                        "GHÉP ẢO RAID-0 THÀNH CÔNG ({:.1} MB) -> {}! Sẵn sàng quét $MFT / RAW Carver.",
+                        (bytes as f64) / 1_048_576.0,
+                        out.display()
+                    ),
+                    Err(e) => format!("Ghép ảo RAID-0 thất bại: {e}"),
+                },
+            ),
+        );
     }
 
     /// Reassembles a 3-disk Software RAID-5 array (supports 1 dead/blank disk via XOR parity!).
@@ -863,35 +856,28 @@ impl DiskForensicsState {
         let out = PathBuf::from(self.raid_out_img.trim());
         let stripe_kb = self.raid_stripe_kb;
         let limit_mb = self.raid_limit_mb;
-        {
-            let mut g = lock_mut(&self.shared);
-            if g.busy {
-                return;
-            }
-            g.busy = true;
-            g.status = format!(
-                "Đang tái tạo RAID-5 (XOR Parity · stripe {stripe_kb} KB) -> {}...",
-                out.display()
-            );
-        }
-        let shared = Arc::clone(&self.shared);
-        thread::spawn(move || {
-            let b0 = (!p0.is_empty()).then(|| PathBuf::from(&p0));
-            let b1 = (!p1.is_empty()).then(|| PathBuf::from(&p1));
-            let b2 = (!p2.is_empty()).then(|| PathBuf::from(&p2));
-            let refs = [b0.as_deref(), b1.as_deref(), b2.as_deref()];
-            let res = reassemble_raid5_disks(&refs, stripe_kb, limit_mb, &out);
-            let mut g = lock_mut(&shared);
-            g.busy = false;
-            g.status = match res {
-                Ok(bytes) => format!(
-                    "TÁI TẠO RAID-5 THÀNH CÔNG ({:.1} MB) -> {}! Sẵn sàng quét $MFT / RAW Carver.",
-                    (bytes as f64) / (1024.0 * 1024.0),
-                    out.display()
-                ),
-                Err(e) => format!("Tái tạo RAID-5 thất bại: {e}"),
-            };
-        });
+        let msg = format!(
+            "Đang tái tạo RAID-5 (XOR Parity · stripe {stripe_kb} KB) -> {}...",
+            out.display()
+        );
+        self.spawn_status_task(
+            20.0,
+            msg,
+            Box::new(move || {
+                let b0 = (!p0.is_empty()).then(|| PathBuf::from(&p0));
+                let b1 = (!p1.is_empty()).then(|| PathBuf::from(&p1));
+                let b2 = (!p2.is_empty()).then(|| PathBuf::from(&p2));
+                let refs = [b0.as_deref(), b1.as_deref(), b2.as_deref()];
+                match reassemble_raid5_disks(&refs, stripe_kb, limit_mb, &out) {
+                    Ok(bytes) => format!(
+                        "TÁI TẠO RAID-5 THÀNH CÔNG ({:.1} MB) -> {}! Sẵn sàng quét $MFT / RAW Carver.",
+                        (bytes as f64) / 1_048_576.0,
+                        out.display()
+                    ),
+                    Err(e) => format!("Tái tạo RAID-5 thất bại: {e}"),
+                }
+            }),
+        );
     }
 
     /// Runs `ddrescue`-style 2-pass bad-sector rescue (1 MiB forward + 4 KiB reverse + `.mapfile` resume).
@@ -1160,6 +1146,7 @@ impl DiskForensicsState {
     }
 
     /// Shared non-blocking worker launcher for simple status-reporting forensics tasks.
+    #[inline(never)]
     fn spawn_status_task(
         &self,
         initial_pct: f32,
@@ -1262,26 +1249,15 @@ impl DiskForensicsState {
         if self.part_scan_source.trim().is_empty() || self.mbr_backup_path.trim().is_empty() {
             return;
         }
-        {
-            let mut g = lock_mut(&self.shared);
-            if g.busy {
-                return;
-            }
-            g.busy = true;
-            g.progress_pct = 30.0;
-            g.status = format!("Đang kiểm tra & khôi phục MBR cho {}...", dst.display());
-        }
-        let shared = Arc::clone(&self.shared);
-        thread::spawn(move || {
-            let res = restore_mbr_sector(&dst, &bak, dry_run);
-            let mut g = lock_mut(&shared);
-            g.busy = false;
-            g.progress_pct = 100.0;
-            g.status = match res {
-                Ok(msg) => msg,
+        let msg = format!("Đang kiểm tra & khôi phục MBR cho {}...", dst.display());
+        self.spawn_status_task(
+            30.0,
+            msg,
+            Box::new(move || match restore_mbr_sector(&dst, &bak, dry_run) {
+                Ok(m) => m,
                 Err(e) => format!("Lỗi khôi phục MBR: {e}"),
-            };
-        });
+            }),
+        );
     }
 
     /// 6f) Read-only Linux ext2/ext3/ext4 Superblock Inspector.
@@ -1290,26 +1266,15 @@ impl DiskForensicsState {
         if self.part_scan_source.trim().is_empty() {
             return;
         }
-        {
-            let mut g = lock_mut(&self.shared);
-            if g.busy {
-                return;
-            }
-            g.busy = true;
-            g.progress_pct = 30.0;
-            g.status = format!("Đang đọc Superblock Linux ext2/3/4 từ {}...", src.display());
-        }
-        let shared = Arc::clone(&self.shared);
-        thread::spawn(move || {
-            let res = inspect_ext4_superblock(&src);
-            let mut g = lock_mut(&shared);
-            g.busy = false;
-            g.progress_pct = 100.0;
-            g.status = match res {
-                Ok(msg) => msg,
+        let msg = format!("Đang đọc Superblock Linux ext2/3/4 từ {}...", src.display());
+        self.spawn_status_task(
+            30.0,
+            msg,
+            Box::new(move || match inspect_ext4_superblock(&src) {
+                Ok(m) => m,
                 Err(e) => format!("Lỗi đọc ext4: {e}"),
-            };
-        });
+            }),
+        );
     }
 
     /// 6g) Read-only Apple APFS / Windows ReFS / Linux mdadm RAID / Windows LDM Inspector.
@@ -1318,26 +1283,15 @@ impl DiskForensicsState {
         if self.hex_source.trim().is_empty() {
             return;
         }
-        {
-            let mut g = lock_mut(&self.shared);
-            if g.busy {
-                return;
-            }
-            g.busy = true;
-            g.progress_pct = 30.0;
-            g.status = format!("Đang soi APFS / ReFS / RAID từ {}...", src.display());
-        }
-        let shared = Arc::clone(&self.shared);
-        thread::spawn(move || {
-            let res = inspect_advanced_fs_or_raid(&src);
-            let mut g = lock_mut(&shared);
-            g.busy = false;
-            g.progress_pct = 100.0;
-            g.status = match res {
-                Ok(msg) => msg,
+        let msg = format!("Đang soi APFS / ReFS / RAID từ {}...", src.display());
+        self.spawn_status_task(
+            30.0,
+            msg,
+            Box::new(move || match inspect_advanced_fs_or_raid(&src) {
+                Ok(m) => m,
                 Err(e) => format!("Soi APFS/ReFS/RAID: {e}"),
-            };
-        });
+            }),
+        );
     }
 
     pub fn hex_dump_snapshot(&self) -> String {

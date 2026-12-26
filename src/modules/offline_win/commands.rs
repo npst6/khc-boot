@@ -1,27 +1,7 @@
-use crate::modules::platform::{run_cmd_with_timeout, silent_cmd};
+use crate::modules::platform::{fmt_cmd_output, run_cmd_with_timeout, silent_cmd};
 #[cfg(target_os = "windows")]
 use std::path::PathBuf;
 use std::time::Duration;
-
-pub(super) fn fmt_cmd_output(res: Result<std::process::Output, String>) -> String {
-    match res {
-        Ok(o) => {
-            let txt = format!(
-                "{}{}",
-                String::from_utf8_lossy(&o.stdout),
-                String::from_utf8_lossy(&o.stderr)
-            )
-            .trim()
-            .to_string();
-            if txt.is_empty() {
-                format!("Hoàn tất (mã thoát {:?}).", o.status.code())
-            } else {
-                txt
-            }
-        }
-        Err(e) => format!("Lỗi thực thi: {e}"),
-    }
-}
 
 pub(super) fn run_bitlocker_status() -> String {
     #[cfg(target_os = "windows")]

@@ -7,6 +7,7 @@ use eframe::egui;
 
 #[cfg_attr(coverage_nightly, coverage(off))]
 impl KhcBootApp {
+    #[inline(never)]
     pub fn ui_offline_win(&mut self, ui: &mut egui::Ui) {
         let p = palette(self.dark_mode);
         let pill = if self.offline_win.is_busy() {

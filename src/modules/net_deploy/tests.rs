@@ -93,7 +93,10 @@ fn http_server_serves_real_file_over_loopback() {
                 Err(e) => panic!("client read error: {e:?}"),
             }
         }
-        if !resp_bytes.is_empty() {
+        if resp_bytes
+            .windows(b"KHC_BOOT-OK".len())
+            .any(|w| w == b"KHC_BOOT-OK")
+        {
             resp = String::from_utf8_lossy(&resp_bytes).into_owned();
             break;
         }
