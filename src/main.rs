@@ -95,6 +95,8 @@ pub struct KhcBootApp {
     winpe_maximize_pending: bool,
     pub cmd_palette_open: bool,
     pub cmd_palette_query: String,
+    cmd_palette_idx: usize,
+    toast_msg: Option<(String, Instant)>,
     pub launcher: ToolLauncher,
     pub downloader: DownloaderState,
     pub usb_boot: UsbBootState,
@@ -170,6 +172,8 @@ impl KhcBootApp {
                 && std::path::Path::new("X:\\Windows\\System32").exists(),
             cmd_palette_open: false,
             cmd_palette_query: String::new(),
+            cmd_palette_idx: 0,
+            toast_msg: None,
             launcher: ToolLauncher::discover(),
             downloader: DownloaderState::default(),
             usb_boot,
@@ -383,19 +387,35 @@ impl KhcBootApp {
                 }
             } else if let Some(ext) = path.extension().and_then(|e| e.to_str()) {
                 let low = ext.to_ascii_lowercase();
+                let fname = path
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| p_str.clone());
                 if low == "iso" && self.active_tab == Tab::UsbBoot {
                     self.usb_boot.creator_iso_path = p_str;
+                    self.toast_msg =
+                        Some((format!("Đã nạp ISO vào USB Boot: {fname}"), Instant::now()));
                 } else if matches!(low.as_str(), "iso" | "wim" | "esd") {
                     self.net_deploy.image_source = p_str;
                     self.active_tab = Tab::NetDeploy;
+                    self.toast_msg =
+                        Some((format!("Đã nạp nguồn cài Windows: {fname}"), Instant::now()));
                 } else if low == "khcimg" {
                     self.forensics.img_dest = p_str;
                     self.active_tab = Tab::Forensics;
+                    self.toast_msg = Some((
+                        format!("Đã mở ảnh sao lưu .khcimg: {fname}"),
+                        Instant::now(),
+                    ));
                 } else if low == "img" {
                     self.forensics.scan_source = p_str.clone();
                     self.forensics.ext4_source = p_str.clone();
                     self.forensics.apple_source = p_str;
                     self.active_tab = Tab::Forensics;
+                    self.toast_msg = Some((
+                        format!("Đã nạp ảnh đĩa vào Cứu Dữ Liệu: {fname}"),
+                        Instant::now(),
+                    ));
                 }
             }
         }
@@ -832,9 +852,18 @@ impl KhcBootApp {
         egui::CentralPanel::default()
             .frame(
                 egui::Frame::central_panel(&ctx.style())
-                    .inner_margin(egui::Margin::symmetric(20.0, 16.0)),
+                    .inner_margin(egui::Margin::symmetric(20.0, 14.0)),
             )
             .show(ctx, |ui| {
+                // Apple macOS Sequoia floating toast banner (auto-dismisses after 4s)
+                if let Some((ref msg, since)) = self.toast_msg.clone() {
+                    if since.elapsed() < Duration::from_secs(4) {
+                        ui::theme::status_banner(ui, msg, p.green);
+                        ui.add_space(6.0);
+                    } else {
+                        self.toast_msg = None;
+                    }
+                }
                 egui::ScrollArea::vertical().show(ui, |ui| match self.active_tab {
                     Tab::Launcher => self.ui_launcher(ui),
                     Tab::WinPeShell => self.ui_winpe_shell(ui),
@@ -950,8 +979,41 @@ impl KhcBootApp {
             ),
         ];
         let q = self.cmd_palette_query.trim().to_ascii_lowercase();
+        let filtered: Vec<(usize, &str, Option<Tab>)> = entries
+            .iter()
+            .enumerate()
+            .filter(|(_, (title, keys, _))| {
+                q.is_empty() || title.to_ascii_lowercase().contains(&q) || keys.contains(&q)
+            })
+            .map(|(idx, (title, _, tab_opt))| (idx, *title, *tab_opt))
+            .collect();
+        if self.cmd_palette_idx >= filtered.len() {
+            self.cmd_palette_idx = 0;
+        }
+        let (go_down, go_up, hit_enter) = ctx.input(|i| {
+            (
+                i.key_pressed(egui::Key::ArrowDown),
+                i.key_pressed(egui::Key::ArrowUp),
+                i.key_pressed(egui::Key::Enter),
+            )
+        });
+        if go_down && !filtered.is_empty() {
+            self.cmd_palette_idx = (self.cmd_palette_idx + 1) % filtered.len();
+        } else if go_up && !filtered.is_empty() {
+            self.cmd_palette_idx = (self.cmd_palette_idx + filtered.len() - 1) % filtered.len();
+        }
+        let mut chosen: Option<(usize, Option<Tab>)> = if hit_enter {
+            filtered.get(self.cmd_palette_idx).map(|(i, _, t)| (*i, *t))
+        } else {
+            None
+        };
         let mut close = false;
-        egui::Window::new("⌕  Tìm nhanh lệnh (Ctrl+K)")
+        let palette_title = if cfg!(target_os = "macos") {
+            "⌕  Spotlight · Tìm nhanh lệnh (⌘K)"
+        } else {
+            "⌕  Spotlight · Tìm nhanh lệnh (Ctrl+K)"
+        };
+        egui::Window::new(palette_title)
             .collapsible(false)
             .resizable(false)
             .anchor(egui::Align2::CENTER_TOP, [0.0, 56.0])
@@ -960,44 +1022,37 @@ impl KhcBootApp {
                 let resp = ui.add_sized(
                     [456.0, 28.0],
                     egui::TextEdit::singleline(&mut self.cmd_palette_query)
-                        .hint_text("Gõ tên công cụ: gpt, lz4, hex, uefi, bitlocker, ssd, wifi..."),
+                        .hint_text("Gõ tên công cụ: raid, apfs, gpt, lz4, bitlocker, ssd, wifi..."),
                 );
                 resp.request_focus();
                 ui.add_space(6.0);
                 egui::ScrollArea::vertical()
                     .max_height(320.0)
                     .show(ui, |ui| {
-                        for (idx, (title, keys, tab_opt)) in entries.iter().enumerate() {
-                            if !q.is_empty()
-                                && !title.to_ascii_lowercase().contains(&q)
-                                && !keys.contains(&q)
-                            {
-                                continue;
-                            }
-                            if ui
-                                .add_sized(
-                                    [448.0, 28.0],
-                                    egui::Button::new(egui::RichText::new(*title).size(13.0))
-                                        .rounding(egui::Rounding::same(6.0)),
-                                )
-                                .clicked()
-                            {
-                                if let Some(t) = tab_opt {
-                                    self.active_tab = *t;
-                                } else if idx == entries.len() - 2 {
-                                    self.start_quick_pass();
+                        for (pos, &(idx, title, tab_opt)) in filtered.iter().enumerate() {
+                            let is_sel = pos == self.cmd_palette_idx;
+                            let btn = egui::Button::new(
+                                egui::RichText::new(title).size(13.0).color(if is_sel {
+                                    egui::Color32::WHITE
                                 } else {
-                                    self.dark_mode = !self.dark_mode;
-                                    apply_app_style(ctx, self.dark_mode);
-                                }
-                                close = true;
+                                    ui.visuals().text_color()
+                                }),
+                            )
+                            .rounding(egui::Rounding::same(6.0))
+                            .fill(if is_sel {
+                                p.blue
+                            } else {
+                                egui::Color32::TRANSPARENT
+                            });
+                            if ui.add_sized([448.0, 28.0], btn).clicked() {
+                                chosen = Some((idx, tab_opt));
                             }
                         }
                     });
                 ui.add_space(4.0);
                 ui.horizontal(|ui| {
                     ui.label(
-                        egui::RichText::new("Esc để đóng · Ctrl+1..9 chuyển nhanh tab")
+                        egui::RichText::new("↑↓ Chọn · Enter mở ngay · Esc đóng")
                             .small()
                             .color(p.blue),
                     );
@@ -1008,6 +1063,25 @@ impl KhcBootApp {
                     });
                 });
             });
+        if let Some((idx, tab_opt)) = chosen {
+            if let Some(t) = tab_opt {
+                self.active_tab = t;
+            } else if idx == entries.len() - 2 {
+                self.start_quick_pass();
+            } else {
+                self.dark_mode = !self.dark_mode;
+                apply_app_style(ctx, self.dark_mode);
+                self.toast_msg = Some((
+                    if self.dark_mode {
+                        "Đã chuyển sang giao diện Tối (Apple Dark)".to_string()
+                    } else {
+                        "Đã chuyển sang giao diện Sáng (Apple Light)".to_string()
+                    },
+                    Instant::now(),
+                ));
+            }
+            close = true;
+        }
         if close {
             self.cmd_palette_open = false;
         }

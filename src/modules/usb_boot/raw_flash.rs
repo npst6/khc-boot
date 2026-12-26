@@ -1,13 +1,8 @@
 use super::{PhysicalUsbDisk, SharedUsb};
-#[cfg(any(target_os = "windows", test))]
-use crate::modules::platform::lock_mut;
-#[cfg(target_os = "windows")]
-use crate::modules::platform::{run_cmd_with_timeout, silent_cmd};
-#[cfg(target_os = "windows")]
+use crate::modules::platform::{lock_mut, run_cmd_with_timeout, silent_cmd};
 use std::fs;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
-#[cfg(target_os = "windows")]
 use std::time::Duration;
 
 #[cfg_attr(coverage_nightly, coverage(off))]
@@ -84,10 +79,90 @@ if ($LASTEXITCODE -ne 0) {{ throw "diskpart clean thất bại (cần chạy KHC
         // Step 2: Stream ISO raw sectors (1 MiB aligned) directly to \\.\PhysicalDriveN (Rufus DD-mode)
         stream_iso_to_physical_drive(iso_path, disk_num, total_bytes, shared)
     }
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    {
+        let total_bytes = match fs::metadata(iso_path) {
+            Ok(m) if m.len() > 0 => m.len(),
+            _ => return "Không đọc được dung lượng tệp ISO!".to_string(),
+        };
+        let dev_str = disk.letters.trim();
+        let valid_dev = if cfg!(target_os = "macos") {
+            dev_str.starts_with("/dev/disk")
+                && dev_str["/dev/disk".len()..]
+                    .chars()
+                    .all(|c| c.is_ascii_digit())
+                && dev_str != "/dev/disk0"
+        } else {
+            dev_str.starts_with("/dev/sd")
+                && dev_str.len() >= 8
+                && dev_str[7..].chars().all(|c| c.is_ascii_lowercase())
+        };
+        if !valid_dev {
+            return format!(
+                "CHẶN AN TOÀN: Thiết bị '{dev_str}' không phải ổ USB rời hợp lệ! Hãy bấm Quét lại USB."
+            );
+        }
+        crate::modules::platform::append_app_log(
+            "USB_FLASH",
+            &format!(
+                "Start Unix raw flash ISO={} -> {} ({}, {:.1} GB)",
+                iso_path.display(),
+                dev_str,
+                disk.name,
+                disk.size_gb
+            ),
+        );
+        // Unmount mounted partitions cleanly before raw block write
+        #[cfg(target_os = "macos")]
+        {
+            let mut um = silent_cmd("diskutil");
+            um.args(["unmountDisk", "force", dev_str]);
+            let _ = run_cmd_with_timeout(um, Duration::from_secs(20));
+        }
+        #[cfg(target_os = "linux")]
+        {
+            let mut um = silent_cmd("sh");
+            um.args(["-c", &format!("umount {dev_str}* 2>/dev/null || true")]);
+            let _ = run_cmd_with_timeout(um, Duration::from_secs(20));
+        }
+        // On macOS, /dev/rdiskN is the unbuffered raw char device (~10x faster than /dev/diskN)
+        let write_dev = if cfg!(target_os = "macos") {
+            dev_str.replacen("/dev/disk", "/dev/rdisk", 1)
+        } else {
+            dev_str.to_string()
+        };
+        let mut src = match fs::File::open(iso_path) {
+            Ok(f) => f,
+            Err(e) => return format!("Không mở được file ISO: {e}"),
+        };
+        let mut dst = match fs::OpenOptions::new().write(true).open(&write_dev) {
+            Ok(f) => f,
+            Err(e) => {
+                return format!(
+                    "Không mở được {write_dev} để ghi trực tiếp (hãy chạy 'sudo ./khc-boot'): {e}"
+                )
+            }
+        };
+        let msg = stream_iso_io(&mut src, &mut dst, disk.disk_number, total_bytes, shared);
+        drop(dst);
+        drop(src);
+        if msg.contains("HOÀN TẤT 100%") {
+            if let (Ok(mut s_v), Ok(mut d_v)) =
+                (fs::File::open(iso_path), fs::File::open(&write_dev))
+            {
+                let check_len = (total_bytes as usize).min(4 * 1024 * 1024);
+                return match verify_written_head_sha256(&mut s_v, &mut d_v, check_len) {
+                    Ok(sha) => format!("{msg} [Read-Back SHA-256 OK: {}..]", &sha[..12]),
+                    Err(e) => e,
+                };
+            }
+        }
+        msg
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
     {
         let _ = (disk, iso_path, shared);
-        "Ghi Raw Hybrid ISO tự động hiện hỗ trợ trên Windows (Administrator). Trên Linux/macOS dùng: sudo dd if=<iso> of=/dev/sdX bs=4M status=progress conv=fsync".to_string()
+        "Nền tảng hiện tại chưa hỗ trợ ghi Raw Hybrid ISO trực tiếp.".to_string()
     }
 }
 
@@ -124,7 +199,6 @@ fn send_disk_ioctl(file: &fs::File, ioctl_code: u32) {
 }
 
 /// Core 4Kn-safe (4096-byte aligned) ISO-to-raw-device streaming engine (testable via mock HAL).
-#[cfg(any(target_os = "windows", test))]
 pub(super) fn stream_iso_io(
     src: &mut dyn std::io::Read,
     dst: &mut dyn std::io::Write,
@@ -192,7 +266,6 @@ fn stream_iso_to_physical_drive(
 /// Reads back the first `max_bytes` (e.g. 4 MiB covering MBR/GPT + El Torito/EFI boot headers)
 /// from both the source ISO and the written USB raw device and compares SHA-256 hashes.
 /// Detects fake-capacity or dead-flash USB drives whose write-cache reports Ok but reads back zeros.
-#[cfg(any(target_os = "windows", test))]
 pub(super) fn verify_written_head_sha256(
     src: &mut dyn std::io::Read,
     dst: &mut dyn std::io::Read,

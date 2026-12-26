@@ -146,22 +146,32 @@ jobs:
           make_app() {
             local BIN="$1"
             local OUT="$2"
+            local VER="${GITHUB_REF_NAME#v}"
+            [ -n "$VER" ] || VER="3.5.1"
             local APP="KHC-Boot.app"
             rm -rf "$APP"
             mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
             cp "$BIN" "$APP/Contents/MacOS/khc-boot"
             chmod +x "$APP/Contents/MacOS/khc-boot"
-            cat > "$APP/Contents/Info.plist" <<'PLIST'
+            cat > "$APP/Contents/Info.plist" <<PLIST
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
           <plist version="1.0"><dict>
             <key>CFBundleName</key><string>KHC Boot</string>
+            <key>CFBundleDisplayName</key><string>KHC Boot</string>
             <key>CFBundleExecutable</key><string>khc-boot</string>
             <key>CFBundleIdentifier</key><string>io.github.npst6.khc-boot</string>
+            <key>CFBundleVersion</key><string>${VER}</string>
+            <key>CFBundleShortVersionString</key><string>${VER}</string>
             <key>CFBundlePackageType</key><string>APPL</string>
+            <key>LSMinimumSystemVersion</key><string>12.0</string>
             <key>NSHighResolutionCapable</key><true/>
+            <key>NSHumanReadableCopyright</key><string>Copyright (c) 2026 KHC Boot (MIT License)</string>
           </dict></plist>
           PLIST
+            # Ad-hoc code signature required by Apple Silicon (M1-M4) Gatekeeper
+            codesign --force --deep --sign - "$APP"
+            codesign --verify --deep --strict "$APP"
             tar -czf "$OUT" "$APP"
             rm -rf "$APP"
           }
