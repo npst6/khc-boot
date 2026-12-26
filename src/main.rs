@@ -77,7 +77,13 @@ fn save_settings(s: &AppSettings) {
         let _ = std::fs::create_dir_all(parent);
     }
     if let Ok(json) = serde_json::to_string_pretty(s) {
-        let _ = std::fs::write(path, json);
+        if std::fs::write(&path, json).is_ok() {
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
+            }
+        }
     }
 }
 
@@ -377,9 +383,19 @@ impl KhcBootApp {
                 }
             } else if let Some(ext) = path.extension().and_then(|e| e.to_str()) {
                 let low = ext.to_ascii_lowercase();
-                if matches!(low.as_str(), "iso" | "wim" | "esd") {
+                if low == "iso" && self.active_tab == Tab::UsbBoot {
+                    self.usb_boot.creator_iso_path = p_str;
+                } else if matches!(low.as_str(), "iso" | "wim" | "esd") {
                     self.net_deploy.image_source = p_str;
                     self.active_tab = Tab::NetDeploy;
+                } else if low == "khcimg" {
+                    self.forensics.img_dest = p_str;
+                    self.active_tab = Tab::Forensics;
+                } else if low == "img" {
+                    self.forensics.scan_source = p_str.clone();
+                    self.forensics.ext4_source = p_str.clone();
+                    self.forensics.apple_source = p_str;
+                    self.active_tab = Tab::Forensics;
                 }
             }
         }
@@ -534,25 +550,51 @@ impl KhcBootApp {
                         },
                     ));
                     let (badge, col) = if self.is_admin {
-                        ("ADMIN", p.green)
+                        (
+                            if cfg!(target_os = "windows") {
+                                "ADMIN"
+                            } else {
+                                "ROOT"
+                            },
+                            p.green,
+                        )
                     } else {
                         ("USER", p.orange)
                     };
-                    egui::Frame::none()
+                    let badge_resp = egui::Frame::none()
                         .fill(col.linear_multiply(0.18))
                         .rounding(egui::Rounding::same(6.0))
                         .inner_margin(egui::Margin::symmetric(6.0, 2.0))
                         .show(ui, |ui| {
                             ui.label(egui::RichText::new(badge).size(10.0).strong().color(col));
+                        })
+                        .response;
+                    if !self.is_admin {
+                        badge_resp.on_hover_text(if cfg!(target_os = "windows") {
+                            "Đang chạy quyền User thường — chạy lại 'Run as Administrator' để mở khóa tác vụ ổ đĩa / USB / WinPE."
+                        } else {
+                            "Đang chạy quyền User thường — chạy với 'sudo ./khc-boot' để mở khóa đọc/ghi ổ đĩa vật lý & USB."
                         });
+                    }
+                    if any_bg_active {
+                        ui.spinner();
+                    }
                 });
+                let os_tag = if cfg!(target_os = "windows")
+                    && std::path::Path::new("X:\\Windows\\System32").exists()
+                {
+                    "WinPE RAM"
+                } else if cfg!(target_os = "windows") {
+                    "Windows"
+                } else if cfg!(target_os = "macos") {
+                    "macOS"
+                } else {
+                    "Linux"
+                };
                 ui.label(
-                    egui::RichText::new(format!(
-                        "v{} · Win · Linux · macOS",
-                        env!("CARGO_PKG_VERSION")
-                    ))
-                    .size(11.5)
-                    .weak(),
+                    egui::RichText::new(format!("v{} · {os_tag}", env!("CARGO_PKG_VERSION")))
+                        .size(11.5)
+                        .weak(),
                 );
                 ui.add_space(10.0);
 
@@ -579,15 +621,16 @@ impl KhcBootApp {
                 }
 
                 ui.add_space(6.0);
+                let search_lbl = if cfg!(target_os = "macos") {
+                    "⌕  Tìm nhanh lệnh  (⌘K)"
+                } else {
+                    "⌕  Tìm nhanh lệnh  (Ctrl+K)"
+                };
                 if ui
                     .add_sized(
                         [208.0, 28.0],
-                        egui::Button::new(
-                            egui::RichText::new("⌕  Tìm nhanh lệnh  (Ctrl+K)")
-                                .size(12.0)
-                                .weak(),
-                        )
-                        .rounding(egui::Rounding::same(8.0)),
+                        egui::Button::new(egui::RichText::new(search_lbl).size(12.0).weak())
+                            .rounding(egui::Rounding::same(8.0)),
                     )
                     .clicked()
                 {

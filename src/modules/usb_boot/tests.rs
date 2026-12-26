@@ -832,3 +832,29 @@ fn zero_adk_winpe_builder_validates_generates_scripts_and_runs_safely() {
 
     clear_test_cmd_mock();
 }
+
+#[test]
+fn linux_lsblk_and_macos_diskutil_usb_parsers_detect_external_usbs_safely() {
+    let lsblk_sample = "\
+NAME=\"nvme0n1\" MODEL=\"Samsung 990 PRO\" SIZE=\"1000204886016\" TRAN=\"nvme\" PTTYPE=\"gpt\"\n\
+NAME=\"sdb\" MODEL=\"SanDisk Extreme\" SIZE=\"31914983424\" TRAN=\"usb\" PTTYPE=\"dos\"\n\
+NAME=\"sdc\" MODEL=\"TinyKey\" SIZE=\"134217728\" TRAN=\"usb\" PTTYPE=\"\"\n";
+    let lin = win_disk::parse_linux_lsblk_usb_lines(lsblk_sample);
+    assert_eq!(lin.len(), 1);
+    assert_eq!(lin[0].name, "SanDisk Extreme");
+    assert_eq!(lin[0].letters, "/dev/sdb");
+    assert_eq!(lin[0].style, "DOS");
+    assert!(lin[0].size_gb > 29.0);
+
+    let diskutil_sample = "\
+/dev/disk4 (external, physical):\n\
+   #:                       TYPE NAME                    SIZE       IDENTIFIER\n\
+   0:     FDisk_partition_scheme                        *31.5 GB    disk4\n\
+   1:               Windows_NTFS KHC-BOOT-DATA           29.5 GB    disk4s1\n";
+    let mac = win_disk::parse_macos_diskutil_usb_output(diskutil_sample);
+    assert_eq!(mac.len(), 1);
+    assert_eq!(mac[0].disk_number, 4);
+    assert_eq!(mac[0].letters, "/dev/disk4");
+    assert_eq!(mac[0].style, "MBR");
+    assert!((mac[0].size_gb - 31.5).abs() < 0.01);
+}

@@ -249,7 +249,13 @@ pub fn redact_sensitive_log(input: &str) -> String {
             out.push_str(ws);
         } else if lower.starts_with("password=")
             || lower.starts_with("pass=")
-            || lower.starts_with("-p") && trimmed.len() > 20
+            || lower.starts_with("token=")
+            || lower.starts_with("secret=")
+            || lower.starts_with("apikey=")
+            || lower.starts_with("api_key=")
+            || lower.starts_with("ghp_")
+            || lower.starts_with("github_pat_")
+            || (lower.starts_with("-p") && trimmed.len() > 20)
         {
             out.push_str("[REDACTED-SECRET]");
             out.push_str(ws);
@@ -377,6 +383,11 @@ fn append_app_log_in(dir: &Path, category: &str, message: &str) {
         .append(true)
         .open(&path)
     {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
+        }
         let ts = now_timestamp(false);
         let safe_msg = redact_sensitive_log(message);
         let _ = writeln!(f, "[{ts}] [{category}] {safe_msg}");
@@ -805,5 +816,11 @@ mod tests {
         let _ = std::fs::write(&wav, b"RIFF\x24\x00\x00\x00WAVE");
         assert!(play_wav_async(wav).is_ok());
         std::thread::sleep(std::time::Duration::from_millis(80));
+
+        // Security: expanded secret redaction catches tokens, API keys & GitHub PATs
+        let red = redact_sensitive_log(
+            "token=abc123 secret=xyz apikey=999 ghp_secretToken123456789 github_pat_xyz",
+        );
+        assert!(!red.contains("abc123") && !red.contains("ghp_") && !red.contains("github_pat_"));
     }
 }

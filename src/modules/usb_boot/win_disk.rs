@@ -25,6 +25,105 @@ fn query_unix_mount_space_gb(mount: &Path) -> (f64, f64) {
     (0.0, 0.0)
 }
 
+/// Parses Linux `lsblk -b -d -n -P -o NAME,MODEL,SIZE,TRAN,PTTYPE` output for physical USB disks (> 500 MB).
+#[cfg(any(target_os = "linux", test))]
+pub(super) fn parse_linux_lsblk_usb_lines(raw: &str) -> Vec<PhysicalUsbDisk> {
+    let extract = |line: &str, key: &str| -> String {
+        let pat = format!("{key}=\"");
+        let Some(start) = line.find(&pat) else {
+            return String::new();
+        };
+        let rest = &line[start + pat.len()..];
+        rest.find('"')
+            .map(|e| rest[..e].trim().to_string())
+            .unwrap_or_default()
+    };
+    let mut out = Vec::new();
+    for (idx, line) in raw.lines().enumerate() {
+        let tran = extract(line, "TRAN");
+        if !tran.eq_ignore_ascii_case("usb") {
+            continue;
+        }
+        let bytes: u64 = extract(line, "SIZE").parse().unwrap_or(0);
+        if bytes <= 500 * 1024 * 1024 {
+            continue;
+        }
+        let dev = extract(line, "NAME");
+        if dev.is_empty() {
+            continue;
+        }
+        let model = extract(line, "MODEL");
+        let pttype = extract(line, "PTTYPE");
+        out.push(PhysicalUsbDisk {
+            disk_number: idx as u32,
+            name: if model.is_empty() {
+                format!("USB Disk ({dev})")
+            } else {
+                model
+            },
+            size_gb: (bytes as f64) / (1024.0 * 1024.0 * 1024.0),
+            style: if pttype.is_empty() {
+                "RAW".to_string()
+            } else {
+                pttype.to_ascii_uppercase()
+            },
+            letters: format!("/dev/{dev}"),
+        });
+    }
+    out
+}
+
+/// Parses macOS `diskutil list external physical` output for external USB disks.
+#[cfg(any(target_os = "macos", test))]
+pub(super) fn parse_macos_diskutil_usb_output(raw: &str) -> Vec<PhysicalUsbDisk> {
+    let mut out = Vec::new();
+    let mut cur_dev: Option<(u32, String)> = None;
+    for line in raw.lines() {
+        let t = line.trim();
+        if let Some(rest) = t.strip_prefix("/dev/disk") {
+            let num_str: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
+            if let Ok(num) = num_str.parse::<u32>() {
+                cur_dev = Some((num, format!("/dev/disk{num}")));
+            }
+        } else if let Some((num, ref dev)) = cur_dev {
+            if t.starts_with("0:") {
+                let style = if t.contains("GUID_partition_scheme") {
+                    "GPT"
+                } else if t.contains("FDisk_partition_scheme") {
+                    "MBR"
+                } else {
+                    "RAW"
+                };
+                // Extract size token like "*31.5 GB" or "64.0 GB"
+                let mut size_gb = 0.0_f64;
+                let parts: Vec<&str> = t.split_whitespace().collect();
+                for w in parts.windows(2) {
+                    if let Ok(v) = w[0].trim_start_matches('*').parse::<f64>() {
+                        if w[1].eq_ignore_ascii_case("GB") {
+                            size_gb = v;
+                            break;
+                        } else if w[1].eq_ignore_ascii_case("TB") {
+                            size_gb = v * 1024.0;
+                            break;
+                        }
+                    }
+                }
+                if size_gb >= 0.5 {
+                    out.push(PhysicalUsbDisk {
+                        disk_number: num,
+                        name: format!("External USB ({dev})"),
+                        size_gb,
+                        style: style.to_string(),
+                        letters: dev.clone(),
+                    });
+                }
+                cur_dev = None;
+            }
+        }
+    }
+    out
+}
+
 pub(super) fn detect_physical_usb_disks() -> Vec<PhysicalUsbDisk> {
     #[cfg(target_os = "windows")]
     {
@@ -59,7 +158,25 @@ Get-Disk | Where-Object { $_.BusType -eq 'USB' -and $_.Size -gt 500MB -and -not 
             })
             .collect()
     }
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(target_os = "linux")]
+    {
+        let mut cmd = silent_cmd("lsblk");
+        cmd.args(["-b", "-d", "-n", "-P", "-o", "NAME,MODEL,SIZE,TRAN,PTTYPE"]);
+        let Ok(out) = run_cmd_with_timeout(cmd, Duration::from_secs(10)) else {
+            return Vec::new();
+        };
+        parse_linux_lsblk_usb_lines(&String::from_utf8_lossy(&out.stdout))
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let mut cmd = silent_cmd("diskutil");
+        cmd.args(["list", "external", "physical"]);
+        let Ok(out) = run_cmd_with_timeout(cmd, Duration::from_secs(10)) else {
+            return Vec::new();
+        };
+        parse_macos_diskutil_usb_output(&String::from_utf8_lossy(&out.stdout))
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
     {
         Vec::new()
     }
