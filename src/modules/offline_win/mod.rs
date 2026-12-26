@@ -16,15 +16,16 @@ use commands::{
     run_bcd_import, run_bitlocker_status, run_bitlocker_turn_off, run_bitlocker_unlock,
     run_blank_offline_sam_password, run_boot_repair, run_boot_repair_pro,
     run_delete_offline_startup, run_disable_hello_pin_offline, run_disable_offline_service,
-    run_enable_builtin_admin_sam, run_export_drivers, run_fix_bsod_7b_storage, run_inspect_regback,
-    run_install_hdd_boot, run_list_accounts, run_list_boot_entries, run_list_offline_boot_drivers,
-    run_list_offline_sam_users, run_list_offline_startup, run_list_offline_updates,
-    run_list_uefi_firmware_entries, run_mount_virtual_image, run_offline_chkdsk,
-    run_offline_defender_scan, run_offline_sfc_dism, run_prep_uefi_blank_disk,
-    run_reboot_to_firmware, run_reclaim_offline_c_space, run_remove_offline_update,
-    run_repair_winlogon_shell, run_rescue_shell_cmd, run_restore_account_pin_backup,
-    run_restore_regback, run_set_uefi_boot_path, run_set_uefi_bootnext,
-    run_unlock_offline_sam_user, run_wim_apply, run_wim_capture, run_wim_info, run_win_deploy,
+    run_domain_rescue_shell, run_enable_builtin_admin_sam, run_export_drivers,
+    run_fix_bsod_7b_storage, run_inspect_regback, run_install_hdd_boot, run_list_accounts,
+    run_list_boot_entries, run_list_offline_boot_drivers, run_list_offline_sam_users,
+    run_list_offline_startup, run_list_offline_updates, run_list_uefi_firmware_entries,
+    run_mount_virtual_image, run_offline_chkdsk, run_offline_defender_scan, run_offline_sfc_dism,
+    run_prep_uefi_blank_disk, run_reboot_to_firmware, run_reclaim_offline_c_space,
+    run_remove_offline_update, run_repair_winlogon_shell, run_rescue_shell_cmd,
+    run_restore_account_pin_backup, run_restore_regback, run_set_uefi_boot_path,
+    run_set_uefi_bootnext, run_unlock_offline_sam_user, run_wim_apply, run_wim_capture,
+    run_wim_info, run_win_deploy,
 };
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -1034,6 +1035,28 @@ impl OfflineWinState {
             format!("Đang tắt ép đăng nhập Windows Hello PIN & sao lưu Ngc ổ {drv}:\\..."),
             move || run_disable_hello_pin_offline(drv),
         );
+    }
+
+    /// Enables (`restore=false`) or cleanly restores (`restore=true`) the temporary SYSTEM Rescue Shell
+    /// (`utilman.exe`) for locked Windows Server / Domain-joined PCs.
+    pub fn domain_rescue_shell_async(&self, restore: bool) {
+        if !self.confirm_dangerous_op {
+            lock_mut(&self.shared).output = Arc::from(
+                "CHẶN AN TOÀN: hãy tick xác nhận trước khi bật/hoàn tác Rescue Shell cho Windows Server/Domain.",
+            );
+            return;
+        }
+        let Some(drv) = sanitize_drive_letter(&self.offline_win_drive) else {
+            return;
+        };
+        let label = if restore {
+            format!("Đang hoàn tác utilman.exe gốc trên ổ {drv}:\\...")
+        } else {
+            format!(
+                "Đang bật SYSTEM Rescue Shell (Win+U) cho Windows Server/Domain trên ổ {drv}:\\..."
+            )
+        };
+        self.spawn_task(label, move || run_domain_rescue_shell(drv, restore));
     }
 
     /// Restore backed-up `SAM.khc_bak`, `SOFTWARE.khc_pin_bak`, and `Ngc.khc_bak` cleanly.

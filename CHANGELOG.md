@@ -2,6 +2,16 @@
 
 All notable changes to **KHC Boot** are documented in this file.
 
+## [3.5.0] - 2026-12-27
+### Added
+- **Zero-Touch 1-Click Windows Auto-Install:** Auto-selects internal SSD (blocks USB), discovers & validates Windows 10/11 ISO/WIM/ESD (or downloads official Microsoft ESD directly inside WinPE without a browser), harvests old drivers, accelerates deployment (High Performance CPU + multi-threaded `wimlib-imagex` when bundled + `--tcp-nodelay` curl), skips all OOBE screens with AutoLogon straight to Desktop.
+- **1-Click Windows Customizer & Debloat (`autounattend.xml`):** Visual checkboxes to disable BitLocker 24H2 auto-encryption, bypass TPM/SecureBoot/RAM/MS Account, remove preinstalled bloatware Appx/Provisioned packages, optionally uninstall OneDrive, disable Copilot/Recall/Widgets/Telemetry/Start Ads, export `autounattend.xml` + `KHC-Debloat-Apps.ps1` directly onto any official Microsoft Windows USB, and install 20+ high-star GitHub open-source apps via `winget`.
+- **100% RAM-Resident Safe USB Unplug:** WinPE copies USB `khc-boot.exe` updates into RAM (`X:\`) before launch; Linux Live adds `toram` boot entry and `Low-RAM 512 MB Console Rescue` mode.
+- **Pure-Rust Linux `ext2/ext3/ext4` Browser & Extractor (0 Drivers):** Read and extract files from Linux `ext4` partitions directly inside Windows / WinPE without a Linux VM.
+- **Software RAID-0 Virtual Reassembler:** Read-only 2-disk stripe reassembly (4–1024 KB) into flat `.img` for `$MFT` / 26-format RAW Carver recovery, plus Deep RAW Carver fallback inside corrupted `.khcimg` archives.
+- **Windows Server / Domain Rescue Shell (`utilman.exe`) + 1-Click Clean Restore:** Temporary SYSTEM shell at lock screen with automatic `.khc_bak` backup and 1-click restoration to original Microsoft-signed binary.
+- **Performance & Resource Optimization:** Immediate VRAM release (`0 MB` idle after GPU/PSU stress), adaptive event-driven idle repaint (`5s` on static tabs, `200ms` during background tasks), and concise Vietnamese user guide (`docs/HUONG-DAN-SU-DUNG.md`).
+
 ## [3.4.0] - 2026-12-27
 ### Added
 - **Zero-ADK 1-Click WinPE Builder:** Builds a Microsoft-signed UEFI + Legacy BIOS WinPE rescue environment directly from the running Windows 10/11 host (`Winre.wim` + `C:\Windows\Boot\*` + `dism.exe` + `bcdedit.exe`) with zero Windows ADK 10 GB download, optional host driver export, LZX max compression, and direct USB Dual-Partition flashing with hidden Boot partition.

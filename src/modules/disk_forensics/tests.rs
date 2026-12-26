@@ -2279,3 +2279,82 @@ fn khc_image_single_file_browser_and_extractor_work_without_full_restore() {
 
     let _ = fs::remove_dir_all(&tmp);
 }
+
+#[test]
+fn ext4_browser_extractor_and_raid0_reassembler_work_end_to_end() {
+    let tmp = std::env::temp_dir().join(format!("khc_ext4_raid_t_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&tmp);
+    fs::create_dir_all(&tmp).unwrap();
+
+    // 1) Synthetic 64 KiB Linux ext4 volume (4 KiB blocks, inode table at block 4, root dir at block 6, file data at block 7)
+    let bs = 4096usize;
+    let mut img = vec![0u8; 16 * bs];
+    // Superblock at offset 1024
+    img[1024 + 24..1024 + 28].copy_from_slice(&2u32.to_le_bytes()); // block_size = 1024 << 2 = 4096
+    img[1024 + 40..1024 + 44].copy_from_slice(&64u32.to_le_bytes()); // inodes_per_group = 64
+    img[1024 + 56..1024 + 58].copy_from_slice(&0xEF53u16.to_le_bytes()); // ext4 magic
+    img[1024 + 76..1024 + 80].copy_from_slice(&1u32.to_le_bytes()); // rev = 1
+    img[1024 + 88..1024 + 90].copy_from_slice(&128u16.to_le_bytes()); // inode_size = 128
+
+    // Block Group Descriptor Table at block 1 (offset 4096): inode_table = block 4
+    img[bs + 8..bs + 12].copy_from_slice(&4u32.to_le_bytes());
+
+    // Inode #2 (root directory) at inode table index 1 (4*4096 + 1*128)
+    let ino2 = 4 * bs + 128;
+    img[ino2..ino2 + 2].copy_from_slice(&0x41EDu16.to_le_bytes()); // S_IFDIR
+    img[ino2 + 4..ino2 + 8].copy_from_slice(&(bs as u32).to_le_bytes());
+    img[ino2 + 40..ino2 + 44].copy_from_slice(&6u32.to_le_bytes()); // direct block 0 = block 6
+
+    // Inode #12 (regular file "backup.conf") at inode table index 11 (4*4096 + 11*128)
+    let file_payload = b"KHC_EXT4_READ_FROM_WINPE_OK=1\n";
+    let ino12 = 4 * bs + 11 * 128;
+    img[ino12..ino12 + 2].copy_from_slice(&0x81A4u16.to_le_bytes()); // S_IFREG
+    img[ino12 + 4..ino12 + 8].copy_from_slice(&(file_payload.len() as u32).to_le_bytes());
+    img[ino12 + 40..ino12 + 44].copy_from_slice(&7u32.to_le_bytes()); // direct block 0 = block 7
+
+    // Root directory entry at block 6: inode=12, rec_len=4096, name_len=11, file_type=1 (reg), name="backup.conf"
+    let dir_off = 6 * bs;
+    img[dir_off..dir_off + 4].copy_from_slice(&12u32.to_le_bytes());
+    img[dir_off + 4..dir_off + 6].copy_from_slice(&(bs as u16).to_le_bytes());
+    img[dir_off + 6] = 11;
+    img[dir_off + 7] = 1;
+    img[dir_off + 8..dir_off + 19].copy_from_slice(b"backup.conf");
+
+    // File contents at block 7
+    img[7 * bs..7 * bs + file_payload.len()].copy_from_slice(file_payload);
+
+    let ext4_path = tmp.join("linux_part.ext4");
+    fs::write(&ext4_path, &img).unwrap();
+    let files = ext4_browser::browse_ext4_files(&ext4_path.to_string_lossy(), 0, "", 64).unwrap();
+    assert_eq!(files.len(), 1);
+    assert_eq!(files[0].path, "backup.conf");
+    let extracted = ext4_browser::extract_ext4_file(
+        &ext4_path.to_string_lossy(),
+        0,
+        &files[0],
+        &tmp.join("out_ext4"),
+    )
+    .unwrap();
+    assert_eq!(fs::read(&extracted).unwrap(), file_payload);
+
+    // 2) Software RAID-0 (2 disks, 4 KB stripe) reassembly verification
+    let d0 = tmp.join("raid0_d0.img");
+    let d1 = tmp.join("raid0_d1.img");
+    let r_out = tmp.join("raid0_joined.img");
+    let mut b0 = vec![0xAAu8; 4096];
+    b0.extend_from_slice(&vec![0xCCu8; 4096]);
+    let mut b1 = vec![0xBBu8; 4096];
+    b1.extend_from_slice(&vec![0xDDu8; 4096]);
+    fs::write(&d0, &b0).unwrap();
+    fs::write(&d1, &b1).unwrap();
+    let written = ext4_browser::reassemble_raid0_two_disks(&d0, &d1, 4, 1, &r_out).unwrap();
+    assert_eq!(written, 16384);
+    let joined = fs::read(&r_out).unwrap();
+    assert_eq!(joined[0], 0xAA);
+    assert_eq!(joined[4096], 0xBB);
+    assert_eq!(joined[8192], 0xCC);
+    assert_eq!(joined[12288], 0xDD);
+    assert!(ext4_browser::reassemble_raid0_two_disks(&d0, &d1, 3, 1, &r_out).is_err());
+
+    let _ = fs::remove_dir_all(&tmp);
+}

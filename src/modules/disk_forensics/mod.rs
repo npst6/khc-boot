@@ -1,3 +1,4 @@
+mod ext4_browser;
 mod fat_recovery;
 mod gpt_recovery;
 mod hex_inspector;
@@ -10,6 +11,9 @@ mod ntfs;
 mod tests;
 
 use crate::modules::platform::{default_user_dir, lock_mut};
+use ext4_browser::{
+    browse_ext4_files, extract_ext4_file, reassemble_raid0_two_disks, Ext4FileEntry,
+};
 use fat_recovery::{run_fat_exfat_undelete, run_lost_partition_scan};
 use gpt_recovery::{
     backup_mbr_sector, inspect_advanced_fs_or_raid, inspect_ext4_superblock, inspect_gpt_headers,
@@ -97,6 +101,7 @@ pub(super) struct SharedForensics {
     pub(super) image_sha256: String,
     pub(super) hex_dump: String,
     pub(super) khc_browse_files: Vec<KhcImageFileEntry>,
+    pub(super) ext4_files: Vec<Ext4FileEntry>,
 }
 
 pub struct DiskForensicsState {
@@ -137,6 +142,14 @@ pub struct DiskForensicsState {
     pub confirm_img_write: bool,
     pub khc_browse_filter: String,
     pub khc_extract_dest: String,
+    pub ext4_source: String,
+    pub ext4_part_offset: u64,
+    pub ext4_filter: String,
+    pub raid_disk0: String,
+    pub raid_disk1: String,
+    pub raid_stripe_kb: usize,
+    pub raid_limit_mb: usize,
+    pub raid_out_img: String,
 
     cancel: Arc<AtomicBool>,
     shared: Arc<Mutex<SharedForensics>>,
@@ -183,6 +196,14 @@ impl Default for DiskForensicsState {
             confirm_img_write: false,
             khc_browse_filter: String::new(),
             khc_extract_dest: default_user_dir("KHC-Boot-Extracted"),
+            ext4_source: String::new(),
+            ext4_part_offset: 0,
+            ext4_filter: String::new(),
+            raid_disk0: String::new(),
+            raid_disk1: String::new(),
+            raid_stripe_kb: 64,
+            raid_limit_mb: 256,
+            raid_out_img: default_user_dir("KHC-RAID0-Reassembled.img"),
             cancel: Arc::new(AtomicBool::new(false)),
             shared: Arc::new(Mutex::new(SharedForensics {
                 busy: false,
@@ -664,6 +685,113 @@ impl DiskForensicsState {
     }
 
     /// 3c) Verify or Restore a `.khcimg` archive with fail-closed SHA-256 check.
+    pub fn ext4_files_snapshot(&self) -> Vec<Ext4FileEntry> {
+        lock_mut(&self.shared).ext4_files.clone()
+    }
+
+    /// Browses files inside a Linux ext2/ext3/ext4 partition directly from Windows / WinPE (0 drivers).
+    pub fn start_browse_ext4(&self) {
+        let src = self.ext4_source.trim().to_string();
+        if src.is_empty() {
+            lock_mut(&self.shared).status =
+                "Hãy nhập đường dẫn phân vùng hoặc ảnh đĩa Linux ext4!".to_string();
+            return;
+        }
+        let off = self.ext4_part_offset;
+        let flt = self.ext4_filter.clone();
+        {
+            let mut g = lock_mut(&self.shared);
+            if g.busy {
+                return;
+            }
+            g.busy = true;
+            g.ext4_files.clear();
+            g.status = format!("Đang duyệt phân vùng Linux ext4 ({src})...");
+        }
+        let shared = Arc::clone(&self.shared);
+        thread::spawn(move || {
+            let res = browse_ext4_files(&src, off, &flt, 500);
+            let mut g = lock_mut(&shared);
+            g.busy = false;
+            match res {
+                Ok(list) => {
+                    let n = list.len();
+                    g.ext4_files = list;
+                    g.status = format!("Tìm thấy {n} tệp trong phân vùng Linux ext4 (bấm Trích xuất để cứu về Windows/USB).");
+                }
+                Err(e) => g.status = format!("Lỗi đọc Linux ext4: {e}"),
+            }
+        });
+    }
+
+    /// Extracts a single file from a Linux ext2/ext3/ext4 partition into `khc_extract_dest`.
+    pub fn start_extract_ext4_file(&self, idx: usize) {
+        let src = self.ext4_source.trim().to_string();
+        let off = self.ext4_part_offset;
+        let dest_dir = PathBuf::from(self.khc_extract_dest.trim());
+        let entry = {
+            let mut g = lock_mut(&self.shared);
+            if g.busy {
+                return;
+            }
+            let Some(e) = g.ext4_files.get(idx).cloned() else {
+                return;
+            };
+            g.busy = true;
+            g.status = format!("Đang trích xuất '{}' từ Linux ext4...", e.path);
+            e
+        };
+        let shared = Arc::clone(&self.shared);
+        thread::spawn(move || {
+            let res = extract_ext4_file(&src, off, &entry, &dest_dir);
+            let mut g = lock_mut(&shared);
+            g.busy = false;
+            g.status = match res {
+                Ok(p) => format!("TRÍCH XUẤT EXT4 THÀNH CÔNG: {}", p.display()),
+                Err(e) => format!("Trích xuất ext4 thất bại: {e}"),
+            };
+        });
+    }
+
+    /// Reassembles a 2-disk Software RAID-0 array into a single flat `.img` for recovery.
+    pub fn start_reassemble_raid0(&self) {
+        let d0 = PathBuf::from(self.raid_disk0.trim());
+        let d1 = PathBuf::from(self.raid_disk1.trim());
+        let out = PathBuf::from(self.raid_out_img.trim());
+        if self.raid_disk0.trim().is_empty() || self.raid_disk1.trim().is_empty() {
+            lock_mut(&self.shared).status =
+                "Hãy nhập đường dẫn Đĩa RAID 0 và Đĩa RAID 1 trước khi ghép ảo!".to_string();
+            return;
+        }
+        let stripe_kb = self.raid_stripe_kb;
+        let limit_mb = self.raid_limit_mb;
+        {
+            let mut g = lock_mut(&self.shared);
+            if g.busy {
+                return;
+            }
+            g.busy = true;
+            g.status = format!(
+                "Đang ghép ảo RAID-0 (stripe {stripe_kb} KB) -> {}...",
+                out.display()
+            );
+        }
+        let shared = Arc::clone(&self.shared);
+        thread::spawn(move || {
+            let res = reassemble_raid0_two_disks(&d0, &d1, stripe_kb, limit_mb, &out);
+            let mut g = lock_mut(&shared);
+            g.busy = false;
+            g.status = match res {
+                Ok(bytes) => format!(
+                    "GHÉP ẢO RAID-0 THÀNH CÔNG ({:.1} MB) -> {}! Bạn có thể quét $MFT hoặc RAW Carver trực tiếp trên tệp này.",
+                    (bytes as f64) / (1024.0 * 1024.0),
+                    out.display()
+                ),
+                Err(e) => format!("Ghép ảo RAID-0 thất bại: {e}"),
+            };
+        });
+    }
+
     pub fn khc_browse_snapshot(&self) -> Vec<KhcImageFileEntry> {
         lock_mut(&self.shared).khc_browse_files.clone()
     }

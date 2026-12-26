@@ -659,5 +659,103 @@ impl KhcBootApp {
                 copyable_log(ui, "khc_hex_sector_dump", &hex);
             }
         });
+
+        ui.add_space(8.0);
+        // 8) Pure-Rust Linux ext4 Reader (works directly in WinPE/Windows!) & RAID-0 Reassembler
+        apple_card(self.dark_mode).show(ui, |ui| {
+            ui.strong("8. Đọc & Cứu File Linux ext2/ext3/ext4 Ngay Trong WinPE + Ghép Ảo RAID-0 (0 Driver)");
+            ui.add_space(4.0);
+            ui.horizontal_wrapped(|ui| {
+                ui.label("Nguồn ext4:");
+                ui.add_sized(
+                    [180.0, 22.0],
+                    egui::TextEdit::singleline(&mut self.forensics.ext4_source)
+                        .hint_text("vd: \\\\.\\PhysicalDrive1 hoặc linux.img"),
+                );
+                ui.label("Offset (byte):");
+                ui.add(egui::DragValue::new(&mut self.forensics.ext4_part_offset).speed(4096));
+                ui.label("Lọc:");
+                ui.add_sized(
+                    [100.0, 22.0],
+                    egui::TextEdit::singleline(&mut self.forensics.ext4_filter),
+                );
+                if !self.forensics.is_busy()
+                    && ui
+                        .add(
+                            egui::Button::new(
+                                egui::RichText::new("Duyệt Linux ext4").color(egui::Color32::WHITE),
+                            )
+                            .fill(p.teal),
+                        )
+                        .clicked()
+                {
+                    self.forensics.start_browse_ext4();
+                }
+            });
+            let ext4_list = self.forensics.ext4_files_snapshot();
+            if !ext4_list.is_empty() {
+                let mut ext_idx: Option<usize> = None;
+                egui::ScrollArea::vertical()
+                    .id_salt("khc_ext4_scroll")
+                    .max_height(120.0)
+                    .show(ui, |ui| {
+                        for (idx, f) in ext4_list.iter().take(50).enumerate() {
+                            ui.horizontal(|ui| {
+                                ui.monospace(format!(
+                                    "• [ext4 #{}] {} ({:.1} KB)",
+                                    f.inode,
+                                    f.path,
+                                    (f.size_bytes as f64) / 1024.0
+                                ));
+                                if !self.forensics.is_busy() && ui.small_button("Trích xuất").clicked()
+                                {
+                                    ext_idx = Some(idx);
+                                }
+                            });
+                        }
+                    });
+                if let Some(i) = ext_idx {
+                    self.forensics.start_extract_ext4_file(i);
+                }
+            }
+            ui.separator();
+            ui.horizontal_wrapped(|ui| {
+                ui.strong("Ghép ảo RAID-0 (2 đĩa):");
+                ui.add_sized(
+                    [130.0, 22.0],
+                    egui::TextEdit::singleline(&mut self.forensics.raid_disk0)
+                        .hint_text("Đĩa/Ảnh 0"),
+                );
+                ui.add_sized(
+                    [130.0, 22.0],
+                    egui::TextEdit::singleline(&mut self.forensics.raid_disk1)
+                        .hint_text("Đĩa/Ảnh 1"),
+                );
+                ui.label("Stripe:");
+                ui.add(
+                    egui::DragValue::new(&mut self.forensics.raid_stripe_kb)
+                        .range(4..=1024)
+                        .suffix(" KB"),
+                );
+                ui.add(
+                    egui::DragValue::new(&mut self.forensics.raid_limit_mb)
+                        .range(1..=4096)
+                        .suffix(" MB"),
+                );
+                if !self.forensics.is_busy()
+                    && ui
+                        .add(
+                            egui::Button::new(
+                                egui::RichText::new("Ghép RAID-0 → .img")
+                                    .color(egui::Color32::WHITE),
+                            )
+                            .fill(p.purple),
+                        )
+                        .clicked()
+                {
+                    self.forensics.start_reassemble_raid0();
+                }
+            });
+        });
     }
 }

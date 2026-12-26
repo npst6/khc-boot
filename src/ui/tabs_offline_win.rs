@@ -613,6 +613,28 @@ impl KhcBootApp {
                     {
                         self.offline_win.restore_account_pin_backup_async();
                     }
+                    if ui
+                        .add_enabled(
+                            self.offline_win.confirm_dangerous_op,
+                            egui::Button::new(
+                                egui::RichText::new("Bật Server/Domain Shell (Win+U)")
+                                    .color(egui::Color32::WHITE),
+                            )
+                            .fill(p.purple),
+                        )
+                        .clicked()
+                    {
+                        self.offline_win.domain_rescue_shell_async(false);
+                    }
+                    if ui
+                        .add_enabled(
+                            self.offline_win.confirm_dangerous_op,
+                            egui::Button::new("Hoàn tác Server Shell"),
+                        )
+                        .clicked()
+                    {
+                        self.offline_win.domain_rescue_shell_async(true);
+                    }
                 }
             });
             ui.add_space(4.0);

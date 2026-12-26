@@ -3,7 +3,7 @@
 **Bộ công cụ Kỹ thuật Máy tính Mã nguồn mở (MIT License) viết 100% bằng Rust (`egui / eframe + GLSL`)** — 1 tệp duy nhất (~2.0 MB), 0 phụ thuộc, giao diện chuẩn Apple macOS Sequoia, chạy trên **Windows 10/11, WinPE, Linux và macOS (Apple Silicon & Intel)**.
 
 <!-- AUTO:META:START -->
-**Version:** `v3.4.0` · **Binary:** `~2.0 MB` · **Tests:** `104` unit tests · **Modules:** `18` Rust modules
+**Version:** `v3.5.0` · **Binary:** `2.72 MB` · **Tests:** `105` unit tests · **Modules:** `18` Rust modules
 <!-- AUTO:META:END -->
 
 > 📖 **[Đọc Hướng Dẫn Sử Dụng Đầy Đủ (Tiếng Việt — Dễ hiểu cho cả người mới)](docs/HUONG-DAN-SU-DUNG.md)**

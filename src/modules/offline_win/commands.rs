@@ -992,6 +992,62 @@ pub(super) fn build_restore_account_pin_backup_ps(win_drv: char) -> String {
     )
 }
 
+/// Builds a PowerShell script to install or cleanly restore a temporary SYSTEM Rescue Shell
+/// (`utilman.exe` -> `cmd.exe` with automatic `utilman.exe.khc_bak` backup) for locked
+/// Windows Server / Domain-joined PCs where local SAM edits are insufficient.
+#[cfg(any(target_os = "windows", test))]
+pub(super) fn build_domain_rescue_shell_ps(win_drv: char, restore: bool) -> String {
+    let sys32 = format!("{win_drv}:\\Windows\\System32");
+    let utilman = format!("{sys32}\\utilman.exe");
+    let bak = format!("{sys32}\\utilman.exe.khc_bak");
+    let cmd_exe = format!("{sys32}\\cmd.exe");
+    if restore {
+        format!(
+            "$ErrorActionPreference='Stop'; \
+             if(-not (Test-Path '{bak}')){{ Write-Output 'Khong tim thay ban sao utilman.exe.khc_bak tren o {win_drv}:\\ (he thong dang o nguyen trang).'; exit 0 }}; \
+             & takeown.exe /F '{utilman}' 2>$null | Out-Null; \
+             & icacls.exe '{utilman}' /grant Administrators:F /Q 2>$null | Out-Null; \
+             Copy-Item '{bak}' '{utilman}' -Force; Remove-Item '{bak}' -Force; \
+             Write-Output 'HOAN TAT: Da hoan tac utilman.exe goc (chu ky Microsoft) ve nguyen trang!'"
+        )
+    } else {
+        format!(
+            "$ErrorActionPreference='Stop'; \
+             if(-not (Test-Path '{utilman}') -or -not (Test-Path '{cmd_exe}')){{ throw 'Khong tim thay utilman.exe hoac cmd.exe trong {sys32}!' }}; \
+             & takeown.exe /F '{utilman}' 2>$null | Out-Null; \
+             & icacls.exe '{utilman}' /grant Administrators:F /Q 2>$null | Out-Null; \
+             if(-not (Test-Path '{bak}')){{ Copy-Item '{utilman}' '{bak}' -Force }}; \
+             Copy-Item '{cmd_exe}' '{utilman}' -Force; \
+             Write-Output 'HOAN TAT: O man hinh khoa Windows Server/Domain, bam bieu tuong Accessibility (Win+U) de mo CMD SYSTEM (net user / net localgroup). Xong viec bam [Hoan tac Server Shell]!'"
+        )
+    }
+}
+
+/// Enables or restores the temporary SYSTEM Rescue Shell (`utilman.exe`) for Windows Server / Domain recovery.
+pub(super) fn run_domain_rescue_shell(win_drv: char, restore: bool) -> String {
+    crate::modules::platform::append_app_log(
+        if restore {
+            "OFFLINE_DOMAIN_SHELL_RESTORE"
+        } else {
+            "OFFLINE_DOMAIN_SHELL_ENABLE"
+        },
+        &format!("Domain/Server Rescue Shell restore={restore} on {win_drv}:\\"),
+    );
+    #[cfg(target_os = "windows")]
+    {
+        let ps = build_domain_rescue_shell_ps(win_drv, restore);
+        let mut cmd = silent_cmd("powershell");
+        cmd.args(["-NoProfile", "-Command", &ps]);
+        fmt_cmd_output(run_cmd_with_timeout(cmd, Duration::from_secs(30)))
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = (win_drv, restore);
+        "Bật/Hoàn tác Rescue Shell cho Windows Server/Domain chỉ hỗ trợ trên Windows / WinPE."
+            .to_string()
+    }
+}
+
 /// Restores backed-up offline SAM, SOFTWARE, and Windows Hello `Ngc` state cleanly.
 pub(super) fn run_restore_account_pin_backup(win_drv: char) -> String {
     crate::modules::platform::append_app_log(

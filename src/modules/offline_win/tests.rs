@@ -938,5 +938,29 @@ fn hello_pin_offline_rescue_and_clean_restore_scripts_and_guards_work() {
     #[cfg(target_os = "windows")]
     assert!(st.output().contains("HOAN TAT"));
 
+    // 4) Windows Server / Domain Rescue Shell (utilman.exe) enable & clean restore
+    let dom_en = super::commands::build_domain_rescue_shell_ps('C', false);
+    assert!(dom_en.contains("utilman.exe.khc_bak") && dom_en.contains("cmd.exe"));
+    let dom_rs = super::commands::build_domain_rescue_shell_ps('C', true);
+    assert!(dom_rs.contains("utilman.exe.khc_bak") && dom_rs.contains("Remove-Item"));
+    st.confirm_dangerous_op = false;
+    st.domain_rescue_shell_async(false);
+    assert!(st.output().contains("CHẶN AN TOÀN"));
+    st.confirm_dangerous_op = true;
+    st.domain_rescue_shell_async(false);
+    for _ in 0..80 {
+        if !st.is_busy() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    st.domain_rescue_shell_async(true);
+    for _ in 0..80 {
+        if !st.is_busy() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+
     clear_test_cmd_mock();
 }
