@@ -19,11 +19,11 @@ use http_server::run_http_loop;
 use tftp_server::run_tftp_loop;
 #[cfg(target_os = "windows")]
 use win_deploy::execute_windows_online_deploy;
+pub use win_deploy::WinDeployProOptions;
 use win_deploy::{
     build_diskpart_uefi_script_with_letters, generate_lan_partclone_sh, generate_pro_unattend_xml,
     inspect_wim_editions,
 };
-pub use win_deploy::WinDeployProOptions;
 
 #[derive(Debug, Clone)]
 pub struct PhysicalDiskInfo {

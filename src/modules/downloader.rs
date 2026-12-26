@@ -36,9 +36,7 @@ pub struct DownloaderState {
 /// Detects whether a destination path points inside the 512 MB WinPE RAM disk (`X:\`).
 pub fn is_winpe_ramdisk_path(path: &str) -> bool {
     let t = path.trim();
-    t.len() >= 2
-        && t.as_bytes()[0].eq_ignore_ascii_case(&b'x')
-        && t.as_bytes()[1] == b':'
+    t.len() >= 2 && t.as_bytes()[0].eq_ignore_ascii_case(&b'x') && t.as_bytes()[1] == b':'
 }
 
 /// Pure-Rust parser for Microsoft's official `products.xml` (inside the MCT `.cab` catalog).
@@ -283,7 +281,10 @@ impl DownloaderState {
         }
 
         if is_winpe_ramdisk_path(&self.save_dir)
-            && matches!(item.kind, DownloadKind::MsCatalogEsd | DownloadKind::DirectUrl)
+            && matches!(
+                item.kind,
+                DownloadKind::MsCatalogEsd | DownloadKind::DirectUrl
+            )
             && (item.out_filename.ends_with(".iso") || item.out_filename.ends_with(".esd"))
         {
             lock_mut(&self.shared).status =
@@ -501,7 +502,9 @@ fn download_ms_catalog_esd(
     };
 
     let Some((esd_url, sha1)) = extract_ms_esd_from_products_xml(&xml, "x64", "en-us") else {
-        return format!("Không tìm thấy link ESD x64 (en-US) hợp lệ trong Microsoft Catalog cho {label}!");
+        return format!(
+            "Không tìm thấy link ESD x64 (en-US) hợp lệ trong Microsoft Catalog cho {label}!"
+        );
     };
 
     let res = download_direct_file(dir, &esd_url, out_filename, label);

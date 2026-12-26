@@ -4,13 +4,13 @@ use super::http_server::{
 use super::tftp_server::{
     parse_tftp_rrq, parse_tftp_rrq_full, run_tftp_loop, send_tftp_error, serve_tftp_file,
 };
+use super::win_deploy::generate_unattend_xml;
 use super::win_deploy::{
     build_diskpart_uefi_script, generate_auto_driver_ps1, generate_post_install_apps_ps1,
     inspect_wim_editions,
 };
 #[cfg(target_os = "windows")]
 use super::win_deploy::{execute_windows_online_deploy, mount_windows_iso};
-use super::win_deploy::generate_unattend_xml;
 use super::*;
 use std::io::{Read, Write};
 

@@ -1,4 +1,6 @@
-use super::{plan_usb_layout, PhysicalUsbDisk, UsbLayoutPlan};
+#[cfg(any(target_os = "windows", test))]
+use super::UsbLayoutPlan;
+use super::{plan_usb_layout, PhysicalUsbDisk};
 #[cfg(any(target_os = "windows", test))]
 use crate::modules::platform::ps_escape_single_quoted;
 #[cfg(target_os = "windows")]

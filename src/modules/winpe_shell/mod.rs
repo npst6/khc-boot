@@ -810,10 +810,9 @@ fn run_launch_or_download_rustdesk() -> String {
             "User-Agent: KHC-Boot",
             "https://api.github.com/repos/rustdesk/rustdesk/releases/latest",
         ]);
-        let Ok(out) = crate::modules::platform::run_cmd_with_timeout(
-            api,
-            std::time::Duration::from_secs(25),
-        ) else {
+        let Ok(out) =
+            crate::modules::platform::run_cmd_with_timeout(api, std::time::Duration::from_secs(25))
+        else {
             return "Không kết nối được GitHub để tải RustDesk (hãy kết nối Wi-Fi / LAN / USB Tethering trước)."
                 .to_string();
         };
@@ -838,8 +837,10 @@ fn run_launch_or_download_rustdesk() -> String {
             "-o",
             &dest.to_string_lossy(),
         ]);
-        match crate::modules::platform::run_cmd_with_timeout(dl, std::time::Duration::from_secs(310))
-        {
+        match crate::modules::platform::run_cmd_with_timeout(
+            dl,
+            std::time::Duration::from_secs(310),
+        ) {
             Ok(o) if o.status.success() => match open_target(&dest.to_string_lossy()) {
                 Ok(()) => format!("Đã tải & mở RustDesk Portable: {}", dest.display()),
                 Err(e) => format!("Đã tải RustDesk tại {} nhưng mở lỗi: {e}", dest.display()),
@@ -859,10 +860,9 @@ fn run_launch_or_download_rustdesk() -> String {
             "User-Agent: KHC-Boot",
             "https://api.github.com/repos/rustdesk/rustdesk/releases/latest",
         ]);
-        let Ok(out) = crate::modules::platform::run_cmd_with_timeout(
-            api,
-            std::time::Duration::from_secs(25),
-        ) else {
+        let Ok(out) =
+            crate::modules::platform::run_cmd_with_timeout(api, std::time::Duration::from_secs(25))
+        else {
             return "Không kết nối được GitHub để tải RustDesk (kiểm tra mạng LAN/Wi-Fi)."
                 .to_string();
         };
@@ -876,8 +876,10 @@ fn run_launch_or_download_rustdesk() -> String {
         let dest = std::env::temp_dir().join("khc_rustdesk_x86_64.AppImage");
         let mut dl = crate::modules::platform::silent_cmd("curl");
         dl.args(["-fsSL", &dl_url, "-o", &dest.to_string_lossy()]);
-        match crate::modules::platform::run_cmd_with_timeout(dl, std::time::Duration::from_secs(310))
-        {
+        match crate::modules::platform::run_cmd_with_timeout(
+            dl,
+            std::time::Duration::from_secs(310),
+        ) {
             Ok(o) if o.status.success() => {
                 format!(
                     "Đã tải RustDesk AppImage: {} — chạy chmod +x rồi mở để điều khiển từ xa.",

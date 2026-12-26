@@ -452,7 +452,10 @@ pub(super) fn execute_windows_online_deploy(
                 if let Ok(o) = run_cmd_with_timeout(hc, Duration::from_secs(300)) {
                     if o.status.success() {
                         harvested_dir = Some(h_dir);
-                        log("  + Đã gom xong Driver Windows cũ (Wi-Fi/Touchpad/NVMe) an toàn!".to_string());
+                        log(
+                            "  + Đã gom xong Driver Windows cũ (Wi-Fi/Touchpad/NVMe) an toàn!"
+                                .to_string(),
+                        );
                     }
                 }
             }
@@ -577,7 +580,13 @@ pub(super) fn execute_windows_online_deploy(
         log("[4c/5] Đang cấu hình Registry Offline (Tắt BitLocker tự mã hóa / Bypass Win11 & MS Account)...".to_string());
         let reg_ps = generate_offline_registry_pro_ps1(win_drv, pro);
         let mut rc = silent_cmd("powershell");
-        rc.args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", &reg_ps]);
+        rc.args([
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-Command",
+            &reg_ps,
+        ]);
         let _ = run_cmd_with_timeout(rc, Duration::from_secs(60));
     }
 

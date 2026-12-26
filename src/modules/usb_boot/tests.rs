@@ -777,7 +777,10 @@ fn zero_adk_winpe_builder_validates_generates_scripts_and_runs_safely() {
     let ps_usb = zero_adk::build_zero_adk_ps_script(
         &cfg,
         "C:\\Tools\\khc-boot.exe",
-        Some((&disk, UsbLayoutPlan::DualNtfsDataAndFat32Boot { boot_mb: 2048 })),
+        Some((
+            &disk,
+            UsbLayoutPlan::DualNtfsDataAndFat32Boot { boot_mb: 2048 },
+        )),
     );
     assert!(ps_usb.contains("& diskpart.exe /s"));
     assert!(ps_usb.contains("SanDisk''Ultra 32GB"));

@@ -2153,9 +2153,15 @@ fn khc_image_single_file_browser_and_extractor_work_without_full_restore() {
     // 1) Browse all files inside compressed .khcimg (without full restore!)
     let files = khc_image::browse_khc_image_files(&img_path, None, "", 64).expect("browse");
     assert_eq!(files.len(), 2, "files={files:?}");
-    let report = files.iter().find(|f| f.rel_path == "Documents/Report.txt").expect("Report.txt");
+    let report = files
+        .iter()
+        .find(|f| f.rel_path == "Documents/Report.txt")
+        .expect("Report.txt");
     assert!(!report.is_deleted);
-    let note = files.iter().find(|f| f.rel_path == "Note.txt").expect("Note.txt");
+    let note = files
+        .iter()
+        .find(|f| f.rel_path == "Note.txt")
+        .expect("Note.txt");
     assert!(note.is_deleted);
 
     // 2) Filter works case-insensitively
@@ -2191,6 +2197,58 @@ fn khc_image_single_file_browser_and_extractor_work_without_full_restore() {
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
     assert!(st.status().contains("TRÍCH XUẤT THÀNH CÔNG"));
+
+    // 5) Smart NTFS $Bitmap cluster-skipping: unallocated junk in chunk 1 (1..2 MiB) collapses to TAG_ZERO
+    let mut vol_smart = vol.clone();
+    // Fill chunk 1 (1..2 MiB, clusters 256..512) with incompressible pseudo-random stale junk
+    for (i, b) in vol_smart[1024 * 1024..2 * 1024 * 1024]
+        .iter_mut()
+        .enumerate()
+    {
+        *b = ((i.wrapping_mul(73).wrapping_add(19)) & 0xFF) as u8;
+    }
+    // Add resident $Bitmap (MFT record #6) marking only clusters 0..32 as allocated (bit=1), clusters 256..512 as free (bit=0)
+    let mut bm = vec![0u8; 64]; // 512 clusters covered
+    bm[0..4].fill(0xFF); // clusters 0..31 allocated (includes VBR, MFT, Report.txt at cluster 20)
+    let bm_attr_len = (24 + bm.len() + 7) & !7;
+    let mut bm_attr = vec![0u8; bm_attr_len];
+    bm_attr[0..4].copy_from_slice(&0x80u32.to_le_bytes());
+    bm_attr[4..8].copy_from_slice(&(bm_attr_len as u32).to_le_bytes());
+    bm_attr[8] = 0;
+    bm_attr[16..20].copy_from_slice(&(bm.len() as u32).to_le_bytes());
+    bm_attr[20..22].copy_from_slice(&24u16.to_le_bytes());
+    bm_attr[24..24 + bm.len()].copy_from_slice(&bm);
+    write_mft_rec(&mut vol_smart, 6, 0x0001, 5, "$Bitmap", &bm_attr);
+
+    let smart_raw = tmp.join("ntfs_smart.raw");
+    let smart_img = tmp.join("ntfs_smart.khcimg");
+    fs::write(&smart_raw, &vol_smart).unwrap();
+    let rep = create_compressed_image(
+        &smart_raw.to_string_lossy(),
+        &smart_img,
+        2,
+        &cancel,
+        &mut progress_cb,
+    )
+    .expect("smart backup");
+    assert!(
+        rep.zero_chunks >= 1 && rep.compressed_bytes < 64 * 1024,
+        "Expected Smart $Bitmap to collapse 1 MiB unallocated junk to TAG_ZERO: {rep:?}"
+    );
+    // Verify SHA-256 passes fail-closed & Report.txt is still byte-exact inside Smart backup
+    khc_image::restore_or_verify_khc_image(&smart_img, None, &cancel, &mut progress_cb)
+        .expect("verify smart backup");
+    let smart_files =
+        khc_image::browse_khc_image_files(&smart_img, None, "Report.txt", 64).unwrap();
+    assert_eq!(smart_files.len(), 1);
+    let smart_ext = khc_image::extract_khc_image_file(
+        &smart_img,
+        None,
+        &smart_files[0],
+        &tmp.join("smart_extracted"),
+    )
+    .unwrap();
+    assert_eq!(fs::read(&smart_ext).unwrap(), payload);
 
     let _ = fs::remove_dir_all(&tmp);
 }

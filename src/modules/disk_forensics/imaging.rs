@@ -108,7 +108,8 @@ pub fn carve_signatures_in_buffer(
             // BMP: exact file size at offset 2..6 + DIB header size sanity check (40/108/124)
             let bmp_sz = u32::from_le_bytes([slice[2], slice[3], slice[4], slice[5]]) as usize;
             let dib_sz = u32::from_le_bytes([slice[14], slice[15], slice[16], slice[17]]);
-            if matches!(dib_sz, 12 | 40 | 52 | 56 | 108 | 124) && (64..=max_single).contains(&bmp_sz)
+            if matches!(dib_sz, 12 | 40 | 52 | 56 | 108 | 124)
+                && (64..=max_single).contains(&bmp_sz)
             {
                 Some(("bmp", bmp_sz.min(slice.len())))
             } else {
