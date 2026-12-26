@@ -485,6 +485,13 @@ pub(super) fn execute_windows_online_deploy(
         let mut cc = silent_cmd("curl.exe");
         cc.args([
             "-fsSL",
+            "-C",
+            "-",
+            "--tcp-nodelay",
+            "--retry",
+            "3",
+            "--retry-delay",
+            "2",
             "--connect-timeout",
             "15",
             source,
@@ -507,26 +514,62 @@ pub(super) fn execute_windows_online_deploy(
         p
     };
 
-    log(format!(
-        "[3/4] Đang bung Windows (Index {edition_index}) vào {win_drv}:\\ bằng DISM..."
-    ));
-    let mut dc = silent_cmd("dism");
-    dc.args([
-        "/Apply-Image",
-        &format!("/ImageFile:{}", image_path.display()),
-        &format!("/Index:{edition_index}"),
-        &format!("/ApplyDir:{win_drv}:\\"),
-    ]);
-    let dism_status = run_cmd_with_timeout(dc, Duration::from_secs(1800))
-        .map_err(|e| format!("Chạy dism: {e}"))?
-        .status;
-    if source.starts_with("http://") || source.starts_with("https://") {
-        let _ = fs::remove_file(&image_path);
-    }
-    if !dism_status.success() {
-        return Err(format!(
-            "DISM Apply-Image thất bại (mã thoát {dism_status})"
+    // Unlock max CPU Turbo Boost before WIM/ESD decompression (1.5-3x faster on laptops & WinPE!)
+    let mut pwr = silent_cmd("powercfg");
+    pwr.args(["/s", "8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c"]);
+    let _ = run_cmd_with_timeout(pwr, Duration::from_secs(10));
+
+    // Prefer multi-threaded wimlib-imagex if bundled in Tools (1.5-2.5x faster than DISM), else DISM /Quiet
+    let wimlib_cand = [
+        "X:\\KHC_Boot\\Tools\\wimlib-imagex.exe",
+        "Tools\\wimlib-imagex.exe",
+    ]
+    .into_iter()
+    .find(|p| Path::new(p).is_file());
+
+    let apply_ok = if let Some(wimlib) = wimlib_cand {
+        log(format!(
+            "[3/4] Đang bung Windows siêu tốc đa luồng (wimlib-imagex · Index {edition_index}) vào {win_drv}:\\..."
         ));
+        let mut wc = silent_cmd(wimlib);
+        wc.args([
+            "apply",
+            &image_path.to_string_lossy(),
+            &edition_index.to_string(),
+            &format!("{win_drv}:\\"),
+        ]);
+        run_cmd_with_timeout(wc, Duration::from_secs(1800))
+            .map(|o| o.status.success())
+            .unwrap_or(false)
+    } else {
+        false
+    };
+
+    if !apply_ok {
+        log(format!(
+            "[3/4] Đang bung Windows (Index {edition_index} · High Performance CPU) vào {win_drv}:\\ bằng DISM..."
+        ));
+        let mut dc = silent_cmd("dism");
+        dc.args([
+            "/Apply-Image",
+            &format!("/ImageFile:{}", image_path.display()),
+            &format!("/Index:{edition_index}"),
+            &format!("/ApplyDir:{win_drv}:\\"),
+            "/Quiet",
+        ]);
+        let dism_status = run_cmd_with_timeout(dc, Duration::from_secs(1800))
+            .map_err(|e| format!("Chạy dism: {e}"))?
+            .status;
+        if source.starts_with("http://") || source.starts_with("https://") {
+            let _ = fs::remove_file(&image_path);
+        }
+        if !dism_status.success() {
+            return Err(format!(
+                "DISM Apply-Image thất bại (mã thoát {dism_status})"
+            ));
+        }
+    } else if source.starts_with("http://") || source.starts_with("https://") {
+        let _ = fs::remove_file(&image_path);
     }
 
     log(format!(
@@ -607,7 +650,10 @@ pub(super) fn execute_windows_online_deploy(
         )
         .map_err(|e| format!("Ghi KHC-PostInstall-Apps.ps1: {e}"))?;
 
-        let mut setup_cmd = String::from("@echo off\r\n");
+        // Run post-install scripts asynchronously in background so Desktop appears immediately!
+        let mut setup_cmd = String::from(
+            "@echo off\r\npowercfg /s 8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c >nul 2>&1\r\n",
+        );
         if enable_auto_driver {
             fs::write(
                 scripts_dir.join("KHC Boot-AutoDriver.ps1"),
@@ -615,12 +661,12 @@ pub(super) fn execute_windows_online_deploy(
             )
             .map_err(|e| format!("Ghi KHC Boot-AutoDriver.ps1: {e}"))?;
             setup_cmd.push_str(
-                "powershell -NoProfile -ExecutionPolicy Bypass -File \"C:\\Windows\\Setup\\Scripts\\KHC Boot-AutoDriver.ps1\"\r\n",
+                "start \"\" /b powershell -NoProfile -ExecutionPolicy Bypass -File \"C:\\Windows\\Setup\\Scripts\\KHC Boot-AutoDriver.ps1\"\r\n",
             );
         }
         if pro.run_post_apps_auto || pro.apply_pro_tweaks {
             setup_cmd.push_str(
-                "powershell -NoProfile -ExecutionPolicy Bypass -File \"C:\\Windows\\Setup\\Scripts\\KHC-PostInstall-Apps.ps1\"\r\n",
+                "start \"\" /b powershell -NoProfile -ExecutionPolicy Bypass -File \"C:\\Windows\\Setup\\Scripts\\KHC-PostInstall-Apps.ps1\"\r\n",
             );
         }
         fs::write(scripts_dir.join("SetupComplete.cmd"), setup_cmd)

@@ -420,7 +420,7 @@ impl eframe::App for KhcBootApp {
     }
 
     #[cfg_attr(coverage_nightly, coverage(off))]
-    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+    fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
         if self.winpe_maximize_pending {
             self.winpe_maximize_pending = false;
             ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(true));
@@ -430,6 +430,16 @@ impl eframe::App for KhcBootApp {
         }
         if (ctx.pixels_per_point() - self.ui_zoom).abs() > 0.01 {
             ctx.set_pixels_per_point(self.ui_zoom);
+        }
+        // Immediately free GPU VRAM textures once GPU/PSU stress stops (keeps idle VRAM = 0 MB)
+        if !self.pro_diag.gpu_stress_active && !self.pro_diag.psu_combo_active {
+            if let (Some(gl), Some(shader)) = (frame.gl(), self.gpu_shader.as_ref()) {
+                if let Ok(mut r) = shader.lock() {
+                    if r.vram_allocated_mb > 0 {
+                        r.release_vram(gl);
+                    }
+                }
+            }
         }
         self.render_app_frame(ctx);
     }
@@ -444,19 +454,6 @@ impl KhcBootApp {
         }
         self.handle_shortcuts_and_drops(ctx);
 
-        if self.last_refresh.elapsed() >= Duration::from_secs(1) {
-            self.probe.refresh_fast();
-            self.stress
-                .push_cpu_sample(self.probe.snapshot.cpu_usage_pct);
-            self.stress
-                .push_freq_sample(self.probe.snapshot.cpu_freq_mhz);
-            self.stress.tick_auto_stop();
-            self.tick_quick_pass();
-            if self.pro_diag.psu_combo_active || self.active_tab == Tab::ProDiag {
-                self.pro_diag.poll_thermal_if_due();
-            }
-            self.last_refresh = Instant::now();
-        }
         let any_bg_active = self.forensics.is_busy()
             || self.usb_boot.is_running()
             || self.offline_win.is_busy()
@@ -470,12 +467,40 @@ impl KhcBootApp {
             || self.stress.is_ram_running()
             || self.quick_pass == QuickPassStage::RunningAll;
 
-        if self.pro_diag.gpu_stress_active || self.pro_diag.psu_combo_active {
+        let live_telemetry_tab = matches!(
+            self.active_tab,
+            Tab::Launcher | Tab::Hardware | Tab::Stress | Tab::ProDiag
+        );
+        let refresh_interval = if any_bg_active || live_telemetry_tab {
+            Duration::from_secs(1)
+        } else {
+            Duration::from_secs(5)
+        };
+
+        if self.last_refresh.elapsed() >= refresh_interval {
+            self.probe.refresh_fast();
+            self.stress
+                .push_cpu_sample(self.probe.snapshot.cpu_usage_pct);
+            self.stress
+                .push_freq_sample(self.probe.snapshot.cpu_freq_mhz);
+            self.stress.tick_auto_stop();
+            self.tick_quick_pass();
+            if self.pro_diag.psu_combo_active || self.active_tab == Tab::ProDiag {
+                self.pro_diag.poll_thermal_if_due();
+            }
+            self.last_refresh = Instant::now();
+        }
+
+        if (self.pro_diag.gpu_stress_active || self.pro_diag.psu_combo_active)
+            && self.active_tab == Tab::ProDiag
+        {
             ctx.request_repaint();
         } else if any_bg_active {
-            ctx.request_repaint_after(Duration::from_millis(120));
-        } else {
+            ctx.request_repaint_after(Duration::from_millis(200));
+        } else if live_telemetry_tab {
             ctx.request_repaint_after(Duration::from_secs(1));
+        } else {
+            ctx.request_repaint_after(Duration::from_secs(5));
         }
 
         let p = palette(self.dark_mode);

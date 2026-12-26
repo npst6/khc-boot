@@ -259,6 +259,18 @@ impl GpuShaderRenderer {
         }
     }
 
+    /// Immediately releases all GPU VRAM pressure textures when stress testing stops.
+    pub fn release_vram(&mut self, gl: &glow::Context) {
+        if self.vram_textures.is_empty() {
+            return;
+        }
+        for tex in self.vram_textures.drain(..) {
+            unsafe { gl.delete_texture(tex) };
+        }
+        self.vram_allocated_mb = 0;
+        self.vram_oom_capped = false;
+    }
+
     pub fn destroy(&mut self, gl: &glow::Context) {
         unsafe {
             for tex in self.vram_textures.drain(..) {

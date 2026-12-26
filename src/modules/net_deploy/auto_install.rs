@@ -530,8 +530,8 @@ pub fn execute_one_click_auto_install(
     )?;
 
     if auto_reboot {
-        log("[HOÀN TẤT 100%] Windows mới đã sẵn sàng! Máy sẽ tự khởi động lại sau 8 giây để vào thẳng màn hình Desktop mới (hãy rút USB)...".to_string());
-        std::thread::sleep(Duration::from_secs(8));
+        log("[HOÀN TẤT 100%] Windows mới đã sẵn sàng! Máy sẽ tự khởi động lại sau 5 giây để vào thẳng màn hình Desktop mới (hãy rút USB)...".to_string());
+        std::thread::sleep(Duration::from_secs(5));
         let mut rb = silent_cmd("wpeutil");
         rb.arg("reboot");
         if run_cmd_with_timeout(rb, Duration::from_secs(10)).is_err() {
