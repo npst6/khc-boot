@@ -734,6 +734,160 @@ impl WinPeShellState {
             g.status = msg;
         });
     }
+
+    /// 1-click Remote Support (RustDesk open-source): launches local/USB `rustdesk.exe` if found,
+    /// otherwise downloads the latest official release directly via GitHub API + `curl` (works in WinPE without a browser).
+    pub fn launch_or_download_remote_support_async(&self) {
+        {
+            let mut g = lock_mut(&self.shared);
+            if g.busy {
+                return;
+            }
+            g.busy = true;
+            g.status = "Đang tìm hoặc tải RustDesk Portable (Hỗ trợ từ xa 1 chạm)...".to_string();
+        }
+        let shared = Arc::clone(&self.shared);
+        thread::spawn(move || {
+            let msg = run_launch_or_download_rustdesk();
+            let mut g = lock_mut(&shared);
+            g.busy = false;
+            g.status = msg;
+        });
+    }
+}
+
+/// Pure-Rust extractor for the official RustDesk portable asset URL from GitHub Releases API JSON.
+pub fn extract_rustdesk_download_url(release_json: &str, is_windows: bool) -> Option<String> {
+    let mut rest = release_json;
+    let needle = "\"browser_download_url\":\"";
+    while let Some(pos) = rest.find(needle) {
+        let after = &rest[pos + needle.len()..];
+        let Some(end) = after.find('"') else {
+            break;
+        };
+        let url = &after[..end];
+        rest = &after[end + 1..];
+        let low = url.to_ascii_lowercase();
+        if !low.starts_with("https://github.com/rustdesk/rustdesk/releases/download/") {
+            continue;
+        }
+        if is_windows {
+            if low.ends_with("-x86_64.exe") && !low.contains("msi") {
+                return Some(url.to_string());
+            }
+        } else if low.ends_with("x86_64.appimage") {
+            return Some(url.to_string());
+        }
+    }
+    None
+}
+
+fn run_launch_or_download_rustdesk() -> String {
+    #[cfg(target_os = "windows")]
+    {
+        let mut candidates: Vec<PathBuf> = vec![
+            PathBuf::from("X:\\KHC_Boot\\Tools\\rustdesk.exe"),
+            PathBuf::from("Tools\\rustdesk.exe"),
+            PathBuf::from("rustdesk.exe"),
+            std::env::temp_dir().join("khc_rustdesk_x64.exe"),
+        ];
+        for drv in 'C'..='Z' {
+            candidates.push(PathBuf::from(format!("{drv}:\\Tools\\rustdesk.exe")));
+            candidates.push(PathBuf::from(format!("{drv}:\\Portable\\rustdesk.exe")));
+        }
+        if let Some(found) = candidates.into_iter().find(|p| p.is_file()) {
+            return match open_target(&found.to_string_lossy()) {
+                Ok(()) => format!("Đã mở RustDesk hỗ trợ từ xa: {}", found.display()),
+                Err(e) => format!("Không khởi chạy được {}: {e}", found.display()),
+            };
+        }
+        let mut api = crate::modules::platform::silent_cmd("curl.exe");
+        api.args([
+            "-fsSL",
+            "--connect-timeout",
+            "15",
+            "-H",
+            "User-Agent: KHC-Boot",
+            "https://api.github.com/repos/rustdesk/rustdesk/releases/latest",
+        ]);
+        let Ok(out) = crate::modules::platform::run_cmd_with_timeout(
+            api,
+            std::time::Duration::from_secs(25),
+        ) else {
+            return "Không kết nối được GitHub để tải RustDesk (hãy kết nối Wi-Fi / LAN / USB Tethering trước)."
+                .to_string();
+        };
+        if !out.status.success() {
+            return "Không truy cập được GitHub Releases của RustDesk (kiểm tra kết nối mạng)."
+                .to_string();
+        }
+        let body = String::from_utf8_lossy(&out.stdout);
+        let Some(dl_url) = extract_rustdesk_download_url(&body, true) else {
+            return "Không tìm thấy gói RustDesk x86_64.exe trong bản phát hành mới nhất."
+                .to_string();
+        };
+        let dest = std::env::temp_dir().join("khc_rustdesk_x64.exe");
+        let mut dl = crate::modules::platform::silent_cmd("curl.exe");
+        dl.args([
+            "-fsSL",
+            "--connect-timeout",
+            "15",
+            "--max-time",
+            "300",
+            &dl_url,
+            "-o",
+            &dest.to_string_lossy(),
+        ]);
+        match crate::modules::platform::run_cmd_with_timeout(dl, std::time::Duration::from_secs(310))
+        {
+            Ok(o) if o.status.success() => match open_target(&dest.to_string_lossy()) {
+                Ok(()) => format!("Đã tải & mở RustDesk Portable: {}", dest.display()),
+                Err(e) => format!("Đã tải RustDesk tại {} nhưng mở lỗi: {e}", dest.display()),
+            },
+            Ok(o) => format!("Tải RustDesk thất bại (mã {}): {dl_url}", o.status),
+            Err(e) => format!("Lỗi chạy curl.exe tải RustDesk: {e}"),
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let mut api = crate::modules::platform::silent_cmd("curl");
+        api.args([
+            "-fsSL",
+            "--connect-timeout",
+            "15",
+            "-H",
+            "User-Agent: KHC-Boot",
+            "https://api.github.com/repos/rustdesk/rustdesk/releases/latest",
+        ]);
+        let Ok(out) = crate::modules::platform::run_cmd_with_timeout(
+            api,
+            std::time::Duration::from_secs(25),
+        ) else {
+            return "Không kết nối được GitHub để tải RustDesk (kiểm tra mạng LAN/Wi-Fi)."
+                .to_string();
+        };
+        if !out.status.success() {
+            return "Không truy cập được GitHub Releases của RustDesk.".to_string();
+        }
+        let body = String::from_utf8_lossy(&out.stdout);
+        let Some(dl_url) = extract_rustdesk_download_url(&body, false) else {
+            return "Không tìm thấy gói RustDesk AppImage cho Linux x86_64.".to_string();
+        };
+        let dest = std::env::temp_dir().join("khc_rustdesk_x86_64.AppImage");
+        let mut dl = crate::modules::platform::silent_cmd("curl");
+        dl.args(["-fsSL", &dl_url, "-o", &dest.to_string_lossy()]);
+        match crate::modules::platform::run_cmd_with_timeout(dl, std::time::Duration::from_secs(310))
+        {
+            Ok(o) if o.status.success() => {
+                format!(
+                    "Đã tải RustDesk AppImage: {} — chạy chmod +x rồi mở để điều khiển từ xa.",
+                    dest.display()
+                )
+            }
+            Ok(o) => format!("Tải RustDesk AppImage thất bại (mã {}).", o.status),
+            Err(e) => format!("Lỗi tải RustDesk AppImage: {e}"),
+        }
+    }
 }
 
 pub fn list_directory_entries(dir: &Path) -> Vec<FileEntry> {

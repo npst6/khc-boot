@@ -2004,3 +2004,193 @@ fn fuzz_malformed_inputs_never_panic_across_forensics_parsers() {
         }
     }
 }
+
+#[test]
+fn raw_carver_recognizes_extended_26_formats_cleanly() {
+    let mut img = vec![0u8; 512 * 16];
+
+    // Sector 0: WEBP (RIFF + size 120 + WEBP)
+    img[0..4].copy_from_slice(b"RIFF");
+    img[4..8].copy_from_slice(&120u32.to_le_bytes());
+    img[8..12].copy_from_slice(b"WEBP");
+
+    // Sector 1: WAV (RIFF + size 120 + WAVE)
+    img[512..516].copy_from_slice(b"RIFF");
+    img[516..520].copy_from_slice(&120u32.to_le_bytes());
+    img[520..524].copy_from_slice(b"WAVE");
+
+    // Sector 2: BMP (BM + size 128 + DIB header size 40)
+    img[1024..1026].copy_from_slice(b"BM");
+    img[1026..1030].copy_from_slice(&128u32.to_le_bytes());
+    img[1038..1042].copy_from_slice(&40u32.to_le_bytes());
+
+    // Sector 3: 7z (magic + next_off 64 + next_sz 32 -> total 128)
+    img[1536..1542].copy_from_slice(&[0x37, 0x7A, 0xBC, 0xAF, 0x27, 0x1C]);
+    img[1548..1556].copy_from_slice(&64u64.to_le_bytes());
+    img[1556..1564].copy_from_slice(&32u64.to_le_bytes());
+
+    // Sector 4: RTF ({\rtf1 ... })
+    let rtf = b"{\\rtf1\\ansi Hello KHC Boot Recovery Test Document with enough length to pass 64 byte floor}";
+    img[2048..2048 + rtf.len()].copy_from_slice(rtf);
+
+    // Sector 5: HEIC (ftypheic)
+    img[2560..2564].copy_from_slice(&24u32.to_be_bytes());
+    img[2564..2572].copy_from_slice(b"ftypheic");
+
+    let mut seq = 0;
+    let carved = carve_signatures_in_buffer(&img, 0, None, 20, &mut seq);
+    let kinds: Vec<&str> = carved.iter().map(|c| c.kind).collect();
+    assert!(kinds.contains(&"webp"), "kinds={kinds:?}");
+    assert!(kinds.contains(&"wav"), "kinds={kinds:?}");
+    assert!(kinds.contains(&"bmp"), "kinds={kinds:?}");
+    assert!(kinds.contains(&"7z"), "kinds={kinds:?}");
+    assert!(kinds.contains(&"rtf"), "kinds={kinds:?}");
+    assert!(kinds.contains(&"heic"), "kinds={kinds:?}");
+}
+
+#[test]
+fn khc_image_single_file_browser_and_extractor_work_without_full_restore() {
+    let tmp = std::env::temp_dir().join(format!("khc_browse_img_t_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&tmp);
+    fs::create_dir_all(&tmp).unwrap();
+
+    // Build a synthetic 2 MiB NTFS volume with a folder "Documents" (record #6),
+    // an active non-resident file "Report.txt" (record #7, cluster 20), and a resident deleted file "Note.txt" (record #8).
+    let cluster_size = 4096usize;
+    let mut vol = vec![0u8; 2 * 1024 * 1024];
+    vol[3..11].copy_from_slice(b"NTFS    ");
+    vol[11..13].copy_from_slice(&512u16.to_le_bytes()); // bytes/sector
+    vol[13] = 8; // sectors/cluster -> 4096
+    vol[48..56].copy_from_slice(&4u64.to_le_bytes()); // MFT at LCN 4 (offset 16384)
+    vol[64] = (-10i8) as u8; // 1024-byte MFT records
+
+    let mft_base = 4 * cluster_size;
+    // Helper to build a minimal valid MFT record with $FILE_NAME (0x30) + optional $DATA (0x80)
+    let write_mft_rec = |buf: &mut [u8],
+                         rec_id: usize,
+                         flags: u16,
+                         parent_ref: u64,
+                         name: &str,
+                         data_attr: &[u8]| {
+        let off = mft_base + rec_id * 1024;
+        let rec = &mut buf[off..off + 1024];
+        rec[0..4].copy_from_slice(b"FILE");
+        rec[20..22].copy_from_slice(&56u16.to_le_bytes()); // first attr offset
+        rec[22..24].copy_from_slice(&flags.to_le_bytes());
+
+        // $FILE_NAME attribute (resident)
+        let utf16: Vec<u16> = name.encode_utf16().collect();
+        let fn_body_len = 66 + utf16.len() * 2;
+        let fn_attr_len = (24 + fn_body_len + 7) & !7;
+        let a = &mut rec[56..56 + fn_attr_len];
+        a[0..4].copy_from_slice(&0x30u32.to_le_bytes());
+        a[4..8].copy_from_slice(&(fn_attr_len as u32).to_le_bytes());
+        a[8] = 0; // resident
+        a[20..22].copy_from_slice(&24u16.to_le_bytes());
+        a[24..30].copy_from_slice(&parent_ref.to_le_bytes()[..6]);
+        a[24 + 64] = utf16.len() as u8;
+        a[24 + 65] = 1; // Win32 namespace
+        for (i, ch) in utf16.iter().enumerate() {
+            a[24 + 66 + i * 2..24 + 68 + i * 2].copy_from_slice(&ch.to_le_bytes());
+        }
+
+        let mut next = 56 + fn_attr_len;
+        if !data_attr.is_empty() {
+            rec[next..next + data_attr.len()].copy_from_slice(data_attr);
+            next += data_attr.len();
+        }
+        rec[next..next + 4].copy_from_slice(&0xFFFF_FFFFu32.to_le_bytes());
+    };
+
+    // Seed record #0..#5 with FILE magic so scanner continues cleanly
+    for r in 0..=5 {
+        vol[mft_base + r * 1024..mft_base + r * 1024 + 4].copy_from_slice(b"FILE");
+    }
+    // Record #6: Directory "Documents" under root #5 (flags = 0x0003: active + dir)
+    write_mft_rec(&mut vol, 6, 0x0003, 5, "Documents", &[]);
+
+    // Record #7: Active non-resident file "Report.txt" under Documents (#6), stored at cluster 20 (1 cluster, 6000B payload -> 2 clusters)
+    let payload = b"KHC-BOOT-SINGLE-FILE-EXTRACT-PAYLOAD-OK-1234567890".repeat(120);
+    let data_lcn = 20usize;
+    vol[data_lcn * cluster_size..data_lcn * cluster_size + payload.len()].copy_from_slice(&payload);
+    let mut nr_attr = vec![0u8; 72];
+    nr_attr[0..4].copy_from_slice(&0x80u32.to_le_bytes());
+    nr_attr[4..8].copy_from_slice(&72u32.to_le_bytes());
+    nr_attr[8] = 1; // non-resident
+    nr_attr[32..34].copy_from_slice(&64u16.to_le_bytes()); // runlist offset
+    nr_attr[48..56].copy_from_slice(&(payload.len() as u64).to_le_bytes());
+    // Runlist: 1 byte len=2 clusters, 1 byte rel_lcn=20 -> header 0x11, 0x02, 0x14, 0x00
+    nr_attr[64..68].copy_from_slice(&[0x11, 0x02, 20, 0x00]);
+    write_mft_rec(&mut vol, 7, 0x0001, 6, "Report.txt", &nr_attr);
+
+    // Record #8: Deleted resident file "Note.txt" under root (#5)
+    let note_bytes = b"Deleted note inside backup image!";
+    let res_attr_len = (24 + note_bytes.len() + 7) & !7;
+    let mut res_attr = vec![0u8; res_attr_len];
+    res_attr[0..4].copy_from_slice(&0x80u32.to_le_bytes());
+    res_attr[4..8].copy_from_slice(&(res_attr_len as u32).to_le_bytes());
+    res_attr[8] = 0; // resident
+    res_attr[16..20].copy_from_slice(&(note_bytes.len() as u32).to_le_bytes());
+    res_attr[20..22].copy_from_slice(&24u16.to_le_bytes());
+    res_attr[24..24 + note_bytes.len()].copy_from_slice(note_bytes);
+    write_mft_rec(&mut vol, 8, 0x0000, 5, "Note.txt", &res_attr);
+
+    let raw_path = tmp.join("ntfs_vol.raw");
+    let img_path = tmp.join("ntfs_vol.khcimg");
+    fs::write(&raw_path, &vol).unwrap();
+
+    let cancel = AtomicBool::new(false);
+    let mut progress_cb = |_p: f32| {};
+    create_compressed_image(
+        &raw_path.to_string_lossy(),
+        &img_path,
+        2,
+        &cancel,
+        &mut progress_cb,
+    )
+    .expect("create khcimg");
+
+    // 1) Browse all files inside compressed .khcimg (without full restore!)
+    let files = khc_image::browse_khc_image_files(&img_path, None, "", 64).expect("browse");
+    assert_eq!(files.len(), 2, "files={files:?}");
+    let report = files.iter().find(|f| f.rel_path == "Documents/Report.txt").expect("Report.txt");
+    assert!(!report.is_deleted);
+    let note = files.iter().find(|f| f.rel_path == "Note.txt").expect("Note.txt");
+    assert!(note.is_deleted);
+
+    // 2) Filter works case-insensitively
+    let filtered = khc_image::browse_khc_image_files(&img_path, None, "report", 64).unwrap();
+    assert_eq!(filtered.len(), 1);
+
+    // 3) Extract both non-resident & resident single files and verify byte-exact contents
+    let ext_dir = tmp.join("extracted");
+    let out_report = khc_image::extract_khc_image_file(&img_path, None, report, &ext_dir).unwrap();
+    assert_eq!(fs::read(&out_report).unwrap(), payload);
+    let out_note = khc_image::extract_khc_image_file(&img_path, None, note, &ext_dir).unwrap();
+    assert_eq!(fs::read(&out_note).unwrap(), note_bytes);
+
+    // 4) Async DiskForensicsState browse + extract flow
+    let st = DiskForensicsState {
+        img_dest: img_path.to_string_lossy().into_owned(),
+        khc_extract_dest: tmp.join("extracted_ui").to_string_lossy().into_owned(),
+        ..Default::default()
+    };
+    st.start_browse_khc_image();
+    for _ in 0..100 {
+        if !st.is_busy() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert_eq!(st.khc_browse_snapshot().len(), 2);
+    st.start_extract_khc_file(0);
+    for _ in 0..100 {
+        if !st.is_busy() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert!(st.status().contains("TRÍCH XUẤT THÀNH CÔNG"));
+
+    let _ = fs::remove_dir_all(&tmp);
+}

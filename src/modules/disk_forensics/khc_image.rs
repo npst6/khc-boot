@@ -608,3 +608,513 @@ pub fn restore_or_verify_khc_image_with_base(
         on_progress(((consumed as f32) / (total_file_len as f32) * 99.0).min(99.0));
     }
 }
+
+#[derive(Debug, Clone)]
+struct ChunkIndexEntry {
+    raw_offset: u64,
+    raw_len: usize,
+    file_offset: u64,
+    enc_len: usize,
+    tag: u8,
+}
+
+/// Random-access virtual disk reader over a compressed `.khcimg` archive (full or incremental).
+/// Builds a lightweight chunk offset index without decompressing the archive, then decompresses
+/// at most one 1 MiB chunk on demand with a 1-chunk LRU slot — zero kernel drivers required.
+pub struct KhcImageReader {
+    src: File,
+    base: Option<File>,
+    chunks: Vec<ChunkIndexEntry>,
+    pub total_raw_bytes: u64,
+    cached_idx: Option<usize>,
+    cached_buf: Vec<u8>,
+}
+
+impl KhcImageReader {
+    pub fn open(src_img: &Path, base_raw: Option<&Path>) -> Result<Self, String> {
+        let mut src = File::open(src_img)
+            .map_err(|e| format!("Không mở được ảnh {}: {e}", src_img.display()))?;
+        let base = match base_raw {
+            Some(bp) => Some(
+                File::open(bp)
+                    .map_err(|e| format!("Không mở được ảnh gốc base {}: {e}", bp.display()))?,
+            ),
+            None => None,
+        };
+        let mut header = [0u8; 12];
+        src.read_exact(&mut header).map_err(fmt_err)?;
+        if &header[..8] != MAGIC {
+            return Err("Tệp không phải định dạng ảnh nén KHCIMG01 hợp lệ.".to_string());
+        }
+        let max_chunk = u32::from_le_bytes([header[8], header[9], header[10], header[11]]) as usize;
+        if max_chunk == 0 || max_chunk > 16 * 1024 * 1024 {
+            return Err(format!("Kích thước chunk không hợp lệ: {max_chunk}."));
+        }
+
+        let mut chunks = Vec::new();
+        let mut raw_offset: u64 = 0;
+        let mut file_pos: u64 = 12;
+
+        loop {
+            let mut tag = [0u8; 1];
+            src.read_exact(&mut tag).map_err(fmt_err)?;
+            file_pos += 1;
+            match tag[0] {
+                TAG_ZERO | TAG_SAME => {
+                    let raw_len = read_u32_le(&mut src)? as usize;
+                    file_pos += 4;
+                    if raw_len > max_chunk {
+                        return Err("Chunk ZERO/SAME vượt kích thước tối đa.".to_string());
+                    }
+                    chunks.push(ChunkIndexEntry {
+                        raw_offset,
+                        raw_len,
+                        file_offset: file_pos,
+                        enc_len: 0,
+                        tag: tag[0],
+                    });
+                    raw_offset += raw_len as u64;
+                }
+                TAG_RAW => {
+                    let raw_len = read_u32_le(&mut src)? as usize;
+                    file_pos += 4;
+                    if raw_len > max_chunk {
+                        return Err("Chunk RAW vượt kích thước tối đa.".to_string());
+                    }
+                    chunks.push(ChunkIndexEntry {
+                        raw_offset,
+                        raw_len,
+                        file_offset: file_pos,
+                        enc_len: raw_len,
+                        tag: TAG_RAW,
+                    });
+                    src.seek(SeekFrom::Current(raw_len as i64))
+                        .map_err(fmt_err)?;
+                    file_pos += raw_len as u64;
+                    raw_offset += raw_len as u64;
+                }
+                TAG_RLE | TAG_LZ4 => {
+                    let raw_len = read_u32_le(&mut src)? as usize;
+                    let enc_len = read_u32_le(&mut src)? as usize;
+                    file_pos += 8;
+                    if raw_len > max_chunk || enc_len > max_chunk * 2 {
+                        return Err("Chunk nén vượt kích thước tối đa.".to_string());
+                    }
+                    chunks.push(ChunkIndexEntry {
+                        raw_offset,
+                        raw_len,
+                        file_offset: file_pos,
+                        enc_len,
+                        tag: tag[0],
+                    });
+                    src.seek(SeekFrom::Current(enc_len as i64))
+                        .map_err(fmt_err)?;
+                    file_pos += enc_len as u64;
+                    raw_offset += raw_len as u64;
+                }
+                TAG_EOF => break,
+                other => {
+                    return Err(format!("Mã chunk không hợp lệ trong .khcimg: 0x{other:02X}."));
+                }
+            }
+        }
+
+        Ok(Self {
+            src,
+            base,
+            chunks,
+            total_raw_bytes: raw_offset,
+            cached_idx: None,
+            cached_buf: Vec::new(),
+        })
+    }
+
+    fn load_chunk(&mut self, idx: usize) -> Result<&[u8], String> {
+        if self.cached_idx == Some(idx) {
+            return Ok(&self.cached_buf);
+        }
+        let c = self.chunks[idx].clone();
+        let data = match c.tag {
+            TAG_ZERO => vec![0u8; c.raw_len],
+            TAG_RAW => {
+                self.src
+                    .seek(SeekFrom::Start(c.file_offset))
+                    .map_err(fmt_err)?;
+                let mut raw = vec![0u8; c.raw_len];
+                self.src.read_exact(&mut raw).map_err(fmt_err)?;
+                raw
+            }
+            TAG_RLE | TAG_LZ4 => {
+                self.src
+                    .seek(SeekFrom::Start(c.file_offset))
+                    .map_err(fmt_err)?;
+                let mut enc = vec![0u8; c.enc_len];
+                self.src.read_exact(&mut enc).map_err(fmt_err)?;
+                if c.tag == TAG_LZ4 {
+                    lz4_decompress(&enc, c.raw_len)?
+                } else {
+                    rle_decode(&enc, c.raw_len)?
+                }
+            }
+            TAG_SAME => {
+                let Some(bf) = self.base.as_mut() else {
+                    return Err(
+                        "Ảnh tăng dần chứa chunk SAME: cần chỉ định ảnh gốc (base raw) để duyệt tệp."
+                            .to_string(),
+                    );
+                };
+                bf.seek(SeekFrom::Start(c.raw_offset)).map_err(fmt_err)?;
+                let mut raw = vec![0u8; c.raw_len];
+                bf.read_exact(&mut raw).map_err(fmt_err)?;
+                raw
+            }
+            _ => return Err("Chunk không hợp lệ.".to_string()),
+        };
+        self.cached_buf = data;
+        self.cached_idx = Some(idx);
+        Ok(&self.cached_buf)
+    }
+
+    /// Reads bytes from the virtual uncompressed disk starting at `offset`.
+    pub fn read_at(&mut self, mut offset: u64, out: &mut [u8]) -> Result<usize, String> {
+        if offset >= self.total_raw_bytes || out.is_empty() {
+            return Ok(0);
+        }
+        let mut written = 0usize;
+        while written < out.len() && offset < self.total_raw_bytes {
+            let idx = match self
+                .chunks
+                .binary_search_by_key(&offset, |c| c.raw_offset)
+            {
+                Ok(i) => i,
+                Err(0) => break,
+                Err(i) => i - 1,
+            };
+            let chunk_start = self.chunks[idx].raw_offset;
+            let chunk_len = self.chunks[idx].raw_len as u64;
+            if offset >= chunk_start + chunk_len {
+                break;
+            }
+            let in_chunk = (offset - chunk_start) as usize;
+            let buf = self.load_chunk(idx)?;
+            let avail = buf.len().saturating_sub(in_chunk);
+            let take = avail.min(out.len() - written);
+            if take == 0 {
+                break;
+            }
+            out[written..written + take].copy_from_slice(&buf[in_chunk..in_chunk + take]);
+            written += take;
+            offset += take as u64;
+        }
+        Ok(written)
+    }
+}
+
+/// File entry discovered inside a `.khcimg` NTFS backup image for single-file browsing & extraction.
+#[derive(Debug, Clone)]
+pub struct KhcImageFileEntry {
+    pub record_id: u64,
+    pub rel_path: String,
+    pub size_bytes: u64,
+    pub is_deleted: bool,
+    pub part_offset: u64,
+    pub cluster_size: u64,
+    pub resident_data: Option<Vec<u8>>,
+    pub data_runs: Vec<(i64, u64)>,
+}
+
+fn find_ntfs_partition_offset(reader: &mut KhcImageReader) -> Result<u64, String> {
+    let mut sec0 = [0u8; 512];
+    if reader.read_at(0, &mut sec0)? < 512 {
+        return Err("Ảnh .khcimg quá nhỏ để chứa phân vùng NTFS.".to_string());
+    }
+    if &sec0[3..11] == b"NTFS    " {
+        return Ok(0);
+    }
+    // Check GPT header at LBA 1
+    let mut lba1 = [0u8; 512];
+    if reader.read_at(512, &mut lba1)? == 512 && &lba1[0..8] == b"EFI PART" {
+        let part_lba = u64::from_le_bytes(lba1[72..80].try_into().unwrap_or([0; 8]));
+        let num_entries = u32::from_le_bytes(lba1[80..84].try_into().unwrap_or([0; 4])).min(128);
+        let entry_sz = u32::from_le_bytes(lba1[84..88].try_into().unwrap_or([0; 4])) as usize;
+        if (128..=512).contains(&entry_sz) {
+            let mut ent = vec![0u8; entry_sz];
+            let mut vbr = [0u8; 512];
+            for i in 0..num_entries as u64 {
+                let off = part_lba
+                    .saturating_mul(512)
+                    .saturating_add(i.saturating_mul(entry_sz as u64));
+                if reader.read_at(off, &mut ent)? < entry_sz {
+                    break;
+                }
+                if ent[0..16].iter().all(|&b| b == 0) {
+                    continue;
+                }
+                let first_lba = u64::from_le_bytes(ent[32..40].try_into().unwrap_or([0; 8]));
+                let part_off = first_lba.saturating_mul(512);
+                if reader.read_at(part_off, &mut vbr)? == 512 && &vbr[3..11] == b"NTFS    " {
+                    return Ok(part_off);
+                }
+            }
+        }
+    }
+    // Check MBR partition table (4 primary entries at offset 446)
+    if sec0[510] == 0x55 && sec0[511] == 0xAA {
+        let mut vbr = [0u8; 512];
+        for i in 0..4usize {
+            let e = &sec0[446 + i * 16..446 + (i + 1) * 16];
+            let ptype = e[4];
+            if ptype == 0 || ptype == 0xEE {
+                continue;
+            }
+            let first_lba = u32::from_le_bytes([e[8], e[9], e[10], e[11]]) as u64;
+            let part_off = first_lba.saturating_mul(512);
+            if part_off > 0 && reader.read_at(part_off, &mut vbr)? == 512 && &vbr[3..11] == b"NTFS    "
+            {
+                return Ok(part_off);
+            }
+        }
+    }
+    Err("Không tìm thấy phân vùng NTFS trong ảnh .khcimg (hỗ trợ ảnh phân vùng NTFS trực tiếp, GPT hoặc MBR).".to_string())
+}
+
+struct ParsedMftFile {
+    parent_ref: u64,
+    name: String,
+    size_bytes: u64,
+    is_deleted: bool,
+    resident_data: Option<Vec<u8>>,
+    data_runs: Vec<(i64, u64)>,
+}
+
+fn parse_mft_any_file_record(raw_rec: &[u8], sector_bytes: usize) -> Option<ParsedMftFile> {
+    if raw_rec.len() < 48 || &raw_rec[0..4] != b"FILE" {
+        return None;
+    }
+    let mut rec_owned = raw_rec.to_vec();
+    if !super::ntfs::apply_ntfs_usa_fixup_with_sector(&mut rec_owned, sector_bytes) {
+        return None;
+    }
+    let rec = rec_owned.as_slice();
+    let flags = u16::from_le_bytes([rec[22], rec[23]]);
+    if (flags & 0x0002) != 0 {
+        return None; // skip directories (handled separately for tree reconstruction)
+    }
+    let is_deleted = (flags & 0x0001) == 0;
+    let mut off = u16::from_le_bytes([rec[20], rec[21]]) as usize;
+    let mut best_name: Option<(u8, u64, String)> = None;
+    let mut size_bytes: u64 = 0;
+    let mut resident_data: Option<Vec<u8>> = None;
+    let mut data_runs: Vec<(i64, u64)> = Vec::new();
+
+    while off + 16 <= rec.len() {
+        let attr_type = u32::from_le_bytes(rec[off..off + 4].try_into().ok()?);
+        if attr_type == 0xFFFF_FFFF {
+            break;
+        }
+        let attr_len = u32::from_le_bytes(rec[off + 4..off + 8].try_into().ok()?) as usize;
+        if attr_len < 16 || off + attr_len > rec.len() {
+            break;
+        }
+        let non_resident = rec[off + 8];
+        let name_len = rec[off + 9];
+        if attr_type == 0x30 && non_resident == 0 && attr_len >= 22 {
+            let val_off = u16::from_le_bytes([rec[off + 20], rec[off + 21]]) as usize;
+            let body = off + val_off;
+            let fn_len = if body + 66 <= off + attr_len {
+                rec[body + 64] as usize
+            } else {
+                0
+            };
+            if fn_len > 0 && body + 66 + fn_len * 2 <= off + attr_len {
+                let parent_ref = u64::from_le_bytes([
+                    rec[body],
+                    rec[body + 1],
+                    rec[body + 2],
+                    rec[body + 3],
+                    rec[body + 4],
+                    rec[body + 5],
+                    0,
+                    0,
+                ]);
+                let ns = rec[body + 65];
+                let mut utf16 = Vec::with_capacity(fn_len);
+                for j in 0..fn_len {
+                    let p = body + 66 + j * 2;
+                    utf16.push(u16::from_le_bytes([rec[p], rec[p + 1]]));
+                }
+                let name = String::from_utf16_lossy(&utf16);
+                let prefer = !name.starts_with('$')
+                    && best_name
+                        .as_ref()
+                        .map(|(old_ns, _, _)| *old_ns == 2 && ns != 2)
+                        .unwrap_or(true);
+                if prefer {
+                    best_name = Some((ns, parent_ref, name));
+                }
+            }
+        } else if attr_type == 0x80 && name_len == 0 {
+            if non_resident == 0 && attr_len >= 22 {
+                let val_len =
+                    u32::from_le_bytes(rec[off + 16..off + 20].try_into().ok()?) as usize;
+                let val_off = u16::from_le_bytes([rec[off + 20], rec[off + 21]]) as usize;
+                if off + val_off + val_len <= off + attr_len {
+                    size_bytes = val_len as u64;
+                    resident_data = Some(rec[off + val_off..off + val_off + val_len].to_vec());
+                }
+            } else if non_resident != 0 && attr_len >= 56 {
+                let run_off = u16::from_le_bytes([rec[off + 32], rec[off + 33]]) as usize;
+                size_bytes = u64::from_le_bytes(rec[off + 48..off + 56].try_into().ok()?);
+                if off + run_off < off + attr_len {
+                    data_runs = super::ntfs::decode_ntfs_runlist(&rec[off + run_off..off + attr_len]);
+                }
+            }
+        }
+        off += attr_len;
+    }
+
+    let (_, parent_ref, name) = best_name?;
+    if name.starts_with('$') || (resident_data.is_none() && data_runs.is_empty()) {
+        return None;
+    }
+    Some(ParsedMftFile {
+        parent_ref,
+        name,
+        size_bytes,
+        is_deleted,
+        resident_data,
+        data_runs,
+    })
+}
+
+/// Browses files (both active and deleted) inside a `.khcimg` backup archive without full restore.
+pub fn browse_khc_image_files(
+    src_img: &Path,
+    base_raw: Option<&Path>,
+    filter: &str,
+    max_records: usize,
+) -> Result<Vec<KhcImageFileEntry>, String> {
+    let mut reader = KhcImageReader::open(src_img, base_raw)?;
+    let part_offset = find_ntfs_partition_offset(&mut reader)?;
+    let mut vbr = [0u8; 512];
+    reader.read_at(part_offset, &mut vbr)?;
+    let boot = super::ntfs::NtfsBootInfo::parse(&vbr)?;
+    let mft_offset = part_offset.saturating_add(boot.mft_lcn.saturating_mul(boot.cluster_size));
+    let rec_sz = boot.mft_record_size;
+    let sector_sz = boot.bytes_per_sector as usize;
+    let cap = max_records.clamp(16, 100_000);
+
+    let mut dir_map = std::collections::HashMap::<u64, (u64, String)>::new();
+    let mut raw_files: Vec<(u64, ParsedMftFile)> = Vec::new();
+    let mut rec_buf = vec![0u8; rec_sz];
+
+    for rec_id in 0..cap as u64 {
+        let off = mft_offset.saturating_add(rec_id.saturating_mul(rec_sz as u64));
+        if off + (rec_sz as u64) > reader.total_raw_bytes {
+            break;
+        }
+        if reader.read_at(off, &mut rec_buf)? < rec_sz {
+            break;
+        }
+        if &rec_buf[0..4] != b"FILE" {
+            if rec_id > 64 {
+                break;
+            }
+            continue;
+        }
+        if let Some((p_ref, d_name)) =
+            super::ntfs::parse_mft_dir_record_with_sector(&rec_buf, sector_sz)
+        {
+            dir_map.insert(rec_id, (p_ref, d_name));
+            continue;
+        }
+        if let Some(parsed) = parse_mft_any_file_record(&rec_buf, sector_sz) {
+            raw_files.push((rec_id, parsed));
+        }
+    }
+
+    let flt = filter.trim().to_ascii_lowercase();
+    let mut out = Vec::new();
+    for (rec_id, f) in raw_files {
+        let rel_path = super::ntfs::resolve_mft_relative_path(f.parent_ref, &f.name, &dir_map);
+        if !flt.is_empty() && !rel_path.to_ascii_lowercase().contains(&flt) {
+            continue;
+        }
+        out.push(KhcImageFileEntry {
+            record_id: rec_id,
+            rel_path,
+            size_bytes: f.size_bytes,
+            is_deleted: f.is_deleted,
+            part_offset,
+            cluster_size: boot.cluster_size,
+            resident_data: f.resident_data,
+            data_runs: f.data_runs,
+        });
+    }
+    Ok(out)
+}
+
+/// Extracts a single file directly from a `.khcimg` archive into `dest_dir`, preserving safe
+/// relative folder structure (blocks path traversal).
+pub fn extract_khc_image_file(
+    src_img: &Path,
+    base_raw: Option<&Path>,
+    entry: &KhcImageFileEntry,
+    dest_dir: &Path,
+) -> Result<PathBuf, String> {
+    let mut safe_rel = PathBuf::new();
+    for part in entry.rel_path.split(['/', '\\']) {
+        let clean: String = part
+            .chars()
+            .filter(|c| !matches!(c, '<' | '>' | ':' | '"' | '|' | '?' | '*' | '\0'))
+            .collect();
+        if clean.is_empty() || clean == "." || clean == ".." {
+            continue;
+        }
+        safe_rel.push(clean);
+    }
+    if safe_rel.as_os_str().is_empty() {
+        safe_rel.push(format!("file_{}.bin", entry.record_id));
+    }
+    let out_path = dest_dir.join(&safe_rel);
+    if let Some(parent) = out_path.parent() {
+        fs::create_dir_all(parent).map_err(fmt_err)?;
+    }
+
+    if let Some(ref res) = entry.resident_data {
+        let to_write = res.len().min(entry.size_bytes as usize);
+        fs::write(&out_path, &res[..to_write]).map_err(fmt_err)?;
+        return Ok(out_path);
+    }
+
+    let mut reader = KhcImageReader::open(src_img, base_raw)?;
+    let mut dst = File::create(&out_path).map_err(fmt_err)?;
+    let mut remaining = entry.size_bytes;
+    let mut buf = vec![0u8; 256 * 1024];
+
+    for &(lcn, count) in &entry.data_runs {
+        if remaining == 0 {
+            break;
+        }
+        if lcn < 0 || count == 0 {
+            continue;
+        }
+        let mut run_off = entry
+            .part_offset
+            .saturating_add((lcn as u64).saturating_mul(entry.cluster_size));
+        let mut run_left = count.saturating_mul(entry.cluster_size).min(remaining);
+        while run_left > 0 {
+            let step = (run_left as usize).min(buf.len());
+            let got = reader.read_at(run_off, &mut buf[..step])?;
+            if got == 0 {
+                break;
+            }
+            dst.write_all(&buf[..got]).map_err(fmt_err)?;
+            run_off += got as u64;
+            run_left -= got as u64;
+            remaining -= got as u64;
+        }
+    }
+    dst.flush().map_err(fmt_err)?;
+    Ok(out_path)
+}

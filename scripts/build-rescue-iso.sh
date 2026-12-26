@@ -47,6 +47,7 @@ apt-get install -y --no-install-recommends \
   libgtk-3-0 libgl1-mesa-dri libgl1-mesa-glx fonts-dejavu-core adwaita-icon-theme \
   gparted partclone clonezilla zstd testdisk gddrescue chntpw dislocker sleuthkit wimtools clamav \
   smartmontools nvme-cli hdparm stress-ng memtester parted gdisk ntfs-3g exfatprogs dosfstools e2fsprogs btrfs-progs xfsprogs hfsprogs hfsutils fuse3 cryptsetup mdadm lvm2 \
+  usbmuxd ipheth-utils libfsapfs-utils \
   efibootmgr pciutils usbutils htop p7zip-full
 apt-get clean
 rm -rf /var/lib/apt/lists/*
@@ -115,6 +116,14 @@ Type=Application
 Name=ClamAV Offline Virus Scanner
 Exec=xfce4-terminal -e "bash -c 'echo \"=== KHC Boot ClamAV Offline Scanner ===\"; echo \"Vi du: clamscan -r /mnt/windows\"; exec bash'"
 Icon=security-high
+Terminal=false
+EOF
+cat > /root/Desktop/Remote-Support.desktop <<'EOF'
+[Desktop Entry]
+Type=Application
+Name=Remote Support (RustDesk 1-Click)
+Exec=xfce4-terminal -e "bash -c 'echo \"=== KHC Boot Remote Support (RustDesk Open-Source) ===\"; URL=$(curl -fsSL https://api.github.com/repos/rustdesk/rustdesk/releases/latest | grep -oE \"https://[^\"]+x86_64\\.AppImage\" | head -n1); [ -n \"$URL\" ] && curl -fSL \"$URL\" -o /tmp/rustdesk.AppImage && chmod +x /tmp/rustdesk.AppImage && /tmp/rustdesk.AppImage --appimage-extract-and-run || echo \"Can ket noi mang LAN/Wi-Fi/USB Tethering truoc!\"; exec bash'"
+Icon=preferences-desktop-remote-desktop
 Terminal=false
 EOF
 cat > /root/Desktop/Firefox.desktop <<'EOF'

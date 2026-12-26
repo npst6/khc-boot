@@ -587,6 +587,32 @@ impl KhcBootApp {
                     {
                         self.offline_win.enable_builtin_admin_sam_async();
                     }
+                    if ui
+                        .add_enabled(
+                            self.offline_win.confirm_dangerous_op,
+                            egui::Button::new(
+                                egui::RichText::new("Gỡ khóa PIN / Hello (Win 10/11)")
+                                    .color(egui::Color32::WHITE),
+                            )
+                            .fill(p.orange),
+                        )
+                        .clicked()
+                    {
+                        self.offline_win.disable_hello_pin_offline_async();
+                    }
+                    if ui
+                        .add_enabled(
+                            self.offline_win.confirm_dangerous_op,
+                            egui::Button::new(
+                                egui::RichText::new("Hoàn tác SAM & PIN")
+                                    .color(egui::Color32::WHITE),
+                            )
+                            .fill(p.green),
+                        )
+                        .clicked()
+                    {
+                        self.offline_win.restore_account_pin_backup_async();
+                    }
                 }
             });
             ui.add_space(4.0);

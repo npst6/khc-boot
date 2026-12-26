@@ -906,6 +906,112 @@ pub(super) fn run_enable_builtin_admin_sam(win_drv: char) -> String {
     }
 }
 
+/// Builds a safe PowerShell script to disable forced Windows Hello PIN / Passwordless login
+/// (`DevicePasswordLessBuildVersion = 0` in offline `SOFTWARE` hive, with `try/finally reg unload`)
+/// and archive the locked/corrupt `Ngc` PIN container to `Ngc.khc_bak` so the user can sign in
+/// with password or local admin without losing data. Always creates `.khc_pin_bak` before editing.
+#[cfg(any(target_os = "windows", test))]
+pub(super) fn build_disable_hello_pin_ps(win_drv: char) -> String {
+    let sw_hive = format!("{win_drv}:\\Windows\\System32\\config\\SOFTWARE");
+    let sw_bak = format!("{win_drv}:\\Windows\\System32\\config\\SOFTWARE.khc_pin_bak");
+    let ngc_dir = format!(
+        "{win_drv}:\\Windows\\ServiceProfiles\\LocalService\\AppData\\Local\\Microsoft\\Ngc"
+    );
+    let ngc_bak = format!("{ngc_dir}.khc_bak");
+    format!(
+        "$ErrorActionPreference='Stop'; \
+         if(-not (Test-Path '{sw_hive}')){{ throw 'Khong tim thay SOFTWARE hive tai {sw_hive}!' }}; \
+         if(-not (Test-Path '{sw_bak}')){{ Copy-Item '{sw_hive}' '{sw_bak}' -Force }}; \
+         reg load HKLM\\KHC_OFFLINE_PIN_SW '{sw_hive}' | Out-Null; \
+         try {{ \
+           $p='HKLM:\\KHC_OFFLINE_PIN_SW\\Microsoft\\Windows NT\\CurrentVersion\\PasswordLess\\Device'; \
+           if(-not (Test-Path $p)){{ New-Item -Path $p -Force | Out-Null }}; \
+           Set-ItemProperty -Path $p -Name 'DevicePasswordLessBuildVersion' -Type DWord -Value 0; \
+           Write-Output 'Da tat che do ep dang nhap Passwordless/PIN (DevicePasswordLessBuildVersion=0).' \
+         }} finally {{ \
+           [gc]::Collect(); Start-Sleep -Milliseconds 150; reg unload HKLM\\KHC_OFFLINE_PIN_SW | Out-Null \
+         }}; \
+         if(Test-Path '{ngc_dir}'){{ \
+           if(-not (Test-Path '{ngc_bak}')){{ \
+             & takeown.exe /F '{ngc_dir}' /R /D Y 2>$null | Out-Null; \
+             & icacls.exe '{ngc_dir}' /grant Administrators:F /T /C /Q 2>$null | Out-Null; \
+             Rename-Item -LiteralPath '{ngc_dir}' -NewName 'Ngc.khc_bak' -Force; \
+             Write-Output 'Da tam an kho Windows Hello PIN (Ngc -> Ngc.khc_bak) de go ket PIN/0x80090016.' \
+           }} else {{ \
+             Write-Output 'Da co san ban sao Ngc.khc_bak (giu nguyen ban sao goc).' \
+           }} \
+         }}; \
+         Write-Output 'HOAN TAT: Co the dang nhap bang mat khau/Admin an va bam [Hoan tac SAM & PIN] sau khi cuu du lieu!'"
+    )
+}
+
+/// Disables forced Windows Hello PIN / Passwordless lock on an offline Windows 10/11 drive
+/// with automatic backup (`SOFTWARE.khc_pin_bak` + `Ngc.khc_bak`) for 1-click restoration.
+pub(super) fn run_disable_hello_pin_offline(win_drv: char) -> String {
+    crate::modules::platform::append_app_log(
+        "OFFLINE_DISABLE_HELLO_PIN",
+        &format!("Disable Windows Hello PIN / Passwordless on {win_drv}:\\"),
+    );
+    #[cfg(target_os = "windows")]
+    {
+        let ps = build_disable_hello_pin_ps(win_drv);
+        let mut cmd = silent_cmd("powershell");
+        cmd.args(["-NoProfile", "-Command", &ps]);
+        fmt_cmd_output(run_cmd_with_timeout(cmd, Duration::from_secs(60)))
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = win_drv;
+        "Gỡ khóa Windows Hello PIN / Passwordless Offline chỉ hỗ trợ trên Windows / WinPE."
+            .to_string()
+    }
+}
+
+/// Builds a PowerShell script that cleanly restores `SAM.khc_bak`, `SOFTWARE.khc_pin_bak`,
+/// and `Ngc.khc_bak` back to their original state after rescue work is finished.
+#[cfg(any(target_os = "windows", test))]
+pub(super) fn build_restore_account_pin_backup_ps(win_drv: char) -> String {
+    let sam_hive = format!("{win_drv}:\\Windows\\System32\\config\\SAM");
+    let sam_bak = format!("{sam_hive}.khc_bak");
+    let sw_hive = format!("{win_drv}:\\Windows\\System32\\config\\SOFTWARE");
+    let sw_bak = format!("{sw_hive}.khc_pin_bak");
+    let ngc_dir = format!(
+        "{win_drv}:\\Windows\\ServiceProfiles\\LocalService\\AppData\\Local\\Microsoft\\Ngc"
+    );
+    let ngc_bak = format!("{ngc_dir}.khc_bak");
+    format!(
+        "$ErrorActionPreference='Stop'; $restored=0; \
+         if(Test-Path '{sam_bak}'){{ Copy-Item '{sam_bak}' '{sam_hive}' -Force; Remove-Item '{sam_bak}' -Force; $restored++; Write-Output 'Da hoan tac SAM tu SAM.khc_bak.' }}; \
+         if(Test-Path '{sw_bak}'){{ Copy-Item '{sw_bak}' '{sw_hive}' -Force; Remove-Item '{sw_bak}' -Force; $restored++; Write-Output 'Da hoan tac SOFTWARE tu SOFTWARE.khc_pin_bak.' }}; \
+         if(Test-Path '{ngc_bak}'){{ \
+           if(Test-Path '{ngc_dir}'){{ Remove-Item -LiteralPath '{ngc_dir}' -Recurse -Force -ErrorAction SilentlyContinue }}; \
+           Rename-Item -LiteralPath '{ngc_bak}' -NewName 'Ngc' -Force; $restored++; Write-Output 'Da hoan tac kho Windows Hello PIN (Ngc.khc_bak -> Ngc).' \
+         }}; \
+         if($restored -eq 0){{ Write-Output 'Khong tim thay ban sao luu SAM.khc_bak / SOFTWARE.khc_pin_bak / Ngc.khc_bak nao tren o {win_drv}:\\' }} \
+         else {{ Write-Output \"HOAN TAT: Da hoan tac $restored thanh phan ve nguyen trang ban dau!\" }}"
+    )
+}
+
+/// Restores backed-up offline SAM, SOFTWARE, and Windows Hello `Ngc` state cleanly.
+pub(super) fn run_restore_account_pin_backup(win_drv: char) -> String {
+    crate::modules::platform::append_app_log(
+        "OFFLINE_RESTORE_SAM_PIN",
+        &format!("Restore backed-up SAM/SOFTWARE/Ngc on {win_drv}:\\"),
+    );
+    #[cfg(target_os = "windows")]
+    {
+        let ps = build_restore_account_pin_backup_ps(win_drv);
+        let mut cmd = silent_cmd("powershell");
+        cmd.args(["-NoProfile", "-Command", &ps]);
+        fmt_cmd_output(run_cmd_with_timeout(cmd, Duration::from_secs(60)))
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = win_drv;
+        "Hoàn tác bản sao lưu SAM & Windows Hello PIN chỉ hỗ trợ trên Windows / WinPE.".to_string()
+    }
+}
+
 pub(super) fn run_delete_offline_startup(win_drv: char, entry_name: &str) -> String {
     crate::modules::platform::append_app_log(
         "OFFLINE_STARTUP_DEL",

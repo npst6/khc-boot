@@ -17,7 +17,10 @@ use gpt_recovery::{
 };
 use hex_inspector::{inspect_image_container, read_sector_hex};
 use imaging::{carve_from_path, create_verified_image, format_carve_status};
-use khc_image::{create_compressed_image, restore_or_verify_khc_image_with_base};
+use khc_image::{
+    browse_khc_image_files, create_compressed_image, extract_khc_image_file,
+    restore_or_verify_khc_image_with_base, KhcImageFileEntry,
+};
 use ntfs::{export_mft_list_csv, preview_bytes_text_or_hex, run_ntfs_mft_undelete};
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
@@ -93,6 +96,7 @@ pub(super) struct SharedForensics {
     pub(super) found_partitions: Vec<FoundPartition>,
     pub(super) image_sha256: String,
     pub(super) hex_dump: String,
+    pub(super) khc_browse_files: Vec<KhcImageFileEntry>,
 }
 
 pub struct DiskForensicsState {
@@ -131,6 +135,8 @@ pub struct DiskForensicsState {
     pub img_base_raw: String,
     pub img_limit_mb: usize,
     pub confirm_img_write: bool,
+    pub khc_browse_filter: String,
+    pub khc_extract_dest: String,
 
     cancel: Arc<AtomicBool>,
     shared: Arc<Mutex<SharedForensics>>,
@@ -175,6 +181,8 @@ impl Default for DiskForensicsState {
             img_base_raw: String::new(),
             img_limit_mb: 512,
             confirm_img_write: false,
+            khc_browse_filter: String::new(),
+            khc_extract_dest: default_user_dir("KHC-Boot-Extracted"),
             cancel: Arc::new(AtomicBool::new(false)),
             shared: Arc::new(Mutex::new(SharedForensics {
                 busy: false,
@@ -656,6 +664,92 @@ impl DiskForensicsState {
     }
 
     /// 3c) Verify or Restore a `.khcimg` archive with fail-closed SHA-256 check.
+    pub fn khc_browse_snapshot(&self) -> Vec<KhcImageFileEntry> {
+        lock_mut(&self.shared).khc_browse_files.clone()
+    }
+
+    /// Browses files inside `.khcimg` backup archive without full decompression or kernel mount.
+    pub fn start_browse_khc_image(&self) {
+        let src = PathBuf::from(self.img_dest.trim());
+        let base_trimmed = self.img_base_raw.trim().to_string();
+        let filter = self.khc_browse_filter.clone();
+        if self.img_dest.trim().is_empty() {
+            lock_mut(&self.shared).status =
+                "Hãy nhập đường dẫn tệp ảnh .khcimg trước khi duyệt tệp.".to_string();
+            return;
+        }
+        {
+            let mut g = lock_mut(&self.shared);
+            if g.busy {
+                return;
+            }
+            g.busy = true;
+            g.progress_pct = 0.0;
+            g.khc_browse_files.clear();
+            g.status = format!("Đang mở mục lục & duyệt tệp trong {}...", src.display());
+        }
+        let shared = Arc::clone(&self.shared);
+        thread::spawn(move || {
+            let base_opt = (!base_trimmed.is_empty()).then(|| PathBuf::from(&base_trimmed));
+            let res = browse_khc_image_files(&src, base_opt.as_deref(), &filter, 20_000);
+            let mut g = lock_mut(&shared);
+            g.busy = false;
+            g.progress_pct = 100.0;
+            match res {
+                Ok(list) => {
+                    let count = list.len();
+                    g.khc_browse_files = list;
+                    g.status = format!(
+                        "Tìm thấy {count} tệp trong ảnh .khcimg (bấm 'Trích xuất' để lấy lẻ 1 tệp không cần bung cả ổ)."
+                    );
+                }
+                Err(e) => {
+                    g.status = format!("Không duyệt được ảnh .khcimg: {e}");
+                }
+            }
+        });
+    }
+
+    /// Extracts a single selected file from `.khcimg` directly to `khc_extract_dest`.
+    pub fn start_extract_khc_file(&self, idx: usize) {
+        let src = PathBuf::from(self.img_dest.trim());
+        let base_trimmed = self.img_base_raw.trim().to_string();
+        let dest_dir = PathBuf::from(self.khc_extract_dest.trim());
+        let entry = {
+            let mut g = lock_mut(&self.shared);
+            if g.busy {
+                return;
+            }
+            let Some(e) = g.khc_browse_files.get(idx).cloned() else {
+                return;
+            };
+            g.busy = true;
+            g.progress_pct = 0.0;
+            g.status = format!(
+                "Đang trích xuất tệp '{}' ra {}...",
+                e.rel_path,
+                dest_dir.display()
+            );
+            e
+        };
+        let shared = Arc::clone(&self.shared);
+        thread::spawn(move || {
+            let base_opt = (!base_trimmed.is_empty()).then(|| PathBuf::from(&base_trimmed));
+            let res = extract_khc_image_file(&src, base_opt.as_deref(), &entry, &dest_dir);
+            let mut g = lock_mut(&shared);
+            g.busy = false;
+            g.progress_pct = 100.0;
+            match res {
+                Ok(out_p) => {
+                    g.status = format!("TRÍCH XUẤT THÀNH CÔNG: {}", out_p.display());
+                }
+                Err(e) => {
+                    g.status = format!("Trích xuất tệp thất bại: {e}");
+                }
+            }
+        });
+    }
+
     pub fn start_restore_khc_image(&self, verify_only: bool) {
         if !verify_only && !self.confirm_img_write {
             lock_mut(&self.shared).status =

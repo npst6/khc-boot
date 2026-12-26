@@ -33,6 +33,19 @@ impl KhcBootApp {
                 {
                     self.winpe_shell.enable_usb_tethering_async();
                 }
+                if !self.winpe_shell.is_busy()
+                    && ui
+                        .add(
+                            egui::Button::new(
+                                egui::RichText::new("Hỗ trợ từ xa (RustDesk 1 chạm)")
+                                    .color(egui::Color32::WHITE),
+                            )
+                            .fill(p.teal),
+                        )
+                        .clicked()
+                {
+                    self.winpe_shell.launch_or_download_remote_support_async();
+                }
                 if cfg!(target_os = "windows") {
                     if ui.button("CMD Admin").clicked() {
                         self.rescue.open_tool("cmd", &["/c", "start", "cmd"]);
@@ -42,30 +55,6 @@ impl KhcBootApp {
                     }
                     if ui.button("Task Manager").clicked() {
                         self.rescue.open_tool("taskmgr", &[]);
-                    }
-                    if ui
-                        .add(
-                            egui::Button::new(
-                                egui::RichText::new("Hỗ trợ từ xa (RustDesk)")
-                                    .color(egui::Color32::WHITE),
-                            )
-                            .fill(p.teal),
-                        )
-                        .clicked()
-                    {
-                        let candidates = [
-                            "X:\\KHC_Boot\\Tools\\rustdesk.exe",
-                            "Tools\\rustdesk.exe",
-                            "rustdesk.exe",
-                        ];
-                        if let Some(found) = candidates
-                            .iter()
-                            .find(|c| std::path::Path::new(c).is_file())
-                        {
-                            self.rescue.open_tool(found, &[]);
-                        } else {
-                            self.active_tab = crate::Tab::Downloader;
-                        }
                     }
                 }
                 if let Some(is_reboot) = self.winpe_shell.pending_power_action {

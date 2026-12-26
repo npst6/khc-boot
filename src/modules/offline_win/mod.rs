@@ -15,16 +15,16 @@ use commands::{
     is_valid_dism_package_name, query_bios_oem_edition, run_auto_diagnose_windows, run_bcd_export,
     run_bcd_import, run_bitlocker_status, run_bitlocker_turn_off, run_bitlocker_unlock,
     run_blank_offline_sam_password, run_boot_repair, run_boot_repair_pro,
-    run_delete_offline_startup, run_disable_offline_service, run_enable_builtin_admin_sam,
-    run_export_drivers, run_fix_bsod_7b_storage, run_inspect_regback, run_install_hdd_boot,
-    run_list_accounts, run_list_boot_entries, run_list_offline_boot_drivers,
-    run_list_offline_sam_users, run_list_offline_startup, run_list_offline_updates,
-    run_list_uefi_firmware_entries, run_mount_virtual_image, run_offline_chkdsk,
-    run_offline_defender_scan, run_offline_sfc_dism, run_prep_uefi_blank_disk,
+    run_delete_offline_startup, run_disable_hello_pin_offline, run_disable_offline_service,
+    run_enable_builtin_admin_sam, run_export_drivers, run_fix_bsod_7b_storage,
+    run_inspect_regback, run_install_hdd_boot, run_list_accounts, run_list_boot_entries,
+    run_list_offline_boot_drivers, run_list_offline_sam_users, run_list_offline_startup,
+    run_list_offline_updates, run_list_uefi_firmware_entries, run_mount_virtual_image,
+    run_offline_chkdsk, run_offline_defender_scan, run_offline_sfc_dism, run_prep_uefi_blank_disk,
     run_reboot_to_firmware, run_reclaim_offline_c_space, run_remove_offline_update,
-    run_repair_winlogon_shell, run_rescue_shell_cmd, run_restore_regback, run_set_uefi_boot_path,
-    run_set_uefi_bootnext, run_unlock_offline_sam_user, run_wim_apply, run_wim_capture,
-    run_wim_info, run_win_deploy,
+    run_repair_winlogon_shell, run_rescue_shell_cmd, run_restore_account_pin_backup,
+    run_restore_regback, run_set_uefi_boot_path, run_set_uefi_bootnext,
+    run_unlock_offline_sam_user, run_wim_apply, run_wim_capture, run_wim_info, run_win_deploy,
 };
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -1015,6 +1015,41 @@ impl OfflineWinState {
         self.spawn_task(
             format!("Đang bật & mở khóa Administrator ẩn (RID 0x01F4) ổ {drv}:\\ (giữ nguyên Microsoft Account/PIN)..."),
             move || run_enable_builtin_admin_sam(drv),
+        );
+    }
+
+    /// Disable forced Windows Hello PIN / Passwordless login & archive `Ngc` to `Ngc.khc_bak`
+    /// (safe for Win 10/11 Microsoft Account PCs, with 1-click restore).
+    pub fn disable_hello_pin_offline_async(&self) {
+        if !self.confirm_dangerous_op {
+            lock_mut(&self.shared).output = Arc::from(
+                "CHẶN AN TOÀN: hãy tick xác nhận trước khi gỡ khóa Windows Hello PIN / Passwordless Offline.",
+            );
+            return;
+        }
+        let Some(drv) = sanitize_drive_letter(&self.offline_win_drive) else {
+            return;
+        };
+        self.spawn_task(
+            format!("Đang tắt ép đăng nhập Windows Hello PIN & sao lưu Ngc ổ {drv}:\\..."),
+            move || run_disable_hello_pin_offline(drv),
+        );
+    }
+
+    /// Restore backed-up `SAM.khc_bak`, `SOFTWARE.khc_pin_bak`, and `Ngc.khc_bak` cleanly.
+    pub fn restore_account_pin_backup_async(&self) {
+        if !self.confirm_dangerous_op {
+            lock_mut(&self.shared).output = Arc::from(
+                "CHẶN AN TOÀN: hãy tick xác nhận trước khi hoàn tác bản sao lưu SAM & Windows Hello PIN.",
+            );
+            return;
+        }
+        let Some(drv) = sanitize_drive_letter(&self.offline_win_drive) else {
+            return;
+        };
+        self.spawn_task(
+            format!("Đang hoàn tác SAM & Windows Hello PIN về nguyên trạng trên ổ {drv}:\\..."),
+            move || run_restore_account_pin_backup(drv),
         );
     }
 

@@ -6,6 +6,7 @@ use std::thread;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DownloadKind {
     DirectUrl,
+    MsCatalogEsd,
     OpenBrowser,
 }
 
@@ -26,15 +27,99 @@ struct SharedDl {
 
 pub struct DownloaderState {
     pub save_dir: String,
+    pub custom_url: String,
+    pub custom_filename: String,
     pub items: Vec<DownloadItem>,
     shared: Arc<Mutex<SharedDl>>,
 }
 
+/// Detects whether a destination path points inside the 512 MB WinPE RAM disk (`X:\`).
+pub fn is_winpe_ramdisk_path(path: &str) -> bool {
+    let t = path.trim();
+    t.len() >= 2
+        && t.as_bytes()[0].eq_ignore_ascii_case(&b'x')
+        && t.as_bytes()[1] == b':'
+}
+
+/// Pure-Rust parser for Microsoft's official `products.xml` (inside the MCT `.cab` catalog).
+/// Extracts `(esd_url, sha1_or_empty)` matching the requested architecture (e.g. `x64`) and
+/// language code (e.g. `en-us`), preferring Consumer/Client Retail editions.
+pub fn extract_ms_esd_from_products_xml(
+    xml: &str,
+    arch: &str,
+    lang: &str,
+) -> Option<(String, String)> {
+    let arch_l = arch.to_ascii_lowercase();
+    let lang_l = lang.to_ascii_lowercase();
+    let mut fallback: Option<(String, String)> = None;
+    let mut rest = xml;
+    while let Some(start) = rest.find("<File ") {
+        let after = &rest[start..];
+        let Some(end) = after.find("</File>") else {
+            break;
+        };
+        let block = &after[..end + 7];
+        rest = &after[end + 7..];
+
+        let file_arch = xml_tag_text(block, "Architecture").unwrap_or_default();
+        let file_lang = xml_tag_text(block, "LanguageCode").unwrap_or_default();
+        let file_path = xml_tag_text(block, "FilePath").unwrap_or_default();
+        let sha1 = xml_tag_text(block, "Sha1").unwrap_or_default();
+
+        if !file_arch.eq_ignore_ascii_case(&arch_l)
+            || !file_path.to_ascii_lowercase().ends_with(".esd")
+            || !(file_path.starts_with("https://") || file_path.starts_with("http://"))
+        {
+            continue;
+        }
+        if file_lang.eq_ignore_ascii_case(&lang_l) {
+            if block.to_ascii_lowercase().contains("clientconsumer") {
+                return Some((file_path, sha1));
+            }
+            if fallback.is_none() {
+                fallback = Some((file_path, sha1));
+            }
+        }
+    }
+    fallback
+}
+
+fn xml_tag_text(block: &str, tag: &str) -> Option<String> {
+    let open = format!("<{tag}>");
+    let close = format!("</{tag}>");
+    let s = block.find(&open)? + open.len();
+    let e = block[s..].find(&close)?;
+    Some(block[s..s + e].trim().to_string())
+}
+
+fn default_safe_download_dir() -> String {
+    let candidate = default_user_dir("KHC Boot-ISOs");
+    #[cfg(target_os = "windows")]
+    if is_winpe_ramdisk_path(&candidate) {
+        // In WinPE, X:\ is a 512 MB RAM disk — pick the first real fixed drive (D:\..C:\) instead.
+        for drv in ['D', 'E', 'C', 'F', 'G'] {
+            let root = format!("{drv}:\\");
+            if std::path::Path::new(&root).exists() {
+                return format!("{drv}:\\KHC-Boot-ISOs");
+            }
+        }
+    }
+    candidate
+}
+
 impl Default for DownloaderState {
     fn default() -> Self {
-        let default_dir = default_user_dir("KHC Boot-ISOs");
+        let default_dir = default_safe_download_dir();
 
         let items = vec![
+            DownloadItem {
+                name: "KHC-Boot-Live.iso (Linux Rescue Secure Boot — Tải trực tiếp)",
+                category: "Bộ công cụ Đa nền tảng",
+                desc: "Tải trực tiếp ISO cứu hộ Linux Kernel 6.12 LTS (<900 MB, chạy được ngay trong WinPE)",
+                kind: DownloadKind::DirectUrl,
+                url: "https://github.com/npst6/khc-boot/releases/latest/download/KHC-Boot-Live.iso",
+                out_filename: "KHC-Boot-Live.iso",
+            },
             DownloadItem {
                 name: "KHC Boot – Tải bản đa nền tảng (Windows / Linux / macOS)",
                 category: "Bộ công cụ Đa nền tảng",
@@ -42,6 +127,22 @@ impl Default for DownloaderState {
                 kind: DownloadKind::OpenBrowser,
                 url: "https://github.com/npst6/khc-boot/releases/latest",
                 out_filename: "",
+            },
+            DownloadItem {
+                name: "Windows 11 64-bit ESD Chính chủ Microsoft (Tải trực tiếp trong WinPE!)",
+                category: "Hệ điều hành Windows & Office",
+                desc: "Tự lấy link Microsoft Products Catalog & tải install.esd x64 (en-US) — KHÔNG cần trình duyệt, có Resume",
+                kind: DownloadKind::MsCatalogEsd,
+                url: "https://go.microsoft.com/fwlink/?LinkId=2156292",
+                out_filename: "Win11_x64_Official.esd",
+            },
+            DownloadItem {
+                name: "Windows 10 64-bit ESD Chính chủ Microsoft (Tải trực tiếp trong WinPE!)",
+                category: "Hệ điều hành Windows & Office",
+                desc: "Tự lấy link Microsoft Products Catalog & tải install.esd x64 (en-US) — KHÔNG cần trình duyệt, có Resume",
+                kind: DownloadKind::MsCatalogEsd,
+                url: "https://go.microsoft.com/fwlink/?LinkId=841361",
+                out_filename: "Win10_x64_Official.esd",
             },
             DownloadItem {
                 name: "Windows 11 Media Creation Tool (Chính chủ Microsoft)",
@@ -109,12 +210,12 @@ impl Default for DownloaderState {
                 out_filename: "",
             },
             DownloadItem {
-                name: "VirtIO-Win Stable Drivers ISO (Server / KVM / Proxmox)",
+                name: "VirtIO-Win Stable Drivers ISO (Tải trực tiếp trong WinPE)",
                 category: "Cứu hộ & Driver Chính chủ",
-                desc: "Mở link tải chính thức bộ driver ổ cứng & mạng VirtIO cho máy chủ ảo hóa",
-                kind: DownloadKind::OpenBrowser,
+                desc: "Tải trực tiếp bộ driver ổ cứng & mạng VirtIO (.iso) cho máy ảo KVM / Proxmox",
+                kind: DownloadKind::DirectUrl,
                 url: "https://fedorapeople.org/groups/virt/virtio-win/direct-downloads/stable-virtio/virtio-win.iso",
-                out_filename: "",
+                out_filename: "virtio-win.iso",
             },
             DownloadItem {
                 name: "RustDesk Portable (Điều khiển từ xa Mã Nguồn Mở — Thay AnyDesk/UltraViewer)",
@@ -144,10 +245,12 @@ impl Default for DownloaderState {
 
         Self {
             save_dir: default_dir,
+            custom_url: String::new(),
+            custom_filename: String::new(),
             items,
             shared: Arc::new(Mutex::new(SharedDl {
                 running: false,
-                status: "Chọn hệ điều hành chính chủ cần tải về kho ISO / USB.".to_string(),
+                status: "Chọn hệ điều hành chính chủ cần tải về kho ISO / USB (hỗ trợ tải thẳng trong WinPE!).".to_string(),
             })),
         }
     }
@@ -179,6 +282,16 @@ impl DownloaderState {
             return;
         }
 
+        if is_winpe_ramdisk_path(&self.save_dir)
+            && matches!(item.kind, DownloadKind::MsCatalogEsd | DownloadKind::DirectUrl)
+            && (item.out_filename.ends_with(".iso") || item.out_filename.ends_with(".esd"))
+        {
+            lock_mut(&self.shared).status =
+                "CHẶN AN TOÀN: Đang chọn ổ RAM WinPE (X:\\ chỉ 512 MB). Hãy đổi thư mục lưu sang ổ cứng thật (VD: C:\\KHC-ISOs hoặc D:\\KHC-ISOs) trước khi tải ISO/ESD!"
+                    .to_string();
+            return;
+        }
+
         {
             let mut g = lock_mut(&self.shared);
             if g.running {
@@ -194,43 +307,208 @@ impl DownloaderState {
             let dir = PathBuf::from(&save_dir);
             let msg = if let Err(e) = std::fs::create_dir_all(&dir) {
                 format!("Không tạo được thư mục đích {save_dir}: {e}")
+            } else if item.kind == DownloadKind::MsCatalogEsd {
+                download_ms_catalog_esd(&dir, item.url, item.out_filename, item.name)
             } else {
-                let out_file = dir.join(item.out_filename);
-                let out_str = out_file.to_string_lossy().to_string();
-                #[cfg(target_os = "windows")]
-                let curl_bin = "curl.exe";
-                #[cfg(not(target_os = "windows"))]
-                let curl_bin = "curl";
-                let mut c = silent_cmd(curl_bin);
-                c.args([
-                    "-fsSL",
-                    "--connect-timeout",
-                    "15",
-                    "--max-time",
-                    "300",
-                    item.url,
-                    "-o",
-                    &out_str,
-                ]);
-                match crate::modules::platform::run_cmd_with_timeout(
-                    c,
-                    std::time::Duration::from_secs(310),
-                ) {
-                    Ok(o) if o.status.success() => {
-                        let sig_note = verify_downloaded_authenticode(&out_file);
-                        format!("Tải thành công: {}{sig_note}", out_file.display())
-                    }
-                    Ok(o) => {
-                        let _ = std::fs::remove_file(&out_file);
-                        format!("Tải thất bại (HTTP/curl lỗi {}): {}", o.status, item.name)
-                    }
-                    Err(e) => format!("Lỗi chạy {curl_bin}: {e}"),
-                }
+                download_direct_file(&dir, item.url, item.out_filename, item.name)
             };
             let mut g = lock_mut(&shared);
             g.running = false;
             g.status = msg;
         });
+    }
+
+    /// Downloads any user-provided direct `.iso` / `.esd` / `.wim` URL via `curl -fSL -C -`
+    /// (works directly inside WinPE without needing a web browser).
+    pub fn trigger_custom_url(&self) {
+        let url = self.custom_url.trim().to_string();
+        if !(url.starts_with("https://") || url.starts_with("http://"))
+            || url
+                .chars()
+                .any(|c| c.is_whitespace() || "\"'<>|`$".contains(c))
+        {
+            lock_mut(&self.shared).status =
+                "URL tải trực tiếp phải bắt đầu bằng https:// hoặc http:// và không chứa ký tự đặc biệt!"
+                    .to_string();
+            return;
+        }
+        if is_winpe_ramdisk_path(&self.save_dir) {
+            lock_mut(&self.shared).status =
+                "CHẶN AN TOÀN: Không tải file lớn vào ổ RAM WinPE (X:\\)! Hãy chọn ổ cứng thật (C:\\ hoặc D:\\)."
+                    .to_string();
+            return;
+        }
+        let raw_name = self.custom_filename.trim();
+        let filename = if !raw_name.is_empty() {
+            raw_name
+                .chars()
+                .filter(|c| c.is_ascii_alphanumeric() || "._-".contains(*c))
+                .collect::<String>()
+        } else {
+            url.split('/')
+                .next_back()
+                .unwrap_or("download.iso")
+                .split('?')
+                .next()
+                .unwrap_or("download.iso")
+                .chars()
+                .filter(|c| c.is_ascii_alphanumeric() || "._-".contains(*c))
+                .collect::<String>()
+        };
+        let filename = if filename.is_empty() {
+            "download.iso".to_string()
+        } else {
+            filename
+        };
+
+        {
+            let mut g = lock_mut(&self.shared);
+            if g.running {
+                return;
+            }
+            g.running = true;
+            g.status = format!("Đang tải trực tiếp {filename} về {}...", self.save_dir);
+        }
+        let save_dir = self.save_dir.clone();
+        let shared = Arc::clone(&self.shared);
+        thread::spawn(move || {
+            let dir = PathBuf::from(&save_dir);
+            let msg = if let Err(e) = std::fs::create_dir_all(&dir) {
+                format!("Không tạo được thư mục đích {save_dir}: {e}")
+            } else {
+                download_direct_file(&dir, &url, &filename, &filename)
+            };
+            let mut g = lock_mut(&shared);
+            g.running = false;
+            g.status = msg;
+        });
+    }
+}
+
+fn download_direct_file(dir: &std::path::Path, url: &str, filename: &str, label: &str) -> String {
+    let out_file = dir.join(filename);
+    let out_str = out_file.to_string_lossy().to_string();
+    #[cfg(target_os = "windows")]
+    let curl_bin = "curl.exe";
+    #[cfg(not(target_os = "windows"))]
+    let curl_bin = "curl";
+    let mut c = silent_cmd(curl_bin);
+    c.args([
+        "-fsSL",
+        "-C",
+        "-",
+        "--connect-timeout",
+        "15",
+        "--max-time",
+        "1800",
+        url,
+        "-o",
+        &out_str,
+    ]);
+    match crate::modules::platform::run_cmd_with_timeout(c, std::time::Duration::from_secs(1810)) {
+        Ok(o) if o.status.success() => {
+            let sig_note = verify_downloaded_authenticode(&out_file);
+            format!("Tải thành công: {}{sig_note}", out_file.display())
+        }
+        Ok(o) => {
+            let _ = std::fs::remove_file(&out_file);
+            format!("Tải thất bại (HTTP/curl lỗi {}): {}", o.status, label)
+        }
+        Err(e) => format!("Lỗi chạy {curl_bin}: {e}"),
+    }
+}
+
+fn download_ms_catalog_esd(
+    dir: &std::path::Path,
+    catalog_url: &str,
+    out_filename: &str,
+    label: &str,
+) -> String {
+    #[cfg(target_os = "windows")]
+    let curl_bin = "curl.exe";
+    #[cfg(not(target_os = "windows"))]
+    let curl_bin = "curl";
+
+    let cab_path = dir.join("khc_ms_products.cab");
+    let xml_path = dir.join("products.xml");
+    let _ = std::fs::remove_file(&cab_path);
+    let _ = std::fs::remove_file(&xml_path);
+
+    let mut c_cab = silent_cmd(curl_bin);
+    c_cab.args([
+        "-fsSL",
+        "--connect-timeout",
+        "15",
+        "--max-time",
+        "60",
+        catalog_url,
+        "-o",
+        &cab_path.to_string_lossy(),
+    ]);
+    match crate::modules::platform::run_cmd_with_timeout(c_cab, std::time::Duration::from_secs(65))
+    {
+        Ok(o) if o.status.success() => {}
+        Ok(o) => {
+            return format!(
+                "Không tải được Microsoft Products Catalog ({}) cho {label}.",
+                o.status
+            );
+        }
+        Err(e) => return format!("Lỗi chạy {curl_bin} tải Microsoft Catalog: {e}"),
+    }
+
+    #[cfg(target_os = "windows")]
+    let extract_res = {
+        let mut ex = silent_cmd("expand.exe");
+        ex.args([
+            &cab_path.to_string_lossy(),
+            "-F:products.xml",
+            &dir.to_string_lossy(),
+        ]);
+        crate::modules::platform::run_cmd_with_timeout(ex, std::time::Duration::from_secs(30))
+    };
+    #[cfg(not(target_os = "windows"))]
+    let extract_res = {
+        let mut ex = silent_cmd("cabextract");
+        ex.args([
+            "-F",
+            "products.xml",
+            "-d",
+            &dir.to_string_lossy(),
+            &cab_path.to_string_lossy(),
+        ]);
+        crate::modules::platform::run_cmd_with_timeout(ex, std::time::Duration::from_secs(30))
+    };
+    let _ = std::fs::remove_file(&cab_path);
+
+    match extract_res {
+        Ok(o) if o.status.success() => {}
+        Ok(o) => {
+            return format!(
+                "Giải nén Microsoft Products Catalog thất bại (mã {}): hãy đảm bảo có expand.exe (Windows/WinPE) hoặc cabextract (Linux).",
+                o.status
+            );
+        }
+        Err(e) => return format!("Lỗi giải nén Microsoft Catalog: {e}"),
+    }
+
+    let xml = match std::fs::read_to_string(&xml_path) {
+        Ok(s) => {
+            let _ = std::fs::remove_file(&xml_path);
+            s
+        }
+        Err(e) => return format!("Không đọc được products.xml sau giải nén: {e}"),
+    };
+
+    let Some((esd_url, sha1)) = extract_ms_esd_from_products_xml(&xml, "x64", "en-us") else {
+        return format!("Không tìm thấy link ESD x64 (en-US) hợp lệ trong Microsoft Catalog cho {label}!");
+    };
+
+    let res = download_direct_file(dir, &esd_url, out_filename, label);
+    if res.contains("Tải thành công") && !sha1.is_empty() {
+        format!("{res} · Microsoft Catalog SHA-1: {sha1}")
+    } else {
+        res
     }
 }
 
@@ -382,6 +660,113 @@ mod tests {
         assert!(v_err.contains("Chưa xác minh"));
         #[cfg(not(target_os = "windows"))]
         assert!(v_err.is_empty());
+        clear_test_cmd_mock();
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn winpe_esd_catalog_parser_ramdisk_guard_and_custom_url_work() {
+        use crate::modules::platform::{
+            clear_test_cmd_mock, lock_test_cmd_mock, make_mock_output, set_test_cmd_mock,
+        };
+        let _mock_lock = lock_test_cmd_mock();
+
+        // 1) WinPE X:\ RAM disk detection
+        assert!(is_winpe_ramdisk_path("X:\\KHC-ISOs"));
+        assert!(is_winpe_ramdisk_path("  x:\\temp  "));
+        assert!(!is_winpe_ramdisk_path("D:\\KHC-ISOs"));
+        assert!(!is_winpe_ramdisk_path("/tmp/isos"));
+
+        // 2) Pure-Rust Microsoft products.xml ESD extractor (prefers ClientConsumer x64 en-us)
+        let sample_xml = r#"
+<MCT><Catalogs><Catalog><PublishedMedia><Files>
+  <File id="1">
+    <Architecture>x86</Architecture>
+    <LanguageCode>en-us</LanguageCode>
+    <FilePath>http://dl.delivery.mp.microsoft.com/filestreamingservice/files/win11_x86.esd</FilePath>
+    <Sha1>1111</Sha1>
+  </File>
+  <File id="2">
+    <Architecture>x64</Architecture>
+    <LanguageCode>en-us</LanguageCode>
+    <Edition>ClientBusiness</Edition>
+    <FilePath>https://dl.delivery.mp.microsoft.com/filestreamingservice/files/win11_business_x64.esd</FilePath>
+    <Sha1>2222</Sha1>
+  </File>
+  <File id="3">
+    <Architecture>x64</Architecture>
+    <LanguageCode>en-us</LanguageCode>
+    <Edition>ClientConsumer</Edition>
+    <FilePath>https://dl.delivery.mp.microsoft.com/filestreamingservice/files/win11_consumer_x64.esd</FilePath>
+    <Sha1>AABBCCDD</Sha1>
+  </File>
+</Files></PublishedMedia></Catalog></Catalogs></MCT>"#;
+        let (url, sha1) =
+            extract_ms_esd_from_products_xml(sample_xml, "x64", "en-us").expect("esd match");
+        assert!(url.ends_with("win11_consumer_x64.esd"));
+        assert_eq!(sha1, "AABBCCDD");
+        assert!(extract_ms_esd_from_products_xml(sample_xml, "arm64", "en-us").is_none());
+
+        // 3) RAM disk safety block for large ISO/ESD downloads
+        let mut d_ram = DownloaderState {
+            save_dir: "X:\\KHC-ISOs".into(),
+            ..Default::default()
+        };
+        let esd_idx = d_ram
+            .items
+            .iter()
+            .position(|i| i.kind == DownloadKind::MsCatalogEsd)
+            .expect("ms catalog esd item");
+        d_ram.trigger_item(esd_idx);
+        assert!(d_ram.status().contains("CHẶN AN TOÀN"));
+
+        d_ram.custom_url = "https://example.com/win11.iso".into();
+        d_ram.trigger_custom_url();
+        assert!(d_ram.status().contains("CHẶN AN TOÀN"));
+
+        // 4) Custom URL validation & mocked success
+        let tmp = std::env::temp_dir().join(format!("khc_dl_custom_{}", std::process::id()));
+        let mut d_ok = DownloaderState {
+            save_dir: tmp.to_string_lossy().into_owned(),
+            ..Default::default()
+        };
+        d_ok.custom_url = "ftp://bad.example/file.iso".into();
+        d_ok.trigger_custom_url();
+        assert!(d_ok.status().contains("https://"));
+
+        set_test_cmd_mock(|_, _| Ok(make_mock_output(true, "", "")));
+        d_ok.custom_url = "https://example.com/os/Ubuntu.iso?v=1".into();
+        d_ok.trigger_custom_url();
+        for _ in 0..50 {
+            if !d_ok.is_running() {
+                break;
+            }
+            thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert!(d_ok.status().contains("Tải thành công"));
+
+        // 5) MsCatalogEsd end-to-end with mocked catalog download + XML extraction
+        let xml_clone = sample_xml.to_string();
+        let tmp_clone = tmp.clone();
+        set_test_cmd_mock(move |prog, _| {
+            if prog.contains("expand") || prog.contains("cabextract") {
+                let _ = std::fs::write(tmp_clone.join("products.xml"), &xml_clone);
+            }
+            Ok(make_mock_output(true, "", ""))
+        });
+        d_ok.trigger_item(esd_idx);
+        for _ in 0..80 {
+            if !d_ok.is_running() {
+                break;
+            }
+            thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert!(
+            d_ok.status().contains("Tải thành công") && d_ok.status().contains("AABBCCDD"),
+            "unexpected status: {}",
+            d_ok.status()
+        );
+
         clear_test_cmd_mock();
         let _ = std::fs::remove_dir_all(&tmp);
     }

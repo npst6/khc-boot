@@ -317,6 +317,60 @@ impl KhcBootApp {
             if !sha.is_empty() {
                 copyable_log(ui, "img_sha_log", &format!("SHA-256: {sha}"));
             }
+            ui.separator();
+            ui.strong("★ Duyệt & Trích Xuất File Lẻ Trong Ảnh .khcimg (Không cần bung cả ổ đĩa · 0 Driver)");
+            ui.horizontal_wrapped(|ui| {
+                ui.label("Lọc tên/đuôi:");
+                ui.add_sized(
+                    [150.0, 22.0],
+                    egui::TextEdit::singleline(&mut self.forensics.khc_browse_filter)
+                        .hint_text("vd: .docx, .pdf, hopdong"),
+                );
+                ui.label("Thư mục trích xuất:");
+                ui.add_sized(
+                    [200.0, 22.0],
+                    egui::TextEdit::singleline(&mut self.forensics.khc_extract_dest),
+                );
+                if !self.forensics.is_busy()
+                    && ui
+                        .add(
+                            egui::Button::new(
+                                egui::RichText::new("Duyệt File trong .khcimg")
+                                    .color(egui::Color32::WHITE),
+                            )
+                            .fill(p.teal),
+                        )
+                        .clicked()
+                {
+                    self.forensics.start_browse_khc_image();
+                }
+            });
+            let khc_files = self.forensics.khc_browse_snapshot();
+            if !khc_files.is_empty() {
+                ui.add_space(4.0);
+                let mut extract_idx: Option<usize> = None;
+                egui::ScrollArea::vertical()
+                    .id_salt("khc_img_browse_scroll")
+                    .max_height(150.0)
+                    .show(ui, |ui| {
+                        for (idx, f) in khc_files.iter().take(60).enumerate() {
+                            ui.horizontal(|ui| {
+                                let state_tag = if f.is_deleted { "[ĐÃ XÓA]" } else { "[SỐNG]" };
+                                ui.monospace(format!(
+                                    "{state_tag} {} ({:.1} KB)",
+                                    f.rel_path,
+                                    (f.size_bytes as f64) / 1024.0
+                                ));
+                                if !self.forensics.is_busy() && ui.small_button("Trích xuất").clicked() {
+                                    extract_idx = Some(idx);
+                                }
+                            });
+                        }
+                    });
+                if let Some(i) = extract_idx {
+                    self.forensics.start_extract_khc_file(i);
+                }
+            }
         });
 
         ui.add_space(8.0);

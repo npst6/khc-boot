@@ -20,9 +20,10 @@ use tftp_server::run_tftp_loop;
 #[cfg(target_os = "windows")]
 use win_deploy::execute_windows_online_deploy;
 use win_deploy::{
-    build_diskpart_uefi_script_with_letters, generate_lan_partclone_sh, generate_unattend_xml,
+    build_diskpart_uefi_script_with_letters, generate_lan_partclone_sh, generate_pro_unattend_xml,
     inspect_wim_editions,
 };
+pub use win_deploy::WinDeployProOptions;
 
 #[derive(Debug, Clone)]
 pub struct PhysicalDiskInfo {
@@ -51,6 +52,7 @@ pub struct NetDeployState {
     pub computer_name: String,
     pub enable_unattend: bool,
     pub enable_auto_driver: bool,
+    pub pro_opts: WinDeployProOptions,
     pub confirm_wipe: bool,
     deploy_shared: Arc<Mutex<SharedDeploy>>,
 
@@ -128,6 +130,7 @@ impl Default for NetDeployState {
             computer_name: "TECH-PC".to_string(),
             enable_unattend: true,
             enable_auto_driver: true,
+            pro_opts: WinDeployProOptions::default(),
             confirm_wipe: false,
             deploy_shared: Arc::new(Mutex::new(SharedDeploy {
                 running: false,
@@ -365,6 +368,7 @@ impl NetDeployState {
         let pc_name = self.computer_name.trim().to_string();
         let unattend = self.enable_unattend;
         let auto_driver = self.enable_auto_driver;
+        let pro_opts = self.pro_opts.clone();
         let shared = Arc::clone(&self.deploy_shared);
 
         thread::spawn(move || {
@@ -388,13 +392,19 @@ impl NetDeployState {
             };
 
             let unattend_xml = if unattend {
-                Some(generate_unattend_xml(&pc_name))
+                Some(generate_pro_unattend_xml(&pc_name, &pro_opts))
             } else {
                 None
             };
 
             if dry_run {
                 push_log(format!("[DRY-RUN] Nguồn ảnh Windows: {source}"));
+                if !pro_opts.harvest_old_drivers_drive.trim().is_empty() {
+                    push_log(format!(
+                        "[DRY-RUN] Gom Driver Windows cũ từ ổ {}: trước khi xóa ổ → bơm sang Win mới",
+                        pro_opts.harvest_old_drivers_drive.trim()
+                    ));
+                }
                 push_log(format!(
                     "[DRY-RUN] Kịch bản phân vùng UEFI GPT cho Disk {disk} (EFI={efi_drv}:, Win={win_drv}:):\n{dp_script}"
                 ));
@@ -404,6 +414,12 @@ impl NetDeployState {
                 push_log(format!(
                     "[DRY-RUN] Lệnh nạp Boot UEFI: bcdboot {win_drv}:\\Windows /s {efi_drv}: /f UEFI"
                 ));
+                if pro_opts.disable_bitlocker_auto_encrypt || pro_opts.bypass_win11_reqs {
+                    push_log(format!(
+                        "[DRY-RUN] Bơm Registry Offline: Tắt BitLocker tự mã hóa={}, Bypass Win11/MS Account={}",
+                        pro_opts.disable_bitlocker_auto_encrypt, pro_opts.bypass_win11_reqs
+                    ));
+                }
                 if unattend_xml.is_some() {
                     push_log(format!(
                         "[DRY-RUN] Ghi Unattend.xml (bỏ qua MS Account, múi giờ VN, tên máy '{pc_name}') vào {win_drv}:\\Windows\\Panther\\Unattend.xml"
@@ -474,6 +490,7 @@ impl NetDeployState {
                     idx,
                     unattend_xml.as_deref(),
                     auto_driver,
+                    &pro_opts,
                     &push_log,
                 );
                 {

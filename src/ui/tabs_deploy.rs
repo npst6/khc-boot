@@ -25,6 +25,37 @@ impl KhcBootApp {
         });
         ui.add_space(4.0);
         status_banner(ui, &self.downloader.status(), p.blue);
+        ui.add_space(6.0);
+        apple_card(self.dark_mode).show(ui, |ui| {
+            ui.strong("★ Tải thẳng tệp ISO / ESD / WIM từ URL (Chạy ngay trong WinPE — Không cần trình duyệt, hỗ trợ Resume)");
+            ui.horizontal(|ui| {
+                ui.label("URL trực tiếp:");
+                ui.add_sized(
+                    [340.0, 22.0],
+                    egui::TextEdit::singleline(&mut self.downloader.custom_url)
+                        .hint_text("https://.../Win11.iso hoặc http://192.168.1.x:8090/install.esd"),
+                );
+                ui.label("Tên file:");
+                ui.add_sized(
+                    [130.0, 22.0],
+                    egui::TextEdit::singleline(&mut self.downloader.custom_filename)
+                        .hint_text("tự động từ URL"),
+                );
+                if ui
+                    .add_enabled(
+                        !self.downloader.is_running()
+                            && !self.downloader.custom_url.trim().is_empty(),
+                        egui::Button::new(
+                            egui::RichText::new("Tải ngay").color(egui::Color32::WHITE),
+                        )
+                        .fill(p.green),
+                    )
+                    .clicked()
+                {
+                    self.downloader.trigger_custom_url();
+                }
+            });
+        });
         ui.add_space(8.0);
 
         let mut trigger_idx: Option<usize> = None;
@@ -60,10 +91,14 @@ impl KhcBootApp {
                                 ui.with_layout(
                                     egui::Layout::right_to_left(egui::Align::Center),
                                     |ui| {
-                                        let btn_lbl = if item.kind == DownloadKind::OpenBrowser {
-                                            "Mở trang chính chủ"
-                                        } else {
-                                            "Tải về"
+                                        let (btn_lbl, btn_fill) = match item.kind {
+                                            DownloadKind::OpenBrowser => {
+                                                ("Mở trang chính chủ", p.blue)
+                                            }
+                                            DownloadKind::MsCatalogEsd => {
+                                                ("Tải ESD (WinPE OK)", p.green)
+                                            }
+                                            DownloadKind::DirectUrl => ("Tải trực tiếp", p.blue),
                                         };
                                         if ui
                                             .add_enabled(
@@ -73,7 +108,7 @@ impl KhcBootApp {
                                                     egui::RichText::new(btn_lbl)
                                                         .color(egui::Color32::WHITE),
                                                 )
-                                                .fill(p.blue),
+                                                .fill(btn_fill),
                                             )
                                             .clicked()
                                         {
@@ -267,6 +302,98 @@ impl KhcBootApp {
                     .clicked()
                 {
                     self.usb_boot.set_selected_usb_readonly_async(false);
+                }
+            });
+        });
+
+        ui.add_space(8.0);
+        apple_card(self.dark_mode).show(ui, |ui| {
+            ui.strong(
+                "★ Dựng WinPE 1 Chạm (Zero-ADK — Không cần tải Windows ADK 10 GB)",
+            );
+            ui.label(
+                egui::RichText::new(
+                    "Tận dụng trực tiếp Winre.wim & Bootloader UEFI/Legacy chính chủ trên máy Windows 10/11 đang chạy, tự nhúng KHC Boot + Font tiếng Việt + Driver máy chủ trong ~2 phút.",
+                )
+                .small()
+                .weak(),
+            );
+            ui.add_space(4.0);
+            ui.horizontal(|ui| {
+                ui.label("Thư mục xuất Media:");
+                ui.add_sized(
+                    [340.0, 22.0],
+                    egui::TextEdit::singleline(&mut self.usb_boot.zero_adk.out_dir),
+                );
+            });
+            ui.horizontal(|ui| {
+                ui.label("Winre.wim nguồn (tùy chọn):");
+                ui.add_sized(
+                    [300.0, 22.0],
+                    egui::TextEdit::singleline(&mut self.usb_boot.zero_adk.source_wim)
+                        .hint_text("Để trống = tự tìm Winre.wim qua Windows Recovery"),
+                );
+            });
+            ui.horizontal(|ui| {
+                ui.label("Thư mục Driver ngoài (tùy chọn):");
+                ui.add_sized(
+                    [280.0, 22.0],
+                    egui::TextEdit::singleline(&mut self.usb_boot.zero_adk.driver_dir)
+                        .hint_text("NVMe / VMD / Wi-Fi / Touchpad (.inf)"),
+                );
+            });
+            ui.horizontal_wrapped(|ui| {
+                ui.checkbox(
+                    &mut self.usb_boot.zero_adk.export_host_drivers,
+                    "Tự trích xuất & nhúng Driver máy hiện tại",
+                );
+                ui.checkbox(
+                    &mut self.usb_boot.zero_adk.compress_max,
+                    "Nén tối đa boot.wim (LZX)",
+                );
+                ui.checkbox(
+                    &mut self.usb_boot.zero_adk.flash_to_selected_usb,
+                    "Nạp thẳng lên USB đã chọn ở trên (UEFI+Legacy)",
+                );
+                if self.usb_boot.zero_adk.flash_to_selected_usb {
+                    ui.checkbox(
+                        &mut self.usb_boot.zero_adk.hide_boot_partition,
+                        "Ẩn phân vùng Boot (USB ≥ 6 GB)",
+                    );
+                }
+            });
+            ui.add_space(4.0);
+            ui.horizontal(|ui| {
+                let can_build = !self.usb_boot.is_running()
+                    && !self.usb_boot.zero_adk.out_dir.trim().is_empty()
+                    && (!self.usb_boot.zero_adk.flash_to_selected_usb
+                        || (!self.usb_boot.physical_usbs.is_empty()
+                            && self.usb_boot.creator_confirm_wipe));
+                let btn_text = if self.usb_boot.zero_adk.flash_to_selected_usb {
+                    "Dựng WinPE Zero-ADK & Tạo USB ngay"
+                } else {
+                    "Dựng WinPE Zero-ADK ngay (0 MB ADK)"
+                };
+                if ui
+                    .add_enabled(
+                        can_build,
+                        egui::Button::new(
+                            egui::RichText::new(btn_text).color(egui::Color32::WHITE),
+                        )
+                        .fill(p.blue),
+                    )
+                    .clicked()
+                {
+                    self.usb_boot.build_zero_adk_winpe_async();
+                }
+                if self.usb_boot.zero_adk.flash_to_selected_usb
+                    && !self.usb_boot.creator_confirm_wipe
+                {
+                    ui.label(
+                        egui::RichText::new("↑ Tích xác nhận XÓA SẠCH USB ở khung trên để bật nút nạp USB")
+                            .small()
+                            .color(p.orange),
+                    );
                 }
             });
         });
@@ -710,10 +837,18 @@ impl KhcBootApp {
                 }
             });
             ui.horizontal(|ui| {
-                ui.label("Thư mục Driver offline (tùy chọn, VD X:\\KHC Boot\\Drivers):");
+                ui.label("Thư mục Driver offline (tùy chọn, VD X:\\KHC_Boot\\Drivers):");
                 ui.add_sized(
-                    [340.0, 24.0],
+                    [260.0, 24.0],
                     egui::TextEdit::singleline(&mut self.net_deploy.driver_dir),
+                );
+                ui.label("Gom Driver Win cũ từ ổ:");
+                ui.add_sized(
+                    [44.0, 24.0],
+                    egui::TextEdit::singleline(
+                        &mut self.net_deploy.pro_opts.harvest_old_drivers_drive,
+                    )
+                    .hint_text("VD: C"),
                 );
             });
             ui.checkbox(
@@ -724,6 +859,33 @@ impl KhcBootApp {
                 &mut self.net_deploy.enable_auto_driver,
                 "Tự cài 100% Driver chính chủ (Microsoft Update + pnputil) ngay khi vào Win lần đầu",
             );
+            ui.horizontal_wrapped(|ui| {
+                ui.checkbox(
+                    &mut self.net_deploy.pro_opts.disable_bitlocker_auto_encrypt,
+                    "Tắt BitLocker tự mã hóa (Win 11 24H2+)",
+                );
+                ui.checkbox(
+                    &mut self.net_deploy.pro_opts.bypass_win11_reqs,
+                    "Bypass TPM / SecureBoot / RAM / MS Account",
+                );
+                ui.checkbox(
+                    &mut self.net_deploy.pro_opts.apply_pro_tweaks,
+                    "Tinh chỉnh chuẩn thợ (Menu Win10, hiện đuôi file, This PC)",
+                );
+            });
+            ui.horizontal_wrapped(|ui| {
+                ui.checkbox(
+                    &mut self.net_deploy.pro_opts.run_post_apps_auto,
+                    "Tự cài phần mềm hậu kỳ (winget chính chủ):",
+                );
+                ui.checkbox(&mut self.net_deploy.pro_opts.app_7zip, "7-Zip");
+                ui.checkbox(&mut self.net_deploy.pro_opts.app_vcredist, "VC++");
+                ui.checkbox(&mut self.net_deploy.pro_opts.app_chrome, "Chrome");
+                ui.checkbox(&mut self.net_deploy.pro_opts.app_firefox, "Firefox");
+                ui.checkbox(&mut self.net_deploy.pro_opts.app_evkey_vn, "EVKey");
+                ui.checkbox(&mut self.net_deploy.pro_opts.app_notepadpp, "Notepad++");
+                ui.checkbox(&mut self.net_deploy.pro_opts.app_libreoffice, "LibreOffice");
+            });
             ui.checkbox(
                 &mut self.net_deploy.confirm_wipe,
                 "Xác nhận xóa sạch ổ đĩa đích để chia lại chuẩn UEFI GPT (Bắt buộc trước khi cài thật)",

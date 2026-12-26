@@ -40,7 +40,53 @@ exit\n"
     ))
 }
 
+/// Technician-grade 1-click Windows deployment options (clean 100% official tools, zero cracks).
+#[derive(Debug, Clone)]
+pub struct WinDeployProOptions {
+    /// Prevent Windows 11 24H2+ automatic BitLocker Device Encryption (`PreventDeviceEncryption = 1`).
+    pub disable_bitlocker_auto_encrypt: bool,
+    /// Inject `LabConfig` (BypassTPM/SecureBoot/RAM/CPU) + `BypassNRO` (local account without Microsoft Account).
+    pub bypass_win11_reqs: bool,
+    /// Optional drive letter of the existing Windows installation (e.g. `"C"`) to harvest drivers from BEFORE wiping.
+    pub harvest_old_drivers_drive: String,
+    /// Apply clean technician tweaks (classic Win10 context menu, show file extensions, show This PC icon).
+    pub apply_pro_tweaks: bool,
+    /// Automatically run selected official `winget` post-install apps on first boot.
+    pub run_post_apps_auto: bool,
+    pub app_7zip: bool,
+    pub app_vcredist: bool,
+    pub app_chrome: bool,
+    pub app_firefox: bool,
+    pub app_evkey_vn: bool,
+    pub app_notepadpp: bool,
+    pub app_libreoffice: bool,
+}
+
+impl Default for WinDeployProOptions {
+    fn default() -> Self {
+        Self {
+            disable_bitlocker_auto_encrypt: true,
+            bypass_win11_reqs: true,
+            harvest_old_drivers_drive: String::new(),
+            apply_pro_tweaks: true,
+            run_post_apps_auto: false,
+            app_7zip: true,
+            app_vcredist: true,
+            app_chrome: true,
+            app_firefox: false,
+            app_evkey_vn: true,
+            app_notepadpp: true,
+            app_libreoffice: false,
+        }
+    }
+}
+
+#[cfg(test)]
 pub fn generate_unattend_xml(computer_name: &str) -> String {
+    generate_pro_unattend_xml(computer_name, &WinDeployProOptions::default())
+}
+
+pub fn generate_pro_unattend_xml(computer_name: &str, pro: &WinDeployProOptions) -> String {
     let clean_name: String = computer_name
         .chars()
         .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
@@ -51,6 +97,14 @@ pub fn generate_unattend_xml(computer_name: &str) -> String {
     } else {
         clean_name
     };
+    let bitlocker_block = if pro.disable_bitlocker_auto_encrypt {
+        r#"
+    <component name="Microsoft-Windows-SecureStartup-FilterDriver" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">
+      <PreventDeviceEncryption>true</PreventDeviceEncryption>
+    </component>"#
+    } else {
+        ""
+    };
     format!(
         r#"<?xml version="1.0" encoding="utf-8"?>
 <unattend xmlns="urn:schemas-microsoft-com:unattend">
@@ -58,7 +112,7 @@ pub fn generate_unattend_xml(computer_name: &str) -> String {
     <component name="Microsoft-Windows-Shell-Setup" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">
       <ComputerName>{final_name}</ComputerName>
       <TimeZone>SE Asia Standard Time</TimeZone>
-    </component>
+    </component>{bitlocker_block}
   </settings>
   <settings pass="oobeSystem">
     <component name="Microsoft-Windows-Shell-Setup" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">
@@ -77,7 +131,7 @@ pub fn generate_unattend_xml(computer_name: &str) -> String {
 
 /// Generates a 100% official `winget` Post-Install Essential Apps PowerShell script
 /// (7-Zip, VC++ Runtime, Google Chrome, Notepad++) to run after Windows setup.
-#[cfg(any(target_os = "windows", test))]
+#[cfg(test)]
 pub fn generate_post_install_apps_ps1() -> &'static str {
     r#"# KHC Boot - Post-Install Essential Apps (100% Official winget packages)
 $ErrorActionPreference = 'Continue'
@@ -93,6 +147,108 @@ foreach ($id in $pkgs) {
 }
 Write-Host "HOAN TAT cai bo phan mem hau ky chuan!"
 "#
+}
+
+/// Generates a customized, 100% official post-install script matching the technician's checkboxes
+/// (official `winget` packages + clean technician tweaks + BitLocker auto-encrypt prevention).
+#[cfg(any(target_os = "windows", test))]
+pub fn generate_pro_post_install_apps_ps1(pro: &WinDeployProOptions) -> String {
+    let mut pkgs: Vec<&'static str> = Vec::new();
+    if pro.app_7zip {
+        pkgs.push("7zip.7zip");
+    }
+    if pro.app_vcredist {
+        pkgs.push("Microsoft.VCRedist.2015+.x64");
+    }
+    if pro.app_chrome {
+        pkgs.push("Google.Chrome");
+    }
+    if pro.app_firefox {
+        pkgs.push("Mozilla.Firefox");
+    }
+    if pro.app_evkey_vn {
+        pkgs.push("lamquangminh.EVKey");
+    }
+    if pro.app_notepadpp {
+        pkgs.push("Notepad++.Notepad++");
+    }
+    if pro.app_libreoffice {
+        pkgs.push("TheDocumentFoundation.LibreOffice");
+    }
+    let pkg_lines = pkgs
+        .iter()
+        .map(|id| format!("  '{id}'"))
+        .collect::<Vec<_>>()
+        .join(",\r\n");
+
+    let mut out = format!(
+        "# KHC Boot Pro - Post-Install Official Apps & Clean Tweaks\r\n\
+         $ErrorActionPreference = 'Continue'\r\n\
+         $pkgs = @(\r\n{pkg_lines}\r\n)\r\n\
+         foreach ($id in $pkgs) {{\r\n\
+           Write-Host \">>> Installing $id ...\"\r\n\
+           winget install --id $id -e --silent --accept-package-agreements --accept-source-agreements\r\n\
+         }}\r\n"
+    );
+    if pro.disable_bitlocker_auto_encrypt {
+        out.push_str(
+            "reg add \"HKLM\\SYSTEM\\CurrentControlSet\\Control\\BitLocker\" /v PreventDeviceEncryption /t REG_DWORD /d 1 /f | Out-Null\r\n",
+        );
+    }
+    if pro.apply_pro_tweaks {
+        out.push_str(
+            "# Clean Technician Tweaks (Show file extensions, Classic Win10 context menu, This PC icon)\r\n\
+             reg add \"HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced\" /v HideFileExt /t REG_DWORD /d 0 /f | Out-Null\r\n\
+             reg add \"HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\HideDesktopIcons\\NewStartPanel\" /v \"{20D04FE0-3AEA-1069-A2D8-08002B30309D}\" /t REG_DWORD /d 0 /f | Out-Null\r\n\
+             reg add \"HKCU\\Software\\Classes\\CLSID\\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}\\InprocServer32\" /f /ve | Out-Null\r\n",
+        );
+    }
+    out.push_str("Write-Host \"HOAN TAT cai dat hau ky KHC Boot Pro!\"\r\n");
+    out
+}
+
+/// Generates an offline registry injection script (with strict `try/finally reg unload`)
+/// that disables Windows 11 24H2 automatic BitLocker encryption and/or injects LabConfig + BypassNRO
+/// directly into the newly applied Windows image before first boot.
+#[cfg(any(target_os = "windows", test))]
+pub fn generate_offline_registry_pro_ps1(win_drv: char, pro: &WinDeployProOptions) -> String {
+    let mut sys_cmds = String::new();
+    let mut soft_cmds = String::new();
+    if pro.disable_bitlocker_auto_encrypt {
+        sys_cmds.push_str(
+            "  & reg.exe add \"HKLM\\KHC_SYS\\ControlSet001\\Control\\BitLocker\" /v PreventDeviceEncryption /t REG_DWORD /d 1 /f | Out-Null\r\n",
+        );
+    }
+    if pro.bypass_win11_reqs {
+        sys_cmds.push_str(
+            "  & reg.exe add \"HKLM\\KHC_SYS\\Setup\\LabConfig\" /v BypassTPMCheck /t REG_DWORD /d 1 /f | Out-Null\r\n\
+             \x20 & reg.exe add \"HKLM\\KHC_SYS\\Setup\\LabConfig\" /v BypassSecureBootCheck /t REG_DWORD /d 1 /f | Out-Null\r\n\
+             \x20 & reg.exe add \"HKLM\\KHC_SYS\\Setup\\LabConfig\" /v BypassRAMCheck /t REG_DWORD /d 1 /f | Out-Null\r\n\
+             \x20 & reg.exe add \"HKLM\\KHC_SYS\\Setup\\LabConfig\" /v BypassCPUCheck /t REG_DWORD /d 1 /f | Out-Null\r\n",
+        );
+        soft_cmds.push_str(
+            "  & reg.exe add \"HKLM\\KHC_SOFT\\Microsoft\\Windows\\CurrentVersion\\OOBE\" /v BypassNRO /t REG_DWORD /d 1 /f | Out-Null\r\n",
+        );
+    }
+    format!(
+        "$ErrorActionPreference = 'Stop'\r\n\
+         $sysHive = '{win_drv}:\\Windows\\System32\\config\\SYSTEM'\r\n\
+         $softHive = '{win_drv}:\\Windows\\System32\\config\\SOFTWARE'\r\n\
+         if (Test-Path $sysHive) {{\r\n\
+           & reg.exe load HKLM\\KHC_SYS $sysHive | Out-Null\r\n\
+           try {{\r\n{sys_cmds}  }} finally {{\r\n\
+             [GC]::Collect()\r\n\
+             & reg.exe unload HKLM\\KHC_SYS | Out-Null\r\n\
+           }}\r\n\
+         }}\r\n\
+         if (Test-Path $softHive) {{\r\n\
+           & reg.exe load HKLM\\KHC_SOFT $softHive | Out-Null\r\n\
+           try {{\r\n{soft_cmds}  }} finally {{\r\n\
+             [GC]::Collect()\r\n\
+             & reg.exe unload HKLM\\KHC_SOFT | Out-Null\r\n\
+           }}\r\n\
+         }}\r\n"
+    )
 }
 
 #[cfg(any(target_os = "windows", test))]
@@ -222,6 +378,7 @@ pub(super) fn execute_windows_online_deploy(
     edition_index: u32,
     unattend_xml: Option<&str>,
     enable_auto_driver: bool,
+    pro: &WinDeployProOptions,
     log: &dyn Fn(String),
 ) -> Result<(), String> {
     // 0) CRITICAL SAFETY PRE-CHECK: verify image source exists / is reachable BEFORE wiping the customer's disk!
@@ -266,6 +423,42 @@ pub(super) fn execute_windows_online_deploy(
     };
 
     let temp = std::env::temp_dir();
+
+    // Optional Pro step: Harvest drivers from existing Windows installation BEFORE wiping the disk!
+    let mut harvested_dir: Option<PathBuf> = None;
+    let old_drv_letter: String = pro
+        .harvest_old_drivers_drive
+        .trim()
+        .chars()
+        .filter(|c| c.is_ascii_alphabetic())
+        .take(1)
+        .collect::<String>()
+        .to_ascii_uppercase();
+    if !old_drv_letter.is_empty() {
+        let old_win = PathBuf::from(format!("{old_drv_letter}:\\Windows"));
+        if old_win.is_dir() {
+            let h_dir = temp.join("khc_boot_harvested_drivers");
+            let _ = fs::remove_dir_all(&h_dir);
+            if fs::create_dir_all(&h_dir).is_ok() {
+                log(format!(
+                    "[0b/5] Đang gom Driver từ Windows cũ ({old_drv_letter}:\\) trước khi xóa ổ để bơm sang Win mới..."
+                ));
+                let mut hc = silent_cmd("dism");
+                hc.args([
+                    &format!("/Image:{old_drv_letter}:\\"),
+                    "/Export-Driver",
+                    &format!("/Destination:{}", h_dir.display()),
+                ]);
+                if let Ok(o) = run_cmd_with_timeout(hc, Duration::from_secs(300)) {
+                    if o.status.success() {
+                        harvested_dir = Some(h_dir);
+                        log("  + Đã gom xong Driver Windows cũ (Wi-Fi/Touchpad/NVMe) an toàn!".to_string());
+                    }
+                }
+            }
+        }
+    }
+
     let dp_file = temp.join("khc_boot_diskpart.txt");
     fs::write(&dp_file, diskpart_script).map_err(|e| format!("Ghi diskpart script: {e}"))?;
 
@@ -351,6 +544,21 @@ pub(super) fn execute_windows_online_deploy(
         return Err(format!("bcdboot thất bại (mã thoát {bcd_status})"));
     }
 
+    if let Some(ref h_dir) = harvested_dir {
+        log(format!(
+            "[4b/5] Đang bơm lại toàn bộ Driver vừa gom từ Windows cũ vào {win_drv}:\\..."
+        ));
+        let mut ac = silent_cmd("dism");
+        ac.args([
+            &format!("/Image:{win_drv}:\\"),
+            "/Add-Driver",
+            &format!("/Driver:{}", h_dir.display()),
+            "/Recurse",
+        ]);
+        let _ = run_cmd_with_timeout(ac, Duration::from_secs(300));
+        let _ = fs::remove_dir_all(h_dir);
+    }
+
     if !driver_dir.is_empty() && Path::new(driver_dir).exists() {
         log(format!(
             "[4b/5] Đang nhúng driver offline từ {driver_dir} vào Windows mới ({win_drv}:\\)..."
@@ -365,6 +573,14 @@ pub(super) fn execute_windows_online_deploy(
         let _ = run_cmd_with_timeout(ac, Duration::from_secs(300));
     }
 
+    if pro.disable_bitlocker_auto_encrypt || pro.bypass_win11_reqs {
+        log("[4c/5] Đang cấu hình Registry Offline (Tắt BitLocker tự mã hóa / Bypass Win11 & MS Account)...".to_string());
+        let reg_ps = generate_offline_registry_pro_ps1(win_drv, pro);
+        let mut rc = silent_cmd("powershell");
+        rc.args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", &reg_ps]);
+        let _ = run_cmd_with_timeout(rc, Duration::from_secs(60));
+    }
+
     if let Some(xml) = unattend_xml {
         let panther = PathBuf::from(format!("{win_drv}:\\Windows\\Panther"));
         fs::create_dir_all(&panther).map_err(|e| format!("Tạo thư mục Panther: {e}"))?;
@@ -373,23 +589,34 @@ pub(super) fn execute_windows_online_deploy(
         log("Đã nạp sẵn Unattend.xml (bỏ qua MS Account, múi giờ Việt Nam).".to_string());
     }
 
-    if enable_auto_driver {
+    if enable_auto_driver || pro.run_post_apps_auto || pro.apply_pro_tweaks {
         let scripts_dir = PathBuf::from(format!("{win_drv}:\\Windows\\Setup\\Scripts"));
-        let _ = fs::create_dir_all(&scripts_dir);
-        let _ = fs::write(
-            scripts_dir.join("KHC-PostInstall-Apps.ps1"),
-            generate_post_install_apps_ps1(),
-        );
         fs::create_dir_all(&scripts_dir).map_err(|e| format!("Tạo thư mục Scripts: {e}"))?;
         fs::write(
-            scripts_dir.join("KHC Boot-AutoDriver.ps1"),
-            generate_auto_driver_ps1(),
+            scripts_dir.join("KHC-PostInstall-Apps.ps1"),
+            generate_pro_post_install_apps_ps1(pro),
         )
-        .map_err(|e| format!("Ghi KHC Boot-AutoDriver.ps1: {e}"))?;
-        let setup_cmd = "@echo off\r\npowershell -NoProfile -ExecutionPolicy Bypass -File \"C:\\Windows\\Setup\\Scripts\\KHC Boot-AutoDriver.ps1\"\r\n";
+        .map_err(|e| format!("Ghi KHC-PostInstall-Apps.ps1: {e}"))?;
+
+        let mut setup_cmd = String::from("@echo off\r\n");
+        if enable_auto_driver {
+            fs::write(
+                scripts_dir.join("KHC Boot-AutoDriver.ps1"),
+                generate_auto_driver_ps1(),
+            )
+            .map_err(|e| format!("Ghi KHC Boot-AutoDriver.ps1: {e}"))?;
+            setup_cmd.push_str(
+                "powershell -NoProfile -ExecutionPolicy Bypass -File \"C:\\Windows\\Setup\\Scripts\\KHC Boot-AutoDriver.ps1\"\r\n",
+            );
+        }
+        if pro.run_post_apps_auto || pro.apply_pro_tweaks {
+            setup_cmd.push_str(
+                "powershell -NoProfile -ExecutionPolicy Bypass -File \"C:\\Windows\\Setup\\Scripts\\KHC-PostInstall-Apps.ps1\"\r\n",
+            );
+        }
         fs::write(scripts_dir.join("SetupComplete.cmd"), setup_cmd)
             .map_err(|e| format!("Ghi SetupComplete.cmd: {e}"))?;
-        log("Đã nạp SetupComplete.cmd + KHC Boot-AutoDriver.ps1 (tự cài sạch 100% driver từ Microsoft Update ngay khi lên Win).".to_string());
+        log("Đã nạp SetupComplete.cmd + Auto-Driver + Bộ phần mềm hậu kỳ & Tinh chỉnh KHC Boot Pro.".to_string());
     }
 
     Ok(())

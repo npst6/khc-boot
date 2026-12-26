@@ -7,7 +7,9 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 /// Pure-Rust file signature carver scanning a raw buffer (sector-aligned at 512 bytes)
-/// for deleted/formatted JPG, PNG, PDF, ZIP/DOCX/XLSX, GIF, and MP4 files.
+/// for 26+ deleted/formatted file types: JPG, PNG, GIF, BMP, WEBP, HEIC, TIFF/RAW, PSD,
+/// PDF, DOCX, XLSX, PPTX, ODT, RTF, PST (Outlook), SQLite, ZIP, RAR, 7z, DWG (AutoCAD),
+/// MP4, MOV, AVI, WAV, FLAC, and MP3.
 #[cfg_attr(coverage_nightly, coverage(off))]
 pub fn carve_signatures_in_buffer(
     data: &[u8],
@@ -47,7 +49,7 @@ pub fn carve_signatures_in_buffer(
                 .position(|w| w == b"%%EOF")
                 .map(|i| ("pdf", (i + 10).min(end_limit)))
         } else if slice.starts_with(&[0x50, 0x4B, 0x03, 0x04]) {
-            // ZIP / DOCX / XLSX / PPTX: locate EOCD 50 4B 05 06 + 18-byte header
+            // ZIP / DOCX / XLSX / PPTX / ODT: locate EOCD 50 4B 05 06 + 18-byte header
             let end_limit = slice.len().min(max_single);
             slice[4..end_limit]
                 .windows(4)
@@ -61,6 +63,11 @@ pub fn carve_signatures_in_buffer(
                         "xlsx"
                     } else if probe.windows(4).any(|w| w == b"ppt/") {
                         "pptx"
+                    } else if probe
+                        .windows(28)
+                        .any(|w| w == b"application/vnd.oasis.opendo")
+                    {
+                        "odt"
                     } else {
                         "zip"
                     };
@@ -83,10 +90,91 @@ pub fn carve_signatures_in_buffer(
                 .iter()
                 .rposition(|&b| b == 0x3B)
                 .map(|i| ("gif", i + 7))
+        } else if slice.starts_with(b"RIFF") && slice.len() >= 12 {
+            // RIFF container: WEBP / WAV / AVI (exact size from 4-byte LE header + 8)
+            let riff_sz = u32::from_le_bytes([slice[4], slice[5], slice[6], slice[7]]) as usize;
+            let total = riff_sz.saturating_add(8);
+            if (64..=max_single).contains(&total) {
+                match &slice[8..12] {
+                    b"WEBP" => Some(("webp", total.min(slice.len()))),
+                    b"WAVE" => Some(("wav", total.min(slice.len()))),
+                    b"AVI " => Some(("avi", total.min(slice.len()))),
+                    _ => None,
+                }
+            } else {
+                None
+            }
+        } else if slice.starts_with(b"BM") && slice.len() >= 54 {
+            // BMP: exact file size at offset 2..6 + DIB header size sanity check (40/108/124)
+            let bmp_sz = u32::from_le_bytes([slice[2], slice[3], slice[4], slice[5]]) as usize;
+            let dib_sz = u32::from_le_bytes([slice[14], slice[15], slice[16], slice[17]]);
+            if matches!(dib_sz, 12 | 40 | 52 | 56 | 108 | 124) && (64..=max_single).contains(&bmp_sz)
+            {
+                Some(("bmp", bmp_sz.min(slice.len())))
+            } else {
+                None
+            }
+        } else if slice.starts_with(&[0x37, 0x7A, 0xBC, 0xAF, 0x27, 0x1C]) && slice.len() >= 32 {
+            // 7-Zip archive: NextHeaderOffset (12..20) + NextHeaderSize (20..28) + 32-byte start header
+            let next_off = u64::from_le_bytes([
+                slice[12], slice[13], slice[14], slice[15], slice[16], slice[17], slice[18],
+                slice[19],
+            ]);
+            let next_sz = u64::from_le_bytes([
+                slice[20], slice[21], slice[22], slice[23], slice[24], slice[25], slice[26],
+                slice[27],
+            ]);
+            let total = 32u64.saturating_add(next_off).saturating_add(next_sz) as usize;
+            if (64..=max_single).contains(&total) {
+                Some(("7z", total.min(slice.len())))
+            } else {
+                None
+            }
+        } else if slice.starts_with(&[0x52, 0x61, 0x72, 0x21, 0x1A, 0x07]) {
+            // RAR v4/v5 archive
+            Some(("rar", slice.len().min(4 * 1024 * 1024)))
+        } else if slice.starts_with(b"{\\rtf1") {
+            let end_limit = slice.len().min(2 * 1024 * 1024);
+            slice[6..end_limit]
+                .iter()
+                .rposition(|&b| b == b'}')
+                .map(|i| ("rtf", i + 7))
+        } else if slice.starts_with(b"8BPS\x00\x01") || slice.starts_with(b"8BPS\x00\x02") {
+            // Adobe Photoshop PSD/PSB
+            Some(("psd", slice.len().min(8 * 1024 * 1024)))
+        } else if slice.starts_with(b"AC10")
+            && slice.len() >= 6
+            && slice[4].is_ascii_digit()
+            && slice[5].is_ascii_digit()
+        {
+            // AutoCAD DWG drawing (AC1015..AC1032)
+            Some(("dwg", slice.len().min(8 * 1024 * 1024)))
+        } else if slice.starts_with(b"!BDN") && slice.len() >= 512 {
+            // Microsoft Outlook PST/OST mail archive
+            Some(("pst", slice.len().min(max_single)))
+        } else if slice.starts_with(&[0x49, 0x49, 0x2A, 0x00])
+            || slice.starts_with(&[0x4D, 0x4D, 0x00, 0x2A])
+        {
+            // TIFF / Camera RAW (CR2/NEF/DNG)
+            Some(("tif", slice.len().min(8 * 1024 * 1024)))
+        } else if slice.starts_with(b"fLaC") {
+            // FLAC lossless audio
+            Some(("flac", slice.len().min(8 * 1024 * 1024)))
+        } else if slice.starts_with(b"ID3") && slice.len() >= 10 && slice[3] <= 4 && slice[4] == 0 {
+            // MP3 with ID3v2 header
+            Some(("mp3", slice.len().min(8 * 1024 * 1024)))
         } else if slice.len() >= 12 && &slice[4..8] == b"ftyp" {
             let box_sz = u32::from_be_bytes([slice[0], slice[1], slice[2], slice[3]]) as usize;
             if (16..=64).contains(&box_sz) {
-                Some(("mp4", slice.len().min(4 * 1024 * 1024)))
+                let brand = &slice[8..12];
+                let ext = if brand == b"heic" || brand == b"heix" || brand == b"mif1" {
+                    "heic"
+                } else if brand == b"qt  " {
+                    "mov"
+                } else {
+                    "mp4"
+                };
+                Some((ext, slice.len().min(4 * 1024 * 1024)))
             } else {
                 None
             }

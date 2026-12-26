@@ -1,9 +1,12 @@
 mod raw_flash;
 mod win_disk;
+mod zero_adk;
 
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests;
+
+pub use zero_adk::{validate_zero_adk_config, ZeroAdkConfig};
 
 use crate::modules::platform::{
     copy_large_file, default_user_dir, lock_mut, run_cmd_with_timeout, silent_cmd,
@@ -202,6 +205,7 @@ pub struct UsbBootState {
     pub creator_iso_path: String,
     pub creator_flash_mode: UsbFlashMode,
     pub creator_confirm_wipe: bool,
+    pub zero_adk: ZeroAdkConfig,
     pub usb_drives: Vec<UsbDriveInfo>,
     pub selected_usb_idx: usize,
     pub repo_isos: Vec<IsoFileEntry>,
@@ -224,6 +228,7 @@ impl Default for UsbBootState {
             creator_iso_path: String::new(),
             creator_flash_mode: UsbFlashMode::Auto,
             creator_confirm_wipe: false,
+            zero_adk: ZeroAdkConfig::default_with_dir(&default_user_dir("Downloads")),
             usb_drives: Vec::new(),
             selected_usb_idx: 0,
             repo_isos: Vec::new(),
@@ -444,6 +449,69 @@ impl UsbBootState {
                     g.downloaded_iso = Some(p);
                 }
             }
+        });
+    }
+
+    /// Builds a clean, Microsoft-signed WinPE/WinRE rescue environment directly from the
+    /// running Windows 10/11 host (0 MB Windows ADK download) and optionally flashes it to USB.
+    pub fn build_zero_adk_winpe_async(&mut self) {
+        if self.is_running() {
+            return;
+        }
+        if let Err(e) = validate_zero_adk_config(&self.zero_adk) {
+            lock_mut(&self.shared).status = e;
+            return;
+        }
+        let target_usb = if self.zero_adk.flash_to_selected_usb {
+            if !self.creator_confirm_wipe {
+                lock_mut(&self.shared).status =
+                    "CHẶN AN TOÀN: Hãy tích xác nhận XÓA SẠCH ổ USB ở khung trên trước khi nạp Zero-ADK lên USB!"
+                        .to_string();
+                return;
+            }
+            let Some(disk) = self.physical_usbs.get(self.selected_phys_idx).cloned() else {
+                lock_mut(&self.shared).status =
+                    "Chưa chọn ổ USB vật lý nào! Hãy cắm USB rồi bấm 'Quét lại USB & Kho ISO'."
+                        .to_string();
+                return;
+            };
+            self.creator_confirm_wipe = false;
+            Some(disk)
+        } else {
+            None
+        };
+
+        let cfg = self.zero_adk.clone();
+        {
+            let mut g = lock_mut(&self.shared);
+            g.running = true;
+            g.progress = None;
+            g.status = if let Some(ref d) = target_usb {
+                format!(
+                    "Đang dựng WinPE Zero-ADK từ Winre.wim & nạp thẳng lên USB Disk {} ({})...",
+                    d.disk_number, d.name
+                )
+            } else {
+                format!(
+                    "Đang dựng WinPE Zero-ADK (không cần ADK 10 GB) ra thư mục {}...",
+                    cfg.out_dir
+                )
+            };
+        }
+        let shared = Arc::clone(&self.shared);
+        thread::spawn(move || {
+            crate::modules::platform::append_app_log(
+                "ZERO_ADK_WINPE",
+                &format!(
+                    "out={} export_host={} flash_usb={}",
+                    cfg.out_dir, cfg.export_host_drivers, cfg.flash_to_selected_usb
+                ),
+            );
+            let msg = zero_adk::run_zero_adk_build(&cfg, target_usb.as_ref());
+            let mut g = lock_mut(&shared);
+            g.running = false;
+            g.progress = None;
+            g.status = msg;
         });
     }
 

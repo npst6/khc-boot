@@ -883,3 +883,60 @@ Boot0003*
     let _ = std::fs::remove_dir_all(&tmp_dir);
     clear_test_cmd_mock();
 }
+
+#[test]
+fn hello_pin_offline_rescue_and_clean_restore_scripts_and_guards_work() {
+    use crate::modules::platform::{
+        clear_test_cmd_mock, lock_test_cmd_mock, make_mock_output, set_test_cmd_mock,
+    };
+    let _guard = lock_test_cmd_mock();
+
+    // 1) Verify offline PIN disable script invariants (backup + try/finally reg unload + Ngc archive)
+    let pin_ps = super::commands::build_disable_hello_pin_ps('D');
+    assert!(pin_ps.contains("D:\\Windows\\System32\\config\\SOFTWARE.khc_pin_bak"));
+    assert!(pin_ps.contains("DevicePasswordLessBuildVersion"));
+    assert!(pin_ps.contains("finally"));
+    assert!(pin_ps.contains("reg unload HKLM\\KHC_OFFLINE_PIN_SW"));
+    assert!(pin_ps.contains("Ngc.khc_bak"));
+
+    // 2) Verify 1-click clean restore script restores SAM, SOFTWARE, and Ngc backups
+    let rest_ps = super::commands::build_restore_account_pin_backup_ps('D');
+    assert!(rest_ps.contains("SAM.khc_bak"));
+    assert!(rest_ps.contains("SOFTWARE.khc_pin_bak"));
+    assert!(rest_ps.contains("Ngc.khc_bak"));
+
+    // 3) Verify OfflineWinState safety guards & async mocked execution
+    let mut st = OfflineWinState {
+        offline_win_drive: "C".into(),
+        confirm_dangerous_op: false,
+        ..Default::default()
+    };
+    st.disable_hello_pin_offline_async();
+    assert!(st.output().contains("CHẶN AN TOÀN"));
+    st.restore_account_pin_backup_async();
+    assert!(st.output().contains("CHẶN AN TOÀN"));
+
+    set_test_cmd_mock(|_, _| Ok(make_mock_output(true, "HOAN TAT", "")));
+    st.confirm_dangerous_op = true;
+    st.disable_hello_pin_offline_async();
+    for _ in 0..80 {
+        if !st.is_busy() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    #[cfg(target_os = "windows")]
+    assert!(st.output().contains("HOAN TAT"));
+
+    st.restore_account_pin_backup_async();
+    for _ in 0..80 {
+        if !st.is_busy() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    #[cfg(target_os = "windows")]
+    assert!(st.output().contains("HOAN TAT"));
+
+    clear_test_cmd_mock();
+}

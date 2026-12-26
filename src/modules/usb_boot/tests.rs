@@ -707,3 +707,125 @@ fn stream_iso_io_hal_verifies_4kn_padding_and_read_write_fault_injection() {
     lock_mut(&st_ro.shared).running = false;
     clear_test_cmd_mock();
 }
+
+#[test]
+fn zero_adk_winpe_builder_validates_generates_scripts_and_runs_safely() {
+    use crate::modules::platform::{
+        clear_test_cmd_mock, lock_test_cmd_mock, make_mock_output, set_test_cmd_mock,
+    };
+    let _guard = lock_test_cmd_mock();
+
+    // 1) Locale-agnostic reagentc /info parsing
+    let en_out = "Windows Recovery Environment (Windows RE) and system reset configuration\n\
+                  Windows RE status:         Enabled\n\
+                  Windows RE location:       \\\\?\\GLOBALROOT\\device\\harddisk0\\partition4\\Recovery\\WindowsRE\n";
+    assert_eq!(
+        zero_adk::parse_reagentc_winre_path(en_out).as_deref(),
+        Some("\\\\?\\GLOBALROOT\\device\\harddisk0\\partition4\\Recovery\\WindowsRE\\Winre.wim")
+    );
+    assert_eq!(
+        zero_adk::parse_reagentc_winre_path("Path: C:\\Windows\\System32\\Recovery\\Winre.wim")
+            .as_deref(),
+        Some("C:\\Windows\\System32\\Recovery\\Winre.wim")
+    );
+    assert_eq!(
+        zero_adk::parse_reagentc_winre_path("Location: D:\\Recovery\\WindowsRE").as_deref(),
+        Some("D:\\Recovery\\WindowsRE\\Winre.wim")
+    );
+    assert_eq!(
+        zero_adk::parse_reagentc_winre_path("Windows RE status: Disabled"),
+        None
+    );
+
+    // 2) Safety validation guards
+    let mut cfg = ZeroAdkConfig::default_with_dir("C:\\Users\\Tech\\Downloads");
+    assert!(validate_zero_adk_config(&cfg).is_ok());
+
+    cfg.out_dir = "   ".into();
+    assert!(validate_zero_adk_config(&cfg).is_err());
+    cfg.out_dir = "C:\\".into();
+    assert!(validate_zero_adk_config(&cfg).is_err());
+    cfg.out_dir = "C:\\Windows\\Temp".into();
+    assert!(validate_zero_adk_config(&cfg).is_err());
+    cfg.out_dir = "D:\\WinPE_Out".into();
+    cfg.driver_dir = "D:\\Bad\nPath".into();
+    assert!(validate_zero_adk_config(&cfg).is_err());
+    cfg.driver_dir = "D:\\Drivers'Pack".into();
+    assert!(validate_zero_adk_config(&cfg).is_ok());
+
+    // 3) Startnet & PowerShell script invariants (no spaces in X:\KHC_Boot, BCD UEFI+Legacy, USB safety)
+    let startnet = zero_adk::build_zero_adk_startnet_cmd();
+    assert!(startnet.contains("X:\\KHC_Boot\\khc-boot.exe"));
+    assert!(startnet.contains("net start wlansvc"));
+    assert!(!startnet.contains("X:\\KHC Boot\\"));
+
+    let disk = PhysicalUsbDisk {
+        disk_number: 2,
+        name: "SanDisk'Ultra 32GB".into(),
+        size_gb: 32.0,
+        style: "MBR".into(),
+        letters: "E:".into(),
+    };
+    let ps_folder = zero_adk::build_zero_adk_ps_script(&cfg, "C:\\Tools\\khc-boot.exe", None);
+    assert!(ps_folder.contains("EFI\\BOOT\\BOOTX64.EFI"));
+    assert!(ps_folder.contains("EFI\\Microsoft\\Boot\\BCD"));
+    assert!(ps_folder.contains("Boot\\BCD"));
+    assert!(ps_folder.contains("D:\\Drivers''Pack"));
+    assert!(ps_folder.contains("/Unmount-Image /MountDir:\"$mntDir\" /Discard"));
+    assert!(!ps_folder.contains("& diskpart.exe /s"));
+
+    let ps_usb = zero_adk::build_zero_adk_ps_script(
+        &cfg,
+        "C:\\Tools\\khc-boot.exe",
+        Some((&disk, UsbLayoutPlan::DualNtfsDataAndFat32Boot { boot_mb: 2048 })),
+    );
+    assert!(ps_usb.contains("& diskpart.exe /s"));
+    assert!(ps_usb.contains("SanDisk''Ultra 32GB"));
+    assert!(ps_usb.contains("Remove-PartitionAccessPath"));
+
+    // 4) Async state machine & safety checks (mocked command execution)
+    let mut st = UsbBootState::default();
+    st.zero_adk.out_dir = "C:\\".into();
+    st.build_zero_adk_winpe_async();
+    assert!(st.status().contains("CHẶN AN TOÀN"));
+
+    st.zero_adk.out_dir = "D:\\ZeroAdkOut".into();
+    st.zero_adk.flash_to_selected_usb = true;
+    st.creator_confirm_wipe = false;
+    st.build_zero_adk_winpe_async();
+    assert!(st.status().contains("CHẶN AN TOÀN"));
+
+    st.creator_confirm_wipe = true;
+    st.physical_usbs.clear();
+    st.build_zero_adk_winpe_async();
+    assert!(st.status().contains("Chưa chọn ổ USB"));
+
+    set_test_cmd_mock(|_, _| Ok(make_mock_output(true, "HOÀN TẤT ZERO-ADK WINPE!", "")));
+    st.physical_usbs.push(disk);
+    st.creator_confirm_wipe = true;
+    st.build_zero_adk_winpe_async();
+    assert!(!st.creator_confirm_wipe);
+    for _ in 0..200 {
+        if !st.is_running() {
+            break;
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+    #[cfg(target_os = "windows")]
+    assert!(st.status().contains("HOÀN TẤT ZERO-ADK WINPE"));
+
+    // Non-USB folder build with failure mock
+    set_test_cmd_mock(|_, _| Ok(make_mock_output(false, "", "DISM access denied")));
+    st.zero_adk.flash_to_selected_usb = false;
+    st.build_zero_adk_winpe_async();
+    for _ in 0..200 {
+        if !st.is_running() {
+            break;
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+    #[cfg(target_os = "windows")]
+    assert!(st.status().contains("thất bại"));
+
+    clear_test_cmd_mock();
+}

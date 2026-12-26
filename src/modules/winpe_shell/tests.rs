@@ -460,3 +460,49 @@ fn winpe_shell_file_manager_navigates_creates_folder_and_scans_customer_data() {
 
     let _ = fs::remove_dir_all(&tmp);
 }
+
+#[test]
+fn rustdesk_release_url_extractor_and_async_launcher_work() {
+    use crate::modules::platform::{
+        clear_test_cmd_mock, lock_test_cmd_mock, make_mock_output, set_test_cmd_mock,
+    };
+    let _guard = lock_test_cmd_mock();
+
+    let sample_json = r#"{"assets":[
+        {"browser_download_url":"https://github.com/rustdesk/rustdesk/releases/download/1.4.0/rustdesk-1.4.0-x86_64.msi"},
+        {"browser_download_url":"https://github.com/rustdesk/rustdesk/releases/download/1.4.0/rustdesk-1.4.0-x86_64.exe"},
+        {"browser_download_url":"https://github.com/rustdesk/rustdesk/releases/download/1.4.0/rustdesk-1.4.0-x86_64.AppImage"}
+    ]}"#;
+    assert_eq!(
+        extract_rustdesk_download_url(sample_json, true).as_deref(),
+        Some("https://github.com/rustdesk/rustdesk/releases/download/1.4.0/rustdesk-1.4.0-x86_64.exe")
+    );
+    assert_eq!(
+        extract_rustdesk_download_url(sample_json, false).as_deref(),
+        Some("https://github.com/rustdesk/rustdesk/releases/download/1.4.0/rustdesk-1.4.0-x86_64.AppImage")
+    );
+    assert_eq!(extract_rustdesk_download_url("{}", true), None);
+
+    let json_clone = sample_json.to_string();
+    set_test_cmd_mock(move |_, args| {
+        if args.iter().any(|a| a.contains("api.github.com")) {
+            Ok(make_mock_output(true, &json_clone, ""))
+        } else {
+            Ok(make_mock_output(true, "OK", ""))
+        }
+    });
+    let st = WinPeShellState::default();
+    st.launch_or_download_remote_support_async();
+    for _ in 0..80 {
+        if !st.is_busy() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(
+        st.status().contains("RustDesk"),
+        "unexpected status: {}",
+        st.status()
+    );
+    clear_test_cmd_mock();
+}

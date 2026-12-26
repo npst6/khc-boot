@@ -10,6 +10,7 @@ use super::win_deploy::{
 };
 #[cfg(target_os = "windows")]
 use super::win_deploy::{execute_windows_online_deploy, mount_windows_iso};
+use super::win_deploy::generate_unattend_xml;
 use super::*;
 use std::io::{Read, Write};
 
@@ -429,6 +430,13 @@ fn net_deploy_toggles_guards_and_mocked_windows_online_deploy_work() {
         let log_fn = |s: String| {
             logs.lock().unwrap().push(s);
         };
+        let pro_off = WinDeployProOptions {
+            disable_bitlocker_auto_encrypt: false,
+            bypass_win11_reqs: false,
+            apply_pro_tweaks: false,
+            run_post_apps_auto: false,
+            ..Default::default()
+        };
         // Local WIM success path (unattend=None, auto_driver=false avoids writing to real W:\)
         assert!(execute_windows_online_deploy(
             &wim.to_string_lossy(),
@@ -439,6 +447,7 @@ fn net_deploy_toggles_guards_and_mocked_windows_online_deploy_work() {
             6,
             None,
             false,
+            &pro_off,
             &log_fn
         )
         .is_ok());
@@ -452,6 +461,7 @@ fn net_deploy_toggles_guards_and_mocked_windows_online_deploy_work() {
             6,
             None,
             false,
+            &pro_off,
             &log_fn
         )
         .is_ok());
@@ -465,6 +475,7 @@ fn net_deploy_toggles_guards_and_mocked_windows_online_deploy_work() {
             6,
             Some("<unattend/>"),
             false,
+            &pro_off,
             &log_fn,
         );
         let _ = execute_windows_online_deploy(
@@ -476,6 +487,7 @@ fn net_deploy_toggles_guards_and_mocked_windows_online_deploy_work() {
             6,
             None,
             true,
+            &WinDeployProOptions::default(),
             &log_fn,
         );
         // Missing local file pre-check blocks before diskpart
@@ -488,6 +500,7 @@ fn net_deploy_toggles_guards_and_mocked_windows_online_deploy_work() {
             6,
             None,
             false,
+            &pro_off,
             &log_fn
         )
         .is_err());
@@ -502,6 +515,7 @@ fn net_deploy_toggles_guards_and_mocked_windows_online_deploy_work() {
             6,
             None,
             false,
+            &pro_off,
             &log_fn
         )
         .is_err());
@@ -523,6 +537,7 @@ fn net_deploy_toggles_guards_and_mocked_windows_online_deploy_work() {
             1,
             None,
             false,
+            &pro_off,
             &log_fn
         )
         .is_err());
@@ -543,6 +558,7 @@ fn net_deploy_toggles_guards_and_mocked_windows_online_deploy_work() {
             1,
             None,
             false,
+            &pro_off,
             &log_fn
         )
         .is_err());
@@ -563,6 +579,7 @@ fn net_deploy_toggles_guards_and_mocked_windows_online_deploy_work() {
             1,
             None,
             false,
+            &pro_off,
             &log_fn
         )
         .is_err());
@@ -583,6 +600,7 @@ fn net_deploy_toggles_guards_and_mocked_windows_online_deploy_work() {
             1,
             None,
             false,
+            &pro_off,
             &log_fn
         )
         .is_err());
@@ -780,4 +798,39 @@ fn net_deploy_toggles_guards_and_mocked_windows_online_deploy_work() {
 
     clear_test_cmd_mock();
     let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn pro_windows_deploy_generators_disable_bitlocker_bypass_win11_and_build_apps() {
+    let pro = WinDeployProOptions {
+        app_firefox: true,
+        app_libreoffice: true,
+        ..Default::default()
+    };
+
+    let xml = win_deploy::generate_pro_unattend_xml("KHC-PRO-01", &pro);
+    assert!(xml.contains("<ComputerName>KHC-PRO-01</ComputerName>"));
+    assert!(xml.contains("<PreventDeviceEncryption>true</PreventDeviceEncryption>"));
+
+    let mut pro_no_bl = pro.clone();
+    pro_no_bl.disable_bitlocker_auto_encrypt = false;
+    let xml2 = win_deploy::generate_pro_unattend_xml("PC2", &pro_no_bl);
+    assert!(!xml2.contains("PreventDeviceEncryption"));
+
+    let reg_ps = win_deploy::generate_offline_registry_pro_ps1('W', &pro);
+    assert!(reg_ps.contains("PreventDeviceEncryption"));
+    assert!(reg_ps.contains("BypassTPMCheck"));
+    assert!(reg_ps.contains("BypassNRO"));
+    assert!(reg_ps.contains("finally"));
+    assert!(reg_ps.contains("reg.exe unload HKLM\\KHC_SYS"));
+    assert!(reg_ps.contains("reg.exe unload HKLM\\KHC_SOFT"));
+
+    let apps_ps = win_deploy::generate_pro_post_install_apps_ps1(&pro);
+    assert!(apps_ps.contains("7zip.7zip"));
+    assert!(apps_ps.contains("Google.Chrome"));
+    assert!(apps_ps.contains("Mozilla.Firefox"));
+    assert!(apps_ps.contains("lamquangminh.EVKey"));
+    assert!(apps_ps.contains("TheDocumentFoundation.LibreOffice"));
+    assert!(apps_ps.contains("HideFileExt"));
+    assert!(apps_ps.contains("86ca1aa0-34aa-4e8b-a509-50c905bae2a2"));
 }
