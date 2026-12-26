@@ -240,47 +240,32 @@ impl KhcBootApp {
         let mut next_tab: Option<Tab> = None;
         let avail_w = ui.available_width();
         let cols = if avail_w < 580.0 { 1 } else { 2 };
-        let card_w = if cols == 2 {
-            ((avail_w - 16.0) / 2.0).max(260.0)
-        } else {
-            (avail_w - 8.0).max(260.0)
-        };
-        egui::Grid::new("khc_builtin_grid")
-            .num_columns(cols)
-            .spacing([12.0, 10.0])
-            .show(ui, |ui| {
-                for (i, (tab, title, desc)) in builtin_cards.iter().enumerate() {
-                    apple_card(self.dark_mode).show(ui, |ui| {
-                        ui.set_min_size(egui::vec2(card_w - 28.0, 66.0));
-                        ui.set_max_width(card_w - 28.0);
-                        ui.horizontal(|ui| {
-                            ui.strong(*title);
-                            ui.with_layout(
-                                egui::Layout::right_to_left(egui::Align::Center),
-                                |ui| {
-                                    if ui
-                                        .add(
-                                            egui::Button::new(
-                                                egui::RichText::new("Mở")
-                                                    .color(egui::Color32::WHITE),
-                                            )
-                                            .rounding(egui::Rounding::same(8.0))
-                                            .fill(p.blue),
-                                        )
-                                        .clicked()
-                                    {
-                                        next_tab = Some(*tab);
-                                    }
-                                },
-                            );
+        ui.columns(cols, |columns| {
+            for (i, (tab, title, desc)) in builtin_cards.iter().enumerate() {
+                let col = &mut columns[i % cols];
+                apple_card(self.dark_mode).show(col, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.strong(*title);
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if ui
+                                .add(
+                                    egui::Button::new(
+                                        egui::RichText::new("Mở").color(egui::Color32::WHITE),
+                                    )
+                                    .rounding(egui::Rounding::same(8.0))
+                                    .fill(p.blue),
+                                )
+                                .clicked()
+                            {
+                                next_tab = Some(*tab);
+                            }
                         });
-                        ui.label(egui::RichText::new(*desc).small().weak());
                     });
-                    if cols == 1 || i % 2 == 1 {
-                        ui.end_row();
-                    }
-                }
-            });
+                    ui.label(egui::RichText::new(*desc).small().weak());
+                });
+                col.add_space(8.0);
+            }
+        });
 
         if let Some(t) = next_tab {
             self.active_tab = t;

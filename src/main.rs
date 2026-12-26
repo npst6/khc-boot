@@ -85,6 +85,7 @@ pub struct KhcBootApp {
     pub active_tab: Tab,
     pub dark_mode: bool,
     pub is_admin: bool,
+    winpe_maximize_pending: bool,
     pub launcher: ToolLauncher,
     pub downloader: DownloaderState,
     pub usb_boot: UsbBootState,
@@ -158,6 +159,8 @@ impl KhcBootApp {
             active_tab: Tab::Launcher,
             dark_mode,
             is_admin: is_elevated(),
+            winpe_maximize_pending: cfg!(target_os = "windows")
+                && std::path::Path::new("X:\\Windows\\System32").exists(),
             launcher: ToolLauncher::discover(),
             downloader: DownloaderState::default(),
             usb_boot,
@@ -400,6 +403,10 @@ impl eframe::App for KhcBootApp {
 
     #[cfg_attr(coverage_nightly, coverage(off))]
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        if self.winpe_maximize_pending {
+            self.winpe_maximize_pending = false;
+            ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(true));
+        }
         if ctx.style().visuals.dark_mode != self.dark_mode {
             apply_app_style(ctx, self.dark_mode);
         }
