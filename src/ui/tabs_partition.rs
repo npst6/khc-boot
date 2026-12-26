@@ -362,6 +362,33 @@ impl KhcBootApp {
                     {
                         self.partition_pro.change_volume_letter_async(false);
                     }
+                    if ui
+                        .add_enabled(
+                            self.partition_pro.confirm_destructive,
+                            egui::Button::new("Ẩn Volume"),
+                        )
+                        .clicked()
+                    {
+                        self.partition_pro.set_volume_hidden_async(true);
+                    }
+                    if ui
+                        .add_enabled(
+                            self.partition_pro.confirm_destructive,
+                            egui::Button::new("Hiện Volume"),
+                        )
+                        .clicked()
+                    {
+                        self.partition_pro.set_volume_hidden_async(false);
+                    }
+                    if ui
+                        .add_enabled(
+                            self.partition_pro.confirm_destructive,
+                            egui::Button::new("FAT32 → NTFS (0 mất DL)"),
+                        )
+                        .clicked()
+                    {
+                        self.partition_pro.convert_fat32_to_ntfs_async();
+                    }
                 }
             });
         });

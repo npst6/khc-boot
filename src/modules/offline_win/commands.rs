@@ -1120,3 +1120,99 @@ pub(super) fn run_offline_chkdsk(win_drv: char) -> String {
         "Sửa lỗi phân vùng NTFS (chkdsk /f /x) hỗ trợ trực tiếp trên Windows / WinPE.".to_string()
     }
 }
+
+/// Pure-Rust 1-Click Offline Windows Boot & Health Diagnostics (no external CLI needed).
+/// Inspects bootloader files, Registry hives, RegBack, Hibernate dirty state, and BSOD Minidumps
+/// to give technicians an exact Vietnamese action plan.
+pub(super) fn diagnose_windows_root(root: &std::path::Path) -> String {
+    let win = root.join("Windows");
+    if !win.is_dir() {
+        return format!(
+            "CHẨN ĐOÁN ({}) : Không tìm thấy thư mục Windows\\ tại ổ này.\nGợi ý: Hãy kiểm tra lại đúng ký tự ổ chứa Windows (trong WinPE ổ Windows thường đổi thành D: hoặc E:), hoặc ổ đang bị khóa BitLocker.",
+            root.display()
+        );
+    }
+    let sys32 = win.join("System32");
+    let cfg = sys32.join("config");
+    let has_efi_loader = sys32.join("winload.efi").is_file();
+    let has_bios_loader = sys32.join("winload.exe").is_file();
+    let has_sys = std::fs::metadata(cfg.join("SYSTEM")).is_ok_and(|m| m.len() > 0);
+    let has_sw = std::fs::metadata(cfg.join("SOFTWARE")).is_ok_and(|m| m.len() > 0);
+    let has_sam = std::fs::metadata(cfg.join("SAM")).is_ok_and(|m| m.len() > 0);
+    let has_regback =
+        std::fs::metadata(cfg.join("RegBack").join("SYSTEM")).is_ok_and(|m| m.len() > 0);
+    let hibernated = root.join("hiberfil.sys").is_file();
+    let dmp_count = std::fs::read_dir(win.join("Minidump"))
+        .map(|rd| {
+            rd.flatten()
+                .filter(|e| {
+                    e.path()
+                        .extension()
+                        .is_some_and(|x| x.eq_ignore_ascii_case("dmp"))
+                })
+                .count()
+        })
+        .unwrap_or(0);
+
+    let mut lines = vec![format!(
+        "=== CHẨN ĐOÁN NHANH WINDOWS OFFLINE ({}) ===",
+        root.display()
+    )];
+    lines.push(format!(
+        "• Bootloader: winload.efi={} | winload.exe={}",
+        if has_efi_loader { "OK" } else { "THIẾU" },
+        if has_bios_loader { "OK" } else { "THIẾU" }
+    ));
+    lines.push(format!(
+        "• Registry Hives: SYSTEM={} | SOFTWARE={} | SAM={} | RegBack={}",
+        if has_sys { "OK" } else { "LỖI/TRỐNG" },
+        if has_sw { "OK" } else { "LỖI/TRỐNG" },
+        if has_sam { "OK" } else { "LỖI/TRỐNG" },
+        if has_regback {
+            "Sẵn sàng"
+        } else {
+            "Không có"
+        }
+    ));
+    lines.push(format!(
+        "• Trạng thái ngủ đông (hiberfil.sys): {} | Số file BSOD Minidump: {dmp_count}",
+        if hibernated {
+            "CÓ (Fast Startup đang khóa NTFS)"
+        } else {
+            "Sạch"
+        }
+    ));
+
+    let mut advice = Vec::new();
+    if !has_efi_loader && !has_bios_loader {
+        advice.push("1) Thiếu tệp khởi động hệ thống -> Chạy 'SFC + DISM Offline' rồi 'Sửa Boot Pro (bcdboot)'.");
+    }
+    if !has_sys || !has_sw {
+        if has_regback {
+            advice.push(
+                "2) Registry gốc bị lỗi/trống nhưng CÓ RegBack -> Bấm 'Khôi phục RegBack' ngay!",
+            );
+        } else {
+            advice.push("2) Registry gốc bị lỗi/trống -> Chạy 'Sửa NTFS (chkdsk)' hoặc sao lưu dữ liệu khách trước khi cài lại.");
+        }
+    }
+    if dmp_count > 0 {
+        advice.push("3) Phát hiện lịch sử màn hình xanh (BSOD Minidump) -> Bấm 'Xem gói Update' để gỡ KB lỗi gần nhất hoặc 'Liệt kê Boot Drivers' để tắt driver gây BSOD (Start=4).");
+    }
+    if hibernated {
+        advice.push("4) Ổ đang chứa hiberfil.sys -> Tránh sửa phân vùng/clone trước khi tắt Fast Startup hoặc chạy chkdsk.");
+    }
+    if advice.is_empty() {
+        advice.push("Tệp lõi Windows & Registry nguyên vẹn -> Nếu máy không vào được Win, nguyên nhân cao nhất là hỏng BCD/EFI: bấm 'Sửa Boot Pro (bcdboot)' là xử lý được ngay.");
+    }
+    lines.push("--- KHUYẾN NGHỊ XỬ LÝ ---".to_string());
+    for a in advice {
+        lines.push(format!("  -> {a}"));
+    }
+    lines.join("\n")
+}
+
+pub(super) fn run_auto_diagnose_windows(win_drv: char) -> String {
+    let root = std::path::PathBuf::from(format!("{win_drv}:\\"));
+    diagnose_windows_root(&root)
+}

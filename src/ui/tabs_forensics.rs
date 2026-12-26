@@ -1061,6 +1061,19 @@ impl KhcBootApp {
                         .hint_text("vd: nvlddmkm"),
                 );
                 if !self.offline_win.is_busy() {
+                    if ui
+                        .add(
+                            egui::Button::new(
+                                egui::RichText::new("Tự chẩn đoán lỗi Win")
+                                    .strong()
+                                    .color(egui::Color32::WHITE),
+                            )
+                            .fill(p.blue),
+                        )
+                        .clicked()
+                    {
+                        self.offline_win.auto_diagnose_windows_async();
+                    }
                     if ui.button("Liệt kê Boot Drivers").clicked() {
                         self.offline_win.list_offline_boot_drivers_async();
                     }

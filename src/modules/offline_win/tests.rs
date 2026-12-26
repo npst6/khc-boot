@@ -744,6 +744,45 @@ Boot0003*
     st_img.run_offline_chkdsk_async();
     wait_idle(&st_img);
 
+    // 1-Click Auto-Diagnose Windows Offline (missing, healthy, broken+regback+bsod+hiberfil, broken no regback)
+    let diag_missing = tmp_dir.join("no_win");
+    assert!(super::commands::diagnose_windows_root(&diag_missing).contains("Không tìm thấy"));
+
+    let diag_ok = tmp_dir.join("win_ok");
+    std::fs::create_dir_all(diag_ok.join("Windows\\System32\\config")).unwrap();
+    std::fs::write(diag_ok.join("Windows\\System32\\winload.efi"), b"PE").unwrap();
+    std::fs::write(diag_ok.join("Windows\\System32\\winload.exe"), b"PE").unwrap();
+    std::fs::write(diag_ok.join("Windows\\System32\\config\\SYSTEM"), b"SYS").unwrap();
+    std::fs::write(diag_ok.join("Windows\\System32\\config\\SOFTWARE"), b"SW").unwrap();
+    std::fs::write(diag_ok.join("Windows\\System32\\config\\SAM"), b"SAM").unwrap();
+    assert!(super::commands::diagnose_windows_root(&diag_ok).contains("nguyên vẹn"));
+
+    let diag_bad = tmp_dir.join("win_bad");
+    std::fs::create_dir_all(diag_bad.join("Windows\\System32\\config\\RegBack")).unwrap();
+    std::fs::create_dir_all(diag_bad.join("Windows\\Minidump")).unwrap();
+    std::fs::write(diag_bad.join("hiberfil.sys"), b"HIBER").unwrap();
+    std::fs::write(diag_bad.join("Windows\\Minidump\\crash.dmp"), b"DMP").unwrap();
+    std::fs::write(
+        diag_bad.join("Windows\\System32\\config\\RegBack\\SYSTEM"),
+        b"BAK",
+    )
+    .unwrap();
+    let d_bad = super::commands::diagnose_windows_root(&diag_bad);
+    assert!(
+        d_bad.contains("Khôi phục RegBack")
+            && d_bad.contains("Minidump")
+            && d_bad.contains("hiberfil.sys")
+    );
+
+    let _ = std::fs::remove_file(diag_bad.join("Windows\\System32\\config\\RegBack\\SYSTEM"));
+    assert!(super::commands::diagnose_windows_root(&diag_bad).contains("chkdsk"));
+
+    st_img.offline_win_drive = "123".into();
+    st_img.auto_diagnose_windows_async();
+    st_img.offline_win_drive = "C".into();
+    st_img.auto_diagnose_windows_async();
+    wait_idle(&st_img);
+
     let _ = std::fs::remove_dir_all(&tmp_dir);
     clear_test_cmd_mock();
 }

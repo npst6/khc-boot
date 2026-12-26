@@ -473,5 +473,56 @@ fn partition_pro_async_dispatchers_run_cleanly_with_mocked_commands() {
             .contains("Lỗi chạy diskpart"));
     }
 
+    // Hide/Unhide Volume & Lossless FAT32 -> NTFS conversion
+    use super::ops::{
+        build_volume_hidden_script, run_convert_fat32_to_ntfs, run_set_volume_hidden,
+    };
+    assert!(build_volume_hidden_script(99, true).is_err());
+    assert!(build_volume_hidden_script(2, true)
+        .unwrap()
+        .contains("set hidden"));
+    assert!(build_volume_hidden_script(2, false)
+        .unwrap()
+        .contains("clear hidden"));
+    assert!(run_set_volume_hidden(99, true).0.contains("không hợp lệ"));
+
+    st_guard.confirm_destructive = false;
+    st_guard.set_volume_hidden_async(true);
+    assert!(st_guard.status().contains("CHẶN AN TOÀN"));
+    st_guard.convert_fat32_to_ntfs_async();
+    assert!(st_guard.status().contains("CHẶN AN TOÀN"));
+
+    st_guard.confirm_destructive = true;
+    st_guard.vol_new_letter = "9".into();
+    st_guard.convert_fat32_to_ntfs_async();
+    assert!(st_guard.status().contains("không hợp lệ"));
+
+    st_guard.vol_letter_num = 2;
+    st_guard.vol_new_letter = "D".into();
+    set_test_cmd_mock(|_, _| Ok(make_mock_output(true, "OK", "")));
+    st_guard.set_volume_hidden_async(true);
+    wait_idle(&st_guard);
+    st_guard.set_volume_hidden_async(false);
+    wait_idle(&st_guard);
+    st_guard.convert_fat32_to_ntfs_async();
+    wait_idle(&st_guard);
+    #[cfg(target_os = "windows")]
+    {
+        set_test_cmd_mock(|_, _| Ok(make_mock_output(false, "", "fail")));
+        assert!(run_set_volume_hidden(2, true)
+            .0
+            .contains("diskpart báo lỗi"));
+        assert!(run_convert_fat32_to_ntfs('D')
+            .0
+            .contains("convert.exe báo lỗi"));
+        set_test_cmd_mock(|_, _| Err("spawn err".into()));
+        assert!(run_set_volume_hidden(2, false)
+            .0
+            .contains("Lỗi chạy diskpart"));
+        assert!(run_convert_fat32_to_ntfs('D')
+            .0
+            .contains("Lỗi chạy convert.exe"));
+    }
+
     clear_test_cmd_mock();
 }

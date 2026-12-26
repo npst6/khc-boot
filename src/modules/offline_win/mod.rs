@@ -12,8 +12,8 @@ use crate::modules::platform::{default_user_dir, lock_mut};
 use crate::modules::platform::{run_cmd_with_timeout, silent_cmd};
 use crate::modules::rescue::sanitize_drive_letter;
 use commands::{
-    is_valid_dism_package_name, query_bios_oem_edition, run_bcd_export, run_bcd_import,
-    run_bitlocker_status, run_bitlocker_turn_off, run_bitlocker_unlock,
+    is_valid_dism_package_name, query_bios_oem_edition, run_auto_diagnose_windows, run_bcd_export,
+    run_bcd_import, run_bitlocker_status, run_bitlocker_turn_off, run_bitlocker_unlock,
     run_blank_offline_sam_password, run_boot_repair, run_boot_repair_pro,
     run_delete_offline_startup, run_disable_offline_service, run_export_drivers,
     run_inspect_regback, run_install_hdd_boot, run_list_accounts, run_list_boot_entries,
@@ -1043,6 +1043,17 @@ impl OfflineWinState {
         self.spawn_task(
             format!("Đang chạy SFC Offline + DISM RestoreHealth cho ổ {drv}:\\..."),
             move || run_offline_sfc_dism(drv),
+        );
+    }
+
+    /// 1-Click Offline Windows Boot & BSOD Auto-Diagnostics (read-only).
+    pub fn auto_diagnose_windows_async(&self) {
+        let Some(drv) = sanitize_drive_letter(&self.offline_win_drive) else {
+            return;
+        };
+        self.spawn_task(
+            format!("Đang tự động chẩn đoán lỗi Windows Offline trên ổ {drv}:\\..."),
+            move || run_auto_diagnose_windows(drv),
         );
     }
 

@@ -506,3 +506,104 @@ pub(super) fn run_change_drive_letter(vol_num: u32, letter: Option<char>) -> (St
         )
     }
 }
+
+/// Build safe `diskpart` script to Hide or Unhide a volume (`attributes volume set/clear hidden`).
+pub(super) fn build_volume_hidden_script(vol_num: u32, hide: bool) -> Result<String, String> {
+    if vol_num > 64 {
+        return Err(format!("Số Volume không hợp lệ: {vol_num} (tối đa 64)."));
+    }
+    let op = if hide {
+        "attributes volume set hidden"
+    } else {
+        "attributes volume clear hidden"
+    };
+    Ok(format!("select volume {vol_num}\n{op}\nexit\n"))
+}
+
+pub(super) fn run_set_volume_hidden(vol_num: u32, hide: bool) -> (String, Vec<String>) {
+    let script = match build_volume_hidden_script(vol_num, hide) {
+        Ok(s) => s,
+        Err(e) => return (e, Vec::new()),
+    };
+    crate::modules::platform::append_app_log(
+        "VOL_HIDDEN",
+        &format!("Volume {vol_num} hidden={hide}"),
+    );
+    #[cfg(target_os = "windows")]
+    {
+        let dp_path = std::env::temp_dir().join(format!(
+            "khc_boot_vol_hide_{}_{}.txt",
+            std::process::id(),
+            vol_num
+        ));
+        if let Err(e) = std::fs::write(&dp_path, &script) {
+            return on_diskpart_write_err(e, vec![script]);
+        }
+        let mut cmd = silent_cmd("diskpart");
+        cmd.args(["/s", &dp_path.to_string_lossy()]);
+        let res = run_cmd_with_timeout(cmd, Duration::from_secs(20));
+        let _ = std::fs::remove_file(&dp_path);
+        match res {
+            Ok(o) if o.status.success() => (
+                format!(
+                    "Đã {} Volume {vol_num} thành công!",
+                    if hide { "ẨN" } else { "HIỆN" }
+                ),
+                vec![
+                    script,
+                    String::from_utf8_lossy(&o.stdout).trim().to_string(),
+                ],
+            ),
+            Ok(o) => (
+                format!("diskpart báo lỗi mã {:?}.", o.status.code()),
+                vec![
+                    script,
+                    String::from_utf8_lossy(&o.stdout).trim().to_string(),
+                ],
+            ),
+            Err(e) => (format!("Lỗi chạy diskpart: {e}"), vec![script]),
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        (
+            "Ẩn/Hiện Volume bằng diskpart chỉ hỗ trợ trên Windows / WinPE.".to_string(),
+            vec![script],
+        )
+    }
+}
+
+/// Convert a FAT32 volume to NTFS without losing data (`convert <drv>: /fs:ntfs /nosecurity`).
+pub(super) fn run_convert_fat32_to_ntfs(letter: char) -> (String, Vec<String>) {
+    let drv = letter.to_ascii_uppercase();
+    crate::modules::platform::append_app_log(
+        "CONVERT_NTFS",
+        &format!("Convert {drv}: from FAT32 to NTFS (lossless)"),
+    );
+    #[cfg(target_os = "windows")]
+    {
+        let mut cmd = silent_cmd("convert");
+        cmd.args([&format!("{drv}:"), "/fs:ntfs", "/nosecurity"]);
+        match run_cmd_with_timeout(cmd, Duration::from_secs(300)) {
+            Ok(o) if o.status.success() => (
+                format!("HOÀN TẤT: Đã chuyển ổ {drv}:\\ từ FAT32 sang NTFS (không mất dữ liệu)!"),
+                vec![String::from_utf8_lossy(&o.stdout).trim().to_string()],
+            ),
+            Ok(o) => (
+                format!("convert.exe báo lỗi mã {:?}.", o.status.code()),
+                vec![
+                    String::from_utf8_lossy(&o.stdout).trim().to_string(),
+                    String::from_utf8_lossy(&o.stderr).trim().to_string(),
+                ],
+            ),
+            Err(e) => (format!("Lỗi chạy convert.exe: {e}"), Vec::new()),
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        (
+            format!("Chuyển FAT32 -> NTFS không mất dữ liệu (convert {drv}: /fs:ntfs) chỉ hỗ trợ trên Windows / WinPE."),
+            Vec::new(),
+        )
+    }
+}

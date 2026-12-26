@@ -9,8 +9,8 @@ use crate::modules::platform::lock_mut;
 use crate::modules::platform::{run_cmd_with_timeout, silent_cmd};
 use crate::modules::rescue::sanitize_drive_letter;
 use ops::{
-    query_visual_disks, run_change_drive_letter, run_create_partition, run_mbr2gpt,
-    run_os_migration, run_resize_partition,
+    query_visual_disks, run_change_drive_letter, run_convert_fat32_to_ntfs, run_create_partition,
+    run_mbr2gpt, run_os_migration, run_resize_partition, run_set_volume_hidden,
 };
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -592,6 +592,41 @@ impl PartitionProState {
             None => format!("Đang gỡ ký tự ổ đĩa của Volume {vol} (diskpart)..."),
         };
         self.spawn_op(msg, move || run_change_drive_letter(vol, letter));
+    }
+
+    /// Hide or Unhide a volume (`diskpart attributes volume set/clear hidden`).
+    pub fn set_volume_hidden_async(&self, hide: bool) {
+        if !self.confirm_destructive {
+            lock_mut(&self.shared).status =
+                "CHẶN AN TOÀN: hãy tick xác nhận trước khi Ẩn/Hiện phân vùng.".to_string();
+            return;
+        }
+        let vol = self.vol_letter_num;
+        self.spawn_op(
+            format!(
+                "Đang {} Volume {vol} (diskpart)...",
+                if hide { "ẩn" } else { "hiện" }
+            ),
+            move || run_set_volume_hidden(vol, hide),
+        );
+    }
+
+    /// Lossless FAT32 -> NTFS conversion (`convert <drv>: /fs:ntfs /nosecurity`).
+    pub fn convert_fat32_to_ntfs_async(&self) {
+        if !self.confirm_destructive {
+            lock_mut(&self.shared).status =
+                "CHẶN AN TOÀN: hãy tick xác nhận trước khi chuyển FAT32 -> NTFS.".to_string();
+            return;
+        }
+        let Some(drv) = sanitize_drive_letter(&self.vol_new_letter) else {
+            lock_mut(&self.shared).status =
+                "Ký tự ổ đĩa FAT32 không hợp lệ (nhập 1 chữ cái A-Z ở ô Ký tự).".to_string();
+            return;
+        };
+        self.spawn_op(
+            format!("Đang chuyển ổ {drv}:\\ từ FAT32 sang NTFS (không mất dữ liệu)..."),
+            move || run_convert_fat32_to_ntfs(drv),
+        );
     }
 }
 
