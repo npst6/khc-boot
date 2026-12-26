@@ -832,3 +832,151 @@ pub(super) fn run_inspect_regback(win_drv: char) -> String {
     let dir = std::path::PathBuf::from(format!("{win_drv}:\\Windows\\System32\\config\\RegBack"));
     inspect_regback_dir(&dir)
 }
+
+/// Pure-Rust Windows SAM `F`-value binary patcher: clears `ACB_DISABLED` (0x0001) & `ACB_AUTOLOCK` (0x0010)
+/// at offset `0x38` and resets `FailedCount` at `0x40` to 0. Returns `Ok(true)` if the account was locked/disabled.
+#[cfg(test)]
+pub(super) fn patch_sam_f_value_unlock(f_bytes: &mut [u8]) -> Result<bool, String> {
+    if f_bytes.len() < 0x44 {
+        return Err("Cấu trúc SAM F-value không hợp lệ (nhỏ hơn 68 byte).".to_string());
+    }
+    let flags = u16::from_le_bytes([f_bytes[0x38], f_bytes[0x39]]);
+    let was_locked = (flags & 0x0011) != 0;
+    let new_flags = flags & !0x0011;
+    f_bytes[0x38..0x3A].copy_from_slice(&new_flags.to_le_bytes());
+    f_bytes[0x40..0x42].copy_from_slice(&0u16.to_le_bytes());
+    Ok(was_locked)
+}
+
+pub(super) fn run_delete_offline_startup(win_drv: char, entry_name: &str) -> String {
+    crate::modules::platform::append_app_log(
+        "OFFLINE_STARTUP_DEL",
+        &format!("Delete offline startup '{entry_name}' on {win_drv}:\\"),
+    );
+    #[cfg(target_os = "windows")]
+    {
+        let hive = format!("{win_drv}:\\Windows\\System32\\config\\SOFTWARE");
+        let ps = format!(
+            "$ErrorActionPreference='Stop'; reg load HKLM\\KHC_OFFLINE_SW '{hive}' | Out-Null; try {{ $removed=0; foreach($sub in @('Microsoft\\Windows\\CurrentVersion\\Run','WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Run')){{ $k=\"HKLM:\\KHC_OFFLINE_SW\\$sub\"; if((Test-Path $k) -and (Get-ItemProperty -Path $k -Name '{entry_name}' -ErrorAction SilentlyContinue)){{ Remove-ItemProperty -Path $k -Name '{entry_name}' -Force; $removed++; Write-Output \"Da xoa '{entry_name}' khoi $sub\" }} }}; if($removed -eq 0){{ Write-Output \"Khong tim thay muc Startup '{entry_name}' trong SOFTWARE hive.\" }} }} finally {{ [gc]::Collect(); Start-Sleep -Milliseconds 150; reg unload HKLM\\KHC_OFFLINE_SW | Out-Null }}"
+        );
+        let mut cmd = silent_cmd("powershell");
+        cmd.args(["-NoProfile", "-Command", &ps]);
+        fmt_cmd_output(run_cmd_with_timeout(cmd, Duration::from_secs(30)))
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = (win_drv, entry_name);
+        "Xóa mục Startup Offline (SOFTWARE hive) hỗ trợ trực tiếp trên Windows / WinPE.".to_string()
+    }
+}
+
+pub(super) fn run_list_offline_sam_users(win_drv: char) -> String {
+    #[cfg(target_os = "windows")]
+    {
+        let hive = format!("{win_drv}:\\Windows\\System32\\config\\SAM");
+        let ps = format!(
+            "$ErrorActionPreference='Stop'; reg load HKLM\\KHC_OFFLINE_SAM '{hive}' | Out-Null; try {{ $names='HKLM:\\KHC_OFFLINE_SAM\\SAM\\Domains\\Account\\Users\\Names'; if(-not (Test-Path $names)){{ throw 'Khong doc duoc danh sach tai khoan trong SAM (can quyen SYSTEM/WinPE)!' }}; Get-ChildItem $names | ForEach-Object {{ \"  • $($_.PSChildName)\" }} }} finally {{ [gc]::Collect(); Start-Sleep -Milliseconds 150; reg unload HKLM\\KHC_OFFLINE_SAM | Out-Null }}"
+        );
+        let mut cmd = silent_cmd("powershell");
+        cmd.args(["-NoProfile", "-Command", &ps]);
+        fmt_cmd_output(run_cmd_with_timeout(cmd, Duration::from_secs(30)))
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = win_drv;
+        "Đọc tài khoản Local trong SAM Offline hỗ trợ trực tiếp trên Windows / WinPE.".to_string()
+    }
+}
+
+pub(super) fn run_unlock_offline_sam_user(win_drv: char, username: &str) -> String {
+    crate::modules::platform::append_app_log(
+        "OFFLINE_SAM_UNLOCK",
+        &format!("Unlock/Enable offline SAM account '{username}' on {win_drv}:\\"),
+    );
+    #[cfg(target_os = "windows")]
+    {
+        let hive = format!("{win_drv}:\\Windows\\System32\\config\\SAM");
+        let ps = format!(
+            "$ErrorActionPreference='Stop'; reg load HKLM\\KHC_OFFLINE_SAM '{hive}' | Out-Null; try {{ $nk=[Microsoft.Win32.Registry]::LocalMachine.OpenSubKey('KHC_OFFLINE_SAM\\SAM\\Domains\\Account\\Users\\Names\\{username}', $false); if(-not $nk){{ throw 'Khong tim thay tai khoan {username} trong SAM!' }}; $rid=[int]$nk.GetValueKind(''); $nk.Close(); $ridHex=$rid.ToString('X8'); $uk=[Microsoft.Win32.Registry]::LocalMachine.OpenSubKey(\"KHC_OFFLINE_SAM\\SAM\\Domains\\Account\\Users\\$ridHex\", $true); if(-not $uk){{ throw \"Khong mo duoc RID $ridHex!\" }}; [byte[]]$f=$uk.GetValue('F'); if($f.Length -lt 68){{ throw 'SAM F-value khong hop le!' }}; $f[0x38]=$f[0x38] -band 0xEE; $f[0x40]=0; $f[0x41]=0; $uk.SetValue('F', $f, [Microsoft.Win32.RegistryValueKind]::Binary); $uk.Close(); Write-Output \"HOAN TAT: Da mo khoa & bat tai khoan '{username}' (RID 0x$ridHex) trong {hive}!\" }} finally {{ [gc]::Collect(); Start-Sleep -Milliseconds 150; reg unload HKLM\\KHC_OFFLINE_SAM | Out-Null }}"
+        );
+        let mut cmd = silent_cmd("powershell");
+        cmd.args(["-NoProfile", "-Command", &ps]);
+        fmt_cmd_output(run_cmd_with_timeout(cmd, Duration::from_secs(30)))
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = (win_drv, username);
+        "Mở khóa tài khoản SAM Offline hỗ trợ trực tiếp trên Windows / WinPE (hoặc dùng chntpw trên Linux Live)."
+            .to_string()
+    }
+}
+
+/// Restores valid (>0B) Registry hives from `config_dir/RegBack` into `config_dir`
+/// after safely backing up existing hives into `config_dir/KHC_RegBak_BeforeRestore`.
+pub(super) fn restore_regback_hives(
+    config_dir: &std::path::Path,
+    dry_run: bool,
+) -> Result<String, String> {
+    let regback = config_dir.join("RegBack");
+    if !regback.exists() {
+        return Err(format!(
+            "Không tìm thấy thư mục RegBack tại {}.",
+            regback.display()
+        ));
+    }
+    let hives = ["SYSTEM", "SOFTWARE", "SAM", "SECURITY", "DEFAULT"];
+    let mut valid_hives = Vec::new();
+    for h in hives {
+        let p = regback.join(h);
+        if std::fs::metadata(&p).is_ok_and(|m| m.len() > 0) {
+            valid_hives.push(h);
+        }
+    }
+    if valid_hives.is_empty() {
+        return Err(
+            "CHẶN AN TOÀN: Không có tệp Registry hợp lệ (>0 byte) nào trong RegBack để khôi phục."
+                .to_string(),
+        );
+    }
+    if dry_run {
+        return Ok(format!(
+            "MÔ PHỎNG KHÔI PHỤC REGBACK ĐẠT: tìm thấy {} hive hợp lệ ({}) tại {}. Chưa chép đè.",
+            valid_hives.len(),
+            valid_hives.join(", "),
+            regback.display()
+        ));
+    }
+    let bak_dir = config_dir.join("KHC_RegBak_BeforeRestore");
+    std::fs::create_dir_all(&bak_dir).map_err(crate::modules::platform::fmt_err)?;
+    crate::modules::platform::append_app_log(
+        "REGBACK_RESTORE",
+        &format!(
+            "Restoring {} hives ({}) into {}",
+            valid_hives.len(),
+            valid_hives.join(","),
+            config_dir.display()
+        ),
+    );
+    for h in &valid_hives {
+        let cur = config_dir.join(h);
+        if cur.exists() {
+            std::fs::copy(&cur, bak_dir.join(h)).map_err(crate::modules::platform::fmt_err)?;
+        }
+        std::fs::copy(regback.join(h), &cur).map_err(crate::modules::platform::fmt_err)?;
+    }
+    Ok(format!(
+        "HOÀN TẤT KHÔI PHỤC REGBACK: Đã phục hồi {} hive ({}) vào {} (bản cũ đã lưu an toàn tại {}).",
+        valid_hives.len(),
+        valid_hives.join(", "),
+        config_dir.display(),
+        bak_dir.display()
+    ))
+}
+
+pub(super) fn run_restore_regback(win_drv: char, dry_run: bool) -> String {
+    let config_dir = std::path::PathBuf::from(format!("{win_drv}:\\Windows\\System32\\config"));
+    match restore_regback_hives(&config_dir, dry_run) {
+        Ok(msg) => msg,
+        Err(e) => e,
+    }
+}

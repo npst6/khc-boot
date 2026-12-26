@@ -1060,6 +1060,18 @@ impl KhcBootApp {
                     if ui.button("Kiểm tra RegBack").clicked() {
                         self.offline_win.inspect_regback_async();
                     }
+                    if ui.button("Mô phỏng cứu RegBack").clicked() {
+                        self.offline_win.restore_regback_async(true);
+                    }
+                    if ui
+                        .add_enabled(
+                            self.offline_win.confirm_dangerous_op,
+                            egui::Button::new("Khôi phục RegBack"),
+                        )
+                        .clicked()
+                    {
+                        self.offline_win.restore_regback_async(false);
+                    }
                     if ui
                         .add_enabled(
                             self.offline_win.confirm_dangerous_op,
@@ -1072,6 +1084,48 @@ impl KhcBootApp {
                         .clicked()
                     {
                         self.offline_win.disable_offline_service_async();
+                    }
+                }
+            });
+            ui.add_space(4.0);
+            ui.horizontal_wrapped(|ui| {
+                ui.label("Xóa Startup Offline:");
+                ui.add_sized(
+                    [140.0, 24.0],
+                    egui::TextEdit::singleline(&mut self.offline_win.offline_startup_name)
+                        .hint_text("Tên mục Run"),
+                );
+                if !self.offline_win.is_busy()
+                    && ui
+                        .add_enabled(
+                            self.offline_win.confirm_dangerous_op,
+                            egui::Button::new("Xóa mục Startup"),
+                        )
+                        .clicked()
+                {
+                    self.offline_win.delete_offline_startup_async();
+                }
+                ui.label("Tài khoản SAM (WinPE):");
+                ui.add_sized(
+                    [125.0, 24.0],
+                    egui::TextEdit::singleline(&mut self.offline_win.offline_sam_user),
+                );
+                if !self.offline_win.is_busy() {
+                    if ui.button("Quét User SAM").clicked() {
+                        self.offline_win.list_offline_sam_users_async();
+                    }
+                    if ui
+                        .add_enabled(
+                            self.offline_win.confirm_dangerous_op,
+                            egui::Button::new(
+                                egui::RichText::new("Mở khóa User SAM")
+                                    .color(egui::Color32::WHITE),
+                            )
+                            .fill(p.orange),
+                        )
+                        .clicked()
+                    {
+                        self.offline_win.unlock_offline_sam_user_async();
                     }
                 }
             });

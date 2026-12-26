@@ -618,6 +618,77 @@ Boot0003*
     std::fs::write(rb_ok.join("SOFTWARE"), vec![2u8; 8192]).unwrap();
     assert!(super::commands::inspect_regback_dir(&rb_ok).contains("2/5"));
 
+    // SAM F-value binary unlock patcher + RegBack restore + Startup delete + WinPE SAM dispatchers
+    let mut short_f = vec![0u8; 16];
+    assert!(super::commands::patch_sam_f_value_unlock(&mut short_f).is_err());
+    let mut f_val = vec![0u8; 80];
+    f_val[0x38..0x3A].copy_from_slice(&0x0011u16.to_le_bytes()); // disabled + autolock
+    f_val[0x40..0x42].copy_from_slice(&5u16.to_le_bytes()); // 5 failed logins
+    assert!(super::commands::patch_sam_f_value_unlock(&mut f_val).unwrap());
+    assert_eq!(u16::from_le_bytes([f_val[0x38], f_val[0x39]]), 0);
+    assert_eq!(u16::from_le_bytes([f_val[0x40], f_val[0x41]]), 0);
+    assert!(!super::commands::patch_sam_f_value_unlock(&mut f_val).unwrap());
+
+    // RegBack restore (missing, empty, dry-run, real restore with backup)
+    let cfg_dir = tmp_dir.join("cfg_restore");
+    std::fs::create_dir_all(&cfg_dir).unwrap();
+    assert!(super::commands::restore_regback_hives(&cfg_dir, true).is_err());
+    let cfg_rb = cfg_dir.join("RegBack");
+    std::fs::create_dir_all(&cfg_rb).unwrap();
+    std::fs::write(cfg_rb.join("SYSTEM"), b"").unwrap();
+    assert!(super::commands::restore_regback_hives(&cfg_dir, true).is_err());
+    std::fs::write(cfg_dir.join("SYSTEM"), b"OLD_BROKEN_HIVE").unwrap();
+    std::fs::write(cfg_rb.join("SYSTEM"), b"GOOD_BACKUP_HIVE").unwrap();
+    assert!(super::commands::restore_regback_hives(&cfg_dir, true)
+        .unwrap()
+        .contains("MÔ PHỎNG"));
+    assert!(super::commands::restore_regback_hives(&cfg_dir, false)
+        .unwrap()
+        .contains("HOÀN TẤT KHÔI PHỤC REGBACK"));
+    assert_eq!(
+        std::fs::read(cfg_dir.join("SYSTEM")).unwrap(),
+        b"GOOD_BACKUP_HIVE"
+    );
+    assert_eq!(
+        std::fs::read(cfg_dir.join("KHC_RegBak_BeforeRestore").join("SYSTEM")).unwrap(),
+        b"OLD_BROKEN_HIVE"
+    );
+
+    // Async dispatchers guards + execution
+    st_img.confirm_dangerous_op = false;
+    st_img.delete_offline_startup_async();
+    assert!(st_img.output().contains("CHẶN AN TOÀN"));
+    st_img.unlock_offline_sam_user_async();
+    assert!(st_img.output().contains("CHẶN AN TOÀN"));
+    st_img.restore_regback_async(false);
+    assert!(st_img.output().contains("CHẶN AN TOÀN"));
+
+    st_img.confirm_dangerous_op = true;
+    st_img.offline_win_drive = "123".into();
+    st_img.delete_offline_startup_async();
+    st_img.list_offline_sam_users_async();
+    st_img.unlock_offline_sam_user_async();
+    st_img.restore_regback_async(true);
+
+    st_img.offline_win_drive = "C".into();
+    st_img.offline_startup_name = "bad;cmd".into();
+    st_img.delete_offline_startup_async();
+    assert!(st_img.output().contains("không hợp lệ"));
+    st_img.offline_sam_user = "bad;user".into();
+    st_img.unlock_offline_sam_user_async();
+    assert!(st_img.output().contains("không hợp lệ"));
+
+    st_img.offline_startup_name = "BadApp".into();
+    st_img.delete_offline_startup_async();
+    wait_idle(&st_img);
+    st_img.list_offline_sam_users_async();
+    wait_idle(&st_img);
+    st_img.offline_sam_user = "Administrator".into();
+    st_img.unlock_offline_sam_user_async();
+    wait_idle(&st_img);
+    st_img.restore_regback_async(true);
+    wait_idle(&st_img);
+
     let _ = std::fs::remove_dir_all(&tmp_dir);
     clear_test_cmd_mock();
 }

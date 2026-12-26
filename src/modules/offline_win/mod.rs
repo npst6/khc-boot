@@ -14,11 +14,12 @@ use crate::modules::rescue::sanitize_drive_letter;
 use commands::{
     query_bios_oem_edition, run_bcd_export, run_bcd_import, run_bitlocker_status,
     run_bitlocker_turn_off, run_bitlocker_unlock, run_boot_repair, run_boot_repair_pro,
-    run_disable_offline_service, run_export_drivers, run_inspect_regback, run_install_hdd_boot,
-    run_list_accounts, run_list_boot_entries, run_list_offline_boot_drivers,
-    run_list_offline_startup, run_mount_virtual_image, run_reboot_to_firmware,
-    run_rescue_shell_cmd, run_set_uefi_bootnext, run_wim_apply, run_wim_capture, run_wim_info,
-    run_win_deploy,
+    run_delete_offline_startup, run_disable_offline_service, run_export_drivers,
+    run_inspect_regback, run_install_hdd_boot, run_list_accounts, run_list_boot_entries,
+    run_list_offline_boot_drivers, run_list_offline_sam_users, run_list_offline_startup,
+    run_mount_virtual_image, run_reboot_to_firmware, run_rescue_shell_cmd, run_restore_regback,
+    run_set_uefi_bootnext, run_unlock_offline_sam_user, run_wim_apply, run_wim_capture,
+    run_wim_info, run_win_deploy,
 };
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -125,6 +126,8 @@ pub struct OfflineWinState {
     pub virtual_image_path: String,
     pub offline_win_drive: String,
     pub offline_reg_service: String,
+    pub offline_startup_name: String,
+    pub offline_sam_user: String,
 
     // 5) 1-Click Rescue OS GUI Wrappers (chntpw, dislocker, ddrescue — zero CLI typing!)
     pub linux_win_mount: String,
@@ -161,6 +164,8 @@ impl Default for OfflineWinState {
             virtual_image_path: String::new(),
             offline_win_drive: "C".to_string(),
             offline_reg_service: String::new(),
+            offline_startup_name: String::new(),
+            offline_sam_user: "Administrator".to_string(),
             linux_win_mount: "/mnt/win".to_string(),
             sam_username: "Administrator".to_string(),
             linux_bl_dev: "/dev/nvme0n1p3".to_string(),
@@ -897,6 +902,91 @@ impl OfflineWinState {
         self.spawn_task(
             format!("Đang kiểm tra kho dự phòng Registry RegBack trên ổ {drv}:\\..."),
             move || run_inspect_regback(drv),
+        );
+    }
+
+    /// Delete a specific Startup/Autorun entry from offline `SOFTWARE\...\Run` hive.
+    pub fn delete_offline_startup_async(&self) {
+        if !self.confirm_dangerous_op {
+            lock_mut(&self.shared).output = Arc::from(
+                "CHẶN AN TOÀN: hãy tick xác nhận trước khi xóa mục Startup trong Registry Offline.",
+            );
+            return;
+        }
+        let Some(drv) = sanitize_drive_letter(&self.offline_win_drive) else {
+            return;
+        };
+        let name = self.offline_startup_name.trim().to_string();
+        if !is_valid_service_name(&name) {
+            lock_mut(&self.shared).output = Arc::from(
+                "Tên mục Startup không hợp lệ (chỉ cho phép chữ, số, _, -, . tối đa 64 ký tự)!",
+            );
+            return;
+        }
+        self.spawn_task(
+            format!("Đang xóa mục Startup '{name}' trong SOFTWARE hive ổ {drv}:\\..."),
+            move || run_delete_offline_startup(drv, &name),
+        );
+    }
+
+    /// List local user accounts inside offline Windows `SAM` hive (WinPE-native).
+    pub fn list_offline_sam_users_async(&self) {
+        let Some(drv) = sanitize_drive_letter(&self.offline_win_drive) else {
+            return;
+        };
+        self.spawn_task(
+            format!(
+                "Đang đọc danh sách tài khoản Local từ {drv}:\\Windows\\System32\\config\\SAM..."
+            ),
+            move || run_list_offline_sam_users(drv),
+        );
+    }
+
+    /// Unlock & enable a disabled/locked local user account directly inside offline `SAM` hive (WinPE-native).
+    pub fn unlock_offline_sam_user_async(&self) {
+        if !self.confirm_dangerous_op {
+            lock_mut(&self.shared).output = Arc::from(
+                "CHẶN AN TOÀN: hãy tick xác nhận trước khi mở khóa tài khoản trong SAM Offline.",
+            );
+            return;
+        }
+        let Some(drv) = sanitize_drive_letter(&self.offline_win_drive) else {
+            return;
+        };
+        let user = self.offline_sam_user.trim().to_string();
+        if !is_valid_service_name(&user) {
+            lock_mut(&self.shared).output = Arc::from(
+                "Tên tài khoản Local không hợp lệ (chỉ cho phép chữ, số, _, -, . tối đa 64 ký tự)!",
+            );
+            return;
+        }
+        self.spawn_task(
+            format!("Đang mở khóa & bật tài khoản '{user}' trong SAM Offline ổ {drv}:\\..."),
+            move || run_unlock_offline_sam_user(drv, &user),
+        );
+    }
+
+    /// Restore valid Registry hives from `RegBack` (with automatic pre-restore backup).
+    pub fn restore_regback_async(&self, dry_run: bool) {
+        if !dry_run && !self.confirm_dangerous_op {
+            lock_mut(&self.shared).output = Arc::from(
+                "CHẶN AN TOÀN: hãy tick xác nhận trước khi khôi phục Registry từ RegBack.",
+            );
+            return;
+        }
+        let Some(drv) = sanitize_drive_letter(&self.offline_win_drive) else {
+            return;
+        };
+        self.spawn_task(
+            format!(
+                "Đang {} khôi phục Registry RegBack cho ổ {drv}:\\...",
+                if dry_run {
+                    "mô phỏng"
+                } else {
+                    "thực hiện"
+                }
+            ),
+            move || run_restore_regback(drv, dry_run),
         );
     }
 
