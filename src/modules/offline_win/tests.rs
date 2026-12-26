@@ -749,24 +749,28 @@ Boot0003*
     assert!(super::commands::diagnose_windows_root(&diag_missing).contains("Không tìm thấy"));
 
     let diag_ok = tmp_dir.join("win_ok");
-    std::fs::create_dir_all(diag_ok.join("Windows\\System32\\config")).unwrap();
-    std::fs::write(diag_ok.join("Windows\\System32\\winload.efi"), b"PE").unwrap();
-    std::fs::write(diag_ok.join("Windows\\System32\\winload.exe"), b"PE").unwrap();
-    std::fs::write(diag_ok.join("Windows\\System32\\config\\SYSTEM"), b"SYS").unwrap();
-    std::fs::write(diag_ok.join("Windows\\System32\\config\\SOFTWARE"), b"SW").unwrap();
-    std::fs::write(diag_ok.join("Windows\\System32\\config\\SAM"), b"SAM").unwrap();
+    let ok_sys32 = diag_ok.join("Windows").join("System32");
+    let ok_cfg = ok_sys32.join("config");
+    std::fs::create_dir_all(&ok_cfg).unwrap();
+    std::fs::write(ok_sys32.join("winload.efi"), b"PE").unwrap();
+    std::fs::write(ok_sys32.join("winload.exe"), b"PE").unwrap();
+    std::fs::write(ok_cfg.join("SYSTEM"), b"SYS").unwrap();
+    std::fs::write(ok_cfg.join("SOFTWARE"), b"SW").unwrap();
+    std::fs::write(ok_cfg.join("SAM"), b"SAM").unwrap();
     assert!(super::commands::diagnose_windows_root(&diag_ok).contains("nguyên vẹn"));
 
     let diag_bad = tmp_dir.join("win_bad");
-    std::fs::create_dir_all(diag_bad.join("Windows\\System32\\config\\RegBack")).unwrap();
-    std::fs::create_dir_all(diag_bad.join("Windows\\Minidump")).unwrap();
+    let bad_rb = diag_bad
+        .join("Windows")
+        .join("System32")
+        .join("config")
+        .join("RegBack");
+    let bad_dmp = diag_bad.join("Windows").join("Minidump");
+    std::fs::create_dir_all(&bad_rb).unwrap();
+    std::fs::create_dir_all(&bad_dmp).unwrap();
     std::fs::write(diag_bad.join("hiberfil.sys"), b"HIBER").unwrap();
-    std::fs::write(diag_bad.join("Windows\\Minidump\\crash.dmp"), b"DMP").unwrap();
-    std::fs::write(
-        diag_bad.join("Windows\\System32\\config\\RegBack\\SYSTEM"),
-        b"BAK",
-    )
-    .unwrap();
+    std::fs::write(bad_dmp.join("crash.dmp"), b"DMP").unwrap();
+    std::fs::write(bad_rb.join("SYSTEM"), b"BAK").unwrap();
     let d_bad = super::commands::diagnose_windows_root(&diag_bad);
     assert!(
         d_bad.contains("Khôi phục RegBack")
@@ -774,7 +778,7 @@ Boot0003*
             && d_bad.contains("hiberfil.sys")
     );
 
-    let _ = std::fs::remove_file(diag_bad.join("Windows\\System32\\config\\RegBack\\SYSTEM"));
+    let _ = std::fs::remove_file(bad_rb.join("SYSTEM"));
     assert!(super::commands::diagnose_windows_root(&diag_bad).contains("chkdsk"));
 
     st_img.offline_win_drive = "123".into();
