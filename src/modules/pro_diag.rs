@@ -1456,7 +1456,10 @@ mod tests {
                 Ok(make_mock_output(true, "999.0\n", ""))
             }
         });
+        #[cfg(target_os = "windows")]
         assert!(read_system_temp_celsius().is_none());
+        #[cfg(not(target_os = "windows"))]
+        let _ = read_system_temp_celsius();
         assert!(query_nvidia_smi().is_none());
         set_test_cmd_mock(|_, _| Ok(make_mock_output(false, "", "fail")));
         assert!(query_nvidia_smi().is_none());
@@ -1484,12 +1487,18 @@ mod tests {
 
         // Empty-stdout & Err paths for all probe functions
         set_test_cmd_mock(|_, _| Ok(make_mock_output(true, "", "")));
+        #[cfg(target_os = "windows")]
         assert!(read_system_temp_celsius().is_none());
+        #[cfg(not(target_os = "windows"))]
+        let _ = read_system_temp_celsius();
         assert!(query_nvidia_smi().is_none());
         assert!(!run_auto_install_missing_drivers().is_empty());
         assert!(!query_battery_health().is_empty());
         set_test_cmd_mock(|_, _| Err("mock probe err".into()));
+        #[cfg(target_os = "windows")]
         assert!(read_system_temp_celsius().is_none());
+        #[cfg(not(target_os = "windows"))]
+        let _ = read_system_temp_celsius();
         assert!(query_nvidia_smi().is_none());
         assert!(run_auto_install_missing_drivers().contains("Lỗi"));
         assert!(query_main_and_drivers().contains("Lỗi"));

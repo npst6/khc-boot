@@ -1230,8 +1230,8 @@ mod tests {
             });
         }
 
-        // Wait for all mocked Quick Pass workers to settle (slower CI runners may take >500ms)
-        for _ in 0..200 {
+        // Wait for all mocked Quick Pass workers to settle (slower Azure CI runners may take >4s for disk_bench)
+        for _ in 0..1500 {
             let still_busy = app.probe.is_wmi_running()
                 || app.pro_diag.is_scanning_main()
                 || app.pro_diag.is_scanning_smart()
