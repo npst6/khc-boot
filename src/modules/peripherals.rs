@@ -1,6 +1,5 @@
 use crate::modules::platform::play_wav_async;
 use eframe::egui::{Color32, Pos2};
-use serde::Serialize;
 use std::collections::{BTreeSet, VecDeque};
 use std::fs;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -28,7 +27,7 @@ pub const SCREEN_COLORS: [(&str, Color32); 8] = [
     ),
 ];
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone)]
 pub struct PeripheralSummary {
     pub keys_tested: usize,
     pub mouse_left: u32,

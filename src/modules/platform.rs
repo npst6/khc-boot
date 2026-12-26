@@ -21,9 +21,94 @@ pub fn lock_mut<T>(m: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 }
 
 /// Escapes single quotes (`'` -> `''`) for safe interpolation inside PowerShell single-quoted literals.
-#[cfg(any(target_os = "windows", test))]
 pub fn ps_escape_single_quoted(s: &str) -> String {
     s.replace('\'', "''")
+}
+
+/// Zero-dependency JSON string escaper (replaces `serde_json` to keep binary < 2.50 MB).
+pub fn json_escape(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() + 2);
+    out.push('"');
+    for ch in s.chars() {
+        match ch {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
+/// Finds the slice immediately after `"key":` (skipping whitespace) inside a JSON snippet.
+pub fn json_value_after<'a>(json: &'a str, key: &str) -> Option<&'a str> {
+    let pat = format!("\"{key}\"");
+    let mut rest = json;
+    while let Some(pos) = rest.find(&pat) {
+        let after = rest[pos + pat.len()..].trim_start();
+        if let Some(val) = after.strip_prefix(':') {
+            return Some(val.trim_start());
+        }
+        rest = &rest[pos + pat.len()..];
+    }
+    None
+}
+
+/// Parses a JSON string literal at the start of `s` (unescaping `\"`, `\\`, `\n`, `\r`, `\t`, `\/`).
+pub fn json_parse_str_lit(s: &str) -> Option<(String, &str)> {
+    let mut chars = s.strip_prefix('"')?.char_indices();
+    let mut out = String::new();
+    while let Some((i, ch)) = chars.next() {
+        if ch == '"' {
+            return Some((out, &s[i + 2..]));
+        }
+        if ch == '\\' {
+            let (_, esc) = chars.next()?;
+            match esc {
+                '"' | '\\' | '/' => out.push(esc),
+                'n' => out.push('\n'),
+                'r' => out.push('\r'),
+                't' => out.push('\t'),
+                other => out.push(other),
+            }
+        } else {
+            out.push(ch);
+        }
+    }
+    None
+}
+
+pub fn json_get_str(json: &str, key: &str) -> Option<String> {
+    json_parse_str_lit(json_value_after(json, key)?).map(|(v, _)| v)
+}
+
+pub fn json_get_bool(json: &str, key: &str) -> Option<bool> {
+    let v = json_value_after(json, key)?;
+    if v.starts_with("true") {
+        Some(true)
+    } else if v.starts_with("false") {
+        Some(false)
+    } else {
+        None
+    }
+}
+
+pub fn json_get_u64(json: &str, key: &str) -> Option<u64> {
+    let v = json_value_after(json, key)?;
+    let end = v.find(|c: char| !c.is_ascii_digit()).unwrap_or(v.len());
+    v[..end].parse().ok()
+}
+
+pub fn json_get_f32(json: &str, key: &str) -> Option<f32> {
+    let v = json_value_after(json, key)?;
+    let end = v
+        .find(|c: char| !(c.is_ascii_digit() || c == '.' || c == '-'))
+        .unwrap_or(v.len());
+    v[..end].parse().ok()
 }
 
 /// Creates a Command that NEVER flashes a black console window on Windows GUI builds.

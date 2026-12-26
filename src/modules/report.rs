@@ -1,14 +1,15 @@
 use crate::modules::disk_bench::DiskBenchResult;
 use crate::modules::peripherals::PeripheralSummary;
-use crate::modules::platform::{escape_xml_html as escape_html, fmt_err, now_timestamp};
+use crate::modules::platform::{
+    escape_xml_html as escape_html, fmt_err, json_escape, now_timestamp,
+};
 use crate::modules::pro_diag::{CpuRamBenchResult, GpuTelemetry};
 use crate::modules::sysinfo_probe::HardwareSnapshot;
 use crate::modules::updater::Sha256Hasher;
-use serde::Serialize;
 use std::fs;
 use std::path::PathBuf;
 
-#[derive(Debug, Clone, Default, Serialize)]
+#[derive(Debug, Clone, Default)]
 pub struct ProDiagReportSummary {
     pub main_driver_report: String,
     pub smart_report: String,
@@ -22,7 +23,7 @@ pub struct ProDiagReportSummary {
     pub bitlocker_active: bool,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone)]
 pub struct InspectionReport {
     pub created_at: String,
     pub customer_name: String,
@@ -336,6 +337,31 @@ pre{{background:#f8fafc;border:1px solid #e2e8f0;padding:10px;font-size:12px;whi
     )
 }
 
+pub fn render_json_report(r: &InspectionReport) -> String {
+    let (verdict, _) = compute_verdict(r);
+    let (score, grade, _) = compute_grade_score(r);
+    format!(
+        "{{\n  \"created_at\": {},\n  \"customer_name\": {},\n  \"technician_name\": {},\n  \"device_serial\": {},\n  \"notes\": {},\n  \"verdict\": {},\n  \"score\": {score},\n  \"grade\": {},\n  \"host_name\": {},\n  \"os_name\": {},\n  \"cpu_brand\": {},\n  \"cpu_threads\": {},\n  \"ram_total_gb\": {:.2},\n  \"ram_test_result\": {},\n  \"gpu_fps\": {:.1},\n  \"peak_cpu_temp_c\": {:.1},\n  \"driver_error_count\": {},\n  \"bitlocker_active\": {}\n}}\n",
+        json_escape(&r.created_at),
+        json_escape(&r.customer_name),
+        json_escape(&r.technician_name),
+        json_escape(&r.device_serial),
+        json_escape(&r.notes),
+        json_escape(verdict),
+        json_escape(grade),
+        json_escape(&r.hardware.host_name),
+        json_escape(&r.hardware.os_name),
+        json_escape(&r.hardware.cpu_brand),
+        r.hardware.cpu_threads,
+        r.hardware.ram_total_gb,
+        json_escape(&r.ram_test_result),
+        r.pro_diag.gpu_fps,
+        r.pro_diag.peak_cpu_temp_c,
+        r.pro_diag.driver_error_count,
+        r.pro_diag.bitlocker_active,
+    )
+}
+
 pub fn export_report(
     output_dir: &str,
     report: &InspectionReport,
@@ -347,8 +373,7 @@ pub fn export_report(
     let json_path = dir.join(format!("BienBan_KiemTra_{stamp}.json"));
 
     fs::write(&html_path, render_html_report(report)).map_err(fmt_err)?;
-    let json = serde_json::to_string_pretty(report).map_err(fmt_err)?;
-    fs::write(&json_path, json).map_err(fmt_err)?;
+    fs::write(&json_path, render_json_report(report)).map_err(fmt_err)?;
     Ok((html_path, json_path))
 }
 
@@ -489,7 +514,7 @@ mod tests {
         smart_warn.pro_diag.smart_report = "NVMe0 | Warning".into();
         assert_eq!(compute_grade_score(&smart_warn).1, "HẠNG B");
         assert!(!format!("{clean:?}").is_empty());
-        let json_str = serde_json::to_string(&clean).unwrap();
+        let json_str = render_json_report(&clean);
         assert!(json_str.contains(&clean.customer_name));
     }
 }

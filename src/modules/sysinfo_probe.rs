@@ -1,11 +1,10 @@
 use crate::modules::platform::{lock_mut, run_cmd_with_timeout, silent_cmd};
-use serde::Serialize;
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 use sysinfo::{CpuRefreshKind, Disks, MemoryRefreshKind, RefreshKind, System};
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone)]
 pub struct DiskSnapshot {
     pub name: String,
     pub mount_point: String,
@@ -15,7 +14,7 @@ pub struct DiskSnapshot {
     pub free_gb: f64,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone)]
 pub struct HardwareSnapshot {
     pub host_name: String,
     pub os_name: String,
@@ -311,8 +310,7 @@ mod tests {
         assert_eq!(empty_snap.cpu_brand, "Unknown CPU");
         assert_eq!(empty_snap.cpu_usage_pct, 0.0);
         let cloned = probe.snapshot.clone();
-        let j = serde_json::to_string(&cloned).unwrap();
-        assert!(!j.is_empty() && !format!("{:?}", cloned).is_empty());
+        assert!(!format!("{:?}", cloned).is_empty());
         if let Some(d) = cloned.disks.first() {
             assert!(!format!("{:?}", d.clone()).is_empty());
         }

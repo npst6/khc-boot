@@ -22,7 +22,6 @@ use modules::sysinfo_probe::HardwareProbe;
 use modules::updater::SelfUpdater;
 use modules::usb_boot::UsbBootState;
 use modules::winpe_shell::WinPeShellState;
-use serde::{Deserialize, Serialize};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use ui::theme::{apply_app_style, build_app_window_icon, load_vietnamese_fonts, palette};
@@ -53,23 +52,13 @@ enum QuickPassStage {
     Done,
 }
 
-fn default_true() -> bool {
-    true
-}
-
-fn default_zoom() -> f32 {
-    1.0
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone)]
 struct AppSettings {
     dark_mode: bool,
     technician_name: String,
     report_dir: String,
     iso_repo_dir: String,
-    #[serde(default = "default_true")]
     auto_update: bool,
-    #[serde(default = "default_zoom")]
     ui_zoom: f32,
 }
 
@@ -79,7 +68,15 @@ fn settings_file_path() -> std::path::PathBuf {
 
 fn load_settings() -> Option<AppSettings> {
     let text = std::fs::read_to_string(settings_file_path()).ok()?;
-    serde_json::from_str(&text).ok()
+    use modules::platform::{json_get_bool, json_get_f32, json_get_str};
+    Some(AppSettings {
+        dark_mode: json_get_bool(&text, "dark_mode")?,
+        technician_name: json_get_str(&text, "technician_name")?,
+        report_dir: json_get_str(&text, "report_dir")?,
+        iso_repo_dir: json_get_str(&text, "iso_repo_dir")?,
+        auto_update: json_get_bool(&text, "auto_update").unwrap_or(true),
+        ui_zoom: json_get_f32(&text, "ui_zoom").unwrap_or(1.0),
+    })
 }
 
 #[cfg_attr(coverage_nightly, coverage(off))]
@@ -88,13 +85,21 @@ fn save_settings(s: &AppSettings) {
     if let Some(parent) = path.parent() {
         let _ = std::fs::create_dir_all(parent);
     }
-    if let Ok(json) = serde_json::to_string_pretty(s) {
-        if std::fs::write(&path, json).is_ok() {
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::PermissionsExt;
-                let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
-            }
+    use modules::platform::json_escape;
+    let json = format!(
+        "{{\n  \"dark_mode\": {},\n  \"technician_name\": {},\n  \"report_dir\": {},\n  \"iso_repo_dir\": {},\n  \"auto_update\": {},\n  \"ui_zoom\": {:.2}\n}}\n",
+        s.dark_mode,
+        json_escape(&s.technician_name),
+        json_escape(&s.report_dir),
+        json_escape(&s.iso_repo_dir),
+        s.auto_update,
+        s.ui_zoom
+    );
+    if std::fs::write(&path, json).is_ok() {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
         }
     }
 }

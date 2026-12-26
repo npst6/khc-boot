@@ -35,15 +35,15 @@
         <div class="hero-copy">
           <div class="pill-row">
             <span class="pill pill-green">● Mã nguồn mở MIT · 0đ</span>
-            <span class="pill pill-blue">UEFI Secure Boot + Legacy</span>
-            <span class="pill pill-purple">314+ Driver WHQL</span>
+            <span class="pill pill-blue">Apple Retina UI · 4x MSAA</span>
+            <span class="pill pill-purple">ChaCha20-Poly1305 AEAD</span>
+            <span class="pill pill-blue">314+ Driver WHQL</span>
           </div>
           <h1>Bộ cứu hộ máy tính &amp; chẩn đoán phần cứng thế hệ mới — <span>100% thuần Rust</span>.</h1>
           <p class="lead">
             Một ứng dụng duy nhất <strong>&lt; 2.50 MB</strong> gói gọn toàn bộ quy trình của kỹ thuật viên:
-            tạo USB Boot <strong>Zero-ADK</strong> 1 chạm, <strong>cài Windows tự động 1 nút bấm</strong> (kèm tùy biến gỡ bloatware/Copilot/BitLocker 24H2),
-            sửa Boot UEFI/Legacy, gỡ PIN/SAM/Server Shell, cứu dữ liệu <strong>RAID-5 XOR · 2-Pass Bad Sector Mapfile · macOS APFS/HFS+ · Linux ext4</strong>,
-            duyệt file lẻ trong ảnh <code>.khcimg</code> &amp; xuất biên bản kiểm tra phần cứng.
+            tạo USB Boot <strong>Zero-ADK</strong> 1 chạm, <strong>cài Windows 11 25H2 tự động 1 nút bấm vào thẳng Desktop</strong> (kèm <strong>KHC WinTune Pro Offline</strong> có hoàn tác &amp; <strong>KHC SlimISO</strong> cắt bloat giữ Windows Update),
+            mã hóa tệp/ảnh <strong>ChaCha20-Poly1305 AEAD (<code>.khcenc</code>)</strong>, sửa Boot UEFI/Legacy, cứu dữ liệu <strong>RAID-5 XOR · 2-Pass Bad Sector · macOS APFS/HFS+ · Linux ext4</strong> &amp; xuất biên bản kiểm tra phần cứng.
           </p>
           <div class="cta-row">
             <a class="btn btn-primary btn-lg" href="#phien-ban">⬇ Tải KHC Boot v3.5.1</a>
@@ -77,9 +77,9 @@
     <section class="metrics">
       <div class="container metrics-grid">
         <div class="metric"><strong>&lt; 2.50 MB</strong><span>Tệp thực thi Rust duy nhất</span></div>
+        <div class="metric"><strong>&lt; 45 MB</strong><span>RAM nghỉ · &lt; 1% CPU · 4x MSAA</span></div>
+        <div class="metric"><strong>RFC 8439</strong><span>Mã hóa ChaCha20-Poly1305 AEAD</span></div>
         <div class="metric"><strong>314+</strong><span>Gói driver WHQL (Dell + HP + 2026)</span></div>
-        <div class="metric"><strong>15 Tab</strong><span>Tất cả công cụ trong 1 giao diện</span></div>
-        <div class="metric"><strong>SHA-256</strong><span>Khóa toàn vẹn fail-closed</span></div>
         <div class="metric"><strong>3 HĐH</strong><span>Windows/WinPE · Linux · macOS</span></div>
       </div>
     </section>
@@ -116,21 +116,21 @@
 
           <article class="card">
             <div class="card-icon purple">⛨</div>
-            <h3>Cứu Dữ Liệu &amp; Sao Ảnh <code>.khcimg</code></h3>
+            <h3>Cứu Dữ Liệu &amp; KHC Crypto Vault <code>.khcenc</code></h3>
             <ul>
-              <li><strong>NTFS <code>$MFT</code> 2-pass</strong> &amp; <strong>RAW Carver 26 định dạng</strong>: quét thử, lọc đuôi/tên, khôi phục nguyên cây thư mục gốc.</li>
+              <li><strong>KHC Crypto Vault thuần Rust:</strong> Mã hóa/giải mã streaming <code>.khcenc</code> chuẩn <strong>ChaCha20-Poly1305 AEAD + PBKDF2-SHA256 (100k vòng)</strong>, phát hiện sửa 1 bit ngay lập tức.</li>
               <li><strong>Sao ảnh Smart <code>.khcimg</code></strong>: đọc NTFS <code>$Bitmap</code> bỏ vùng trống, nén LZ4, <strong>duyệt &amp; trích xuất file lẻ 0 driver</strong> + SHA-256 fail-closed.</li>
-              <li><strong>Ca cực nặng thuần Rust (0 Driver ngay trong WinPE):</strong> Tái tạo <strong>RAID-5 XOR Parity</strong> (kể cả chết 1 đĩa), <strong>cứu ổ chết cơ 2-Pass + <code>.mapfile</code></strong> (thuận 1MB + ngược 4KB), đọc/trích xuất <strong>macOS APFS/HFS+</strong> &amp; <strong>Linux ext2/3/4</strong>.</li>
+              <li><strong>Ca cực nặng thuần Rust (0 Driver ngay trong WinPE):</strong> Tái tạo <strong>RAID-5 XOR Parity</strong> (kể cả chết 1 đĩa), <strong>cứu ổ chết cơ 2-Pass + <code>.mapfile</code></strong>, đọc/trích xuất <strong>macOS APFS/HFS+</strong> &amp; <strong>Linux ext2/3/4</strong>.</li>
             </ul>
           </article>
 
           <article class="card">
             <div class="card-icon green">▤</div>
-            <h3>Quản Lý Phân Vùng &amp; Cài Win LAN</h3>
+            <h3>Cài Win 1 Nút · WinTune Pro · SlimISO</h3>
             <ul>
-              <li>Sơ đồ phân vùng trực quan, Resize không mất dữ liệu, <strong>MBR → GPT</strong>, <strong>FAT32 → NTFS (0 mất dữ liệu)</strong>, Ẩn/Hiện Volume, Đổi ký tự ổ.</li>
-              <li><strong>WinDeploy tự động</strong>: cài WIM/ESD, Bypass Win11, tự khớp Edition theo Key OEM BIOS, tự bơm driver VMD/NVMe.</li>
-              <li>Tích hợp sẵn máy chủ <strong>HTTP Range + PXE TFTP</strong> để cài Win &amp; Clone hàng loạt qua mạng LAN.</li>
+              <li><strong>Cài Windows 11 25H2 1 chạm:</strong> Tự chia GPT UEFI, Bypass TPM/RAM/SecureBoot, bỏ qua OOBE &amp; tự đăng nhập thẳng Desktop (đã kiểm chứng thực tế trên QEMU UEFI).</li>
+              <li><strong>KHC WinTune Pro (100% Offline):</strong> 3 preset (Standard / Laptop / Gaming) + <strong>Hoàn tác mặc định</strong> (System Restore Point) + Windows Update chỉ Security.</li>
+              <li><strong>KHC SlimISO (0 cần ADK):</strong> Cắt bloat trực tiếp trong <code>install.wim</code> → nén LZMS <code>.esd</code> siêu gọn, <strong>giữ nguyên 100% Windows Update</strong>.</li>
             </ul>
           </article>
 
@@ -146,11 +146,11 @@
 
           <article class="card">
             <div class="card-icon red">🔌</div>
-            <h3>Full 240+ Driver WHQL &amp; Mở Rộng USB</h3>
+            <h3>Full 314+ Driver WHQL &amp; Mở Rộng USB</h3>
             <ul>
-              <li>Nhúng sẵn <strong>240 gói driver ký số Microsoft WHQL</strong> (Intel VMD Gen 8–15, AMD RAID/NVMe, Intel I217–I226, Realtek, Broadcom, Killer, Wi-Fi 6E/7, Touchpad I2C, USB RNDIS chia mạng từ điện thoại).</li>
+              <li>Nhúng sẵn <strong>314+ gói driver ký số Microsoft WHQL</strong> (Dell, HP, Intel VMD Gen 8–15, AMD RAID/NVMe, Intel I217–I226, Realtek, Broadcom, Killer, Wi-Fi 6E/7, Touchpad I2C, USB RNDIS).</li>
               <li><strong>Tự động nhận driver bổ sung</strong> trong USB <code>\Drivers\</code> khi boot WinPE.</li>
-              <li><strong>Tự động nhận App Portable</strong> trong USB <code>\Apps\</code>, <code>\Tools\</code>, <code>\Portable\</code> (gồm RustDesk Remote WinPE).</li>
+              <li><strong>Tự động cập nhật khi cắm USB</strong> &amp; tự nhận App Portable trong <code>\Apps\</code>, <code>\Tools\</code> (gồm RustDesk Remote WinPE).</li>
             </ul>
           </article>
         </div>
@@ -167,6 +167,10 @@
         </div>
         <div class="gallery-grid">
           <figure class="shot-card">
+            <img src="assets/win11-25h2-auto-desktop.png" alt="Cài thật Windows 11 25H2 Pro tự động 1 nút vào thẳng Desktop" loading="lazy" />
+            <figcaption><strong>Cài thật Windows 11 25H2 Pro (QEMU UEFI · Không TPM)</strong><span>Tự chia GPT, bỏ qua OOBE 100%, tự đăng nhập User thẳng Desktop · 0 lỗi</span></figcaption>
+          </figure>
+          <figure class="shot-card">
             <img src="assets/winpe-uefi-nvme-pro.png" alt="KHC Boot WinPE Pro boot UEFI + NVMe" loading="lazy" />
             <figcaption><strong>UEFI Secure Boot + NVMe (Pro ISO)</strong><span>Độ phân giải 1280×800 · Tự nhận ổ NVMe &amp; quyền ADMIN</span></figcaption>
           </figure>
@@ -176,7 +180,7 @@
           </figure>
           <figure class="shot-card">
             <img src="assets/winpe-uefi-lowram-lite.png" alt="KHC Boot WinPE Lite boot RAM 1.5 GB" loading="lazy" />
-            <figcaption><strong>Máy RAM yếu 1.5 GB (Lite ISO)</strong><span>Chạy ổn định dưới 1 GB RAM · Đủ 240 gói driver WHQL</span></figcaption>
+            <figcaption><strong>Máy RAM yếu 1.5 GB (Lite ISO)</strong><span>Chạy ổn định dưới 1 GB RAM · Đủ 314+ gói driver WHQL</span></figcaption>
           </figure>
         </div>
       </div>

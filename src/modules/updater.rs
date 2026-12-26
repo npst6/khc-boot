@@ -1,7 +1,7 @@
 use crate::modules::platform::{
-    fmt_err, lock_mut, make_executable, run_cmd_with_timeout, silent_cmd,
+    fmt_err, json_get_str, json_value_after, lock_mut, make_executable, run_cmd_with_timeout,
+    silent_cmd,
 };
-use serde::Deserialize;
 use std::fs::{self, File};
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -21,16 +21,44 @@ fn run_curl_out(args: &[&str], timeout_secs: u64) -> Result<std::process::Output
 
 const RELEASE_API: &str = "https://api.github.com/repos/npst6/khc-boot/releases/latest";
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug)]
 struct GhAsset {
     name: String,
     browser_download_url: String,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug)]
 struct GhRelease {
     tag_name: String,
     assets: Vec<GhAsset>,
+}
+
+fn parse_gh_release(raw: &[u8]) -> Result<GhRelease, String> {
+    let text = std::str::from_utf8(raw).map_err(|e| format!("UTF-8 lỗi: {e}"))?;
+    let tag_name = json_get_str(text, "tag_name")
+        .ok_or_else(|| "Thiếu trường tag_name trong JSON.".to_string())?;
+    let mut assets = Vec::new();
+    if let Some(mut cur) = json_value_after(text, "assets") {
+        while let Some(pos) = cur.find("\"browser_download_url\"") {
+            let chunk_start = cur[..pos].rfind('{').unwrap_or(0);
+            let chunk_end = cur[pos..]
+                .find('}')
+                .map(|e| pos + e + 1)
+                .unwrap_or(cur.len());
+            let obj = &cur[chunk_start..chunk_end];
+            if let (Some(name), Some(url)) = (
+                json_get_str(obj, "name"),
+                json_get_str(obj, "browser_download_url"),
+            ) {
+                assets.push(GhAsset {
+                    name,
+                    browser_download_url: url,
+                });
+            }
+            cur = &cur[chunk_end..];
+        }
+    }
+    Ok(GhRelease { tag_name, assets })
 }
 
 struct SharedUpdater {
@@ -201,8 +229,7 @@ fn fetch_latest_release(max_time: &str, timeout_secs: u64) -> Result<GhRelease, 
         }
         Err(e) => return Err(format!("Lỗi chạy curl: {e}")),
     };
-    serde_json::from_slice::<GhRelease>(&out)
-        .map_err(|e| format!("Lỗi đọc thông tin bản phát hành: {e}"))
+    parse_gh_release(&out).map_err(|e| format!("Lỗi đọc thông tin bản phát hành: {e}"))
 }
 
 #[inline(never)]

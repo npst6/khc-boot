@@ -1,5 +1,4 @@
 use crate::modules::platform::{fmt_err, lock_mut};
-use serde::Serialize;
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::PathBuf;
@@ -24,7 +23,7 @@ const LINUX_O_DIRECT: i32 = 0x4000;
 #[cfg(target_os = "linux")]
 const LINUX_O_SYNC: i32 = 0x101000;
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone)]
 pub struct DiskBenchResult {
     pub target_dir: String,
     pub size_mb: usize,

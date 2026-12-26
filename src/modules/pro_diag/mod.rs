@@ -5,24 +5,24 @@ mod probes;
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests;
 
-use crate::modules::platform::lock_mut;
+use crate::modules::platform::{
+    json_get_bool, json_get_str, json_get_u64, json_value_after, lock_mut,
+};
 use bench::run_cpu_ram_benchmark;
 use probes::{
     query_battery_health, query_main_and_drivers, query_network_diag, query_nvidia_smi,
     query_ssd_smart, read_system_temp_celsius, run_auto_install_missing_drivers,
 };
-use serde::{Deserialize, Serialize};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Instant;
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone)]
 pub struct CpuRamBenchResult {
     pub single_core_score: u64,
     pub multi_core_score: u64,
     pub ram_bandwidth_gb_s: f64,
-    #[serde(default)]
     pub ram_latency_ns: f64,
     pub threads_used: usize,
 }
@@ -34,7 +34,7 @@ pub struct ThermalSample {
     pub note: String,
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default)]
 pub struct GpuTelemetry {
     pub available: bool,
     pub name: String,
@@ -49,7 +49,7 @@ pub struct GpuTelemetry {
     pub clock_mhz: u32,
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default)]
 pub struct SmartDiskCard {
     pub name: String,
     pub health_pct: u8,
@@ -71,45 +71,47 @@ pub fn compute_battery_health_pct(design_mwh: u64, full_mwh: u64) -> Option<u8> 
 
 /// Pure-Rust `smartctl -a -j` JSON parser (supports both NVMe & SATA drives, including USB-bridge / VMD passthrough).
 pub fn parse_smartctl_json(raw_json: &str) -> Option<SmartDiskCard> {
-    let v: serde_json::Value = serde_json::from_str(raw_json).ok()?;
-    let name = v
-        .get("model_name")
-        .and_then(|x| x.as_str())
-        .or_else(|| v.pointer("/device/name").and_then(|x| x.as_str()))?
+    if !raw_json.trim_start().starts_with('{') {
+        return None;
+    }
+    let name = json_get_str(raw_json, "model_name")
+        .or_else(|| json_value_after(raw_json, "device").and_then(|d| json_get_str(d, "name")))?
         .trim()
         .to_string();
-    let passed = v
-        .pointer("/smart_status/passed")
-        .and_then(|x| x.as_bool())
+    let passed = json_value_after(raw_json, "smart_status")
+        .and_then(|s| json_get_bool(s, "passed"))
         .unwrap_or(true);
-    let temp_c = v
-        .pointer("/temperature/current")
-        .and_then(|x| x.as_u64())
+    let temp_c = json_value_after(raw_json, "temperature")
+        .and_then(|t| json_get_u64(t, "current"))
         .map(|t| t as u32);
-    let power_on_hours = v.pointer("/power_on_time/hours").and_then(|x| x.as_u64());
-    let nvme_used = v
-        .pointer("/nvme_smart_health_information_log/percentage_used")
-        .and_then(|x| x.as_u64())
+    let power_on_hours =
+        json_value_after(raw_json, "power_on_time").and_then(|p| json_get_u64(p, "hours"));
+    let nvme_used = json_value_after(raw_json, "nvme_smart_health_information_log")
+        .and_then(|n| json_get_u64(n, "percentage_used"))
         .map(|u| u.min(100) as u8);
-    let media_errs = v
-        .pointer("/nvme_smart_health_information_log/media_errors")
-        .and_then(|x| x.as_u64())
+    let media_errs = json_value_after(raw_json, "nvme_smart_health_information_log")
+        .and_then(|n| json_get_u64(n, "media_errors"))
         .unwrap_or(0);
 
     let mut reallocated: u64 = 0;
-    if let Some(table) = v
-        .pointer("/ata_smart_attributes/table")
-        .and_then(|x| x.as_array())
+    if let Some(mut cur) = json_value_after(raw_json, "ata_smart_attributes")
+        .and_then(|a| json_value_after(a, "table"))
     {
-        for attr in table {
-            let id = attr.get("id").and_then(|x| x.as_u64()).unwrap_or(0);
+        while let Some(pos) = cur.find("\"id\"") {
+            let slice = &cur[pos..];
+            let end = slice
+                .find("\"flags\"")
+                .or_else(|| slice.find("},"))
+                .unwrap_or(slice.len());
+            let obj = &slice[..end.min(slice.len())];
+            let id = json_get_u64(obj, "id").unwrap_or(0);
             if id == 5 || id == 197 {
-                reallocated = reallocated.saturating_add(
-                    attr.pointer("/raw/value")
-                        .and_then(|x| x.as_u64())
-                        .unwrap_or(0),
-                );
+                if let Some(raw_sec) = json_value_after(slice, "raw") {
+                    reallocated =
+                        reallocated.saturating_add(json_get_u64(raw_sec, "value").unwrap_or(0));
+                }
             }
+            cur = &slice[4..];
         }
     }
 

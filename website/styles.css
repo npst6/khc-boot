@@ -327,8 +327,8 @@ code {
 /* Real Screenshot Showcase */
 .gallery-grid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 22px;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 24px;
 }
 .shot-card {
   margin: 0;
