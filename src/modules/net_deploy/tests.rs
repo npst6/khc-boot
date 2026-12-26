@@ -908,4 +908,23 @@ fn one_click_zero_touch_auto_install_picks_disk_iso_edition_and_skips_oobe() {
     let nd = NetDeployState::default();
     nd.start_one_click_magic_install(false);
     assert!(nd.deploy_status().contains("CHẶN AN TOÀN"));
+
+    // 6) Custom autounattend.xml + 1-Click Debloat pack exporter
+    let tmp = std::env::temp_dir().join(format!("khc_unattend_exp_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&tmp);
+    let mut nd_exp = NetDeployState::default();
+    nd_exp.unattend_export_dir = tmp.to_string_lossy().into_owned();
+    nd_exp.pro_opts.remove_onedrive = true;
+    nd_exp.pro_opts.local_username = "AdminShop".into();
+    nd_exp.export_custom_unattend_pack();
+    assert!(nd_exp.unattend_export_status.contains("ĐÃ XUẤT THÀNH CÔNG"));
+    let exp_xml = fs::read_to_string(tmp.join("autounattend.xml")).unwrap();
+    let exp_ps1 = fs::read_to_string(tmp.join("KHC-Debloat-Apps.ps1")).unwrap();
+    assert!(exp_xml.contains("BypassTPMCheck"));
+    assert!(exp_xml.contains("TurnOffWindowsCopilot"));
+    assert!(exp_xml.contains("DisableAIDataAnalysis"));
+    assert!(exp_xml.contains("<Username>AdminShop</Username>"));
+    assert!(exp_ps1.contains("Remove-AppxProvisionedPackage"));
+    assert!(exp_ps1.contains("OneDriveSetup.exe"));
+    let _ = fs::remove_dir_all(&tmp);
 }

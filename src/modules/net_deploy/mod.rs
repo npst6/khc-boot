@@ -22,8 +22,8 @@ use tftp_server::run_tftp_loop;
 use win_deploy::execute_windows_online_deploy;
 pub use win_deploy::WinDeployProOptions;
 use win_deploy::{
-    build_diskpart_uefi_script_with_letters, generate_lan_partclone_sh, generate_pro_unattend_xml,
-    inspect_wim_editions,
+    build_diskpart_uefi_script_with_letters, generate_lan_partclone_sh,
+    generate_pro_post_install_apps_ps1, generate_pro_unattend_xml, inspect_wim_editions,
 };
 
 #[derive(Debug, Clone)]
@@ -58,6 +58,8 @@ pub struct NetDeployState {
     pub magic_username: String,
     pub magic_auto_reboot: bool,
     pub magic_confirm: bool,
+    pub unattend_export_dir: String,
+    pub unattend_export_status: String,
     deploy_shared: Arc<Mutex<SharedDeploy>>,
 
     // LAN HTTP ISO/Image Server
@@ -139,6 +141,8 @@ impl Default for NetDeployState {
             magic_username: "User".to_string(),
             magic_auto_reboot: true,
             magic_confirm: false,
+            unattend_export_dir: default_user_dir("KHC-Boot-Unattend"),
+            unattend_export_status: String::new(),
             deploy_shared: Arc::new(Mutex::new(SharedDeploy {
                 running: false,
                 status:
@@ -324,6 +328,38 @@ impl NetDeployState {
                 g.log_text = Arc::from(g.log.join("\n"));
             }
         });
+    }
+
+    /// Exports customized `autounattend.xml` + `KHC-Debloat-Apps.ps1` directly to a folder
+    /// or the root of an official Microsoft Windows 10/11 USB installer.
+    pub fn export_custom_unattend_pack(&mut self) {
+        let dir = PathBuf::from(self.unattend_export_dir.trim());
+        if self.unattend_export_dir.trim().is_empty() {
+            self.unattend_export_status =
+                "Hãy nhập thư mục xuất (hoặc gốc ổ USB cài Win, VD E:\\)!".to_string();
+            return;
+        }
+        if let Err(e) = fs::create_dir_all(&dir) {
+            self.unattend_export_status = format!("Không tạo được thư mục {}: {e}", dir.display());
+            return;
+        }
+        let xml = generate_pro_unattend_xml(&self.computer_name, &self.pro_opts);
+        let ps1 = generate_pro_post_install_apps_ps1(&self.pro_opts);
+        let xml_path = dir.join("autounattend.xml");
+        let ps1_path = dir.join("KHC-Debloat-Apps.ps1");
+        if let Err(e) = fs::write(&xml_path, xml) {
+            self.unattend_export_status = format!("Lỗi ghi autounattend.xml: {e}");
+            return;
+        }
+        if let Err(e) = fs::write(&ps1_path, ps1) {
+            self.unattend_export_status = format!("Lỗi ghi KHC-Debloat-Apps.ps1: {e}");
+            return;
+        }
+        self.unattend_export_status = format!(
+            "ĐÃ XUẤT THÀNH CÔNG: {} & {} (Thả autounattend.xml vào gốc USB cài Win chính chủ Microsoft là tự chạy 100%!)",
+            xml_path.display(),
+            ps1_path.display()
+        );
     }
 
     /// 1-Click Zero-Touch Windows Auto-Install: automatically discovers target internal SSD,

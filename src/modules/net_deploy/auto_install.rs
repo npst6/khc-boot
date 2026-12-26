@@ -496,18 +496,10 @@ pub fn execute_one_click_auto_install(
     let dp_script = build_diskpart_uefi_script_with_letters(plan.target_disk, efi_drv, win_drv)?;
     let unattend = generate_zero_touch_unattend_xml("KHC-PC", &plan.local_username, true);
     let pro_opts = WinDeployProOptions {
-        disable_bitlocker_auto_encrypt: true,
-        bypass_win11_reqs: true,
         harvest_old_drivers_drive: plan.old_win_drive.clone(),
-        apply_pro_tweaks: true,
+        local_username: plan.local_username.clone(),
         run_post_apps_auto: true,
-        app_7zip: true,
-        app_vcredist: true,
-        app_chrome: true,
-        app_firefox: false,
-        app_evkey_vn: true,
-        app_notepadpp: true,
-        app_libreoffice: false,
+        ..Default::default()
     };
 
     let drv_dir = if Path::new("X:\\KHC_Boot\\Drivers").is_dir() {

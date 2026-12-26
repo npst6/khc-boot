@@ -927,8 +927,34 @@ impl KhcBootApp {
                     "Bypass TPM / SecureBoot / RAM / MS Account",
                 );
                 ui.checkbox(
+                    &mut self.net_deploy.pro_opts.skip_oobe_autologon,
+                    "Bỏ qua OOBE & AutoLogon vào thẳng Desktop",
+                );
+            });
+            ui.horizontal_wrapped(|ui| {
+                ui.checkbox(
+                    &mut self.net_deploy.pro_opts.debloat_remove_bloat_apps,
+                    "Gỡ sạch App rác Windows (Teams/Clipchamp/Bing/Xbox)",
+                );
+                ui.checkbox(
+                    &mut self.net_deploy.pro_opts.remove_onedrive,
+                    "Gỡ hẳn OneDrive",
+                );
+                ui.checkbox(
+                    &mut self.net_deploy.pro_opts.disable_copilot_recall_widgets,
+                    "Tắt Copilot / Recall AI / Widgets",
+                );
+                ui.checkbox(
+                    &mut self.net_deploy.pro_opts.disable_telemetry_ads,
+                    "Tắt Telemetry & Quảng cáo Start",
+                );
+                ui.checkbox(
+                    &mut self.net_deploy.pro_opts.enable_high_perf_power,
+                    "High Performance",
+                );
+                ui.checkbox(
                     &mut self.net_deploy.pro_opts.apply_pro_tweaks,
-                    "Tinh chỉnh chuẩn thợ (Menu Win10, hiện đuôi file, This PC)",
+                    "Tinh chỉnh chuẩn thợ (Menu Win10, đuôi file, This PC)",
                 );
             });
             ui.horizontal_wrapped(|ui| {
@@ -944,6 +970,39 @@ impl KhcBootApp {
                 ui.checkbox(&mut self.net_deploy.pro_opts.app_notepadpp, "Notepad++");
                 ui.checkbox(&mut self.net_deploy.pro_opts.app_libreoffice, "LibreOffice");
             });
+            ui.separator();
+            ui.horizontal_wrapped(|ui| {
+                ui.strong("★ Xuất gói tùy biến ISO gốc Microsoft:");
+                ui.label("User:");
+                ui.add_sized(
+                    [80.0, 22.0],
+                    egui::TextEdit::singleline(&mut self.net_deploy.pro_opts.local_username),
+                );
+                ui.label("Xuất ra (hoặc gốc USB cài Win):");
+                ui.add_sized(
+                    [200.0, 22.0],
+                    egui::TextEdit::singleline(&mut self.net_deploy.unattend_export_dir),
+                );
+                if ui
+                    .add(
+                        egui::Button::new(
+                            egui::RichText::new("Xuất autounattend.xml + Debloat")
+                                .color(egui::Color32::WHITE),
+                        )
+                        .fill(p.teal),
+                    )
+                    .clicked()
+                {
+                    self.net_deploy.export_custom_unattend_pack();
+                }
+            });
+            if !self.net_deploy.unattend_export_status.is_empty() {
+                ui.label(
+                    egui::RichText::new(&self.net_deploy.unattend_export_status)
+                        .small()
+                        .color(p.green),
+                );
+            }
             ui.checkbox(
                 &mut self.net_deploy.confirm_wipe,
                 "Xác nhận xóa sạch ổ đĩa đích để chia lại chuẩn UEFI GPT (Bắt buộc trước khi cài thật)",

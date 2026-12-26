@@ -40,13 +40,27 @@ exit\n"
     ))
 }
 
-/// Technician-grade 1-click Windows deployment options (clean 100% official tools, zero cracks).
+/// Technician-grade 1-click Windows deployment & ISO/Unattend customizer options (100% clean, zero cracks).
 #[derive(Debug, Clone)]
 pub struct WinDeployProOptions {
     /// Prevent Windows 11 24H2+ automatic BitLocker Device Encryption (`PreventDeviceEncryption = 1`).
     pub disable_bitlocker_auto_encrypt: bool,
     /// Inject `LabConfig` (BypassTPM/SecureBoot/RAM/CPU) + `BypassNRO` (local account without Microsoft Account).
     pub bypass_win11_reqs: bool,
+    /// Skip all OOBE screens, create a local Administrator account, and AutoLogon straight to Desktop.
+    pub skip_oobe_autologon: bool,
+    /// Local Administrator username created by `autounattend.xml` (default: `"User"`).
+    pub local_username: String,
+    /// Remove preinstalled Windows bloatware Appx packages & provisioned packages (keeps Store/Calculator/Notepad/Photos).
+    pub debloat_remove_bloat_apps: bool,
+    /// Uninstall OneDrive cleanly and prevent automatic reinstall.
+    pub remove_onedrive: bool,
+    /// Disable Windows Copilot, Windows Recall (AI Snapshot), Widgets & News/Interests.
+    pub disable_copilot_recall_widgets: bool,
+    /// Disable Windows Telemetry, Start Menu ads, Lockscreen tips & silent background app installs.
+    pub disable_telemetry_ads: bool,
+    /// Set High Performance power plan automatically.
+    pub enable_high_perf_power: bool,
     /// Optional drive letter of the existing Windows installation (e.g. `"C"`) to harvest drivers from BEFORE wiping.
     pub harvest_old_drivers_drive: String,
     /// Apply clean technician tweaks (classic Win10 context menu, show file extensions, show This PC icon).
@@ -67,6 +81,13 @@ impl Default for WinDeployProOptions {
         Self {
             disable_bitlocker_auto_encrypt: true,
             bypass_win11_reqs: true,
+            skip_oobe_autologon: true,
+            local_username: "User".to_string(),
+            debloat_remove_bloat_apps: true,
+            remove_onedrive: false,
+            disable_copilot_recall_widgets: true,
+            disable_telemetry_ads: true,
+            enable_high_perf_power: true,
             harvest_old_drivers_drive: String::new(),
             apply_pro_tweaks: true,
             run_post_apps_auto: false,
@@ -86,6 +107,8 @@ pub fn generate_unattend_xml(computer_name: &str) -> String {
     generate_pro_unattend_xml(computer_name, &WinDeployProOptions::default())
 }
 
+/// Generates a full Microsoft-standard `autounattend.xml` usable BOTH inside KHC Boot WinPE deploy
+/// AND dropped directly onto the root of any official Microsoft Windows 10/11 USB/ISO.
 pub fn generate_pro_unattend_xml(computer_name: &str, pro: &WinDeployProOptions) -> String {
     let clean_name: String = computer_name
         .chars()
@@ -97,6 +120,46 @@ pub fn generate_pro_unattend_xml(computer_name: &str, pro: &WinDeployProOptions)
     } else {
         clean_name
     };
+    let clean_user: String = pro
+        .local_username
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')
+        .take(20)
+        .collect();
+    let final_user = if clean_user.is_empty() {
+        "User".to_string()
+    } else {
+        clean_user
+    };
+
+    let winpe_pass = if pro.bypass_win11_reqs {
+        r#"  <settings pass="windowsPE">
+    <component name="Microsoft-Windows-Setup" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State">
+      <RunSynchronous>
+        <RunSynchronousCommand wcm:action="add">
+          <Order>1</Order>
+          <Path>reg add HKLM\SYSTEM\Setup\LabConfig /v BypassTPMCheck /t REG_DWORD /d 1 /f</Path>
+        </RunSynchronousCommand>
+        <RunSynchronousCommand wcm:action="add">
+          <Order>2</Order>
+          <Path>reg add HKLM\SYSTEM\Setup\LabConfig /v BypassSecureBootCheck /t REG_DWORD /d 1 /f</Path>
+        </RunSynchronousCommand>
+        <RunSynchronousCommand wcm:action="add">
+          <Order>3</Order>
+          <Path>reg add HKLM\SYSTEM\Setup\LabConfig /v BypassRAMCheck /t REG_DWORD /d 1 /f</Path>
+        </RunSynchronousCommand>
+        <RunSynchronousCommand wcm:action="add">
+          <Order>4</Order>
+          <Path>reg add HKLM\SYSTEM\Setup\LabConfig /v BypassCPUCheck /t REG_DWORD /d 1 /f</Path>
+        </RunSynchronousCommand>
+      </RunSynchronous>
+    </component>
+  </settings>
+"#
+    } else {
+        ""
+    };
+
     let bitlocker_block = if pro.disable_bitlocker_auto_encrypt {
         r#"
     <component name="Microsoft-Windows-SecureStartup-FilterDriver" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">
@@ -105,23 +168,99 @@ pub fn generate_pro_unattend_xml(computer_name: &str, pro: &WinDeployProOptions)
     } else {
         ""
     };
+
+    let mut spec_cmds: Vec<&'static str> = Vec::new();
+    if pro.bypass_win11_reqs {
+        spec_cmds.push(
+            "reg add HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\OOBE /v BypassNRO /t REG_DWORD /d 1 /f",
+        );
+    }
+    if pro.disable_telemetry_ads {
+        spec_cmds.push(
+            "reg add HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\DataCollection /v AllowTelemetry /t REG_DWORD /d 0 /f",
+        );
+        spec_cmds.push(
+            "reg add HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\CloudContent /v DisableWindowsConsumerFeatures /t REG_DWORD /d 1 /f",
+        );
+    }
+    if pro.disable_copilot_recall_widgets {
+        spec_cmds.push(
+            "reg add HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsCopilot /v TurnOffWindowsCopilot /t REG_DWORD /d 1 /f",
+        );
+        spec_cmds.push(
+            "reg add HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsAI /v DisableAIDataAnalysis /t REG_DWORD /d 1 /f",
+        );
+        spec_cmds.push(
+            "reg add HKLM\\SOFTWARE\\Policies\\Microsoft\\Dsh /v AllowNewsAndInterests /t REG_DWORD /d 0 /f",
+        );
+    }
+    let spec_deploy_block = if spec_cmds.is_empty() {
+        String::new()
+    } else {
+        let mut s = String::from(
+            "\n    <component name=\"Microsoft-Windows-Deployment\" processorArchitecture=\"amd64\" publicKeyToken=\"31bf3856ad364e35\" language=\"neutral\" versionScope=\"nonSxS\" xmlns:wcm=\"http://schemas.microsoft.com/WMIConfig/2002/State\">\n      <RunSynchronous>\n",
+        );
+        for (i, cmd) in spec_cmds.iter().enumerate() {
+            s.push_str(&format!(
+                "        <RunSynchronousCommand wcm:action=\"add\">\n          <Order>{}</Order>\n          <Path>{cmd}</Path>\n        </RunSynchronousCommand>\n",
+                i + 1
+            ));
+        }
+        s.push_str("      </RunSynchronous>\n    </component>");
+        s
+    };
+
+    let oobe_account_block = if pro.skip_oobe_autologon {
+        format!(
+            r#"        <HideLocalAccountScreen>true</HideLocalAccountScreen>
+        <SkipMachineOOBE>true</SkipMachineOOBE>
+        <SkipUserOOBE>true</SkipUserOOBE>
+      </OOBE>
+      <UserAccounts>
+        <LocalAccounts>
+          <LocalAccount wcm:action="add" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State">
+            <Name>{final_user}</Name>
+            <DisplayName>{final_user}</DisplayName>
+            <Group>Administrators</Group>
+            <Password>
+              <Value></Value>
+              <PlainText>true</PlainText>
+            </Password>
+          </LocalAccount>
+        </LocalAccounts>
+      </UserAccounts>
+      <AutoLogon>
+        <Enabled>true</Enabled>
+        <LogonCount>1</LogonCount>
+        <Username>{final_user}</Username>
+        <Password>
+          <Value></Value>
+          <PlainText>true</PlainText>
+        </Password>
+      </AutoLogon>"#
+        )
+    } else {
+        "      </OOBE>".to_string()
+    };
+
     format!(
         r#"<?xml version="1.0" encoding="utf-8"?>
 <unattend xmlns="urn:schemas-microsoft-com:unattend">
-  <settings pass="specialize">
+{winpe_pass}  <settings pass="specialize">
     <component name="Microsoft-Windows-Shell-Setup" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">
       <ComputerName>{final_name}</ComputerName>
       <TimeZone>SE Asia Standard Time</TimeZone>
-    </component>{bitlocker_block}
+    </component>{bitlocker_block}{spec_deploy_block}
   </settings>
   <settings pass="oobeSystem">
     <component name="Microsoft-Windows-Shell-Setup" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">
       <OOBE>
         <HideEULAPage>true</HideEULAPage>
+        <HideOEMRegistrationScreen>true</HideOEMRegistrationScreen>
         <HideOnlineAccountScreens>true</HideOnlineAccountScreens>
-        <HideWirelessSetupInOOBE>false</HideWirelessSetupInOOBE>
+        <HideWirelessSetupInOOBE>true</HideWirelessSetupInOOBE>
         <ProtectYourPC>3</ProtectYourPC>
-      </OOBE>
+{oobe_account_block}
     </component>
   </settings>
 </unattend>
@@ -149,10 +288,82 @@ Write-Host "HOAN TAT cai bo phan mem hau ky chuan!"
 "#
 }
 
-/// Generates a customized, 100% official post-install script matching the technician's checkboxes
-/// (official `winget` packages + clean technician tweaks + BitLocker auto-encrypt prevention).
-#[cfg(any(target_os = "windows", test))]
+/// Generates a customized, 100% official post-install + 1-Click Debloat PowerShell script
+/// matching the user's checkboxes (Appx debloat, OneDrive removal, Copilot/Recall/Widgets off,
+/// Telemetry/Ads off, High Performance power plan, technician tweaks, and official `winget` apps).
 pub fn generate_pro_post_install_apps_ps1(pro: &WinDeployProOptions) -> String {
+    let mut out = String::from(
+        "# KHC Boot Pro - 1-Click Windows Debloat, Optimization & Official Apps\r\n\
+         $ErrorActionPreference = 'Continue'\r\n",
+    );
+
+    if pro.debloat_remove_bloat_apps {
+        out.push_str(
+            "# 1) Remove preinstalled Windows bloatware (preserves Store, Calculator, Notepad, Photos)\r\n\
+             $bloat = @(\r\n\
+               'Microsoft.BingNews','Microsoft.BingWeather','Microsoft.BingSearch',\r\n\
+               'Clipchamp.Clipchamp','MicrosoftTeams','MSTeams','Microsoft.MicrosoftSolitaireCollection',\r\n\
+               'Microsoft.GetHelp','Microsoft.Getstarted','Microsoft.Todos','Microsoft.People',\r\n\
+               'Microsoft.WindowsFeedbackHub','Microsoft.549981C3F5F10','Microsoft.PowerAutomateDesktop',\r\n\
+               'Microsoft.ZuneMusic','Microsoft.ZuneVideo','Microsoft.XboxGamingOverlay',\r\n\
+               'Microsoft.Xbox.TCUI','Microsoft.GamingApp','Microsoft.YourPhone','Microsoft.OutlookForWindows'\r\n\
+             )\r\n\
+             foreach ($app in $bloat) {\r\n\
+               Get-AppxPackage -AllUsers -Name $app -ErrorAction SilentlyContinue | Remove-AppxPackage -AllUsers -ErrorAction SilentlyContinue\r\n\
+               Get-AppxProvisionedPackage -Online -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -eq $app } | Remove-AppxProvisionedPackage -Online -ErrorAction SilentlyContinue | Out-Null\r\n\
+             }\r\n",
+        );
+    }
+
+    if pro.remove_onedrive {
+        out.push_str(
+            "# 2) Cleanly uninstall OneDrive\r\n\
+             Stop-Process -Name OneDrive -Force -ErrorAction SilentlyContinue\r\n\
+             foreach ($od in @(\"$env:SystemRoot\\System32\\OneDriveSetup.exe\",\"$env:SystemRoot\\SysWOW64\\OneDriveSetup.exe\")) {\r\n\
+               if (Test-Path $od) { & $od /uninstall | Out-Null }\r\n\
+             }\r\n\
+             reg add \"HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\OneDrive\" /v DisableFileSyncNGSC /t REG_DWORD /d 1 /f | Out-Null\r\n",
+        );
+    }
+
+    if pro.disable_copilot_recall_widgets {
+        out.push_str(
+            "# 3) Disable Copilot, Windows Recall & Widgets\r\n\
+             reg add \"HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsCopilot\" /v TurnOffWindowsCopilot /t REG_DWORD /d 1 /f | Out-Null\r\n\
+             reg add \"HKCU\\Software\\Policies\\Microsoft\\Windows\\WindowsCopilot\" /v TurnOffWindowsCopilot /t REG_DWORD /d 1 /f | Out-Null\r\n\
+             reg add \"HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsAI\" /v DisableAIDataAnalysis /t REG_DWORD /d 1 /f | Out-Null\r\n\
+             reg add \"HKLM\\SOFTWARE\\Policies\\Microsoft\\Dsh\" /v AllowNewsAndInterests /t REG_DWORD /d 0 /f | Out-Null\r\n",
+        );
+    }
+
+    if pro.disable_telemetry_ads {
+        out.push_str(
+            "# 4) Disable Telemetry, Start Ads & Silent Background App Installs\r\n\
+             reg add \"HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\DataCollection\" /v AllowTelemetry /t REG_DWORD /d 0 /f | Out-Null\r\n\
+             reg add \"HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\CloudContent\" /v DisableWindowsConsumerFeatures /t REG_DWORD /d 1 /f | Out-Null\r\n\
+             reg add \"HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager\" /v SilentInstalledAppsEnabled /t REG_DWORD /d 0 /f | Out-Null\r\n\
+             reg add \"HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager\" /v SystemPaneSuggestionsEnabled /t REG_DWORD /d 0 /f | Out-Null\r\n",
+        );
+    }
+
+    if pro.enable_high_perf_power {
+        out.push_str("powercfg /s 8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c 2>$null | Out-Null\r\n");
+    }
+
+    if pro.disable_bitlocker_auto_encrypt {
+        out.push_str(
+            "reg add \"HKLM\\SYSTEM\\CurrentControlSet\\Control\\BitLocker\" /v PreventDeviceEncryption /t REG_DWORD /d 1 /f | Out-Null\r\n",
+        );
+    }
+    if pro.apply_pro_tweaks {
+        out.push_str(
+            "# Clean Technician Tweaks (Show file extensions, Classic Win10 context menu, This PC icon)\r\n\
+             reg add \"HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced\" /v HideFileExt /t REG_DWORD /d 0 /f | Out-Null\r\n\
+             reg add \"HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\HideDesktopIcons\\NewStartPanel\" /v \"{20D04FE0-3AEA-1069-A2D8-08002B30309D}\" /t REG_DWORD /d 0 /f | Out-Null\r\n\
+             reg add \"HKCU\\Software\\Classes\\CLSID\\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}\\InprocServer32\" /f /ve | Out-Null\r\n",
+        );
+    }
+
     let mut pkgs: Vec<&'static str> = Vec::new();
     if pro.app_7zip {
         pkgs.push("7zip.7zip");
@@ -175,35 +386,21 @@ pub fn generate_pro_post_install_apps_ps1(pro: &WinDeployProOptions) -> String {
     if pro.app_libreoffice {
         pkgs.push("TheDocumentFoundation.LibreOffice");
     }
-    let pkg_lines = pkgs
-        .iter()
-        .map(|id| format!("  '{id}'"))
-        .collect::<Vec<_>>()
-        .join(",\r\n");
-
-    let mut out = format!(
-        "# KHC Boot Pro - Post-Install Official Apps & Clean Tweaks\r\n\
-         $ErrorActionPreference = 'Continue'\r\n\
-         $pkgs = @(\r\n{pkg_lines}\r\n)\r\n\
-         foreach ($id in $pkgs) {{\r\n\
-           Write-Host \">>> Installing $id ...\"\r\n\
-           winget install --id $id -e --silent --accept-package-agreements --accept-source-agreements\r\n\
-         }}\r\n"
-    );
-    if pro.disable_bitlocker_auto_encrypt {
-        out.push_str(
-            "reg add \"HKLM\\SYSTEM\\CurrentControlSet\\Control\\BitLocker\" /v PreventDeviceEncryption /t REG_DWORD /d 1 /f | Out-Null\r\n",
-        );
+    if !pkgs.is_empty() {
+        let pkg_lines = pkgs
+            .iter()
+            .map(|id| format!("  '{id}'"))
+            .collect::<Vec<_>>()
+            .join(",\r\n");
+        out.push_str(&format!(
+            "$pkgs = @(\r\n{pkg_lines}\r\n)\r\n\
+             foreach ($id in $pkgs) {{\r\n\
+               Write-Host \">>> Installing $id ...\"\r\n\
+               winget install --id $id -e --silent --accept-package-agreements --accept-source-agreements\r\n\
+             }}\r\n"
+        ));
     }
-    if pro.apply_pro_tweaks {
-        out.push_str(
-            "# Clean Technician Tweaks (Show file extensions, Classic Win10 context menu, This PC icon)\r\n\
-             reg add \"HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced\" /v HideFileExt /t REG_DWORD /d 0 /f | Out-Null\r\n\
-             reg add \"HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\HideDesktopIcons\\NewStartPanel\" /v \"{20D04FE0-3AEA-1069-A2D8-08002B30309D}\" /t REG_DWORD /d 0 /f | Out-Null\r\n\
-             reg add \"HKCU\\Software\\Classes\\CLSID\\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}\\InprocServer32\" /f /ve | Out-Null\r\n",
-        );
-    }
-    out.push_str("Write-Host \"HOAN TAT cai dat hau ky KHC Boot Pro!\"\r\n");
+    out.push_str("Write-Host \"HOAN TAT toi uu & cai dat hau ky KHC Boot Pro!\"\r\n");
     out
 }
 
