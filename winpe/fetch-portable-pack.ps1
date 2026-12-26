@@ -174,4 +174,52 @@ try {
   Write-Host "  ! LibreWolf skip: $($_.Exception.Message)" -ForegroundColor Yellow
 }
 
+# 11) LocalSend Portable (Open-Source Cross-Platform AirDrop over Wi-Fi — >60k GitHub Stars)
+try {
+  $lsDir = Join-Path $AppsDir "LocalSend"
+  $lsZip = Join-Path $env:TEMP "localsend-portable.zip"
+  New-Item -ItemType Directory -Force -Path $lsDir | Out-Null
+  $rel = Invoke-RestMethod -Uri "https://api.github.com/repos/localsend/localsend/releases/latest" -Headers @{ "User-Agent" = "KHC-Boot" }
+  $asset = $rel.assets | Where-Object { $_.name -match 'windows-x86-64\.zip$' } | Select-Object -First 1
+  if ($asset) {
+    Write-Host "  + Downloading LocalSend $($rel.tag_name) Portable x64..." -ForegroundColor Green
+    curl.exe -fsSL -o $lsZip $asset.browser_download_url
+    tar.exe -xf $lsZip -C $lsDir
+    Remove-Item $lsZip -Force -ErrorAction SilentlyContinue
+  }
+} catch {
+  Write-Host "  ! LocalSend skip: $($_.Exception.Message)" -ForegroundColor Yellow
+}
+
+# 12) Rufus Portable (Open-Source Bootable USB Creator — >30k GitHub Stars)
+try {
+  $rfDir = Join-Path $AppsDir "Rufus"
+  New-Item -ItemType Directory -Force -Path $rfDir | Out-Null
+  $rel = Invoke-RestMethod -Uri "https://api.github.com/repos/pbatard/rufus/releases/latest" -Headers @{ "User-Agent" = "KHC-Boot" }
+  $asset = $rel.assets | Where-Object { $_.name -match 'rufus-[0-9.]+p\.exe$' } | Select-Object -First 1
+  if ($asset) {
+    Write-Host "  + Downloading Rufus $($rel.tag_name) Portable..." -ForegroundColor Green
+    curl.exe -fsSL -o (Join-Path $rfDir "rufus-portable.exe") $asset.browser_download_url
+  }
+} catch {
+  Write-Host "  ! Rufus skip: $($_.Exception.Message)" -ForegroundColor Yellow
+}
+
+# 13) Bulk Crap Uninstaller Portable (Open-Source Deep App Uninstaller — >12k GitHub Stars)
+try {
+  $bcDir = Join-Path $AppsDir "BCUninstaller"
+  $bcZip = Join-Path $env:TEMP "bcu-portable.zip"
+  New-Item -ItemType Directory -Force -Path $bcDir | Out-Null
+  $rel = Invoke-RestMethod -Uri "https://api.github.com/repos/Klocman/Bulk-Crap-Uninstaller/releases/latest" -Headers @{ "User-Agent" = "KHC-Boot" }
+  $asset = $rel.assets | Where-Object { $_.name -match 'portable\.zip$' } | Select-Object -First 1
+  if ($asset) {
+    Write-Host "  + Downloading BCUninstaller $($rel.tag_name) Portable..." -ForegroundColor Green
+    curl.exe -fsSL -o $bcZip $asset.browser_download_url
+    tar.exe -xf $bcZip -C $bcDir
+    Remove-Item $bcZip -Force -ErrorAction SilentlyContinue
+  }
+} catch {
+  Write-Host "  ! BCUninstaller skip: $($_.Exception.Message)" -ForegroundColor Yellow
+}
+
 Write-Host "HOAN TAT! Copy thu muc '$AppsDir' vao goc USB (\Apps\) de KHC Boot tu dong hien nut mo 1 cham." -ForegroundColor Cyan

@@ -71,6 +71,7 @@ impl KhcBootApp {
             "Hệ điều hành Windows & Office",
             "Hệ điều hành Linux",
             "Cứu hộ & Driver Chính chủ",
+            "Ứng dụng Mã nguồn mở (GitHub Stars)",
         ] {
             ui.label(egui::RichText::new(cat).strong().size(15.0));
             ui.add_space(4.0);
@@ -969,6 +970,12 @@ impl KhcBootApp {
                 ui.checkbox(&mut self.net_deploy.pro_opts.app_evkey_vn, "EVKey");
                 ui.checkbox(&mut self.net_deploy.pro_opts.app_notepadpp, "Notepad++");
                 ui.checkbox(&mut self.net_deploy.pro_opts.app_libreoffice, "LibreOffice");
+                ui.checkbox(&mut self.net_deploy.pro_opts.app_vlc, "VLC");
+                ui.checkbox(&mut self.net_deploy.pro_opts.app_localsend, "LocalSend");
+                ui.checkbox(&mut self.net_deploy.pro_opts.app_powertoys, "PowerToys");
+                ui.checkbox(&mut self.net_deploy.pro_opts.app_sharex, "ShareX");
+                ui.checkbox(&mut self.net_deploy.pro_opts.app_bleachbit, "BleachBit");
+                ui.checkbox(&mut self.net_deploy.pro_opts.app_unigetui, "UniGetUI");
             });
             ui.separator();
             ui.horizontal_wrapped(|ui| {

@@ -74,6 +74,12 @@ pub struct WinDeployProOptions {
     pub app_evkey_vn: bool,
     pub app_notepadpp: bool,
     pub app_libreoffice: bool,
+    pub app_powertoys: bool,
+    pub app_vlc: bool,
+    pub app_localsend: bool,
+    pub app_sharex: bool,
+    pub app_bleachbit: bool,
+    pub app_unigetui: bool,
 }
 
 impl Default for WinDeployProOptions {
@@ -98,6 +104,12 @@ impl Default for WinDeployProOptions {
             app_evkey_vn: true,
             app_notepadpp: true,
             app_libreoffice: false,
+            app_powertoys: false,
+            app_vlc: true,
+            app_localsend: true,
+            app_sharex: false,
+            app_bleachbit: false,
+            app_unigetui: false,
         }
     }
 }
@@ -385,6 +397,24 @@ pub fn generate_pro_post_install_apps_ps1(pro: &WinDeployProOptions) -> String {
     }
     if pro.app_libreoffice {
         pkgs.push("TheDocumentFoundation.LibreOffice");
+    }
+    if pro.app_powertoys {
+        pkgs.push("Microsoft.PowerToys");
+    }
+    if pro.app_vlc {
+        pkgs.push("VideoLAN.VLC");
+    }
+    if pro.app_localsend {
+        pkgs.push("LocalSend.LocalSend");
+    }
+    if pro.app_sharex {
+        pkgs.push("ShareX.ShareX");
+    }
+    if pro.app_bleachbit {
+        pkgs.push("BleachBit.BleachBit");
+    }
+    if pro.app_unigetui {
+        pkgs.push("MartiCliment.UniGetUI");
     }
     if !pkgs.is_empty() {
         let pkg_lines = pkgs

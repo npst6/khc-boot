@@ -805,6 +805,10 @@ fn pro_windows_deploy_generators_disable_bitlocker_bypass_win11_and_build_apps()
     let pro = WinDeployProOptions {
         app_firefox: true,
         app_libreoffice: true,
+        app_powertoys: true,
+        app_sharex: true,
+        app_bleachbit: true,
+        app_unigetui: true,
         ..Default::default()
     };
 
