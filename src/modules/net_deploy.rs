@@ -661,6 +661,7 @@ Write-Host "HOAN TAT cai bo phan mem hau ky chuan!"
 "#
 }
 
+#[cfg(any(target_os = "windows", test))]
 pub fn generate_auto_driver_ps1() -> &'static str {
     r#"$ErrorActionPreference = 'SilentlyContinue'
 Start-Transcript -Path 'C:\Windows\Setup\Scripts\KHC Boot-AutoDriver.log' -Force | Out-Null
