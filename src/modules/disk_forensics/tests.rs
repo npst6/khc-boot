@@ -1446,3 +1446,197 @@ fn hex_sector_inspector_identifies_boot_signatures_and_dumps_hex_cleanly() {
 
     let _ = fs::remove_dir_all(&tmp);
 }
+
+#[test]
+fn ntfs_mft_dir_tree_and_incremental_khcimg_restore_work_end_to_end() {
+    use super::khc_image::{
+        create_compressed_image, create_compressed_image_with_base, load_chunk_index,
+        restore_or_verify_khc_image_with_base,
+    };
+    use super::ntfs::{parse_mft_dir_record_with_sector, safe_mft_output_path};
+
+    // 1) NTFS MFT directory record parser + safe hierarchical output path
+    assert!(parse_mft_dir_record_with_sector(&[0u8; 16], 512).is_none());
+    let mut bad_usa = vec![0u8; 1024];
+    bad_usa[0..4].copy_from_slice(b"FILE");
+    bad_usa[4..6].copy_from_slice(&48u16.to_le_bytes());
+    bad_usa[6..8].copy_from_slice(&3u16.to_le_bytes());
+    bad_usa[48..50].copy_from_slice(&[0x11, 0x22]);
+    assert!(parse_mft_dir_record_with_sector(&bad_usa, 512).is_none());
+
+    let make_dir_rec = |flags: u16, attrs: &[u8]| -> Vec<u8> {
+        let mut r = vec![0u8; 1024];
+        r[0..4].copy_from_slice(b"FILE");
+        r[4..6].copy_from_slice(&48u16.to_le_bytes());
+        r[6..8].copy_from_slice(&3u16.to_le_bytes());
+        r[20..22].copy_from_slice(&56u16.to_le_bytes());
+        r[22..24].copy_from_slice(&flags.to_le_bytes());
+        r[48..50].copy_from_slice(&[0xAA, 0xBB]);
+        r[510..512].copy_from_slice(&[0xAA, 0xBB]);
+        r[1022..1024].copy_from_slice(&[0xAA, 0xBB]);
+        r[56..56 + attrs.len()].copy_from_slice(attrs);
+        r
+    };
+    let make_fn_attr = |parent: u64, ns: u8, name: &str| -> Vec<u8> {
+        let utf16: Vec<u16> = name.encode_utf16().collect();
+        let body_len = 66 + utf16.len() * 2;
+        let attr_len = (24 + body_len + 7) & !7;
+        let mut a = vec![0u8; attr_len];
+        a[0..4].copy_from_slice(&0x30u32.to_le_bytes());
+        a[4..8].copy_from_slice(&(attr_len as u32).to_le_bytes());
+        a[20..22].copy_from_slice(&24u16.to_le_bytes());
+        a[24..30].copy_from_slice(&parent.to_le_bytes()[..6]);
+        a[24 + 64] = utf16.len() as u8;
+        a[24 + 65] = ns;
+        for (i, ch) in utf16.iter().enumerate() {
+            let p = 24 + 66 + i * 2;
+            a[p..p + 2].copy_from_slice(&ch.to_le_bytes());
+        }
+        a
+    };
+
+    // Regular file (flags=0x0001) -> None
+    let reg = make_dir_rec(0x0001, &0xFFFF_FFFFu32.to_le_bytes());
+    assert!(parse_mft_dir_record_with_sector(&reg, 512).is_none());
+
+    // Directory with DOS name followed by Win32 name -> prefers Win32 name; skips $ meta names
+    let mut attrs = Vec::new();
+    attrs.extend_from_slice(&make_fn_attr(5, 1, "$Extend"));
+    attrs.extend_from_slice(&make_fn_attr(5, 2, "DOCUME~1"));
+    attrs.extend_from_slice(&make_fn_attr(5, 1, "Documents"));
+    attrs.extend_from_slice(&make_fn_attr(5, 2, "DOC2~1"));
+    attrs.extend_from_slice(&0xFFFF_FFFFu32.to_le_bytes());
+    let dir_rec = make_dir_rec(0x0003, &attrs);
+    assert_eq!(
+        parse_mft_dir_record_with_sector(&dir_rec, 512),
+        Some((5, "Documents".to_string()))
+    );
+
+    // Corrupt attr_len (< 16) breaks cleanly -> None
+    let mut bad_attr = vec![0u8; 16];
+    bad_attr[0..4].copy_from_slice(&0x10u32.to_le_bytes());
+    bad_attr[4..8].copy_from_slice(&8u32.to_le_bytes());
+    let dir_bad = make_dir_rec(0x0003, &bad_attr);
+    assert!(parse_mft_dir_record_with_sector(&dir_bad, 512).is_none());
+
+    // Safe hierarchical output path (blocks `..`, sanitizes illegal chars, handles empty)
+    let base_out = PathBuf::from("C:\\out");
+    let p_nested = safe_mft_output_path(&base_out, 42, "../Users/Docs/re:port*.docx");
+    assert_eq!(
+        p_nested,
+        base_out.join("Users").join("Docs").join("42_re_port_.docx")
+    );
+    assert_eq!(
+        safe_mft_output_path(&base_out, 7, "///.."),
+        base_out.join("7_recovered.bin")
+    );
+
+    // 2) Full Incremental `.khcimg` backup + restore with `TAG_SAME` + fail-closed guards
+    let tmp = std::env::temp_dir().join(format!("khc_inc_restore_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&tmp);
+    fs::create_dir_all(&tmp).unwrap();
+
+    let base_raw = tmp.join("disk_v1.raw");
+    let mut v1 = vec![0u8; 2 * 1024 * 1024];
+    v1[..1024 * 1024].fill(0x33);
+    v1[1024 * 1024..].fill(0x77);
+    fs::write(&base_raw, &v1).unwrap();
+
+    let full_img = tmp.join("backup_v1.khcimg");
+    let cancel = AtomicBool::new(false);
+    let r1 = create_compressed_image(
+        &base_raw.to_string_lossy(),
+        &full_img,
+        2,
+        &cancel,
+        &mut |_| {},
+    )
+    .unwrap();
+    assert_eq!(r1.unchanged_chunks, 0);
+
+    // Mutate only chunk 1 -> chunk 0 is emitted as TAG_SAME!
+    let v2_raw = tmp.join("disk_v2.raw");
+    let mut v2 = v1.clone();
+    v2[1024 * 1024..].fill(0x99);
+    fs::write(&v2_raw, &v2).unwrap();
+
+    let inc_img = tmp.join("backup_v2_inc.khcimg");
+    let idx = load_chunk_index(&PathBuf::from(format!("{}.khcidx", full_img.display())));
+    let mut v2_file = File::open(&v2_raw).unwrap();
+    let r2 = create_compressed_image_with_base(
+        &mut v2_file,
+        &inc_img,
+        Some(&idx),
+        2,
+        &cancel,
+        &mut |_| {},
+    )
+    .unwrap();
+    assert_eq!(r2.unchanged_chunks, 1);
+
+    // Without base_raw -> fail-closed
+    assert!(
+        restore_or_verify_khc_image_with_base(&inc_img, None, None, &cancel, &mut |_| {}).is_err()
+    );
+    // Missing base_raw file -> fail-closed
+    assert!(restore_or_verify_khc_image_with_base(
+        &inc_img,
+        Some(&tmp.join("no_such_base.raw")),
+        None,
+        &cancel,
+        &mut |_| {},
+    )
+    .is_err());
+
+    // Oversized TAG_SAME -> fail-closed
+    let over_same = tmp.join("over_same.khcimg");
+    let mut os = b"KHCIMG01".to_vec();
+    os.extend_from_slice(&4096u32.to_le_bytes());
+    os.push(0x04);
+    os.extend_from_slice(&8192u32.to_le_bytes());
+    fs::write(&over_same, &os).unwrap();
+    assert!(restore_or_verify_khc_image_with_base(
+        &over_same,
+        Some(&base_raw),
+        None,
+        &cancel,
+        &mut |_| {},
+    )
+    .is_err());
+
+    // Verify-only incremental image WITH base_raw (dest = None) + async dispatcher with img_base_raw
+    let vrep = restore_or_verify_khc_image_with_base(
+        &inc_img,
+        Some(&base_raw),
+        None,
+        &cancel,
+        &mut |_| {},
+    )
+    .unwrap();
+    assert_eq!(vrep.sha256, r2.sha256);
+
+    let st_inc = DiskForensicsState {
+        img_dest: inc_img.to_string_lossy().into_owned(),
+        img_base_raw: base_raw.to_string_lossy().into_owned(),
+        ..Default::default()
+    };
+    st_inc.start_restore_khc_image(true);
+    wait_forensics_idle(&st_inc);
+    assert!(st_inc.status().contains("XÁC MINH ẢNH NÉN ĐẠT"));
+
+    // Restore incremental image WITH base_raw -> bit-for-bit identical to v2 + SHA-256 verified!
+    let restored_v2 = tmp.join("restored_v2.raw");
+    let rep = restore_or_verify_khc_image_with_base(
+        &inc_img,
+        Some(&base_raw),
+        Some(&restored_v2),
+        &cancel,
+        &mut |_| {},
+    )
+    .unwrap();
+    assert_eq!(rep.restored_bytes, v2.len() as u64);
+    assert_eq!(rep.sha256, r2.sha256);
+    assert_eq!(fs::read(&restored_v2).unwrap(), v2);
+
+    let _ = fs::remove_dir_all(&tmp);
+}

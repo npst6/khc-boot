@@ -169,6 +169,97 @@ pub fn apply_ntfs_usa_fixup_with_sector(rec: &mut [u8], sector_bytes: usize) -> 
     true
 }
 
+/// Parses a single NTFS $MFT directory record (`flags & 0x0002 != 0`) and returns `(parent_ref, dir_name)`.
+pub fn parse_mft_dir_record_with_sector(
+    raw_rec: &[u8],
+    sector_bytes: usize,
+) -> Option<(u64, String)> {
+    if raw_rec.len() < 48 || &raw_rec[0..4] != b"FILE" {
+        return None;
+    }
+    let mut rec_owned = raw_rec.to_vec();
+    if !apply_ntfs_usa_fixup_with_sector(&mut rec_owned, sector_bytes) {
+        return None;
+    }
+    let rec = rec_owned.as_slice();
+    let flags = u16::from_le_bytes([rec[22], rec[23]]);
+    if (flags & 0x0002) == 0 {
+        return None;
+    }
+    let mut off = u16::from_le_bytes([rec[20], rec[21]]) as usize;
+    let mut best_name: Option<(u8, u64, String)> = None;
+    while off + 16 <= rec.len() {
+        let attr_type = u32::from_le_bytes(rec[off..off + 4].try_into().ok()?);
+        if attr_type == 0xFFFF_FFFF {
+            break;
+        }
+        let attr_len = u32::from_le_bytes(rec[off + 4..off + 8].try_into().ok()?) as usize;
+        if attr_len < 16 || off + attr_len > rec.len() {
+            break;
+        }
+        let non_resident = rec[off + 8];
+        if attr_type == 0x30 && non_resident == 0 && attr_len >= 22 {
+            let val_off = u16::from_le_bytes([rec[off + 20], rec[off + 21]]) as usize;
+            let body = off + val_off;
+            if body + 66 <= off + attr_len {
+                let parent_ref = u64::from_le_bytes([
+                    rec[body],
+                    rec[body + 1],
+                    rec[body + 2],
+                    rec[body + 3],
+                    rec[body + 4],
+                    rec[body + 5],
+                    0,
+                    0,
+                ]);
+                let fn_len = rec[body + 64] as usize;
+                let ns = rec[body + 65];
+                let str_end = body + 66 + fn_len * 2;
+                if fn_len > 0 && str_end <= off + attr_len {
+                    let mut utf16 = Vec::with_capacity(fn_len);
+                    for j in 0..fn_len {
+                        let p = body + 66 + j * 2;
+                        utf16.push(u16::from_le_bytes([rec[p], rec[p + 1]]));
+                    }
+                    let name = String::from_utf16_lossy(&utf16);
+                    if !name.starts_with('$') {
+                        let prefer = best_name
+                            .as_ref()
+                            .map(|(old_ns, _, _)| *old_ns == 2 && ns != 2)
+                            .unwrap_or(true);
+                        if prefer {
+                            best_name = Some((ns, parent_ref, name));
+                        }
+                    }
+                }
+            }
+        }
+        off += attr_len;
+    }
+    best_name.map(|(_, parent_ref, name)| (parent_ref, name))
+}
+
+/// Converts a resolved NTFS relative path (`Docs/Sub/report.docx`) into a safe output path under `dest_dir`
+/// while preserving the reconstructed directory hierarchy and preventing path traversal (`..`).
+pub fn safe_mft_output_path(dest_dir: &Path, record_id: u64, rel_path: &str) -> PathBuf {
+    let mut parts: Vec<String> = rel_path
+        .split(['/', '\\'])
+        .filter(|s| !s.is_empty() && *s != "." && *s != "..")
+        .map(|seg| {
+            seg.chars()
+                .map(|c| if ":*?\"<>|".contains(c) { '_' } else { c })
+                .collect::<String>()
+        })
+        .collect();
+    let file_name = parts.pop().unwrap_or_else(|| "recovered.bin".to_string());
+    let mut out = dest_dir.to_path_buf();
+    for dir in parts {
+        out.push(dir);
+    }
+    out.push(format!("{record_id}_{file_name}"));
+    out
+}
+
 /// Parses a single NTFS $MFT record and returns `Some(MftDeletedEntry)` if it is a deleted regular file.
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
@@ -312,10 +403,28 @@ pub(super) fn run_ntfs_mft_undelete(
     let _ = fs::create_dir_all(dest_dir);
 
     let mut rec_buf = vec![0u8; info.mft_record_size];
-    let dir_map: std::collections::HashMap<u64, (u64, String)> = std::collections::HashMap::new();
+    let mut dir_map: std::collections::HashMap<u64, (u64, String)> =
+        std::collections::HashMap::new();
+    // Pass 1: Build directory tree map from MFT directory records so recovered files keep original folders.
+    for idx in 0..max_records {
+        if cancel.load(Ordering::Relaxed) {
+            return format!("Đã dừng quét cây thư mục $MFT sau {idx} bản ghi.");
+        }
+        let rec_off = mft_offset + (idx as u64) * (info.mft_record_size as u64);
+        if f.seek(SeekFrom::Start(rec_off)).is_err() || f.read_exact(&mut rec_buf).is_err() {
+            break;
+        }
+        if let Some(dir_info) =
+            parse_mft_dir_record_with_sector(&rec_buf, info.bytes_per_sector as usize)
+        {
+            dir_map.insert(idx as u64, dir_info);
+        }
+    }
+
     let mut recovered = 0usize;
     let max_single_recover: u64 = 64 * 1024 * 1024;
 
+    // Pass 2: Recover deleted regular files into their reconstructed folder hierarchy.
     for idx in 0..max_records {
         if cancel.load(Ordering::Relaxed) {
             return format!("Đã dừng quét $MFT sau {idx} bản ghi — cứu được {recovered} tệp.");
@@ -330,11 +439,10 @@ pub(super) fn run_ntfs_mft_undelete(
             info.bytes_per_sector as usize,
         ) {
             let rel = resolve_mft_relative_path(entry.parent_ref, &entry.name, &dir_map);
-            let safe_name: String = rel
-                .chars()
-                .map(|c| if "\\/:*?\"<>|".contains(c) { '_' } else { c })
-                .collect();
-            let out_path = dest_dir.join(format!("{}_{}", entry.record_id, safe_name));
+            let out_path = safe_mft_output_path(dest_dir, entry.record_id, &rel);
+            if let Some(parent) = out_path.parent() {
+                let _ = fs::create_dir_all(parent);
+            }
             let ok = if let Some(ref data) = entry.resident_data {
                 fs::write(&out_path, data).is_ok()
             } else if entry.size_bytes <= max_single_recover {

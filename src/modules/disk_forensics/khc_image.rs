@@ -2,7 +2,7 @@ use super::imaging::RawBlockReader;
 use crate::modules::platform::fmt_err;
 use crate::modules::updater::Sha256Hasher;
 use std::fs::{self, File};
-use std::io::{Read, Write};
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -427,14 +427,35 @@ fn read_u32_le(r: &mut dyn Read) -> Result<u32, String> {
 }
 
 /// Restore (or verify when `dest` is `None`) a `.khcimg` archive with fail-closed SHA-256 verification.
+#[cfg(test)]
 pub fn restore_or_verify_khc_image(
     src_img: &Path,
     dest: Option<&Path>,
     cancel: &AtomicBool,
     on_progress: &mut dyn FnMut(f32),
 ) -> Result<RestoreImageReport, String> {
+    restore_or_verify_khc_image_with_base(src_img, None, dest, cancel, on_progress)
+}
+
+/// Restore (or verify when `dest` is `None`) a full or incremental `.khcimg` archive.
+/// When the archive contains `TAG_SAME` chunks (incremental backup), `base_raw` supplies the unchanged
+/// 1 MiB chunks at matching byte offsets, and the final full-disk SHA-256 is verified fail-closed.
+pub fn restore_or_verify_khc_image_with_base(
+    src_img: &Path,
+    base_raw: Option<&Path>,
+    dest: Option<&Path>,
+    cancel: &AtomicBool,
+    on_progress: &mut dyn FnMut(f32),
+) -> Result<RestoreImageReport, String> {
     let mut src =
         File::open(src_img).map_err(|e| format!("Không mở được ảnh {}: {e}", src_img.display()))?;
+    let mut base_file = match base_raw {
+        Some(bp) => Some(
+            File::open(bp)
+                .map_err(|e| format!("Không mở được ảnh gốc base {}: {e}", bp.display()))?,
+        ),
+        None => None,
+    };
     let total_file_len = src.metadata().map(|m| m.len()).unwrap_or(1).max(1);
     let mut header = [0u8; 12];
     src.read_exact(&mut header).map_err(fmt_err)?;
@@ -519,6 +540,27 @@ pub fn restore_or_verify_khc_image(
                 } else {
                     rle_decode(&enc, raw_len)?
                 };
+                hasher.update(&raw);
+                if let Some(f) = out_file.as_mut() {
+                    f.write_all(&raw).map_err(fmt_err)?;
+                }
+                restored_bytes += raw_len as u64;
+            }
+            TAG_SAME => {
+                let raw_len = read_u32_le(&mut src)? as usize;
+                consumed += 4;
+                if raw_len > max_chunk {
+                    return Err("Chunk SAME vượt quá kích thước tối đa.".to_string());
+                }
+                let Some(bf) = base_file.as_mut() else {
+                    return Err(
+                        "Ảnh tăng dần (.khcimg) chứa chunk SAME: cần chỉ định ảnh gốc (base raw) để ghép khôi phục."
+                            .to_string(),
+                    );
+                };
+                let mut raw = vec![0u8; raw_len];
+                bf.seek(SeekFrom::Start(restored_bytes)).map_err(fmt_err)?;
+                bf.read_exact(&mut raw).map_err(fmt_err)?;
                 hasher.update(&raw);
                 if let Some(f) = out_file.as_mut() {
                     f.write_all(&raw).map_err(fmt_err)?;

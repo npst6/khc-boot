@@ -257,8 +257,13 @@ impl KhcBootApp {
             ui.horizontal_wrapped(|ui| {
                 ui.label("Đích khôi phục (.khcimg):");
                 ui.add_sized(
-                    [220.0, 24.0],
+                    [200.0, 24.0],
                     egui::TextEdit::singleline(&mut self.forensics.img_restore_dest),
+                );
+                ui.label("Ảnh gốc Incremental (tùy chọn):");
+                ui.add_sized(
+                    [180.0, 24.0],
+                    egui::TextEdit::singleline(&mut self.forensics.img_base_raw),
                 );
                 ui.checkbox(
                     &mut self.forensics.confirm_img_write,

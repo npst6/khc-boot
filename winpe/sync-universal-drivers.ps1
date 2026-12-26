@@ -48,7 +48,7 @@ foreach ($d in $dirs) {
 
 Write-Host "[2/3] Gop kho driver ngoai tuyen da hang (Intel VMD / AMD RAID / MediaTek / Qualcomm / Realtek)..." -ForegroundColor Cyan
 foreach ($extraRoot in $allExtraDirs) {
-  $infDirs = Get-ChildItem $extraRoot -Recurse -Filter '*.inf' -ErrorAction SilentlyContinue |
+  $infDirs = Get-ChildItem $extraRoot -Recurse -File -Filter '*.inf' -ErrorAction SilentlyContinue |
     Select-Object -ExpandProperty Directory -Unique
   foreach ($infDir in $infDirs) {
     $safeName = "offline_" + ($infDir.Name -replace '[^A-Za-z0-9_.-]', '_')

@@ -14,7 +14,7 @@ use fat_recovery::{run_fat_exfat_undelete, run_lost_partition_scan};
 use gpt_recovery::{inspect_gpt_headers, recover_gpt_from_backup};
 use hex_inspector::read_sector_hex;
 use imaging::{carve_from_path, create_verified_image, format_carve_status};
-use khc_image::{create_compressed_image, restore_or_verify_khc_image};
+use khc_image::{create_compressed_image, restore_or_verify_khc_image_with_base};
 use ntfs::run_ntfs_mft_undelete;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
@@ -123,6 +123,7 @@ pub struct DiskForensicsState {
     pub img_source: String,
     pub img_dest: String,
     pub img_restore_dest: String,
+    pub img_base_raw: String,
     pub img_limit_mb: usize,
     pub confirm_img_write: bool,
 
@@ -164,6 +165,7 @@ impl Default for DiskForensicsState {
             img_source: default_src,
             img_dest: default_user_dir("KHC-Boot-Backup.khcimg"),
             img_restore_dest: default_user_dir("KHC-Boot-Restored.img"),
+            img_base_raw: String::new(),
             img_limit_mb: 512,
             confirm_img_write: false,
             cancel: Arc::new(AtomicBool::new(false)),
@@ -611,6 +613,7 @@ impl DiskForensicsState {
         }
         let src = PathBuf::from(self.img_dest.trim());
         let dst = PathBuf::from(self.img_restore_dest.trim());
+        let base_trimmed = self.img_base_raw.trim().to_string();
         if self.img_dest.trim().is_empty()
             || (!verify_only && self.img_restore_dest.trim().is_empty())
         {
@@ -636,8 +639,15 @@ impl DiskForensicsState {
             let mut on_prog = |pct: f32| {
                 lock_mut(&shared).progress_pct = pct;
             };
+            let base_pb = (!base_trimmed.is_empty()).then(|| PathBuf::from(base_trimmed));
             let dest_opt = (!verify_only).then_some(dst.as_path());
-            let res = restore_or_verify_khc_image(&src, dest_opt, &cancel, &mut on_prog);
+            let res = restore_or_verify_khc_image_with_base(
+                &src,
+                base_pb.as_deref(),
+                dest_opt,
+                &cancel,
+                &mut on_prog,
+            );
             let mut g = lock_mut(&shared);
             g.busy = false;
             g.progress_pct = 100.0;
