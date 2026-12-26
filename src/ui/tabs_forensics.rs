@@ -324,16 +324,22 @@ impl KhcBootApp {
         apple_card(self.dark_mode).show(ui, |ui| {
             ui.strong("4. Khôi Phục Tệp Đã Xóa Giữ Nguyên Tên Gốc (NTFS $MFT Read-Only · Không Giới Hạn Số Tệp)");
             ui.add_space(4.0);
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 ui.label("Phân vùng NTFS:");
                 ui.add_sized(
-                    [120.0, 24.0],
+                    [110.0, 24.0],
                     egui::TextEdit::singleline(&mut self.forensics.mft_volume),
                 );
                 ui.label("Lưu ra:");
                 ui.add_sized(
-                    [220.0, 24.0],
+                    [190.0, 24.0],
                     egui::TextEdit::singleline(&mut self.forensics.mft_dest),
+                );
+                ui.label("Lọc đuôi/tên:");
+                ui.add_sized(
+                    [140.0, 24.0],
+                    egui::TextEdit::singleline(&mut self.forensics.mft_filter)
+                        .hint_text("vd: .docx,.pdf,.jpg"),
                 );
                 ui.add(
                     egui::DragValue::new(&mut self.forensics.mft_max_records)
@@ -341,18 +347,22 @@ impl KhcBootApp {
                         .speed(1_000)
                         .suffix(" MFT"),
                 );
-                if !self.forensics.is_busy()
-                    && ui
+                if !self.forensics.is_busy() {
+                    if ui.button("Quét thử $MFT").clicked() {
+                        self.forensics.start_ntfs_mft_scan(true);
+                    }
+                    if ui
                         .add(
                             egui::Button::new(
-                                egui::RichText::new("Quét $MFT & Cứu File")
+                                egui::RichText::new("Quét & Cứu File")
                                     .color(egui::Color32::WHITE),
                             )
                             .fill(p.green),
                         )
                         .clicked()
-                {
-                    self.forensics.start_ntfs_mft_undelete();
+                    {
+                        self.forensics.start_ntfs_mft_undelete();
+                    }
                 }
             });
             let mft_list = self.forensics.mft_snapshot();
@@ -1156,6 +1166,47 @@ impl KhcBootApp {
                     }
                     if ui.button("Gỡ (Unmount)").clicked() {
                         self.offline_win.mount_virtual_image_async(true);
+                    }
+                }
+            });
+            ui.add_space(4.0);
+            ui.horizontal_wrapped(|ui| {
+                ui.label("Gói Update lỗi (KB):");
+                ui.add_sized(
+                    [220.0, 24.0],
+                    egui::TextEdit::singleline(&mut self.offline_win.offline_update_pkg)
+                        .hint_text("Package_for_RollupFix~..."),
+                );
+                if !self.offline_win.is_busy() {
+                    if ui.button("Xem gói Update").clicked() {
+                        self.offline_win.list_offline_updates_async();
+                    }
+                    if ui
+                        .add_enabled(
+                            self.offline_win.confirm_dangerous_op,
+                            egui::Button::new("Gỡ gói Update"),
+                        )
+                        .clicked()
+                    {
+                        self.offline_win.remove_offline_update_async();
+                    }
+                    if ui
+                        .add_enabled(
+                            self.offline_win.confirm_dangerous_op,
+                            egui::Button::new("SFC + DISM Offline"),
+                        )
+                        .clicked()
+                    {
+                        self.offline_win.run_offline_sfc_dism_async();
+                    }
+                    if ui
+                        .add_enabled(
+                            self.offline_win.confirm_dangerous_op,
+                            egui::Button::new("Sửa NTFS (chkdsk)"),
+                        )
+                        .clicked()
+                    {
+                        self.offline_win.run_offline_chkdsk_async();
                     }
                 }
             });

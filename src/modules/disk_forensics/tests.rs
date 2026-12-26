@@ -309,6 +309,8 @@ fn carver_extracts_all_formats_to_disk_and_mft_undeletes_synthetic_volume() {
         &ntfs_path.to_string_lossy(),
         &mft_out,
         4,
+        "",
+        false,
         &AtomicBool::new(false),
         &shared,
     );
@@ -498,6 +500,8 @@ fn carver_extracts_all_formats_to_disk_and_mft_undeletes_synthetic_volume() {
         &trunc_img.to_string_lossy(),
         &tmp.join("mft_o"),
         4,
+        "",
+        false,
         &AtomicBool::new(false),
         &st2.shared,
     );
@@ -505,6 +509,8 @@ fn carver_extracts_all_formats_to_disk_and_mft_undeletes_synthetic_volume() {
         &ntfs_path.to_string_lossy(),
         &tmp.join("mft_c"),
         4,
+        "",
+        true,
         &AtomicBool::new(true),
         &st2.shared,
     );
@@ -1453,7 +1459,13 @@ fn ntfs_mft_dir_tree_and_incremental_khcimg_restore_work_end_to_end() {
         create_compressed_image, create_compressed_image_with_base, load_chunk_index,
         restore_or_verify_khc_image_with_base,
     };
-    use super::ntfs::{parse_mft_dir_record_with_sector, safe_mft_output_path};
+    use super::ntfs::{matches_mft_filter, parse_mft_dir_record_with_sector, safe_mft_output_path};
+
+    // 0) NTFS $MFT filename/extension filter
+    assert!(matches_mft_filter("Docs/report.docx", ""));
+    assert!(matches_mft_filter("Docs/Report.DOCX", ".pdf, .docx"));
+    assert!(matches_mft_filter("Photos/hoadon_01.jpg", "hoadon;.png"));
+    assert!(!matches_mft_filter("Docs/notes.txt", ".docx,.pdf"));
 
     // 1) NTFS MFT directory record parser + safe hierarchical output path
     assert!(parse_mft_dir_record_with_sector(&[0u8; 16], 512).is_none());

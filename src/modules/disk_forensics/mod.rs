@@ -106,9 +106,10 @@ pub struct DiskForensicsState {
     pub carve_limit_mb: usize,
     pub carve_max_files: usize,
 
-    // Read-Only NTFS $MFT Undelete (preserves original filename)
+    // Read-Only NTFS $MFT Undelete (preserves original filename & folder tree + dry-run/filter)
     pub mft_volume: String,
     pub mft_dest: String,
+    pub mft_filter: String,
     pub mft_max_records: usize,
 
     // Read-Only FAT32 / exFAT Undelete (USB / SD Card) & Lost Partition Scanner + GPT Recovery
@@ -156,6 +157,7 @@ impl Default for DiskForensicsState {
             carve_max_files: 200,
             mft_volume: mft_volume.clone(),
             mft_dest: default_user_dir("KHC-Boot-MFT-Undelete"),
+            mft_filter: String::new(),
             mft_max_records: 50_000,
             fat_volume: mft_volume,
             fat_dest: default_user_dir("KHC-Boot-FAT-Undelete"),
@@ -362,8 +364,13 @@ impl DiskForensicsState {
     }
 
     pub fn start_ntfs_mft_undelete(&self) {
+        self.start_ntfs_mft_scan(false);
+    }
+
+    pub fn start_ntfs_mft_scan(&self, dry_run: bool) {
         let vol = self.mft_volume.trim().to_string();
         let dest = PathBuf::from(self.mft_dest.trim());
+        let filter = self.mft_filter.trim().to_string();
         let max_rec = self.mft_max_records.clamp(100, 500_000);
         if vol.is_empty() {
             return;
@@ -376,14 +383,21 @@ impl DiskForensicsState {
             g.busy = true;
             g.progress_pct = 0.0;
             g.mft_recovered.clear();
-            g.status =
-                format!("Đang quét bảng $MFT (chỉ đọc) trên {vol} (tối đa {max_rec} bản ghi)...");
+            g.status = format!(
+                "Đang {} bảng $MFT (chỉ đọc) trên {vol} (tối đa {max_rec} bản ghi)...",
+                if dry_run {
+                    "quét thử"
+                } else {
+                    "quét & cứu"
+                }
+            );
         }
         self.cancel.store(false, Ordering::Relaxed);
         let cancel = Arc::clone(&self.cancel);
         let shared = Arc::clone(&self.shared);
         thread::spawn(move || {
-            let msg = run_ntfs_mft_undelete(&vol, &dest, max_rec, &cancel, &shared);
+            let msg =
+                run_ntfs_mft_undelete(&vol, &dest, max_rec, &filter, dry_run, &cancel, &shared);
             {
                 let mut g = lock_mut(&shared);
                 g.busy = false;

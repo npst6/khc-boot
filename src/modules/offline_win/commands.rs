@@ -1019,3 +1019,104 @@ pub(super) fn run_restore_regback(win_drv: char, dry_run: bool) -> String {
         Err(e) => e,
     }
 }
+
+/// Validates a DISM Windows Update package identity (e.g. `Package_for_RollupFix~31bf3856ad364e35~amd64~~22621.1.1.1`).
+pub(super) fn is_valid_dism_package_name(raw: &str) -> bool {
+    let t = raw.trim();
+    !t.is_empty()
+        && t.len() <= 160
+        && t.chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.' | '~'))
+}
+
+pub(super) fn run_list_offline_updates(win_drv: char) -> String {
+    #[cfg(target_os = "windows")]
+    {
+        let mut cmd = silent_cmd("dism");
+        cmd.args([
+            &format!("/Image:{win_drv}:\\"),
+            "/Get-Packages",
+            "/Format:Table",
+        ]);
+        fmt_cmd_output(run_cmd_with_timeout(cmd, Duration::from_secs(60)))
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = win_drv;
+        "Liệt kê gói Windows Update Offline (DISM /Get-Packages) hỗ trợ trên Windows / WinPE."
+            .to_string()
+    }
+}
+
+pub(super) fn run_remove_offline_update(win_drv: char, pkg_name: &str) -> String {
+    crate::modules::platform::append_app_log(
+        "OFFLINE_UPDATE_REMOVE",
+        &format!("Remove offline Windows Update package '{pkg_name}' on {win_drv}:\\"),
+    );
+    #[cfg(target_os = "windows")]
+    {
+        let mut cmd = silent_cmd("dism");
+        cmd.args([
+            &format!("/Image:{win_drv}:\\"),
+            "/Remove-Package",
+            &format!("/PackageName:{pkg_name}"),
+        ]);
+        fmt_cmd_output(run_cmd_with_timeout(cmd, Duration::from_secs(300)))
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = (win_drv, pkg_name);
+        "Gỡ gói Windows Update lỗi Offline (DISM /Remove-Package) hỗ trợ trên Windows / WinPE."
+            .to_string()
+    }
+}
+
+pub(super) fn run_offline_sfc_dism(win_drv: char) -> String {
+    crate::modules::platform::append_app_log(
+        "OFFLINE_SFC_DISM",
+        &format!("Run offline SFC + DISM RestoreHealth on {win_drv}:\\"),
+    );
+    #[cfg(target_os = "windows")]
+    {
+        let mut sfc = silent_cmd("sfc");
+        sfc.args([
+            "/SCANNOW",
+            &format!("/OFFBOOTDIR={win_drv}:\\"),
+            &format!("/OFFWINDIR={win_drv}:\\Windows"),
+        ]);
+        let sfc_out = fmt_cmd_output(run_cmd_with_timeout(sfc, Duration::from_secs(300)));
+
+        let mut dism = silent_cmd("dism");
+        dism.args([
+            &format!("/Image:{win_drv}:\\"),
+            "/Cleanup-Image",
+            "/RestoreHealth",
+        ]);
+        let dism_out = fmt_cmd_output(run_cmd_with_timeout(dism, Duration::from_secs(300)));
+        format!("=== [1/2] SFC Offline ({win_drv}:\\) ===\n{sfc_out}\n\n=== [2/2] DISM RestoreHealth Offline ===\n{dism_out}")
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = win_drv;
+        "Sửa lỗi hệ thống Windows Offline (SFC /OFFWINDIR + DISM) hỗ trợ trên Windows / WinPE."
+            .to_string()
+    }
+}
+
+pub(super) fn run_offline_chkdsk(win_drv: char) -> String {
+    crate::modules::platform::append_app_log(
+        "OFFLINE_CHKDSK",
+        &format!("Run chkdsk {win_drv}: /f /x"),
+    );
+    #[cfg(target_os = "windows")]
+    {
+        let mut cmd = silent_cmd("chkdsk");
+        cmd.args([&format!("{win_drv}:"), "/f", "/x"]);
+        fmt_cmd_output(run_cmd_with_timeout(cmd, Duration::from_secs(300)))
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = win_drv;
+        "Sửa lỗi phân vùng NTFS (chkdsk /f /x) hỗ trợ trực tiếp trên Windows / WinPE.".to_string()
+    }
+}

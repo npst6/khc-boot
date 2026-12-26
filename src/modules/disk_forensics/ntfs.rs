@@ -372,11 +372,28 @@ pub fn parse_mft_deleted_record_with_sector(
     })
 }
 
+/// Returns `true` if a recovered NTFS filename/path matches a comma/semicolon-separated filter
+/// (e.g., `".docx, .xlsx, hoadon"`). An empty filter matches everything.
+pub fn matches_mft_filter(rel_path: &str, filter: &str) -> bool {
+    let trimmed = filter.trim();
+    if trimmed.is_empty() {
+        return true;
+    }
+    let hay = rel_path.to_ascii_lowercase();
+    trimmed
+        .split([',', ';'])
+        .map(|t| t.trim().to_ascii_lowercase())
+        .filter(|t| !t.is_empty())
+        .any(|needle| hay.contains(&needle))
+}
+
 #[cfg_attr(coverage_nightly, coverage(off))]
 pub(super) fn run_ntfs_mft_undelete(
     vol_path: &str,
     dest_dir: &Path,
     max_records: usize,
+    filter: &str,
+    dry_run: bool,
     cancel: &AtomicBool,
     shared: &Arc<Mutex<SharedForensics>>,
 ) -> String {
@@ -439,6 +456,20 @@ pub(super) fn run_ntfs_mft_undelete(
             info.bytes_per_sector as usize,
         ) {
             let rel = resolve_mft_relative_path(entry.parent_ref, &entry.name, &dir_map);
+            if !matches_mft_filter(&rel, filter) {
+                continue;
+            }
+            entry.name = rel.clone();
+            if dry_run {
+                entry.resident_data = None;
+                entry.data_runs.clear();
+                recovered += 1;
+                let mut g = lock_mut(shared);
+                if g.mft_recovered.len() < 500 {
+                    g.mft_recovered.push(entry);
+                }
+                continue;
+            }
             let out_path = safe_mft_output_path(dest_dir, entry.record_id, &rel);
             if let Some(parent) = out_path.parent() {
                 let _ = fs::create_dir_all(parent);
@@ -479,10 +510,16 @@ pub(super) fn run_ntfs_mft_undelete(
             }
         }
     }
-    format!(
-        "HOÀN TẤT QUÉT $MFT (chỉ đọc): Đã khôi phục {recovered} tệp còn nguyên tên gốc vào {}",
-        dest_dir.display()
-    )
+    if dry_run {
+        format!(
+            "QUÉT THỬ $MFT (chỉ đọc · 0 ghi ổ): Tìm thấy {recovered} tệp đã xóa khớp bộ lọc (hiển thị tối đa 500)."
+        )
+    } else {
+        format!(
+            "HOÀN TẤT QUÉT $MFT (chỉ đọc): Đã khôi phục {recovered} tệp còn nguyên cây thư mục gốc vào {}",
+            dest_dir.display()
+        )
+    }
 }
 
 #[cfg_attr(coverage_nightly, coverage(off))]

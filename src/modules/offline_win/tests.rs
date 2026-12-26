@@ -707,6 +707,43 @@ Boot0003*
     st_img.restore_regback_async(true);
     wait_idle(&st_img);
 
+    // Offline Windows Update Uninstaller + Offline SFC/DISM + Offline CHKDSK
+    assert!(super::commands::is_valid_dism_package_name(
+        "Package_for_RollupFix~31bf3856ad364e35~amd64~~22621.1.1.1"
+    ));
+    assert!(!super::commands::is_valid_dism_package_name(""));
+    assert!(!super::commands::is_valid_dism_package_name("bad;pkg"));
+
+    st_img.confirm_dangerous_op = false;
+    st_img.remove_offline_update_async();
+    assert!(st_img.output().contains("CHẶN AN TOÀN"));
+    st_img.run_offline_sfc_dism_async();
+    assert!(st_img.output().contains("CHẶN AN TOÀN"));
+    st_img.run_offline_chkdsk_async();
+    assert!(st_img.output().contains("CHẶN AN TOÀN"));
+
+    st_img.confirm_dangerous_op = true;
+    st_img.offline_win_drive = "123".into();
+    st_img.list_offline_updates_async();
+    st_img.remove_offline_update_async();
+    st_img.run_offline_sfc_dism_async();
+    st_img.run_offline_chkdsk_async();
+
+    st_img.offline_win_drive = "C".into();
+    st_img.offline_update_pkg = "bad;pkg".into();
+    st_img.remove_offline_update_async();
+    assert!(st_img.output().contains("không hợp lệ"));
+
+    st_img.list_offline_updates_async();
+    wait_idle(&st_img);
+    st_img.offline_update_pkg = "Package_for_RollupFix~31bf3856ad364e35~amd64~~22621.1".into();
+    st_img.remove_offline_update_async();
+    wait_idle(&st_img);
+    st_img.run_offline_sfc_dism_async();
+    wait_idle(&st_img);
+    st_img.run_offline_chkdsk_async();
+    wait_idle(&st_img);
+
     let _ = std::fs::remove_dir_all(&tmp_dir);
     clear_test_cmd_mock();
 }

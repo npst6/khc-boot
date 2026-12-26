@@ -12,14 +12,16 @@ use crate::modules::platform::{default_user_dir, lock_mut};
 use crate::modules::platform::{run_cmd_with_timeout, silent_cmd};
 use crate::modules::rescue::sanitize_drive_letter;
 use commands::{
-    query_bios_oem_edition, run_bcd_export, run_bcd_import, run_bitlocker_status,
-    run_bitlocker_turn_off, run_bitlocker_unlock, run_blank_offline_sam_password, run_boot_repair,
-    run_boot_repair_pro, run_delete_offline_startup, run_disable_offline_service,
-    run_export_drivers, run_inspect_regback, run_install_hdd_boot, run_list_accounts,
-    run_list_boot_entries, run_list_offline_boot_drivers, run_list_offline_sam_users,
-    run_list_offline_startup, run_mount_virtual_image, run_reboot_to_firmware,
-    run_rescue_shell_cmd, run_restore_regback, run_set_uefi_bootnext, run_unlock_offline_sam_user,
-    run_wim_apply, run_wim_capture, run_wim_info, run_win_deploy,
+    is_valid_dism_package_name, query_bios_oem_edition, run_bcd_export, run_bcd_import,
+    run_bitlocker_status, run_bitlocker_turn_off, run_bitlocker_unlock,
+    run_blank_offline_sam_password, run_boot_repair, run_boot_repair_pro,
+    run_delete_offline_startup, run_disable_offline_service, run_export_drivers,
+    run_inspect_regback, run_install_hdd_boot, run_list_accounts, run_list_boot_entries,
+    run_list_offline_boot_drivers, run_list_offline_sam_users, run_list_offline_startup,
+    run_list_offline_updates, run_mount_virtual_image, run_offline_chkdsk, run_offline_sfc_dism,
+    run_reboot_to_firmware, run_remove_offline_update, run_rescue_shell_cmd, run_restore_regback,
+    run_set_uefi_bootnext, run_unlock_offline_sam_user, run_wim_apply, run_wim_capture,
+    run_wim_info, run_win_deploy,
 };
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -128,6 +130,7 @@ pub struct OfflineWinState {
     pub offline_reg_service: String,
     pub offline_startup_name: String,
     pub offline_sam_user: String,
+    pub offline_update_pkg: String,
 
     // 5) 1-Click Rescue OS GUI Wrappers (chntpw, dislocker, ddrescue — zero CLI typing!)
     pub linux_win_mount: String,
@@ -166,6 +169,7 @@ impl Default for OfflineWinState {
             offline_reg_service: String::new(),
             offline_startup_name: String::new(),
             offline_sam_user: "Administrator".to_string(),
+            offline_update_pkg: String::new(),
             linux_win_mount: "/mnt/win".to_string(),
             sam_username: "Administrator".to_string(),
             linux_bl_dev: "/dev/nvme0n1p3".to_string(),
@@ -987,6 +991,74 @@ impl OfflineWinState {
         self.spawn_task(
             format!("Đang xóa trắng mật khẩu tài khoản '{user}' trong SAM Offline ổ {drv}:\\ (có sao lưu SAM.khc_bak)..."),
             move || run_blank_offline_sam_password(drv, &user),
+        );
+    }
+
+    /// List installed Windows Update packages on an offline Windows partition (`DISM /Get-Packages`).
+    pub fn list_offline_updates_async(&self) {
+        let Some(drv) = sanitize_drive_letter(&self.offline_win_drive) else {
+            return;
+        };
+        self.spawn_task(
+            format!("Đang đọc danh sách gói Windows Update Offline trên ổ {drv}:\\..."),
+            move || run_list_offline_updates(drv),
+        );
+    }
+
+    /// Remove a faulty Windows Update package from an offline Windows partition (`DISM /Remove-Package`).
+    pub fn remove_offline_update_async(&self) {
+        if !self.confirm_dangerous_op {
+            lock_mut(&self.shared).output = Arc::from(
+                "CHẶN AN TOÀN: hãy tick xác nhận trước khi gỡ gói Windows Update Offline.",
+            );
+            return;
+        }
+        let Some(drv) = sanitize_drive_letter(&self.offline_win_drive) else {
+            return;
+        };
+        let pkg = self.offline_update_pkg.trim().to_string();
+        if !is_valid_dism_package_name(&pkg) {
+            lock_mut(&self.shared).output = Arc::from(
+                "Tên gói Windows Update không hợp lệ (chỉ cho phép chữ, số, _, -, ., ~ tối đa 160 ký tự)!",
+            );
+            return;
+        }
+        self.spawn_task(
+            format!("Đang gỡ gói Windows Update '{pkg}' trên ổ {drv}:\\ (DISM /Remove-Package)..."),
+            move || run_remove_offline_update(drv, &pkg),
+        );
+    }
+
+    /// Run Offline `SFC /SCANNOW /OFFWINDIR` + `DISM /Cleanup-Image /RestoreHealth` from WinPE.
+    pub fn run_offline_sfc_dism_async(&self) {
+        if !self.confirm_dangerous_op {
+            lock_mut(&self.shared).output = Arc::from(
+                "CHẶN AN TOÀN: hãy tick xác nhận trước khi chạy SFC/DISM sửa hệ thống Offline.",
+            );
+            return;
+        }
+        let Some(drv) = sanitize_drive_letter(&self.offline_win_drive) else {
+            return;
+        };
+        self.spawn_task(
+            format!("Đang chạy SFC Offline + DISM RestoreHealth cho ổ {drv}:\\..."),
+            move || run_offline_sfc_dism(drv),
+        );
+    }
+
+    /// Run `chkdsk <drv>: /f /x` 1-click NTFS dirty/corruption repair from WinPE.
+    pub fn run_offline_chkdsk_async(&self) {
+        if !self.confirm_dangerous_op {
+            lock_mut(&self.shared).output =
+                Arc::from("CHẶN AN TOÀN: hãy tick xác nhận trước khi chạy chkdsk /f /x.");
+            return;
+        }
+        let Some(drv) = sanitize_drive_letter(&self.offline_win_drive) else {
+            return;
+        };
+        self.spawn_task(
+            format!("Đang sửa lỗi hệ thống tệp NTFS (chkdsk {drv}: /f /x)..."),
+            move || run_offline_chkdsk(drv),
         );
     }
 
