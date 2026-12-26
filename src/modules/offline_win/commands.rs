@@ -700,3 +700,135 @@ pub(super) fn run_rescue_shell_cmd(label: &str, cmd_str: &str) -> String {
         )
     }
 }
+
+/// Validates a `.vhd` / `.vhdx` / `.iso` path before passing to DiskPart or PowerShell (blocks injection).
+pub(super) fn validate_mount_image_path(raw: &str) -> Result<String, String> {
+    let t = raw.trim();
+    if t.is_empty() {
+        return Err("Đường dẫn tệp ảnh (.vhd / .vhdx / .iso) đang trống.".to_string());
+    }
+    if t.chars()
+        .any(|c| matches!(c, '"' | '\'' | ';' | '|' | '&' | '`' | '$' | '\r' | '\n'))
+    {
+        return Err("Đường dẫn chứa ký tự điều khiển không an toàn.".to_string());
+    }
+    let lower = t.to_ascii_lowercase();
+    if !(lower.ends_with(".vhd") || lower.ends_with(".vhdx") || lower.ends_with(".iso")) {
+        return Err("Chỉ hỗ trợ gắn tệp định dạng .vhd, .vhdx hoặc .iso.".to_string());
+    }
+    Ok(t.to_string())
+}
+
+pub(super) fn run_mount_virtual_image(raw_path: &str, unmount: bool) -> String {
+    let path = match validate_mount_image_path(raw_path) {
+        Ok(p) => p,
+        Err(e) => return e,
+    };
+    crate::modules::platform::append_app_log(
+        "VIRTUAL_IMAGE",
+        &format!(
+            "{} virtual image: {path}",
+            if unmount { "Unmount" } else { "Mount" }
+        ),
+    );
+    #[cfg(target_os = "windows")]
+    {
+        let lower = path.to_ascii_lowercase();
+        if lower.ends_with(".iso") {
+            let ps = if unmount {
+                format!(
+                    "$ErrorActionPreference='Stop'; Dismount-DiskImage -ImagePath '{path}'; Write-Output 'Da go (Unmount) ISO: {path}'"
+                )
+            } else {
+                format!(
+                    "$ErrorActionPreference='Stop'; $img=Mount-DiskImage -ImagePath '{path}' -PassThru; $vol=$img | Get-Volume; Write-Output (\"Da gan ISO: {path} -> O {{0}}: ({{1}})\" -f $vol.DriveLetter,$vol.FileSystemLabel)"
+                )
+            };
+            let mut cmd = silent_cmd("powershell");
+            cmd.args(["-NoProfile", "-Command", &ps]);
+            fmt_cmd_output(run_cmd_with_timeout(cmd, Duration::from_secs(30)))
+        } else {
+            let script_path = std::env::temp_dir().join("khc_boot_vdisk.txt");
+            let dp_body = if unmount {
+                format!("select vdisk file=\"{path}\"\ndetach vdisk\nexit\n")
+            } else {
+                format!("select vdisk file=\"{path}\"\nattach vdisk readonly\nexit\n")
+            };
+            if let Err(e) = std::fs::write(&script_path, dp_body) {
+                return format!("Không tạo được script diskpart tạm: {e}");
+            }
+            let mut cmd = silent_cmd("diskpart");
+            cmd.args(["/s", &script_path.to_string_lossy()]);
+            let out = fmt_cmd_output(run_cmd_with_timeout(cmd, Duration::from_secs(30)));
+            let _ = std::fs::remove_file(&script_path);
+            out
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        if unmount {
+            format!("Gỡ ảnh ảo trên Linux/macOS: sudo umount /mnt/khc_img (tệp: {path})")
+        } else {
+            format!("Gắn ảnh ảo trên Linux/macOS: sudo mount -o loop,ro \"{path}\" /mnt/khc_img")
+        }
+    }
+}
+
+pub(super) fn run_list_offline_startup(win_drv: char) -> String {
+    #[cfg(target_os = "windows")]
+    {
+        let hive = format!("{win_drv}:\\Windows\\System32\\config\\SOFTWARE");
+        let ps = format!(
+            "$ErrorActionPreference='Stop'; reg load HKLM\\KHC_OFFLINE_SW '{hive}' | Out-Null; try {{ foreach($sub in @('Microsoft\\Windows\\CurrentVersion\\Run','WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Run')){{ $k=\"HKLM:\\KHC_OFFLINE_SW\\$sub\"; if(Test-Path $k){{ Write-Output \"=== $sub ===\"; $p=Get-ItemProperty $k; $p.PSObject.Properties | Where-Object {{ $_.Name -notlike 'PS*' }} | ForEach-Object {{ \"  $($_.Name) = $($_.Value)\" }} }} }} }} finally {{ [gc]::Collect(); Start-Sleep -Milliseconds 150; reg unload HKLM\\KHC_OFFLINE_SW | Out-Null }}"
+        );
+        let mut cmd = silent_cmd("powershell");
+        cmd.args(["-NoProfile", "-Command", &ps]);
+        fmt_cmd_output(run_cmd_with_timeout(cmd, Duration::from_secs(30)))
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = win_drv;
+        "Đọc danh sách Startup Offline (SOFTWARE hive) hỗ trợ trực tiếp trên Windows / WinPE."
+            .to_string()
+    }
+}
+
+/// Inspects a Windows `RegBack` folder for non-empty Registry hive backups (`0xc000021a` rescue).
+pub(super) fn inspect_regback_dir(dir: &std::path::Path) -> String {
+    if !dir.exists() {
+        return format!("Không tìm thấy thư mục RegBack tại {}.", dir.display());
+    }
+    let hives = ["SYSTEM", "SOFTWARE", "SAM", "SECURITY", "DEFAULT"];
+    let mut lines = vec![format!(
+        "=== Kiểm tra Registry Backup ({}) ===",
+        dir.display()
+    )];
+    let mut valid = 0usize;
+    for h in hives {
+        let p = dir.join(h);
+        match std::fs::metadata(&p) {
+            Ok(m) if m.len() > 0 => {
+                valid += 1;
+                lines.push(format!("  [SẴN SÀNG] {h:<10} ({} KB)", m.len() / 1024));
+            }
+            Ok(_) => lines.push(format!("  [TRỐNG 0B] {h:<10}")),
+            Err(_) => lines.push(format!("  [KHÔNG CÓ] {h:<10}")),
+        }
+    }
+    if valid > 0 {
+        lines.push(format!(
+            "Kết luận: Có {valid}/5 tệp Registry dự phòng hợp lệ — có thể chép đè lên config\\ để cứu lỗi BAD_SYSTEM_CONFIG_INFO / 0xc000021a."
+        ));
+    } else {
+        lines.push(
+            "Kết luận: Windows 10/11 mặc định không tự tạo RegBack (0 byte). Hãy dùng System Restore hoặc tắt Driver BSOD ở trên."
+                .to_string(),
+        );
+    }
+    lines.join("\n")
+}
+
+pub(super) fn run_inspect_regback(win_drv: char) -> String {
+    let dir = std::path::PathBuf::from(format!("{win_drv}:\\Windows\\System32\\config\\RegBack"));
+    inspect_regback_dir(&dir)
+}

@@ -575,6 +575,49 @@ Boot0003*
     st.install_hdd_boot_async(false);
     wait_idle(&st);
 
+    // Virtual image mount/unmount (.iso & .vhdx) + Offline Startup + RegBack Inspector
+    assert!(super::commands::validate_mount_image_path("").is_err());
+    assert!(super::commands::validate_mount_image_path("D:\\bad;cmd.iso").is_err());
+    assert!(super::commands::validate_mount_image_path("D:\\notes.txt").is_err());
+    assert!(super::commands::validate_mount_image_path("D:\\win11.iso").is_ok());
+    assert!(super::commands::validate_mount_image_path("D:\\backup.vhdx").is_ok());
+    assert!(super::commands::run_mount_virtual_image("D:\\bad.txt", false).contains("Chỉ hỗ trợ"));
+
+    let mut st_img = OfflineWinState::default();
+    st_img.mount_virtual_image_async(false);
+    assert!(st_img.output().contains("Hãy nhập đường dẫn"));
+    st_img.virtual_image_path = "D:\\win11.iso".into();
+    st_img.mount_virtual_image_async(false);
+    wait_idle(&st_img);
+    st_img.mount_virtual_image_async(true);
+    wait_idle(&st_img);
+    st_img.virtual_image_path = "D:\\backup.vhdx".into();
+    st_img.mount_virtual_image_async(false);
+    wait_idle(&st_img);
+    st_img.mount_virtual_image_async(true);
+    wait_idle(&st_img);
+
+    st_img.offline_win_drive = "123".into();
+    st_img.list_offline_startup_async();
+    st_img.inspect_regback_async();
+    st_img.offline_win_drive = "C".into();
+    st_img.list_offline_startup_async();
+    wait_idle(&st_img);
+    st_img.inspect_regback_async();
+    wait_idle(&st_img);
+
+    let rb_missing = tmp_dir.join("no_regback");
+    assert!(super::commands::inspect_regback_dir(&rb_missing).contains("Không tìm thấy"));
+    let rb_empty = tmp_dir.join("empty_regback");
+    std::fs::create_dir_all(&rb_empty).unwrap();
+    std::fs::write(rb_empty.join("SYSTEM"), b"").unwrap();
+    assert!(super::commands::inspect_regback_dir(&rb_empty).contains("0 byte"));
+    let rb_ok = tmp_dir.join("ok_regback");
+    std::fs::create_dir_all(&rb_ok).unwrap();
+    std::fs::write(rb_ok.join("SYSTEM"), vec![1u8; 4096]).unwrap();
+    std::fs::write(rb_ok.join("SOFTWARE"), vec![2u8; 8192]).unwrap();
+    assert!(super::commands::inspect_regback_dir(&rb_ok).contains("2/5"));
+
     let _ = std::fs::remove_dir_all(&tmp_dir);
     clear_test_cmd_mock();
 }

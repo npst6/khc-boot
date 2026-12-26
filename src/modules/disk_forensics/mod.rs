@@ -11,7 +11,10 @@ mod tests;
 
 use crate::modules::platform::{default_user_dir, lock_mut};
 use fat_recovery::{run_fat_exfat_undelete, run_lost_partition_scan};
-use gpt_recovery::{inspect_gpt_headers, recover_gpt_from_backup};
+use gpt_recovery::{
+    backup_mbr_sector, inspect_ext4_superblock, inspect_gpt_headers, recover_gpt_from_backup,
+    restore_mbr_sector,
+};
 use hex_inspector::read_sector_hex;
 use imaging::{carve_from_path, create_verified_image, format_carve_status};
 use khc_image::{create_compressed_image, restore_or_verify_khc_image_with_base};
@@ -114,6 +117,7 @@ pub struct DiskForensicsState {
     pub fat_limit_mb: usize,
     pub part_scan_source: String,
     pub part_scan_limit_mb: usize,
+    pub mbr_backup_path: String,
     pub confirm_gpt_write: bool,
     pub hex_source: String,
     pub hex_lba: u64,
@@ -158,6 +162,7 @@ impl Default for DiskForensicsState {
             fat_limit_mb: 64,
             part_scan_source: default_src.clone(),
             part_scan_limit_mb: 64,
+            mbr_backup_path: default_user_dir("KHC-Boot-MBR.khcmbr"),
             confirm_gpt_write: false,
             hex_source: default_src.clone(),
             hex_lba: 0,
@@ -737,6 +742,97 @@ impl DiskForensicsState {
             g.status = match res {
                 Ok(rep) => rep.summary,
                 Err(e) => format!("Lỗi khôi phục GPT: {e}"),
+            };
+        });
+    }
+
+    /// 6d) Backup 512B MBR sector (LBA 0) with `.sha256` sidecar.
+    pub fn start_mbr_backup(&self) {
+        let src = PathBuf::from(self.part_scan_source.trim());
+        let out = PathBuf::from(self.mbr_backup_path.trim());
+        if self.part_scan_source.trim().is_empty() || self.mbr_backup_path.trim().is_empty() {
+            return;
+        }
+        {
+            let mut g = lock_mut(&self.shared);
+            if g.busy {
+                return;
+            }
+            g.busy = true;
+            g.progress_pct = 30.0;
+            g.status = format!("Đang sao lưu MBR (512B) từ {}...", src.display());
+        }
+        let shared = Arc::clone(&self.shared);
+        thread::spawn(move || {
+            let res = backup_mbr_sector(&src, &out);
+            let mut g = lock_mut(&shared);
+            g.busy = false;
+            g.progress_pct = 100.0;
+            g.status = match res {
+                Ok(msg) => msg,
+                Err(e) => format!("Lỗi sao lưu MBR: {e}"),
+            };
+        });
+    }
+
+    /// 6e) Restore 512B MBR sector (LBA 0) with fail-closed `.sha256` verification.
+    pub fn start_mbr_restore(&self, dry_run: bool) {
+        if !dry_run && !self.confirm_gpt_write {
+            lock_mut(&self.shared).status =
+                "CHẶN AN TOÀN: hãy tick xác nhận trước khi ghi khôi phục MBR (LBA 0).".to_string();
+            return;
+        }
+        let dst = PathBuf::from(self.part_scan_source.trim());
+        let bak = PathBuf::from(self.mbr_backup_path.trim());
+        if self.part_scan_source.trim().is_empty() || self.mbr_backup_path.trim().is_empty() {
+            return;
+        }
+        {
+            let mut g = lock_mut(&self.shared);
+            if g.busy {
+                return;
+            }
+            g.busy = true;
+            g.progress_pct = 30.0;
+            g.status = format!("Đang kiểm tra & khôi phục MBR cho {}...", dst.display());
+        }
+        let shared = Arc::clone(&self.shared);
+        thread::spawn(move || {
+            let res = restore_mbr_sector(&dst, &bak, dry_run);
+            let mut g = lock_mut(&shared);
+            g.busy = false;
+            g.progress_pct = 100.0;
+            g.status = match res {
+                Ok(msg) => msg,
+                Err(e) => format!("Lỗi khôi phục MBR: {e}"),
+            };
+        });
+    }
+
+    /// 6f) Read-only Linux ext2/ext3/ext4 Superblock Inspector.
+    pub fn start_ext4_inspect(&self) {
+        let src = PathBuf::from(self.part_scan_source.trim());
+        if self.part_scan_source.trim().is_empty() {
+            return;
+        }
+        {
+            let mut g = lock_mut(&self.shared);
+            if g.busy {
+                return;
+            }
+            g.busy = true;
+            g.progress_pct = 30.0;
+            g.status = format!("Đang đọc Superblock Linux ext2/3/4 từ {}...", src.display());
+        }
+        let shared = Arc::clone(&self.shared);
+        thread::spawn(move || {
+            let res = inspect_ext4_superblock(&src);
+            let mut g = lock_mut(&shared);
+            g.busy = false;
+            g.progress_pct = 100.0;
+            g.status = match res {
+                Ok(msg) => msg,
+                Err(e) => format!("Lỗi đọc ext4: {e}"),
             };
         });
     }

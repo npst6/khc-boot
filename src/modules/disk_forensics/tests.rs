@@ -1640,3 +1640,121 @@ fn ntfs_mft_dir_tree_and_incremental_khcimg_restore_work_end_to_end() {
 
     let _ = fs::remove_dir_all(&tmp);
 }
+
+#[test]
+fn mbr_backup_restore_and_ext4_superblock_inspector_work_end_to_end() {
+    use super::gpt_recovery::{backup_mbr_sector, inspect_ext4_superblock, restore_mbr_sector};
+
+    let tmp = std::env::temp_dir().join(format!("khc_mbr_ext4_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&tmp);
+    fs::create_dir_all(&tmp).unwrap();
+
+    let disk = tmp.join("disk.bin");
+    let mbr_bak = tmp.join("sub").join("disk.khcmbr");
+
+    // 1) Invalid MBR (no 0x55AA) -> rejected
+    fs::write(&disk, vec![0u8; 4096]).unwrap();
+    assert!(backup_mbr_sector(&disk, &mbr_bak).is_err());
+    assert!(backup_mbr_sector(&tmp.join("missing.bin"), &mbr_bak).is_err());
+
+    // 2) Valid MBR with 1 NTFS partition -> backup + dry-run + real restore
+    let mut raw = vec![0u8; 4096];
+    raw[0] = 0xFA;
+    raw[446 + 4] = 0x07;
+    raw[510] = 0x55;
+    raw[511] = 0xAA;
+    fs::write(&disk, &raw).unwrap();
+    let bmsg = backup_mbr_sector(&disk, &mbr_bak).unwrap();
+    assert!(bmsg.contains("1 phân vùng"));
+
+    // Wipe MBR on disk, then dry-run & real restore
+    fs::write(&disk, vec![0u8; 4096]).unwrap();
+    assert!(restore_mbr_sector(&disk, &mbr_bak, true)
+        .unwrap()
+        .contains("MÔ PHỎNG"));
+    assert!(restore_mbr_sector(&disk, &mbr_bak, false)
+        .unwrap()
+        .contains("ĐÃ KHÔI PHỤC MBR"));
+    assert_eq!(&fs::read(&disk).unwrap()[..512], &raw[..512]);
+
+    // Fail-closed guards: missing bak, bad size, missing sha256, tampered sha256
+    assert!(restore_mbr_sector(&disk, &tmp.join("no.khcmbr"), true).is_err());
+    let short_bak = tmp.join("short.khcmbr");
+    fs::write(&short_bak, b"SHORT").unwrap();
+    assert!(restore_mbr_sector(&disk, &short_bak, true).is_err());
+    let sha_p = PathBuf::from(format!("{}.sha256", mbr_bak.display()));
+    fs::write(&sha_p, "0000000000000000\n").unwrap();
+    assert!(restore_mbr_sector(&disk, &mbr_bak, true).is_err());
+    let _ = fs::remove_file(&sha_p);
+    assert!(restore_mbr_sector(&disk, &mbr_bak, true).is_err());
+
+    // 3) Linux ext4 Superblock Inspector (invalid & valid)
+    assert!(inspect_ext4_superblock(&tmp.join("missing.bin")).is_err());
+    assert!(inspect_ext4_superblock(&disk).is_err());
+    let mut ext4 = vec![0u8; 4096];
+    ext4[1024 + 4..1024 + 8].copy_from_slice(&262_144u32.to_le_bytes()); // 1 GB @ 4K blocks
+    ext4[1024 + 12..1024 + 16].copy_from_slice(&131_072u32.to_le_bytes());
+    ext4[1024 + 24..1024 + 28].copy_from_slice(&2u32.to_le_bytes()); // 4096B blocks
+    ext4[1024 + 56..1024 + 58].copy_from_slice(&0xEF53u16.to_le_bytes());
+    ext4[1024 + 58..1024 + 60].copy_from_slice(&1u16.to_le_bytes()); // clean
+    ext4[1024 + 120..1024 + 126].copy_from_slice(b"UBUNTU");
+    ext4[1024 + 136..1024 + 141].copy_from_slice(b"/home");
+    let ext4_img = tmp.join("ext4.img");
+    fs::write(&ext4_img, &ext4).unwrap();
+    let emsg = inspect_ext4_superblock(&ext4_img).unwrap();
+    assert!(emsg.contains("UBUNTU") && emsg.contains("/home") && emsg.contains("Sạch"));
+
+    // Dirty state & empty label/mount fallback
+    ext4[1024 + 58..1024 + 60].copy_from_slice(&2u16.to_le_bytes());
+    ext4[1024 + 120..1024 + 200].fill(0);
+    fs::write(&ext4_img, &ext4).unwrap();
+    let emsg2 = inspect_ext4_superblock(&ext4_img).unwrap();
+    assert!(emsg2.contains("Không tên") && emsg2.contains("Cảnh báo"));
+
+    // 4) Async DiskForensicsState dispatchers (guards + busy + success + error)
+    let mut st = DiskForensicsState {
+        part_scan_source: disk.to_string_lossy().into_owned(),
+        mbr_backup_path: mbr_bak.to_string_lossy().into_owned(),
+        confirm_gpt_write: false,
+        ..Default::default()
+    };
+    st.start_mbr_restore(false);
+    assert!(st.status().contains("CHẶN AN TOÀN"));
+
+    st.confirm_gpt_write = true;
+    st.set_test_busy(true);
+    st.start_mbr_backup();
+    st.start_mbr_restore(true);
+    st.start_ext4_inspect();
+    st.set_test_busy(false);
+
+    st.part_scan_source.clear();
+    st.start_mbr_backup();
+    st.start_mbr_restore(true);
+    st.start_ext4_inspect();
+
+    st.part_scan_source = disk.to_string_lossy().into_owned();
+    st.start_mbr_backup();
+    wait_forensics_idle(&st);
+    assert!(st.status().contains("ĐÃ SAO LƯU MBR"));
+
+    st.start_mbr_restore(true);
+    wait_forensics_idle(&st);
+    assert!(st.status().contains("MÔ PHỎNG KHÔI PHỤC MBR"));
+
+    st.part_scan_source = ext4_img.to_string_lossy().into_owned();
+    st.start_ext4_inspect();
+    wait_forensics_idle(&st);
+    assert!(st.status().contains("LINUX EXT2/3/4"));
+
+    // Error paths in async dispatchers
+    st.part_scan_source = tmp.join("missing.bin").to_string_lossy().into_owned();
+    st.start_mbr_backup();
+    wait_forensics_idle(&st);
+    st.start_mbr_restore(false);
+    wait_forensics_idle(&st);
+    st.start_ext4_inspect();
+    wait_forensics_idle(&st);
+
+    let _ = fs::remove_dir_all(&tmp);
+}

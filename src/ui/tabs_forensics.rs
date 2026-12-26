@@ -478,10 +478,10 @@ impl KhcBootApp {
             ui.horizontal_wrapped(|ui| {
                 ui.checkbox(
                     &mut self.forensics.confirm_gpt_write,
-                    "Xác nhận ghi khôi phục GPT chính (LBA 1) từ Backup Header cuối đĩa",
+                    "Xác nhận ghi khôi phục GPT chính (LBA 1) / MBR (LBA 0)",
                 );
-                if !self.forensics.is_busy()
-                    && ui
+                if !self.forensics.is_busy() {
+                    if ui
                         .add_enabled(
                             self.forensics.confirm_gpt_write,
                             egui::Button::new(
@@ -491,8 +491,39 @@ impl KhcBootApp {
                             .fill(p.red),
                         )
                         .clicked()
-                {
-                    self.forensics.start_gpt_recover(false);
+                    {
+                        self.forensics.start_gpt_recover(false);
+                    }
+                    if ui.button("Soi Linux ext4").clicked() {
+                        self.forensics.start_ext4_inspect();
+                    }
+                }
+            });
+            ui.horizontal_wrapped(|ui| {
+                ui.label("Tệp sao lưu MBR:");
+                ui.add_sized(
+                    [230.0, 24.0],
+                    egui::TextEdit::singleline(&mut self.forensics.mbr_backup_path),
+                );
+                if !self.forensics.is_busy() {
+                    if ui.button("Sao lưu MBR").clicked() {
+                        self.forensics.start_mbr_backup();
+                    }
+                    if ui.button("Mô phỏng cứu MBR").clicked() {
+                        self.forensics.start_mbr_restore(true);
+                    }
+                    if ui
+                        .add_enabled(
+                            self.forensics.confirm_gpt_write,
+                            egui::Button::new(
+                                egui::RichText::new("Khôi phục MBR").color(egui::Color32::WHITE),
+                            )
+                            .fill(p.red),
+                        )
+                        .clicked()
+                    {
+                        self.forensics.start_mbr_restore(false);
+                    }
                 }
             });
             let parts = self.forensics.found_partitions_snapshot();
@@ -1023,6 +1054,12 @@ impl KhcBootApp {
                     if ui.button("Liệt kê Boot Drivers").clicked() {
                         self.offline_win.list_offline_boot_drivers_async();
                     }
+                    if ui.button("Xem Startup Offline").clicked() {
+                        self.offline_win.list_offline_startup_async();
+                    }
+                    if ui.button("Kiểm tra RegBack").clicked() {
+                        self.offline_win.inspect_regback_async();
+                    }
                     if ui
                         .add_enabled(
                             self.offline_win.confirm_dangerous_op,
@@ -1035,6 +1072,23 @@ impl KhcBootApp {
                         .clicked()
                     {
                         self.offline_win.disable_offline_service_async();
+                    }
+                }
+            });
+            ui.add_space(4.0);
+            ui.horizontal_wrapped(|ui| {
+                ui.label("Gắn ảnh ảo (.vhd/.vhdx/.iso):");
+                ui.add_sized(
+                    [260.0, 24.0],
+                    egui::TextEdit::singleline(&mut self.offline_win.virtual_image_path)
+                        .hint_text("vd: D:\\Backup\\WindowsImage.vhdx"),
+                );
+                if !self.offline_win.is_busy() {
+                    if ui.button("Gắn (Mount)").clicked() {
+                        self.offline_win.mount_virtual_image_async(false);
+                    }
+                    if ui.button("Gỡ (Unmount)").clicked() {
+                        self.offline_win.mount_virtual_image_async(true);
                     }
                 }
             });

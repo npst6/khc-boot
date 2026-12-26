@@ -1,7 +1,8 @@
 use crate::modules::platform::{append_app_log, fmt_err};
-use std::fs::{File, OpenOptions};
+use crate::modules::updater::Sha256Hasher;
+use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 const GPT_SIG: &[u8; 8] = b"EFI PART";
 const SECTOR: u64 = 512;
@@ -261,4 +262,131 @@ pub fn recover_gpt_from_backup(path: &Path, dry_run: bool) -> Result<GptRecovery
         active_partitions,
         summary,
     })
+}
+
+/// Backup the 512-byte MBR sector (LBA 0) with a fail-closed `.sha256` sidecar (BootICE replacement).
+pub fn backup_mbr_sector(disk_path: &Path, out_path: &Path) -> Result<String, String> {
+    let mut f = File::open(disk_path)
+        .map_err(|e| format!("Không mở được ổ đĩa {}: {e}", disk_path.display()))?;
+    let mut mbr = [0u8; 512];
+    f.read_exact(&mut mbr).map_err(fmt_err)?;
+    if mbr[510] != 0x55 || mbr[511] != 0xAA {
+        return Err("LBA 0 không có chữ ký boot MBR hợp lệ (0x55AA).".to_string());
+    }
+    let parts = (0..4).filter(|i| mbr[446 + i * 16 + 4] != 0).count();
+    out_path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .map(fs::create_dir_all)
+        .transpose()
+        .map_err(fmt_err)?;
+    fs::write(out_path, mbr).map_err(fmt_err)?;
+    let mut h = Sha256Hasher::new();
+    h.update(&mbr);
+    let sha = h.finalize_hex();
+    let sha_path = PathBuf::from(format!("{}.sha256", out_path.display()));
+    fs::write(&sha_path, format!("{sha}\n")).map_err(fmt_err)?;
+    Ok(format!(
+        "ĐÃ SAO LƯU MBR (512B · {parts} phân vùng) -> {} | SHA-256: {}...",
+        out_path.display(),
+        &sha[..16]
+    ))
+}
+
+/// Restore a 512-byte MBR backup to LBA 0 with fail-closed `.sha256` integrity verification.
+pub fn restore_mbr_sector(
+    disk_path: &Path,
+    bak_path: &Path,
+    dry_run: bool,
+) -> Result<String, String> {
+    let data = fs::read(bak_path)
+        .map_err(|e| format!("Không đọc được tệp sao lưu MBR {}: {e}", bak_path.display()))?;
+    if data.len() != 512 || data[510] != 0x55 || data[511] != 0xAA {
+        return Err(
+            "CHẶN AN TOÀN: Tệp MBR không đúng 512 byte hoặc thiếu chữ ký 0x55AA.".to_string(),
+        );
+    }
+    let sha_path = PathBuf::from(format!("{}.sha256", bak_path.display()));
+    let expected = fs::read_to_string(&sha_path)
+        .map_err(|_| "CHẶN AN TOÀN: Thiếu tệp kiểm chứng .sha256 đi kèm tệp MBR.".to_string())?;
+    let expected_hex = expected.split_whitespace().next().unwrap_or("");
+    let mut h = Sha256Hasher::new();
+    h.update(&data);
+    let actual = h.finalize_hex();
+    if actual != expected_hex {
+        return Err(format!(
+            "CHẶN TOÀN VẸN MBR: SHA-256 không khớp (kỳ vọng {expected_hex}, thực tế {actual})."
+        ));
+    }
+    if !dry_run {
+        append_app_log(
+            "MBR_RESTORE",
+            &format!(
+                "Restoring 512B MBR to {} from {} (SHA-256={actual})",
+                disk_path.display(),
+                bak_path.display()
+            ),
+        );
+        let mut dst = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(disk_path)
+            .map_err(|e| format!("Không mở ghi ổ đĩa {}: {e}", disk_path.display()))?;
+        dst.seek(SeekFrom::Start(0)).map_err(fmt_err)?;
+        dst.write_all(&data).map_err(fmt_err)?;
+        dst.sync_all().map_err(fmt_err)?;
+    }
+    Ok(if dry_run {
+        format!(
+            "MÔ PHỎNG KHÔI PHỤC MBR ĐẠT (512B · SHA-256 khớp 100%: {}...). Chưa ghi lên ổ.",
+            &actual[..16]
+        )
+    } else {
+        format!(
+            "ĐÃ KHÔI PHỤC MBR (LBA 0) thành công vào {} · SHA-256 khớp 100%!",
+            disk_path.display()
+        )
+    })
+}
+
+/// Read-only Pure-Rust Linux `ext2/ext3/ext4` Superblock Inspector (offset 1024).
+pub fn inspect_ext4_superblock(path: &Path) -> Result<String, String> {
+    let mut f = File::open(path)
+        .map_err(|e| format!("Không mở được phân vùng/ảnh {}: {e}", path.display()))?;
+    f.seek(SeekFrom::Start(1024)).map_err(fmt_err)?;
+    let mut sb = [0u8; 256];
+    f.read_exact(&mut sb).map_err(fmt_err)?;
+    let magic = u16::from_le_bytes([sb[56], sb[57]]);
+    if magic != 0xEF53 {
+        return Err(format!(
+            "Không phải phân vùng Linux ext2/ext3/ext4 (magic tại offset 1080 = 0x{magic:04X}, cần 0xEF53)."
+        ));
+    }
+    let blocks_lo = read_u32(&sb, 4) as u64;
+    let free_lo = read_u32(&sb, 12) as u64;
+    let log_blk = read_u32(&sb, 24).min(6);
+    let block_size = 1024u64 << log_blk;
+    let total_gb = (blocks_lo.saturating_mul(block_size)) as f64 / (1024.0 * 1024.0 * 1024.0);
+    let free_gb = (free_lo.saturating_mul(block_size)) as f64 / (1024.0 * 1024.0 * 1024.0);
+    let state = u16::from_le_bytes([sb[58], sb[59]]);
+    let state_txt = if state == 1 {
+        "Sạch (Clean)"
+    } else {
+        "Cảnh báo/Chưa unmount sạch"
+    };
+    let label = String::from_utf8_lossy(&sb[120..136])
+        .trim_end_matches('\0')
+        .to_string();
+    let last_mnt = String::from_utf8_lossy(&sb[136..200])
+        .trim_end_matches('\0')
+        .to_string();
+    Ok(format!(
+        "LINUX EXT2/3/4 HỢP LỆ (0xEF53) · Nhãn: '{}' · Dung lượng: {:.2} GB (Trống: {:.2} GB) · Block: {}B · Trạng thái: {} · Mount gần nhất: '{}'",
+        if label.is_empty() { "(Không tên)" } else { &label },
+        total_gb,
+        free_gb,
+        block_size,
+        state_txt,
+        if last_mnt.is_empty() { "/" } else { &last_mnt }
+    ))
 }

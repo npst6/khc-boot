@@ -14,8 +14,9 @@ use crate::modules::rescue::sanitize_drive_letter;
 use commands::{
     query_bios_oem_edition, run_bcd_export, run_bcd_import, run_bitlocker_status,
     run_bitlocker_turn_off, run_bitlocker_unlock, run_boot_repair, run_boot_repair_pro,
-    run_disable_offline_service, run_export_drivers, run_install_hdd_boot, run_list_accounts,
-    run_list_boot_entries, run_list_offline_boot_drivers, run_reboot_to_firmware,
+    run_disable_offline_service, run_export_drivers, run_inspect_regback, run_install_hdd_boot,
+    run_list_accounts, run_list_boot_entries, run_list_offline_boot_drivers,
+    run_list_offline_startup, run_mount_virtual_image, run_reboot_to_firmware,
     run_rescue_shell_cmd, run_set_uefi_bootnext, run_wim_apply, run_wim_capture, run_wim_info,
     run_win_deploy,
 };
@@ -119,8 +120,9 @@ pub struct OfflineWinState {
     pub wim_inject_drivers: bool,
     pub confirm_dangerous_op: bool,
 
-    // 4) Driver Harvester & Offline Registry BSOD Service/Driver Disabler
+    // 4) Driver Harvester, Virtual Image Mount (.vhd/.vhdx/.iso) & Offline Registry BSOD Rescue
     pub driver_export_dir: String,
+    pub virtual_image_path: String,
     pub offline_win_drive: String,
     pub offline_reg_service: String,
 
@@ -156,6 +158,7 @@ impl Default for OfflineWinState {
             wim_inject_drivers: false,
             confirm_dangerous_op: false,
             driver_export_dir: default_user_dir("KHC Boot-Drivers"),
+            virtual_image_path: String::new(),
             offline_win_drive: "C".to_string(),
             offline_reg_service: String::new(),
             linux_win_mount: "/mnt/win".to_string(),
@@ -851,6 +854,49 @@ impl OfflineWinState {
         self.spawn_task(
             format!("Đang tắt mã hóa BitLocker trên ổ {drv}: (manage-bde -off)..."),
             move || run_bitlocker_turn_off(drv),
+        );
+    }
+
+    /// Mount or Unmount a `.vhd` / `.vhdx` / `.iso` virtual image (read-only safe in WinPE).
+    pub fn mount_virtual_image_async(&self, unmount: bool) {
+        let path = self.virtual_image_path.trim().to_string();
+        if path.is_empty() {
+            lock_mut(&self.shared).output =
+                Arc::from("Hãy nhập đường dẫn tệp .vhd, .vhdx hoặc .iso cần gắn/gỡ.");
+            return;
+        }
+        self.spawn_task(
+            format!(
+                "Đang {} tệp ảnh ảo {path}...",
+                if unmount {
+                    "gỡ (Unmount)"
+                } else {
+                    "gắn (Mount)"
+                }
+            ),
+            move || run_mount_virtual_image(&path, unmount),
+        );
+    }
+
+    /// List offline Windows Startup/Autoruns (`SOFTWARE\Microsoft\Windows\CurrentVersion\Run`).
+    pub fn list_offline_startup_async(&self) {
+        let Some(drv) = sanitize_drive_letter(&self.offline_win_drive) else {
+            return;
+        };
+        self.spawn_task(
+            format!("Đang đọc danh sách Startup/Autoruns từ {drv}:\\Windows\\System32\\config\\SOFTWARE..."),
+            move || run_list_offline_startup(drv),
+        );
+    }
+
+    /// Inspect Windows Registry `RegBack` folder for valid offline hive backups.
+    pub fn inspect_regback_async(&self) {
+        let Some(drv) = sanitize_drive_letter(&self.offline_win_drive) else {
+            return;
+        };
+        self.spawn_task(
+            format!("Đang kiểm tra kho dự phòng Registry RegBack trên ổ {drv}:\\..."),
+            move || run_inspect_regback(drv),
         );
     }
 
