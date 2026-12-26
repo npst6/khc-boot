@@ -372,6 +372,26 @@ pub fn parse_mft_deleted_record_with_sector(
     })
 }
 
+/// Formats up to the first 256 bytes of a recovered file as clean UTF-8 text (if mostly printable)
+/// or compact Hex + ASCII preview so technicians can verify file integrity before extraction.
+pub fn preview_bytes_text_or_hex(data: &[u8]) -> String {
+    if data.is_empty() {
+        return "(Không có dữ liệu xem trước — tệp non-resident hoặc rỗng)".to_string();
+    }
+    let slice = &data[..data.len().min(256)];
+    if let Ok(text) = std::str::from_utf8(slice) {
+        let printable = text
+            .chars()
+            .filter(|c| !c.is_control() || matches!(c, '\n' | '\r' | '\t'))
+            .count();
+        if printable * 10 >= text.chars().count().max(1) * 8 {
+            return format!("[TEXT PREVIEW]\n{text}");
+        }
+    }
+    let hex: Vec<String> = slice.iter().take(64).map(|b| format!("{b:02X}")).collect();
+    format!("[HEX PREVIEW {}B]\n{}", slice.len(), hex.join(" "))
+}
+
 /// Exports an NTFS `$MFT` scan result list to a standard RFC-4180 CSV file for customer reporting or filtering.
 pub fn export_mft_list_csv(entries: &[MftDeletedEntry], out_path: &Path) -> Result<usize, String> {
     if entries.is_empty() {

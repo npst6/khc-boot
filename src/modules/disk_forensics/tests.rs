@@ -1493,6 +1493,45 @@ fn ntfs_mft_dir_tree_and_incremental_khcimg_restore_work_end_to_end() {
     assert!(st_csv.status().contains("Đã xuất danh sách 1 tệp"));
     let csv_body = fs::read_to_string(csv_tmp.join("mft_scan_report.csv")).unwrap();
     assert!(csv_body.contains("42,5,1234") && csv_body.contains("\"\"BaoCao\"\""));
+
+    // Preview helper (empty, UTF-8 text, binary hex) + DiskForensicsState::preview_mft_entry
+    use super::ntfs::preview_bytes_text_or_hex;
+    assert!(preview_bytes_text_or_hex(b"").contains("Không có dữ liệu"));
+    assert!(preview_bytes_text_or_hex(b"Hello KHC Boot\nLine 2").contains("TEXT PREVIEW"));
+    assert!(
+        preview_bytes_text_or_hex(&[0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10]).contains("HEX PREVIEW")
+    );
+    st_csv.preview_mft_entry(99);
+    fs::write(csv_tmp.join("42_BaoCao.docx"), b"Sample text preview").unwrap();
+    st_csv.preview_mft_entry(0);
+    assert!(st_csv.hex_dump_snapshot().contains("Sample text preview"));
+    lock_mut(&st_csv.shared)
+        .mft_recovered
+        .push(MftDeletedEntry {
+            record_id: 43,
+            parent_ref: 5,
+            name: "res.bin".into(),
+            size_bytes: 4,
+            resident_data: Some(vec![0xDE, 0xAD, 0xBE, 0xEF]),
+            data_runs: Vec::new(),
+            saved_path: None,
+        });
+    st_csv.preview_mft_entry(1);
+    assert!(st_csv.hex_dump_snapshot().contains("DE AD BE EF"));
+    lock_mut(&st_csv.shared)
+        .mft_recovered
+        .push(MftDeletedEntry {
+            record_id: 44,
+            parent_ref: 5,
+            name: "empty.bin".into(),
+            size_bytes: 0,
+            resident_data: None,
+            data_runs: Vec::new(),
+            saved_path: None,
+        });
+    st_csv.preview_mft_entry(2);
+    assert!(st_csv.hex_dump_snapshot().contains("Không có dữ liệu"));
+
     let _ = fs::remove_dir_all(&csv_tmp);
 
     // 1) NTFS MFT directory record parser + safe hierarchical output path

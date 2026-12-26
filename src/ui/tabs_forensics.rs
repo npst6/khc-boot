@@ -379,16 +379,21 @@ impl KhcBootApp {
                     .small()
                     .color(p.green),
                 );
-                for e in mft_list.iter().take(15) {
-                    ui.label(
-                        egui::RichText::new(format!(
-                            "• #{} {} ({:.1} KB)",
-                            e.record_id,
-                            e.name,
-                            e.size_bytes as f64 / 1024.0
-                        ))
-                        .small(),
-                    );
+                for (idx, e) in mft_list.iter().take(15).enumerate() {
+                    ui.horizontal(|ui| {
+                        ui.label(
+                            egui::RichText::new(format!(
+                                "• #{} {} ({:.1} KB)",
+                                e.record_id,
+                                e.name,
+                                e.size_bytes as f64 / 1024.0
+                            ))
+                            .small(),
+                        );
+                        if ui.small_button("Xem trước").clicked() {
+                            self.forensics.preview_mft_entry(idx);
+                        }
+                    });
                 }
             }
         });

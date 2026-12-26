@@ -18,7 +18,7 @@ use gpt_recovery::{
 use hex_inspector::read_sector_hex;
 use imaging::{carve_from_path, create_verified_image, format_carve_status};
 use khc_image::{create_compressed_image, restore_or_verify_khc_image_with_base};
-use ntfs::{export_mft_list_csv, run_ntfs_mft_undelete};
+use ntfs::{export_mft_list_csv, preview_bytes_text_or_hex, run_ntfs_mft_undelete};
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::PathBuf;
@@ -405,6 +405,25 @@ impl DiskForensicsState {
                 g.status = msg;
             }
         });
+    }
+
+    /// Preview the first 256 bytes of a recovered/resident MFT entry (or saved file) in the status/hex panel.
+    pub fn preview_mft_entry(&self, idx: usize) {
+        let entries = self.mft_snapshot();
+        let Some(entry) = entries.get(idx) else {
+            return;
+        };
+        let bytes = if let Some(ref data) = entry.resident_data {
+            data.clone()
+        } else if let Some(ref sp) = entry.saved_path {
+            std::fs::read(sp).unwrap_or_default()
+        } else {
+            Vec::new()
+        };
+        let preview = preview_bytes_text_or_hex(&bytes);
+        let mut g = lock_mut(&self.shared);
+        g.hex_dump = preview;
+        g.status = format!("Xem trước tệp #{} ({})", entry.record_id, entry.name);
     }
 
     /// Export current `$MFT` scan results to a CSV file inside `mft_dest` (`mft_scan_report.csv`).

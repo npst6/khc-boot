@@ -43,4 +43,28 @@ try {
   Write-Host "  ! TestDisk skip: $($_.Exception.Message)" -ForegroundColor Yellow
 }
 
+# 3) 7-Zip Standalone Console 7zr.exe (Official 7-zip.org)
+try {
+  $zDir = Join-Path $AppsDir "7-Zip"
+  New-Item -ItemType Directory -Force -Path $zDir | Out-Null
+  $zOut = Join-Path $zDir "7zr.exe"
+  Write-Host "  + Downloading 7-Zip Console (7zr.exe)..." -ForegroundColor Green
+  curl.exe -fsSL -o $zOut "https://www.7-zip.org/a/7zr.exe"
+} catch {
+  Write-Host "  ! 7-Zip skip: $($_.Exception.Message)" -ForegroundColor Yellow
+}
+
+# 4) SumatraPDF Portable x64 (Open-Source PDF/Document Viewer for WinPE)
+try {
+  $spDir = Join-Path $AppsDir "SumatraPDF"
+  $spZip = Join-Path $env:TEMP "SumatraPDF-portable.zip"
+  New-Item -ItemType Directory -Force -Path $spDir | Out-Null
+  Write-Host "  + Downloading SumatraPDF 3.5.2 Portable x64..." -ForegroundColor Green
+  curl.exe -fsSL -o $spZip "https://www.sumatrapdfreader.org/dl/rel/3.5.2/SumatraPDF-3.5.2-64.zip"
+  tar.exe -xf $spZip -C $spDir
+  Remove-Item $spZip -Force -ErrorAction SilentlyContinue
+} catch {
+  Write-Host "  ! SumatraPDF skip: $($_.Exception.Message)" -ForegroundColor Yellow
+}
+
 Write-Host "HOAN TAT! Copy thu muc '$AppsDir' vao goc USB (\Apps\) de KHC Boot tu dong hien nut mo 1 cham." -ForegroundColor Cyan

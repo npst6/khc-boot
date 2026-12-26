@@ -590,5 +590,80 @@ fn partition_pro_async_dispatchers_run_cleanly_with_mocked_commands() {
             .contains("Lỗi chạy diskpart"));
     }
 
+    // Delete Partition, Set Volume Label & 4K SSD Alignment Audit
+    use super::format_disk_4k_audit;
+    use super::ops::{
+        build_delete_partition_script, run_delete_partition, run_set_volume_label,
+        sanitize_volume_label,
+    };
+    assert!(build_delete_partition_script(99, 1).is_err());
+    assert!(build_delete_partition_script(0, 0).is_err());
+    assert!(build_delete_partition_script(1, 2)
+        .unwrap()
+        .contains("delete partition override"));
+    assert!(run_delete_partition(99, 1).0.contains("không hợp lệ"));
+    assert!(sanitize_volume_label("!!!").is_err());
+    assert_eq!(sanitize_volume_label("KHC_DATA-01").unwrap(), "KHC_DATA-01");
+    assert!(run_set_volume_label('D', "!!!").0.contains("không hợp lệ"));
+    assert!(!run_set_volume_label('D', "DATA").0.is_empty());
+
+    st_guard.confirm_destructive = false;
+    st_guard.delete_selected_partition_async();
+    assert!(st_guard.status().contains("CHẶN AN TOÀN"));
+
+    st_guard.confirm_destructive = true;
+    st_empty.delete_selected_partition_async();
+    assert!(st_empty.status().contains("Chưa có sơ đồ"));
+    st_empty.audit_selected_disk_4k();
+    assert!(st_empty.status().contains("Chưa có sơ đồ"));
+
+    lock_mut(&st_guard.shared).disks[0].is_boot_or_usb = true;
+    st_guard.delete_selected_partition_async();
+    assert!(st_guard.status().contains("CHẶN AN TOÀN"));
+    lock_mut(&st_guard.shared).disks[0].is_boot_or_usb = false;
+
+    st_guard.selected_part_idx = 99;
+    st_guard.delete_selected_partition_async();
+    assert!(st_guard.status().contains("Chưa chọn phân vùng"));
+
+    st_guard.selected_part_idx = 0;
+    set_test_cmd_mock(|_, _| Ok(make_mock_output(true, "OK", "")));
+    st_guard.delete_selected_partition_async();
+    wait_idle(&st_guard);
+
+    st_guard.vol_new_letter = "9".into();
+    st_guard.set_volume_label_async();
+    assert!(st_guard.status().contains("không hợp lệ"));
+    st_guard.vol_new_letter = "D".into();
+    st_guard.new_part_label = "KHC_DATA".into();
+    st_guard.set_volume_label_async();
+    wait_idle(&st_guard);
+
+    st_guard.audit_selected_disk_4k();
+    assert!(st_guard.status().contains("4K SSD"));
+    let empty_disk = VisualDisk {
+        number: 2,
+        name: "Empty".into(),
+        style: "GPT".into(),
+        bus_type: "NVMe".into(),
+        total_gb: 500.0,
+        is_boot_or_usb: false,
+        partitions: Vec::new(),
+    };
+    assert!(format_disk_4k_audit(&empty_disk)
+        .join("\n")
+        .contains("chưa có phân vùng"));
+    #[cfg(target_os = "windows")]
+    {
+        set_test_cmd_mock(|_, _| Ok(make_mock_output(false, "", "lbl fail")));
+        assert!(run_set_volume_label('D', "DATA")
+            .0
+            .contains("label.exe báo lỗi"));
+        set_test_cmd_mock(|_, _| Err("lbl spawn err".into()));
+        assert!(run_set_volume_label('D', "DATA")
+            .0
+            .contains("Lỗi chạy label.exe"));
+    }
+
     clear_test_cmd_mock();
 }

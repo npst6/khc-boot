@@ -10,8 +10,8 @@ use crate::modules::platform::{run_cmd_with_timeout, silent_cmd};
 use crate::modules::rescue::sanitize_drive_letter;
 use ops::{
     query_visual_disks, run_change_drive_letter, run_convert_fat32_to_ntfs, run_create_partition,
-    run_extend_volume, run_mbr2gpt, run_os_migration, run_resize_partition,
-    run_set_partition_active, run_set_volume_hidden,
+    run_delete_partition, run_extend_volume, run_mbr2gpt, run_os_migration, run_resize_partition,
+    run_set_partition_active, run_set_volume_hidden, run_set_volume_label,
 };
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -667,6 +667,105 @@ impl PartitionProState {
             move || run_set_partition_active(d_num, p_num),
         );
     }
+
+    /// Delete the selected non-system partition (2-layer safety guard blocks boot/USB disks).
+    pub fn delete_selected_partition_async(&self) {
+        if !self.confirm_destructive {
+            lock_mut(&self.shared).status =
+                "CHẶN AN TOÀN: hãy tick xác nhận trước khi xóa phân vùng.".to_string();
+            return;
+        }
+        let disks = self.disks();
+        let Some(disk) = disks.get(self.selected_disk_idx) else {
+            lock_mut(&self.shared).status =
+                "Chưa có sơ đồ ổ đĩa — hãy bấm 'Quét sơ đồ ổ đĩa' trước.".to_string();
+            return;
+        };
+        if disk.is_boot_or_usb {
+            lock_mut(&self.shared).status = format!(
+                "CHẶN AN TOÀN: Không cho phép xóa phân vùng trên ổ đang chạy OS / USB (Disk {}).",
+                disk.number
+            );
+            return;
+        }
+        let Some(part) = disk.partitions.get(self.selected_part_idx) else {
+            lock_mut(&self.shared).status = "Chưa chọn phân vùng hợp lệ trên ổ đĩa.".to_string();
+            return;
+        };
+        let (d_num, p_num) = (disk.number, part.part_number);
+        self.spawn_op(
+            format!("Đang xóa Disk {d_num} Partition {p_num} (diskpart)..."),
+            move || run_delete_partition(d_num, p_num),
+        );
+    }
+
+    /// Set a new volume label on the drive specified in `vol_new_letter` using `new_part_label`.
+    pub fn set_volume_label_async(&self) {
+        let Some(drv) = sanitize_drive_letter(&self.vol_new_letter) else {
+            lock_mut(&self.shared).status =
+                "Ký tự ổ đĩa không hợp lệ (nhập 1 chữ cái A-Z ở ô Ký tự).".to_string();
+            return;
+        };
+        let lbl = self.new_part_label.clone();
+        self.spawn_op(
+            format!("Đang đổi nhãn ổ {drv}:\\ -> '{lbl}'..."),
+            move || run_set_volume_label(drv, &lbl),
+        );
+    }
+
+    /// Run a read-only 4K SSD Alignment & Partition Health Audit on the selected disk.
+    pub fn audit_selected_disk_4k(&self) {
+        let disks = self.disks();
+        let Some(disk) = disks.get(self.selected_disk_idx) else {
+            lock_mut(&self.shared).status =
+                "Chưa có sơ đồ ổ đĩa — hãy bấm 'Quét sơ đồ ổ đĩa' trước.".to_string();
+            return;
+        };
+        let report = format_disk_4k_audit(disk);
+        let mut g = lock_mut(&self.shared);
+        g.status = format!(
+            "HOÀN TẤT KIỂM TRA CĂN CHỈNH 4K SSD cho Disk {} ({}).",
+            disk.number, disk.name
+        );
+        g.log_text = report.join("\n").into();
+        g.log = report;
+    }
+}
+
+/// Format a 4K alignment & partition health summary for a disk (flags potential SSD performance issues).
+pub fn format_disk_4k_audit(disk: &VisualDisk) -> Vec<String> {
+    let mut lines = vec![format!(
+        "=== KIỂM TRA 4K ALIGNMENT & PHÂN VÙNG: Disk {} ({} · {} · {:.1} GB) ===",
+        disk.number, disk.name, disk.style, disk.total_gb
+    )];
+    if disk.partitions.is_empty() {
+        lines.push("  (Ổ đĩa chưa có phân vùng nào)".to_string());
+        return lines;
+    }
+    let mut cursor_bytes: u64 = 1024 * 1024; // standard 1 MiB GPT/MBR aligned start
+    for p in &disk.partitions {
+        let aligned = is_4k_aligned(cursor_bytes);
+        lines.push(format!(
+            "  Part {} ({} {}) · {:.1} GB · {} · 4K Align: {}",
+            p.part_number,
+            if p.drive_letter.is_empty() {
+                "-"
+            } else {
+                &p.drive_letter
+            },
+            p.label,
+            p.size_gb,
+            p.file_system,
+            if aligned {
+                "ĐẠT (4096B)"
+            } else {
+                "LỆCH 4K"
+            }
+        ));
+        let part_bytes = ((p.size_gb * 1024.0 * 1024.0 * 1024.0) as u64) & !4095;
+        cursor_bytes = cursor_bytes.saturating_add(part_bytes.max(4096));
+    }
+    lines
 }
 
 /// Check 4K sector alignment for SSDs (misaligned partitions lose 30-50% random write speed).

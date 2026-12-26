@@ -696,3 +696,75 @@ pub(super) fn run_extend_volume(vol_num: u32) -> (String, Vec<String>) {
         "Mở rộng Volume (diskpart extend) chỉ hỗ trợ trên Windows / WinPE.",
     )
 }
+
+/// Build safe `diskpart` script to delete a non-system partition.
+pub(super) fn build_delete_partition_script(
+    disk_num: u32,
+    part_num: u32,
+) -> Result<String, String> {
+    if disk_num > 32 || part_num == 0 || part_num > 64 {
+        return Err(format!(
+            "Tham số Disk {disk_num} / Partition {part_num} không hợp lệ."
+        ));
+    }
+    Ok(format!(
+        "select disk {disk_num}\nselect partition {part_num}\ndelete partition override\nexit\n"
+    ))
+}
+
+pub(super) fn run_delete_partition(disk_num: u32, part_num: u32) -> (String, Vec<String>) {
+    run_diskpart_simple(
+        "DELETE_PART",
+        build_delete_partition_script(disk_num, part_num),
+        &format!(
+            "Đã xóa Disk {disk_num} Partition {part_num}! Bấm 'Quét sơ đồ ổ đĩa' để cập nhật."
+        ),
+        "Xóa phân vùng (diskpart) chỉ hỗ trợ trên Windows / WinPE.",
+    )
+}
+
+/// Sanitize a Windows volume label (alphanumeric, `-`, `_`, space; max 32 chars).
+pub(super) fn sanitize_volume_label(raw: &str) -> Result<String, String> {
+    let clean: String = raw
+        .trim()
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | ' '))
+        .take(32)
+        .collect();
+    if clean.is_empty() {
+        return Err("Nhãn ổ đĩa không hợp lệ (nhập chữ/số, tối đa 32 ký tự).".to_string());
+    }
+    Ok(clean)
+}
+
+pub(super) fn run_set_volume_label(letter: char, raw_label: &str) -> (String, Vec<String>) {
+    let label = match sanitize_volume_label(raw_label) {
+        Ok(l) => l,
+        Err(e) => return (e, Vec::new()),
+    };
+    let drv = letter.to_ascii_uppercase();
+    crate::modules::platform::append_app_log("SET_LABEL", &format!("Label {drv}: -> '{label}'"));
+    #[cfg(target_os = "windows")]
+    {
+        let mut cmd = silent_cmd("label");
+        cmd.args([&format!("{drv}:"), &label]);
+        match run_cmd_with_timeout(cmd, Duration::from_secs(15)) {
+            Ok(o) if o.status.success() => (
+                format!("Đã đổi nhãn ổ {drv}:\\ thành '{label}'!"),
+                vec![String::from_utf8_lossy(&o.stdout).trim().to_string()],
+            ),
+            Ok(o) => (
+                format!("label.exe báo lỗi mã {:?}.", o.status.code()),
+                vec![String::from_utf8_lossy(&o.stderr).trim().to_string()],
+            ),
+            Err(e) => (format!("Lỗi chạy label.exe: {e}"), Vec::new()),
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        (
+            format!("Đổi nhãn ổ đĩa (label {drv}: {label}) chỉ hỗ trợ trên Windows / WinPE."),
+            Vec::new(),
+        )
+    }
+}

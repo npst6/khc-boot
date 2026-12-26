@@ -407,6 +407,25 @@ impl KhcBootApp {
                     {
                         self.partition_pro.set_selected_partition_active_async();
                     }
+                    if ui.button("Đổi nhãn ổ").clicked() {
+                        self.partition_pro.set_volume_label_async();
+                    }
+                    if ui.button("Kiểm tra 4K SSD").clicked() {
+                        self.partition_pro.audit_selected_disk_4k();
+                    }
+                    if ui
+                        .add_enabled(
+                            self.partition_pro.confirm_destructive,
+                            egui::Button::new(
+                                egui::RichText::new("Xóa phân vùng chọn")
+                                    .color(egui::Color32::WHITE),
+                            )
+                            .fill(p.red),
+                        )
+                        .clicked()
+                    {
+                        self.partition_pro.delete_selected_partition_async();
+                    }
                 }
             });
         });
