@@ -815,7 +815,7 @@ if ($t -and $t.CurrentTemperature -gt 2732) {
     }
     #[cfg(target_os = "macos")]
     {
-        if let Ok(out) = silent_cmd("osx-cpu-temp").output() {
+        if let Ok(out) = run_cmd_with_timeout(silent_cmd("osx-cpu-temp"), Duration::from_secs(5)) {
             let s = String::from_utf8_lossy(&out.stdout);
             let digits: String = s
                 .chars()

@@ -20,6 +20,11 @@ pub fn lock_mut<T>(m: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(recover_poison)
 }
 
+/// Escapes single quotes (`'` -> `''`) for safe interpolation inside PowerShell single-quoted literals.
+pub fn ps_escape_single_quoted(s: &str) -> String {
+    s.replace('\'', "''")
+}
+
 /// Creates a Command that NEVER flashes a black console window on Windows GUI builds.
 pub fn silent_cmd(program: &str) -> Command {
     #[allow(unused_mut)]
@@ -580,6 +585,10 @@ mod tests {
 
     #[test]
     fn silent_cmd_builds_valid_command() {
+        assert_eq!(
+            ps_escape_single_quoted("D:\\Khach's Data"),
+            "D:\\Khach''s Data"
+        );
         let cmd = silent_cmd("echo");
         assert_eq!(cmd.get_program(), "echo");
     }

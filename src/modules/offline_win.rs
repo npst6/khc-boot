@@ -172,7 +172,7 @@ pub fn scan_linux_block_partitions() -> Vec<String> {
     {
         let mut cmd = silent_cmd("lsblk");
         cmd.args(["-nrpo", "NAME,SIZE,FSTYPE,LABEL"]);
-        if let Ok(out) = cmd.output() {
+        if let Ok(out) = run_cmd_with_timeout(cmd, Duration::from_secs(10)) {
             return String::from_utf8_lossy(&out.stdout)
                 .lines()
                 .filter(|l| l.starts_with("/dev/") && !l.contains("loop"))

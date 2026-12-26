@@ -221,7 +221,7 @@ fn verify_downloaded_authenticode(path: &std::path::Path) -> String {
         {
             return String::new();
         }
-        let escaped = path.to_string_lossy().replace('\'', "''");
+        let escaped = crate::modules::platform::ps_escape_single_quoted(&path.to_string_lossy());
         let script = format!(
             "$s = Get-AuthenticodeSignature -LiteralPath '{escaped}'; Write-Output \"$($s.Status)|$($s.SignerCertificate.Subject)\""
         );

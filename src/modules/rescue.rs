@@ -1,14 +1,10 @@
-#[cfg(target_os = "windows")]
-use crate::modules::platform::run_cmd_with_timeout;
-use crate::modules::platform::{default_user_dir, lock_mut, silent_cmd};
+use crate::modules::platform::{default_user_dir, lock_mut, run_cmd_with_timeout, silent_cmd};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::thread;
-#[cfg(any(target_os = "windows", test))]
 use std::time::Duration;
 
-#[cfg(target_os = "windows")]
 fn run_out(prog: &str, args: &[&str], timeout_secs: u64) -> Result<std::process::Output, String> {
     let mut c = silent_cmd(prog);
     c.args(args);
@@ -516,17 +512,14 @@ Get-Disk | Sort-Object Number | ForEach-Object {
     }
     #[cfg(target_os = "linux")]
     {
-        match silent_cmd("lsblk")
-            .args(["-o", "NAME,SIZE,FSTYPE,MOUNTPOINT,MODEL"])
-            .output()
-        {
+        match run_out("lsblk", &["-o", "NAME,SIZE,FSTYPE,MOUNTPOINT,MODEL"], 15) {
             Ok(out) => String::from_utf8_lossy(&out.stdout).trim().to_string(),
             Err(e) => format!("Lỗi chạy lsblk: {e}"),
         }
     }
     #[cfg(target_os = "macos")]
     {
-        match silent_cmd("diskutil").arg("list").output() {
+        match run_out("diskutil", &["list"], 15) {
             Ok(out) => String::from_utf8_lossy(&out.stdout).trim().to_string(),
             Err(e) => format!("Lỗi chạy diskutil list: {e}"),
         }

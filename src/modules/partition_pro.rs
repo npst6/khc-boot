@@ -431,7 +431,9 @@ impl PartitionProState {
             move || {
                 #[cfg(target_os = "linux")]
                 {
-                    match silent_cmd("sh").args(["-c", &cmd]).output() {
+                    let mut c = silent_cmd("sh");
+                    c.args(["-c", &cmd]);
+                    match run_cmd_with_timeout(c, Duration::from_secs(1800)) {
                         Ok(o) if o.status.success() => (
                             format!("HOÀN TẤT! Đã sao lưu nén thông minh kèm SHA-256 -> {out_file}"),
                             vec![cmd, String::from_utf8_lossy(&o.stdout).trim().to_string()],

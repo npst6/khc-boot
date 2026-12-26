@@ -1,6 +1,4 @@
-#[cfg(target_os = "windows")]
-use crate::modules::platform::run_cmd_with_timeout;
-use crate::modules::platform::{default_user_dir, lock_mut, silent_cmd};
+use crate::modules::platform::{default_user_dir, lock_mut, run_cmd_with_timeout, silent_cmd};
 use std::fs::{self, File};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::net::{TcpListener, TcpStream, UdpSocket};
@@ -341,7 +339,8 @@ impl NetDeployState {
                 g.log.push(msg);
             };
 
-            let dp_script = match build_diskpart_uefi_script(disk) {
+            let (efi_drv, win_drv) = crate::modules::platform::pick_two_free_drive_letters();
+            let dp_script = match build_diskpart_uefi_script_with_letters(disk, efi_drv, win_drv) {
                 Ok(s) => s,
                 Err(e) => {
                     {
@@ -362,26 +361,28 @@ impl NetDeployState {
             if dry_run {
                 push_log(format!("[DRY-RUN] Nguồn ảnh Windows: {source}"));
                 push_log(format!(
-                    "[DRY-RUN] Kịch bản phân vùng UEFI GPT cho Disk {disk}:\n{dp_script}"
+                    "[DRY-RUN] Kịch bản phân vùng UEFI GPT cho Disk {disk} (EFI={efi_drv}:, Win={win_drv}:):\n{dp_script}"
                 ));
                 push_log(format!(
-                    "[DRY-RUN] Lệnh bung hệ điều hành: dism /Apply-Image /ImageFile:<image> /Index:{idx} /ApplyDir:W:\\"
+                    "[DRY-RUN] Lệnh bung hệ điều hành: dism /Apply-Image /ImageFile:<image> /Index:{idx} /ApplyDir:{win_drv}:\\"
                 ));
-                push_log(
-                    "[DRY-RUN] Lệnh nạp Boot UEFI: bcdboot W:\\Windows /s S: /f UEFI".to_string(),
-                );
+                push_log(format!(
+                    "[DRY-RUN] Lệnh nạp Boot UEFI: bcdboot {win_drv}:\\Windows /s {efi_drv}: /f UEFI"
+                ));
                 if unattend_xml.is_some() {
                     push_log(format!(
-                        "[DRY-RUN] Ghi Unattend.xml (bỏ qua MS Account, múi giờ VN, tên máy '{pc_name}') vào W:\\Windows\\Panther\\Unattend.xml"
+                        "[DRY-RUN] Ghi Unattend.xml (bỏ qua MS Account, múi giờ VN, tên máy '{pc_name}') vào {win_drv}:\\Windows\\Panther\\Unattend.xml"
                     ));
                 }
                 if !drv_dir.is_empty() {
                     push_log(format!(
-                        "[DRY-RUN] Nhúng driver offline: dism /Image:W:\\ /Add-Driver /Driver:\"{drv_dir}\" /Recurse"
+                        "[DRY-RUN] Nhúng driver offline: dism /Image:{win_drv}:\\ /Add-Driver /Driver:\"{drv_dir}\" /Recurse"
                     ));
                 }
                 if auto_driver {
-                    push_log("[DRY-RUN] Ghi W:\\Windows\\Setup\\Scripts\\SetupComplete.cmd + KHC Boot-AutoDriver.ps1 (tự cài 100% driver chính chủ từ Microsoft Update khi vào Win lần đầu).".to_string());
+                    push_log(format!(
+                        "[DRY-RUN] Ghi {win_drv}:\\Windows\\Setup\\Scripts\\SetupComplete.cmd + KHC Boot-AutoDriver.ps1 + KHC-PostInstall-Apps.ps1."
+                    ));
                 }
                 {
                     let mut g = lock_mut(&shared);
@@ -433,6 +434,8 @@ impl NetDeployState {
                     &source,
                     &drv_dir,
                     &dp_script,
+                    efi_drv,
+                    win_drv,
                     idx,
                     unattend_xml.as_deref(),
                     auto_driver,
@@ -573,6 +576,7 @@ impl NetDeployState {
     }
 }
 
+#[cfg(test)]
 pub fn build_diskpart_uefi_script(disk_number: u32) -> Result<String, String> {
     build_diskpart_uefi_script_with_letters(disk_number, 'S', 'W')
 }
@@ -778,10 +782,13 @@ fn inspect_wim_editions(source: &str) -> String {
 
 #[cfg(target_os = "windows")]
 #[cfg_attr(coverage_nightly, coverage(off))]
+#[allow(clippy::too_many_arguments)]
 fn execute_windows_online_deploy(
     source: &str,
     driver_dir: &str,
     diskpart_script: &str,
+    efi_drv: char,
+    win_drv: char,
     edition_index: u32,
     unattend_xml: Option<&str>,
     enable_auto_driver: bool,
@@ -844,7 +851,7 @@ fn execute_windows_online_deploy(
     }
 
     let image_path = if is_http {
-        let dl_path = PathBuf::from("W:\\khc_boot_install_image.esd");
+        let dl_path = PathBuf::from(format!("{win_drv}:\\khc_boot_install_image.esd"));
         log(format!(
             "[2/4] Đang tải ảnh Windows từ {source} về {}...",
             dl_path.display()
@@ -875,14 +882,14 @@ fn execute_windows_online_deploy(
     };
 
     log(format!(
-        "[3/4] Đang bung Windows (Index {edition_index}) vào W:\\ bằng DISM..."
+        "[3/4] Đang bung Windows (Index {edition_index}) vào {win_drv}:\\ bằng DISM..."
     ));
     let mut dc = silent_cmd("dism");
     dc.args([
         "/Apply-Image",
         &format!("/ImageFile:{}", image_path.display()),
         &format!("/Index:{edition_index}"),
-        "/ApplyDir:W:\\",
+        &format!("/ApplyDir:{win_drv}:\\"),
     ]);
     let dism_status = run_cmd_with_timeout(dc, Duration::from_secs(1800))
         .map_err(|e| format!("Chạy dism: {e}"))?
@@ -896,9 +903,17 @@ fn execute_windows_online_deploy(
         ));
     }
 
-    log("[4/4] Đang nạp phân vùng khởi động UEFI (bcdboot)...".to_string());
+    log(format!(
+        "[4/4] Đang nạp phân vùng khởi động UEFI (bcdboot {win_drv}:\\Windows /s {efi_drv}: /f UEFI)..."
+    ));
     let mut bc = silent_cmd("bcdboot");
-    bc.args(["W:\\Windows", "/s", "S:", "/f", "UEFI"]);
+    bc.args([
+        &format!("{win_drv}:\\Windows"),
+        "/s",
+        &format!("{efi_drv}:"),
+        "/f",
+        "UEFI",
+    ]);
     let bcd_status = run_cmd_with_timeout(bc, Duration::from_secs(60))
         .map_err(|e| format!("Chạy bcdboot: {e}"))?
         .status;
@@ -908,11 +923,11 @@ fn execute_windows_online_deploy(
 
     if !driver_dir.is_empty() && Path::new(driver_dir).exists() {
         log(format!(
-            "[4b/5] Đang nhúng driver offline từ {driver_dir} vào Windows mới..."
+            "[4b/5] Đang nhúng driver offline từ {driver_dir} vào Windows mới ({win_drv}:\\)..."
         ));
         let mut ac = silent_cmd("dism");
         ac.args([
-            "/Image:W:\\",
+            &format!("/Image:{win_drv}:\\"),
             "/Add-Driver",
             &format!("/Driver:{driver_dir}"),
             "/Recurse",
@@ -921,7 +936,7 @@ fn execute_windows_online_deploy(
     }
 
     if let Some(xml) = unattend_xml {
-        let panther = PathBuf::from("W:\\Windows\\Panther");
+        let panther = PathBuf::from(format!("{win_drv}:\\Windows\\Panther"));
         fs::create_dir_all(&panther).map_err(|e| format!("Tạo thư mục Panther: {e}"))?;
         fs::write(panther.join("Unattend.xml"), xml)
             .map_err(|e| format!("Ghi Unattend.xml: {e}"))?;
@@ -929,7 +944,7 @@ fn execute_windows_online_deploy(
     }
 
     if enable_auto_driver {
-        let scripts_dir = PathBuf::from("W:\\Windows\\Setup\\Scripts");
+        let scripts_dir = PathBuf::from(format!("{win_drv}:\\Windows\\Setup\\Scripts"));
         let _ = fs::create_dir_all(&scripts_dir);
         let _ = fs::write(
             scripts_dir.join("KHC-PostInstall-Apps.ps1"),
@@ -1021,10 +1036,9 @@ fn detect_local_ipv4s() -> Vec<String> {
     }
     #[cfg(target_os = "linux")]
     {
-        if let Ok(out) = silent_cmd("sh")
-            .args(["-c", "hostname -I 2>/dev/null"])
-            .output()
-        {
+        let mut cmd = silent_cmd("sh");
+        cmd.args(["-c", "hostname -I 2>/dev/null"]);
+        if let Ok(out) = run_cmd_with_timeout(cmd, Duration::from_secs(5)) {
             for tok in String::from_utf8_lossy(&out.stdout).split_whitespace() {
                 if !tok.contains(':') && !tok.starts_with("127.") && !ips.iter().any(|x| x == tok) {
                     ips.push(tok.to_string());
@@ -1034,13 +1048,12 @@ fn detect_local_ipv4s() -> Vec<String> {
     }
     #[cfg(target_os = "macos")]
     {
-        if let Ok(out) = silent_cmd("sh")
-            .args([
-                "-c",
-                "ifconfig | awk '/inet /{if($2!=\"127.0.0.1\") print $2}'",
-            ])
-            .output()
-        {
+        let mut cmd = silent_cmd("sh");
+        cmd.args([
+            "-c",
+            "ifconfig | awk '/inet /{if($2!=\"127.0.0.1\") print $2}'",
+        ]);
+        if let Ok(out) = run_cmd_with_timeout(cmd, Duration::from_secs(5)) {
             for line in String::from_utf8_lossy(&out.stdout).lines() {
                 let ip = line.trim();
                 if !ip.is_empty() && !ips.iter().any(|x| x == ip) {
@@ -2038,6 +2051,8 @@ mod tests {
                 &wim.to_string_lossy(),
                 &dir.to_string_lossy(),
                 &dp,
+                'S',
+                'W',
                 6,
                 None,
                 false,
@@ -2049,6 +2064,8 @@ mod tests {
                 "https://example.com/install.esd",
                 "",
                 &dp,
+                'S',
+                'W',
                 6,
                 None,
                 false,
@@ -2060,6 +2077,8 @@ mod tests {
                 &wim.to_string_lossy(),
                 "",
                 &dp,
+                'S',
+                'W',
                 6,
                 Some("<unattend/>"),
                 false,
@@ -2069,6 +2088,8 @@ mod tests {
                 &wim.to_string_lossy(),
                 "",
                 &dp,
+                'S',
+                'W',
                 6,
                 None,
                 true,
@@ -2079,6 +2100,8 @@ mod tests {
                 "Z:\\missing_999.wim",
                 "",
                 &dp,
+                'S',
+                'W',
                 6,
                 None,
                 false,
@@ -2091,6 +2114,8 @@ mod tests {
                 "https://example.com/404.esd",
                 "",
                 &dp,
+                'S',
+                'W',
                 6,
                 None,
                 false,
@@ -2110,6 +2135,8 @@ mod tests {
                 &wim.to_string_lossy(),
                 "",
                 &dp,
+                'S',
+                'W',
                 1,
                 None,
                 false,
@@ -2128,6 +2155,8 @@ mod tests {
                 "https://example.com/a.esd",
                 "",
                 &dp,
+                'S',
+                'W',
                 1,
                 None,
                 false,
@@ -2146,6 +2175,8 @@ mod tests {
                 &wim.to_string_lossy(),
                 "",
                 &dp,
+                'S',
+                'W',
                 1,
                 None,
                 false,
@@ -2164,6 +2195,8 @@ mod tests {
                 &wim.to_string_lossy(),
                 "",
                 &dp,
+                'S',
+                'W',
                 1,
                 None,
                 false,

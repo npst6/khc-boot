@@ -1,11 +1,10 @@
-#[cfg(target_os = "windows")]
-use crate::modules::platform::run_cmd_with_timeout;
-use crate::modules::platform::{default_user_dir, lock_mut, open_target, silent_cmd, system_power};
+use crate::modules::platform::{
+    default_user_dir, lock_mut, open_target, run_cmd_with_timeout, silent_cmd, system_power,
+};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::thread;
-#[cfg(any(target_os = "windows", test))]
 use std::time::Duration;
 
 #[derive(Debug, Clone)]
@@ -695,10 +694,9 @@ fn scan_wifi_networks() -> Vec<WifiNetwork> {
     }
     #[cfg(target_os = "linux")]
     {
-        if let Ok(out) = silent_cmd("nmcli")
-            .args(["-t", "-f", "SSID,SIGNAL,SECURITY", "dev", "wifi", "list"])
-            .output()
-        {
+        let mut c = silent_cmd("nmcli");
+        c.args(["-t", "-f", "SSID,SIGNAL,SECURITY", "dev", "wifi", "list"]);
+        if let Ok(out) = run_cmd_with_timeout(c, Duration::from_secs(15)) {
             return String::from_utf8_lossy(&out.stdout)
                 .lines()
                 .filter_map(|line| {
@@ -717,10 +715,9 @@ fn scan_wifi_networks() -> Vec<WifiNetwork> {
     }
     #[cfg(target_os = "macos")]
     {
-        if let Ok(out) = silent_cmd("system_profiler")
-            .args(["SPAirPortDataType"])
-            .output()
-        {
+        let mut c = silent_cmd("system_profiler");
+        c.args(["SPAirPortDataType"]);
+        if let Ok(out) = run_cmd_with_timeout(c, Duration::from_secs(15)) {
             let text = String::from_utf8_lossy(&out.stdout);
             let mut list = Vec::new();
             let mut in_other = false;
@@ -793,7 +790,9 @@ fn connect_windows_wifi(ssid: &str, password: &str) -> String {
             args.push("password");
             args.push(password);
         }
-        match silent_cmd("nmcli").args(&args).output() {
+        let mut c = silent_cmd("nmcli");
+        c.args(&args);
+        match run_cmd_with_timeout(c, Duration::from_secs(20)) {
             Ok(o) if o.status.success() => format!("Đã kết nối Wi-Fi '{ssid}' (nmcli)!"),
             Ok(o) => format!("Lỗi nmcli: {}", String::from_utf8_lossy(&o.stderr).trim()),
             Err(e) => format!("Lỗi gọi nmcli: {e}"),
@@ -803,10 +802,9 @@ fn connect_windows_wifi(ssid: &str, password: &str) -> String {
     {
         // Auto-detect Wi-Fi device (en0 on MacBook, often en1 on Mac mini / iMac with Ethernet)
         let iface = detect_macos_wifi_device().unwrap_or_else(|| "en0".to_string());
-        match silent_cmd("networksetup")
-            .args(["-setairportnetwork", &iface, ssid, password])
-            .output()
-        {
+        let mut c = silent_cmd("networksetup");
+        c.args(["-setairportnetwork", &iface, ssid, password]);
+        match run_cmd_with_timeout(c, Duration::from_secs(20)) {
             Ok(o) if o.status.success() => format!("Đã kết nối Wi-Fi '{ssid}' ({iface})!"),
             Ok(o) => format!(
                 "Lỗi kết nối Wi-Fi macOS ({iface}): {}",
@@ -824,10 +822,9 @@ fn connect_windows_wifi(ssid: &str, password: &str) -> String {
 
 #[cfg(target_os = "macos")]
 fn detect_macos_wifi_device() -> Option<String> {
-    let out = silent_cmd("networksetup")
-        .arg("-listallhardwareports")
-        .output()
-        .ok()?;
+    let mut c = silent_cmd("networksetup");
+    c.arg("-listallhardwareports");
+    let out = run_cmd_with_timeout(c, Duration::from_secs(10)).ok()?;
     let text = String::from_utf8_lossy(&out.stdout);
     let mut next_is_wifi = false;
     for line in text.lines() {

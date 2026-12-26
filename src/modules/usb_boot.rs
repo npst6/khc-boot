@@ -678,10 +678,9 @@ fn collect_isos_rec(dir: &Path, depth: usize, max_depth: usize, out: &mut Vec<Is
 #[cfg(not(target_os = "windows"))]
 fn query_unix_mount_space_gb(mount: &Path) -> (f64, f64) {
     // df -Pk outputs 1024-byte blocks: Filesystem 1024-blocks Used Available Capacity Mounted
-    if let Ok(out) = silent_cmd("df")
-        .args(["-Pk", &mount.to_string_lossy()])
-        .output()
-    {
+    let mut c = silent_cmd("df");
+    c.args(["-Pk", &mount.to_string_lossy()]);
+    if let Ok(out) = run_cmd_with_timeout(c, Duration::from_secs(10)) {
         if let Some(line) = String::from_utf8_lossy(&out.stdout).lines().nth(1) {
             let cols: Vec<&str> = line.split_whitespace().collect();
             if cols.len() >= 4 {
@@ -734,26 +733,24 @@ if ($dlg.ShowDialog() -eq 'OK') { Write-Output $dlg.FileName }
     }
     #[cfg(target_os = "macos")]
     {
-        let out = silent_cmd("osascript")
-            .args([
-                "-e",
-                r#"POSIX path of (choose file with prompt "Chọn tệp ISO" of type {"iso", "public.iso-image"})"#,
-            ])
-            .output()
-            .ok()?;
+        let mut c = silent_cmd("osascript");
+        c.args([
+            "-e",
+            r#"POSIX path of (choose file with prompt "Chọn tệp ISO" of type {"iso", "public.iso-image"})"#,
+        ]);
+        let out = run_cmd_with_timeout(c, Duration::from_secs(120)).ok()?;
         let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
         (!s.is_empty()).then_some(s)
     }
     #[cfg(target_os = "linux")]
     {
-        let out = silent_cmd("zenity")
-            .args([
-                "--file-selection",
-                "--title=Chọn tệp Rescue ISO",
-                "--file-filter=ISO images | *.iso *.ISO",
-            ])
-            .output()
-            .ok()?;
+        let mut c = silent_cmd("zenity");
+        c.args([
+            "--file-selection",
+            "--title=Chọn tệp Rescue ISO",
+            "--file-filter=ISO images | *.iso *.ISO",
+        ]);
+        let out = run_cmd_with_timeout(c, Duration::from_secs(120)).ok()?;
         let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
         (!s.is_empty()).then_some(s)
     }
@@ -982,6 +979,47 @@ fn stream_iso_to_physical_drive(
     )
 }
 
+/// Reads back the first `max_bytes` (e.g. 4 MiB covering MBR/GPT + El Torito/EFI boot headers)
+/// from both the source ISO and the written USB raw device and compares SHA-256 hashes.
+/// Detects fake-capacity or dead-flash USB drives whose write-cache reports Ok but reads back zeros.
+#[cfg(any(target_os = "windows", test))]
+fn verify_written_head_sha256(
+    src: &mut dyn std::io::Read,
+    dst: &mut dyn std::io::Read,
+    max_bytes: usize,
+) -> Result<String, String> {
+    use crate::modules::updater::Sha256Hasher;
+    let mut s_hash = Sha256Hasher::new();
+    let mut d_hash = Sha256Hasher::new();
+    let mut s_buf = vec![0u8; 64 * 1024];
+    let mut d_buf = vec![0u8; 64 * 1024];
+    let mut remain = max_bytes;
+    while remain > 0 {
+        let want = remain.min(s_buf.len());
+        let n = src
+            .read(&mut s_buf[..want])
+            .map_err(|e| format!("Lỗi đọc lại ISO khi kiểm chứng: {e}"))?;
+        if n == 0 {
+            break;
+        }
+        s_hash.update(&s_buf[..n]);
+        dst.read_exact(&mut d_buf[..n])
+            .map_err(|e| format!("Lỗi đọc ngược USB khi kiểm chứng: {e}"))?;
+        d_hash.update(&d_buf[..n]);
+        remain -= n;
+    }
+    let sh = s_hash.finalize_hex();
+    let dh = d_hash.finalize_hex();
+    if sh != dh {
+        return Err(format!(
+            "CẢNH BÁO USB GIẢ / LỖI FLASH: Read-Back SHA-256 không khớp (ISO={}.. vs USB={}..)!",
+            &sh[..12],
+            &dh[..12]
+        ));
+    }
+    Ok(sh)
+}
+
 #[cfg(target_os = "windows")]
 #[cfg_attr(coverage_nightly, coverage(off))]
 fn stream_iso_to_device(
@@ -1026,6 +1064,17 @@ fn stream_iso_to_device(
     let msg = stream_iso_io(&mut src, &mut dst, disk_num, total_bytes, shared);
     if write_through {
         send_disk_ioctl(&dst, IOCTL_DISK_UPDATE_PROPERTIES);
+    }
+    drop(dst);
+    drop(src);
+    if msg.contains("HOÀN TẤT 100%") {
+        if let (Ok(mut s_v), Ok(mut d_v)) = (fs::File::open(iso_path), fs::File::open(dst_path)) {
+            let check_len = (total_bytes as usize).min(4 * 1024 * 1024);
+            return match verify_written_head_sha256(&mut s_v, &mut d_v, check_len) {
+                Ok(sha) => format!("{msg} [Read-Back SHA-256 OK: {}..]", &sha[..12]),
+                Err(e) => e,
+            };
+        }
     }
     msg
 }
@@ -1892,5 +1941,31 @@ mod tests {
             &shared,
         );
         assert!(err_w.contains("Lỗi ghi sector USB"));
+
+        // 5) Read-Back Verify (healthy USB, fake/dead-flash all-zero USB, read errors)
+        let ok_sha = verify_written_head_sha256(
+            &mut Cursor::new(vec![0xABu8; 8192]),
+            &mut Cursor::new(vec![0xABu8; 8192]),
+            4 * 1024 * 1024,
+        )
+        .expect("matching USB read-back should pass");
+        assert_eq!(ok_sha.len(), 64);
+        let fake_err = verify_written_head_sha256(
+            &mut Cursor::new(vec![0xABu8; 8192]),
+            &mut Cursor::new(vec![0x00u8; 8192]),
+            8192,
+        )
+        .unwrap_err();
+        assert!(fake_err.contains("CẢNH BÁO USB GIẢ"));
+        assert!(
+            verify_written_head_sha256(&mut FailReader, &mut Cursor::new(vec![0u8; 16]), 16)
+                .unwrap_err()
+                .contains("Lỗi đọc lại ISO")
+        );
+        assert!(
+            verify_written_head_sha256(&mut Cursor::new(vec![1u8; 16]), &mut FailReader, 16)
+                .unwrap_err()
+                .contains("Lỗi đọc ngược USB")
+        );
     }
 }
