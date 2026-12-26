@@ -215,9 +215,9 @@
               <li>✓ Nhúng sẵn <strong>314 gói driver WHQL</strong> (Dell + HP + Intel + AMD + Realtek)</li>
               <li>✓ Đủ PowerShell, DISM, BitLocker, Gắn VHDX/ISO</li>
               <li>✓ Tích hợp sẵn <strong>RustDesk · TestDisk · 7-Zip · SumatraPDF</strong></li>
-              <li>✓ Tự mở toàn màn hình KHC Boot v3.3.0 quyền ADMIN</li>
+              <li>✓ Tự mở toàn màn hình KHC Boot v3.4.0 quyền ADMIN (nạp 100% vào RAM — rút USB vẫn chạy!)</li>
             </ul>
-            <a class="btn btn-primary btn-block" href="https://github.com/npst6/khc-boot/releases/tag/v3.3.0" target="_blank" rel="noopener">⬇ Tải KHC Boot v3.3.0 ↗</a>
+            <a class="btn btn-primary btn-block" href="https://github.com/npst6/khc-boot/releases/latest" target="_blank" rel="noopener">⬇ Tải KHC Boot v3.4.0 ↗</a>
           </div>
 
           <div class="edition-card">
@@ -255,16 +255,16 @@
         </div>
 
         <div class="guide-panel active" id="guide-usb">
-          <h3>Cách 1: Tạo USB Boot 1 chạm trực tiếp trong KHC Boot</h3>
+          <h3>Tạo USB Boot 1 chạm (Zero-ADK — Không cần tải ADK 10 GB · Rút USB vẫn chạy!)</h3>
           <ol class="steps">
             <li>Cắm USB dung lượng từ <strong>2 GB trở lên</strong> (khuyên dùng 8–32 GB để chép thêm bộ cài Windows ISO).</li>
             <li>Chạy <code>khc-boot.exe</code> bằng quyền <strong>Administrator</strong> → mở tab <strong>Tạo USB Boot 1 Chạm</strong>.</li>
-            <li>Chọn đúng ổ USB trong danh sách (KHC Boot tự động khóa ổ hệ thống để tránh chọn nhầm).</li>
-            <li>Chọn tệp <code>KHC-Boot-WinPE-Pro.iso</code>, tick <strong>Xác nhận xóa USB</strong> rồi bấm <strong>Tạo USB Boot 1 Chạm</strong>.</li>
+            <li>Chọn đúng ổ USB trong danh sách (KHC Boot tự động khóa ổ hệ thống để tránh chọn nhầm) và tick <strong>Xác nhận xóa USB</strong>.</li>
+            <li>Chọn <strong>1 trong 2 cách</strong>: (a) Kéo xuống khung <strong>★ Dựng WinPE 1 Chạm (Zero-ADK)</strong> → bấm <strong>Dựng WinPE Zero-ADK &amp; Tạo USB ngay</strong> (~2 phút, không cần tải ADK), <em>hoặc</em> (b) chọn sẵn tệp <code>KHC-Boot-WinPE-Pro.iso</code> / <code>KHC-Boot-Live.iso</code> rồi bấm <strong>Tạo USB Boot ngay</strong>.</li>
             <li>Khởi động lại máy cần cứu → bấm phím Boot Menu (<code>F12</code> Dell/Lenovo, <code>F9</code> HP, <code>F8/ESC</code> Asus, <code>F11</code> MSI) → chọn USB UEFI hoặc Legacy.</li>
           </ol>
           <div class="callout">
-            <strong>Mẹo kỹ thuật:</strong> Với USB ≥ 8 GB, KHC Boot tự chia 2 phân vùng (phân vùng Boot FAT32 ẩn chống virus + phân vùng Data NTFS chép được file ISO Windows &gt; 4 GB).
+            <strong>Rút USB vẫn dùng bình thường 100%:</strong> Toàn bộ WinPE + <code>khc-boot.exe</code> nạp hoàn toàn vào RAM <code>X:\</code> (và Linux Live có chế độ <code>toram</code>) — vào tới giao diện là rút USB mang sang cắm máy khác được ngay! Với USB ≥ 8 GB, KHC Boot tự ẩn phân vùng Boot FAT32 chống virus và để phân vùng Data NTFS chép file ISO &gt; 4 GB.
           </div>
         </div>
 
@@ -295,6 +295,12 @@
                 <li>Nhập tên tài khoản (vd <code>Administrator</code> hoặc tên user khách) → tick xác nhận an toàn → bấm <strong>Mở khóa User SAM</strong> (chỉ mở khóa/bật tài khoản) hoặc <strong>Xóa Pass SAM (WinPE)</strong> (xóa trắng mật khẩu, tự động sao lưu <code>SAM.khc_bak</code>).</li>
               </ul>
             </li>
+            <li><strong>Với tài khoản Microsoft / kẹt Windows Hello PIN (Win 10/11):</strong>
+              <ul>
+                <li>Vào tab <strong>BitLocker &amp; Win Offline</strong> → mục <strong>4b</strong> → tick xác nhận an toàn → bấm <strong>Bật Admin Ẩn (MS Account)</strong> và/hoặc <strong>Gỡ khóa PIN / Hello (Win 10/11)</strong> (tắt ép đăng nhập Passwordless + tạm ẩn <code>Ngc</code> → <code>Ngc.khc_bak</code>).</li>
+                <li>Sau khi lấy xong dữ liệu, bấm <strong>Hoàn tác SAM &amp; PIN</strong> để khôi phục nguyên trạng 100% ban đầu.</li>
+              </ul>
+            </li>
             <li><strong>Với ổ bị khóa BitLocker:</strong>
               <ul>
                 <li>Vào mục <strong>1. BitLocker</strong> → bấm <strong>Kiểm tra trạng thái</strong>.</li>
@@ -315,20 +321,20 @@
                 <li>Bấm <strong>Quét &amp; Cứu File</strong> để xuất tệp đúng cấu trúc thư mục gốc.</li>
               </ul>
             </li>
-            <li><strong>Sao ảnh ổ đĩa nén LZ4 + Incremental + SHA-256:</strong>
+            <li><strong>Sao ảnh ổ đĩa thông minh (Smart NTFS <code>$Bitmap</code> + LZ4 + SHA-256) &amp; Lấy lẻ 1 file:</strong>
               <ul>
-                <li>Mục <strong>3. Sao Ảnh &amp; Khôi Phục</strong>: chọn nguồn ổ, đường dẫn tệp <code>.khcimg</code> → bấm <strong>Sao Ảnh Nén .khcimg</strong> (tự bỏ qua vùng trống, tạo thêm <code>.sha256</code> và <code>.khcidx</code> cho lần sao lưu tăng dần sau).</li>
-                <li>Trước khi bung ảnh, luôn có thể bấm <strong>Kiểm Tra SHA-256 .khcimg</strong> để chắc chắn ảnh không bị lỗi bit.</li>
+                <li>Mục <strong>3. Sao Ảnh &amp; Khôi Phục</strong>: bấm <strong>Sao Ảnh Nén .khcimg</strong> — tự đọc NTFS <code>$Bitmap</code> bỏ qua 100% vùng trống/rác cũ, nén LZ4 kèm <code>.sha256</code> và <code>.khcidx</code> tăng dần.</li>
+                <li><strong>Duyệt &amp; trích xuất file lẻ không cần bung cả ổ:</strong> Gõ tên/đuôi file → bấm <strong>Duyệt File trong .khcimg</strong> → bấm <strong>Trích xuất</strong> trên từng file cần lấy (tự fallback sang <strong>RAW Carver 26 định dạng</strong> nếu ảnh bị hỏng bảng phân vùng).</li>
               </ul>
             </li>
           </ol>
         </div>
 
         <div class="guide-panel" id="guide-install">
-          <h3>Cài Windows mới, Cài qua mạng LAN &amp; Tự thêm App/Driver vào USB</h3>
+          <h3>Cài Windows Tự Động 1 Nút Bấm (Zero-Touch) · Cài LAN · Mở rộng USB</h3>
           <ol class="steps">
-            <li><strong>Cài Windows 10/11 (kể cả máy không TPM):</strong> Vào tab <strong>BitLocker &amp; Win Offline</strong> → chọn tệp <code>install.wim</code> / <code>install.esd</code> → bấm <strong>Đọc Edition</strong> → bật <strong>Bypass Win11</strong> &amp; <strong>Bơm Driver</strong> → bấm <strong>Cài Windows</strong>.</li>
-            <li><strong>Cài hàng loạt qua mạng LAN:</strong> Vào tab <strong>Cài Win Online &amp; LAN</strong> → bật <strong>HTTP Server</strong> &amp; <strong>PXE TFTP</strong> để máy trạm boot qua mạng và tải ảnh cài trực tiếp.</li>
+            <li><strong>⚡ Cài Windows Tự Động 1 Nút Bấm (Không cần biết kỹ thuật):</strong> Vào tab <strong>Cài Win Online</strong> → khung <strong>0. CÀI WINDOWS TỰ ĐỘNG 1 NÚT BẤM</strong> → nhập tên tài khoản → bấm <strong>Quét &amp; Kiểm tra sẵn sàng</strong> → tick xác nhận → bấm <strong>CÀI WINDOWS TỰ ĐỘNG (1 NÚT BẤM)</strong>. KHC Boot tự chọn ổ SSD nội bộ, tự tìm ISO Windows chuẩn (hoặc tự tải Win 11 ESD chính chủ Microsoft ngay trong WinPE), tự gom Driver cũ, tắt BitLocker 24H2+, bỏ qua OOBE và tự đăng nhập vào thẳng màn hình Desktop mới!</li>
+            <li><strong>Cài hàng loạt qua mạng LAN:</strong> Bật <strong>HTTP Server</strong> &amp; <strong>PXE TFTP</strong> để máy trạm boot qua mạng và tải ảnh cài trực tiếp.</li>
             <li><strong>Thêm phần mềm Portable &amp; Driver riêng vào USB:</strong>
               <ul>
                 <li>Thả bất kỳ ứng dụng <code>.exe</code> nào vào thư mục <code>\Apps\</code>, <code>\Tools\</code> hoặc <code>\Portable\</code> ở gốc USB → KHC Boot tự phát hiện và hiện nút mở 1 chạm.</li>

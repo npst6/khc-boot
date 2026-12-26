@@ -3,8 +3,10 @@
 **Bộ công cụ Kỹ thuật Máy tính Mã nguồn mở (MIT License) viết 100% bằng Rust (`egui / eframe + GLSL`)** — 1 tệp duy nhất (~2.0 MB), 0 phụ thuộc, giao diện chuẩn Apple macOS Sequoia, chạy trên **Windows 10/11, WinPE, Linux và macOS (Apple Silicon & Intel)**.
 
 <!-- AUTO:META:START -->
-**Version:** `v3.4.0` · **Binary:** `~2.0 MB` · **Tests:** `104` unit tests · **Modules:** `18` Rust modules
+**Version:** `v3.4.0` · **Binary:** `2.68 MB` · **Tests:** `104` unit tests · **Modules:** `18` Rust modules
 <!-- AUTO:META:END -->
+
+> 📖 **[Đọc Hướng Dẫn Sử Dụng Đầy Đủ (Tiếng Việt — Dễ hiểu cho cả người mới)](docs/HUONG-DAN-SU-DUNG.md)**
 
 ---
 
@@ -27,13 +29,17 @@
 - Tải `khc-boot-windows-x64.exe` ở mục **Releases** → nháy đúp chạy thẳng (tự xin quyền Admin + hỗ trợ PerMonitorV2 DPI 4K).
 - Nếu SmartScreen chặn lần đầu: `Unblock-File .\khc-boot-windows-x64.exe` ([chi tiết ký số](docs/WINDOWS-SIGNING-AND-SMARTSCREEN.md)).
 
-### USB cứu hộ WinPE & Cài Win Online (cả USB 2 GB)
-- Dựng bản **Lite (~500 MB cho USB 2 GB)**:
+### USB cứu hộ WinPE & Cài Windows Tự Động 1 Nút Bấm (Rút USB vẫn dùng bình thường!)
+- **Cách 1 — Zero-ADK 1 chạm ngay trong app (Khuyên dùng, KHÔNG cần tải Windows ADK 10 GB):**
+  - Chạy `khc-boot-windows-x64.exe` bằng quyền Admin → tab **USB Boot** → khung **★ Dựng WinPE 1 Chạm (Zero-ADK)** → bấm **Dựng WinPE Zero-ADK & Tạo USB ngay** (~2 phút).
+- **Cách 2 — Dựng ISO bằng Windows ADK (cho kỹ thuật viên):**
   ```powershell
-  powershell -ExecutionPolicy Bypass -File .\winpe\build-winpe-usb.ps1 -LiteMode
+  powershell -ExecutionPolicy Bypass -File .\winpe\build-winpe-usb.ps1 -LiteMode   # ~500 MB cho USB 2 GB
+  powershell -ExecutionPolicy Bypass -File .\winpe\build-winpe-usb.ps1             # Bản Pro đầy đủ
   ```
-- Dựng bản **Pro đầy đủ**: bỏ `-LiteMode`.
-- Trên máy khách: cắm USB → Boot Menu (`F12`/`F11`/`F8`/`Esc`) → chọn USB WinPE → dùng **Kiểm tra 1 chạm**, **Cứu hộ** hoặc **Cài Win Online** (tải `.esd` bằng mạng khách trực tiếp vào SSD máy khách, không tốn dung lượng USB).
+- **Trên máy cần cài / cứu hộ:** Cắm USB → Boot Menu (`F12`/`F11`/`F9`/`F8`/`Esc`) → chọn USB KHC Boot.
+  - **Rút USB vẫn chạy 100%:** Toàn bộ WinPE + `khc-boot.exe` nạp thẳng vào RAM `X:\` (Linux Live chọn mục **`toram`**) → có thể rút USB sang cắm máy khác ngay!
+  - **Cài Windows 1 Nút Bấm (Zero-Touch):** Vào tab **Cài Win Online** → khung **⚡ 0. CÀI WINDOWS TỰ ĐỘNG 1 NÚT BẤM** → tự chọn SSD nội bộ, tự tìm ISO (hoặc tự tải Windows 11 ESD chính chủ Microsoft), tự gom Driver cũ, tắt BitLocker 24H2+, bỏ qua OOBE → vào thẳng màn hình Desktop mới!
 
 ### Linux (Ubuntu / Fedora / Live USB)
 ```bash
