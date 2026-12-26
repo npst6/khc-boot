@@ -398,6 +398,33 @@ impl KhcBootApp {
                     {
                         self.partition_pro.extend_volume_async();
                     }
+                    ui.label("Shrink (MB):");
+                    ui.add(
+                        egui::DragValue::new(&mut self.partition_pro.shrink_desired_mb)
+                            .range(100..=10_000_000)
+                            .speed(512.0),
+                    );
+                    if ui.button("Đo Shrink Max").clicked() {
+                        self.partition_pro.shrink_volume_async(true);
+                    }
+                    if ui
+                        .add_enabled(
+                            self.partition_pro.confirm_destructive,
+                            egui::Button::new("Thu nhỏ Volume (Shrink)"),
+                        )
+                        .clicked()
+                    {
+                        self.partition_pro.shrink_volume_async(false);
+                    }
+                    if ui
+                        .add_enabled(
+                            self.partition_pro.confirm_destructive,
+                            egui::Button::new("Định dạng nhanh (Format)"),
+                        )
+                        .clicked()
+                    {
+                        self.partition_pro.format_volume_async();
+                    }
                     if ui
                         .add_enabled(
                             self.partition_pro.confirm_destructive,

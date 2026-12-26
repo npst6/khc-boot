@@ -701,5 +701,41 @@ fn partition_pro_async_dispatchers_run_cleanly_with_mocked_commands() {
     st_guard.clean_convert_selected_disk_async(false);
     wait_idle(&st_guard);
 
+    // Shrink Volume & Quick Format Volume builders + guards + async dispatchers
+    assert!(ops::build_shrink_volume_script(65, 1024, false).is_err());
+    assert!(ops::build_shrink_volume_script(1, 50, false).is_err());
+    let sq = ops::build_shrink_volume_script(2, 0, true).unwrap();
+    assert!(sq.contains("select volume 2") && sq.contains("shrink querymax"));
+    let ss = ops::build_shrink_volume_script(2, 2048, false).unwrap();
+    assert!(ss.contains("shrink desired=2048 minimum=2048"));
+
+    assert!(ops::build_format_volume_script(65, "NTFS", "DATA").is_err());
+    assert!(ops::build_format_volume_script(1, "BTRFS", "DATA").is_err());
+    assert!(ops::build_format_volume_script(1, "NTFS", "!!!").is_err());
+    assert!(ops::build_format_volume_script(1, "NTFS", "DATA")
+        .unwrap()
+        .contains("format fs=ntfs label=\"DATA\" quick"));
+    assert!(ops::build_format_volume_script(1, "FAT32", "USB_BOOT")
+        .unwrap()
+        .contains("format fs=fat32"));
+    assert!(ops::build_format_volume_script(1, "exFAT", "BACKUP")
+        .unwrap()
+        .contains("format fs=exfat"));
+
+    st_guard.confirm_destructive = false;
+    st_guard.shrink_volume_async(false);
+    assert!(st_guard.status().contains("CHẶN AN TOÀN"));
+    st_guard.format_volume_async();
+    assert!(st_guard.status().contains("CHẶN AN TOÀN"));
+    st_guard.shrink_volume_async(true);
+    wait_idle(&st_guard);
+
+    st_guard.confirm_destructive = true;
+    st_guard.shrink_desired_mb = 2048;
+    st_guard.shrink_volume_async(false);
+    wait_idle(&st_guard);
+    st_guard.format_volume_async();
+    wait_idle(&st_guard);
+
     clear_test_cmd_mock();
 }

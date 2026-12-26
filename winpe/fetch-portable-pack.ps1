@@ -67,4 +67,56 @@ try {
   Write-Host "  ! SumatraPDF skip: $($_.Exception.Message)" -ForegroundColor Yellow
 }
 
+# 5) OpenKey Portable (Open-Source Vietnamese IME for WinPE)
+try {
+  $okDir = Join-Path $AppsDir "OpenKey"
+  $okZip = Join-Path $env:TEMP "OpenKey-portable.zip"
+  New-Item -ItemType Directory -Force -Path $okDir | Out-Null
+  $rel = Invoke-RestMethod -Uri "https://api.github.com/repos/tuyenvm/OpenKey/releases/latest" -Headers @{ "User-Agent" = "KHC-Boot" }
+  $asset = $rel.assets | Where-Object { $_.name -match 'Windows.*\.zip$' } | Select-Object -First 1
+  if ($asset) {
+    Write-Host "  + Downloading OpenKey $($rel.tag_name) (Vietnamese IME)..." -ForegroundColor Green
+    curl.exe -fsSL -o $okZip $asset.browser_download_url
+    tar.exe -xf $okZip -C $okDir
+    Remove-Item $okZip -Force -ErrorAction SilentlyContinue
+  }
+} catch {
+  Write-Host "  ! OpenKey skip: $($_.Exception.Message)" -ForegroundColor Yellow
+}
+
+# 6) LibreHardwareMonitor Portable (Open-Source Sensors/SMART/Voltage Monitor)
+try {
+  $lhDir = Join-Path $AppsDir "LibreHardwareMonitor"
+  $lhZip = Join-Path $env:TEMP "LibreHardwareMonitor-portable.zip"
+  New-Item -ItemType Directory -Force -Path $lhDir | Out-Null
+  $rel = Invoke-RestMethod -Uri "https://api.github.com/repos/LibreHardwareMonitor/LibreHardwareMonitor/releases/latest" -Headers @{ "User-Agent" = "KHC-Boot" }
+  $asset = $rel.assets | Where-Object { $_.name -match '\.zip$' -and $_.name -notmatch 'net472' } | Select-Object -First 1
+  if (-not $asset) { $asset = $rel.assets | Where-Object { $_.name -match '\.zip$' } | Select-Object -First 1 }
+  if ($asset) {
+    Write-Host "  + Downloading LibreHardwareMonitor $($rel.tag_name)..." -ForegroundColor Green
+    curl.exe -fsSL -o $lhZip $asset.browser_download_url
+    tar.exe -xf $lhZip -C $lhDir
+    Remove-Item $lhZip -Force -ErrorAction SilentlyContinue
+  }
+} catch {
+  Write-Host "  ! LibreHardwareMonitor skip: $($_.Exception.Message)" -ForegroundColor Yellow
+}
+
+# 7) Notepad++ Portable x64 (Open-Source Text/XML/Log Editor for WinPE)
+try {
+  $npDir = Join-Path $AppsDir "NotepadPlusPlus"
+  $npZip = Join-Path $env:TEMP "npp-portable.zip"
+  New-Item -ItemType Directory -Force -Path $npDir | Out-Null
+  $rel = Invoke-RestMethod -Uri "https://api.github.com/repos/notepad-plus-plus/notepad-plus-plus/releases/latest" -Headers @{ "User-Agent" = "KHC-Boot" }
+  $asset = $rel.assets | Where-Object { $_.name -match 'portable\.x64\.zip$' } | Select-Object -First 1
+  if ($asset) {
+    Write-Host "  + Downloading Notepad++ $($rel.tag_name) Portable x64..." -ForegroundColor Green
+    curl.exe -fsSL -o $npZip $asset.browser_download_url
+    tar.exe -xf $npZip -C $npDir
+    Remove-Item $npZip -Force -ErrorAction SilentlyContinue
+  }
+} catch {
+  Write-Host "  ! Notepad++ skip: $($_.Exception.Message)" -ForegroundColor Yellow
+}
+
 Write-Host "HOAN TAT! Copy thu muc '$AppsDir' vao goc USB (\Apps\) de KHC Boot tu dong hien nut mo 1 cham." -ForegroundColor Cyan

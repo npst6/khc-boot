@@ -10,9 +10,9 @@ use crate::modules::platform::{run_cmd_with_timeout, silent_cmd};
 use crate::modules::rescue::sanitize_drive_letter;
 use ops::{
     query_visual_disks, run_change_drive_letter, run_clean_convert_disk, run_convert_fat32_to_ntfs,
-    run_create_partition, run_delete_partition, run_extend_volume, run_list_volumes, run_mbr2gpt,
-    run_os_migration, run_resize_partition, run_set_partition_active, run_set_volume_hidden,
-    run_set_volume_label,
+    run_create_partition, run_delete_partition, run_extend_volume, run_format_volume,
+    run_list_volumes, run_mbr2gpt, run_os_migration, run_resize_partition,
+    run_set_partition_active, run_set_volume_hidden, run_set_volume_label, run_shrink_volume,
 };
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -72,6 +72,7 @@ pub struct PartitionProState {
     pub new_part_label: String,
     pub vol_letter_num: u32,
     pub vol_new_letter: String,
+    pub shrink_desired_mb: u64,
 
     // 1-Click OS Migration (Clone Windows -> New SSD)
     pub migrate_src_drive: String,
@@ -95,6 +96,7 @@ impl Default for PartitionProState {
             new_part_label: "DATA".to_string(),
             vol_letter_num: 1,
             vol_new_letter: "S".to_string(),
+            shrink_desired_mb: 10240,
             migrate_src_drive: "C".to_string(),
             migrate_dst_disk: 1,
             partclone_src_dev: "/dev/nvme0n1p3".to_string(),
@@ -642,6 +644,39 @@ impl PartitionProState {
         self.spawn_op(
             format!("Đang mở rộng Volume {vol} lấy hết vùng trống liền kề..."),
             move || run_extend_volume(vol),
+        );
+    }
+
+    /// Query max shrinkable space (`query_only=true`) or shrink a volume losslessly (`diskpart shrink`).
+    pub fn shrink_volume_async(&self, query_only: bool) {
+        if !query_only && !self.confirm_destructive {
+            lock_mut(&self.shared).status =
+                "CHẶN AN TOÀN: hãy tick xác nhận trước khi thu nhỏ Volume.".to_string();
+            return;
+        }
+        let vol = self.vol_letter_num;
+        let mb = self.shrink_desired_mb;
+        let msg = if query_only {
+            format!("Đang đo dung lượng tối đa có thể thu nhỏ của Volume {vol}...")
+        } else {
+            format!("Đang thu nhỏ Volume {vol} đi {mb} MB (0 mất dữ liệu)...")
+        };
+        self.spawn_op(msg, move || run_shrink_volume(vol, mb, query_only));
+    }
+
+    /// Quick-format a volume to NTFS / FAT32 / exFAT with validated label (`diskpart format quick`).
+    pub fn format_volume_async(&self) {
+        if !self.confirm_destructive {
+            lock_mut(&self.shared).status =
+                "CHẶN AN TOÀN: hãy tick xác nhận trước khi định dạng Volume.".to_string();
+            return;
+        }
+        let vol = self.vol_letter_num;
+        let fs = self.new_part_fs.clone();
+        let label = self.new_part_label.clone();
+        self.spawn_op(
+            format!("Đang định dạng nhanh Volume {vol} ({fs} · '{label}')..."),
+            move || run_format_volume(vol, &fs, &label),
         );
     }
 

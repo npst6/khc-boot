@@ -583,6 +583,9 @@ impl KhcBootApp {
                     if ui.small_button("Nhận diện ảnh").clicked() {
                         self.forensics.start_identify_image();
                     }
+                    if ui.small_button("Soi APFS/ReFS/RAID").clicked() {
+                        self.forensics.start_advanced_fs_raid_inspect();
+                    }
                     if ui
                         .add(
                             egui::Button::new(

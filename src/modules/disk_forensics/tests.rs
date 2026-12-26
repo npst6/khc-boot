@@ -1901,14 +1901,82 @@ fn mbr_backup_restore_and_ext4_superblock_inspector_work_end_to_end() {
 #[test]
 fn fuzz_malformed_inputs_never_panic_across_forensics_parsers() {
     use super::fat_recovery::{scan_exfat_deleted_entries, scan_fat32_deleted_entries};
-    use super::gpt_recovery::parse_gpt_header;
+    use super::gpt_recovery::{
+        inspect_advanced_fs_or_raid, inspect_advanced_fs_or_raid_bytes, parse_gpt_header,
+    };
     use super::hex_inspector::identify_image_container_bytes;
     use super::khc_image::{lz4_decompress, rle_decode};
     use super::ntfs::{
         parse_mft_deleted_record, parse_mft_dir_record_with_sector, preview_bytes_text_or_hex,
     };
 
-    // Deterministic LCG PRNG feeding 128 hostile/truncated/random buffers into every binary parser
+    // 1) Synthetic APFS / ReFS / Linux mdadm RAID v1.2 / Windows LDM positive + negative tests
+    let mut apfs = vec![0u8; 128];
+    apfs[32..36].copy_from_slice(b"NXSB");
+    apfs[36..40].copy_from_slice(&4096u32.to_le_bytes());
+    apfs[40..48].copy_from_slice(&1_000_000u64.to_le_bytes());
+    assert!(inspect_advanced_fs_or_raid_bytes(&apfs)
+        .unwrap()
+        .contains("APPLE APFS CONTAINER"));
+
+    let mut refs = vec![0u8; 64];
+    refs[3..7].copy_from_slice(b"ReFS");
+    refs[24..32].copy_from_slice(&2_000_000u64.to_le_bytes());
+    refs[32..36].copy_from_slice(&512u32.to_le_bytes());
+    refs[36..40].copy_from_slice(&8u32.to_le_bytes());
+    assert!(inspect_advanced_fs_or_raid_bytes(&refs)
+        .unwrap()
+        .contains("WINDOWS ReFS VOLUME"));
+
+    let mut mdadm = vec![0u8; 4200];
+    mdadm[4096..4100].copy_from_slice(&0xA92B_4EFCu32.to_le_bytes());
+    mdadm[4128..4134].copy_from_slice(b"nas:r5");
+    mdadm[4168..4172].copy_from_slice(&5i32.to_le_bytes());
+    mdadm[4184..4188].copy_from_slice(&1024u32.to_le_bytes());
+    mdadm[4188..4192].copy_from_slice(&3u32.to_le_bytes());
+    let md_res = inspect_advanced_fs_or_raid_bytes(&mdadm).unwrap();
+    assert!(md_res.contains("MDADM RAID v1.2") && md_res.contains("RAID-5"));
+
+    let mut mdadm_unnamed = mdadm.clone();
+    mdadm_unnamed[4128..4160].fill(0);
+    assert!(inspect_advanced_fs_or_raid_bytes(&mdadm_unnamed)
+        .unwrap()
+        .contains("(Không tên)"));
+
+    let mut ldm = vec![0u8; 3200];
+    ldm[3072..3080].copy_from_slice(b"PRIVHEAD");
+    assert!(inspect_advanced_fs_or_raid_bytes(&ldm)
+        .unwrap()
+        .contains("WINDOWS DYNAMIC DISK"));
+
+    assert!(inspect_advanced_fs_or_raid_bytes(&[0u8; 64]).is_err());
+
+    let tmp = std::env::temp_dir().join(format!("khc_adv_fs_{}", std::process::id()));
+    let _ = fs::create_dir_all(&tmp);
+    let apfs_file = tmp.join("apfs.img");
+    fs::write(&apfs_file, &apfs).unwrap();
+    assert!(inspect_advanced_fs_or_raid(&apfs_file).is_ok());
+    assert!(inspect_advanced_fs_or_raid(&tmp.join("missing.img")).is_err());
+
+    let mut st = DiskForensicsState {
+        hex_source: String::new(),
+        ..Default::default()
+    };
+    st.start_advanced_fs_raid_inspect();
+    lock_mut(&st.shared).busy = true;
+    st.hex_source = apfs_file.to_string_lossy().into_owned();
+    st.start_advanced_fs_raid_inspect();
+    lock_mut(&st.shared).busy = false;
+    st.start_advanced_fs_raid_inspect();
+    wait_forensics_idle(&st);
+    assert!(st.status().contains("APFS"));
+    st.hex_source = tmp.join("missing.img").to_string_lossy().into_owned();
+    st.start_advanced_fs_raid_inspect();
+    wait_forensics_idle(&st);
+    assert!(st.status().contains("Soi APFS/ReFS/RAID"));
+    let _ = fs::remove_dir_all(&tmp);
+
+    // 2) Deterministic LCG PRNG feeding 128 hostile/truncated/random buffers into every binary parser
     let mut seed: u64 = 0x5EED_CAFE_1234_5678;
     let mut next_byte = || -> u8 {
         seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
@@ -1926,6 +1994,7 @@ fn fuzz_malformed_inputs_never_panic_across_forensics_parsers() {
         let _ = parse_mft_deleted_record(&buf, i as u64);
         let _ = parse_mft_dir_record_with_sector(&buf, 512);
         let _ = identify_image_container_bytes(&buf);
+        let _ = inspect_advanced_fs_or_raid_bytes(&buf);
         let _ = scan_fat32_deleted_entries(&buf);
         let _ = scan_exfat_deleted_entries(&buf);
         let _ = preview_bytes_text_or_hex(&buf);

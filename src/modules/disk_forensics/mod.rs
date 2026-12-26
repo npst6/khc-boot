@@ -12,8 +12,8 @@ mod tests;
 use crate::modules::platform::{default_user_dir, lock_mut};
 use fat_recovery::{run_fat_exfat_undelete, run_lost_partition_scan};
 use gpt_recovery::{
-    backup_mbr_sector, inspect_ext4_superblock, inspect_gpt_headers, recover_gpt_from_backup,
-    restore_mbr_sector,
+    backup_mbr_sector, inspect_advanced_fs_or_raid, inspect_ext4_superblock, inspect_gpt_headers,
+    recover_gpt_from_backup, restore_mbr_sector,
 };
 use hex_inspector::{inspect_image_container, read_sector_hex};
 use imaging::{carve_from_path, create_verified_image, format_carve_status};
@@ -880,6 +880,34 @@ impl DiskForensicsState {
             g.status = match res {
                 Ok(msg) => msg,
                 Err(e) => format!("Lỗi đọc ext4: {e}"),
+            };
+        });
+    }
+
+    /// 6g) Read-only Apple APFS / Windows ReFS / Linux mdadm RAID / Windows LDM Inspector.
+    pub fn start_advanced_fs_raid_inspect(&self) {
+        let src = PathBuf::from(self.hex_source.trim());
+        if self.hex_source.trim().is_empty() {
+            return;
+        }
+        {
+            let mut g = lock_mut(&self.shared);
+            if g.busy {
+                return;
+            }
+            g.busy = true;
+            g.progress_pct = 30.0;
+            g.status = format!("Đang soi APFS / ReFS / RAID từ {}...", src.display());
+        }
+        let shared = Arc::clone(&self.shared);
+        thread::spawn(move || {
+            let res = inspect_advanced_fs_or_raid(&src);
+            let mut g = lock_mut(&shared);
+            g.busy = false;
+            g.progress_pct = 100.0;
+            g.status = match res {
+                Ok(msg) => msg,
+                Err(e) => format!("Soi APFS/ReFS/RAID: {e}"),
             };
         });
     }

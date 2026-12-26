@@ -390,3 +390,64 @@ pub fn inspect_ext4_superblock(path: &Path) -> Result<String, String> {
         if last_mnt.is_empty() { "/" } else { &last_mnt }
     ))
 }
+
+/// Pure-Rust read-only inspector for Apple APFS (`NXSB`), Windows ReFS (`ReFS`),
+/// Linux Software RAID (`mdadm` v1.2 `0xA92B4EFC`), and Windows Dynamic Disk / RAID (`LDM PRIVHEAD`).
+pub fn inspect_advanced_fs_or_raid_bytes(buf: &[u8]) -> Result<String, String> {
+    if buf.len() >= 104 && &buf[32..36] == b"NXSB" {
+        let block_size = read_u32(buf, 36) as u64;
+        let block_count = read_u64(buf, 40);
+        let total_gb = (block_count.saturating_mul(block_size)) as f64 / (1024.0 * 1024.0 * 1024.0);
+        return Ok(format!(
+            "APPLE APFS CONTAINER (NXSB) · Block: {}B · Tổng: {:.2} GB ({block_count} blocks) · Lưu ý: chỉ đọc để chẩn đoán ổ Mac/Apple.",
+            block_size, total_gb
+        ));
+    }
+    if buf.len() >= 64 && &buf[3..7] == b"ReFS" {
+        let total_sec = read_u64(buf, 24);
+        let bps = read_u32(buf, 32) as u64;
+        let spc = read_u32(buf, 36) as u64;
+        let total_gb = (total_sec.saturating_mul(bps)) as f64 / (1024.0 * 1024.0 * 1024.0);
+        return Ok(format!(
+            "WINDOWS ReFS VOLUME · Sector: {bps}B · Cluster: {}B · Dung lượng: {:.2} GB",
+            bps.saturating_mul(spc),
+            total_gb
+        ));
+    }
+    if buf.len() >= 4192 && read_u32(buf, 4096) == 0xA92B_4EFC {
+        let level = i32::from_le_bytes([buf[4168], buf[4169], buf[4170], buf[4171]]);
+        let chunk_kb = (read_u32(buf, 4184) as u64) / 2;
+        let raid_disks = read_u32(buf, 4188);
+        let name = String::from_utf8_lossy(&buf[4128..4160])
+            .trim_end_matches('\0')
+            .to_string();
+        let name_show = if name.is_empty() {
+            "(Không tên)"
+        } else {
+            &name
+        };
+        return Ok(format!(
+            "LINUX MDADM RAID v1.2 · Tên mảng: '{name_show}' · RAID-{level} · {raid_disks} ổ · Chunk: {chunk_kb} KB"
+        ));
+    }
+    if buf.len() >= 3104 && &buf[3072..3080] == b"PRIVHEAD" {
+        return Ok(
+            "WINDOWS DYNAMIC DISK / SOFTWARE RAID (LDM PRIVHEAD tại Sector 6) · CẢNH BÁO: Không ghi đè bảng MBR trực tiếp!"
+                .to_string(),
+        );
+    }
+    Err(
+        "Không phát hiện chữ ký APFS (NXSB), ReFS, Linux RAID (mdadm v1.2) hay Windows Dynamic Disk (LDM) trong 8 KB đầu."
+            .to_string(),
+    )
+}
+
+/// Read up to 8 KB from a raw disk/partition/image and inspect for APFS, ReFS, or RAID metadata.
+pub fn inspect_advanced_fs_or_raid(path: &Path) -> Result<String, String> {
+    let mut f = File::open(path)
+        .map_err(|e| format!("Không mở được phân vùng/ảnh {}: {e}", path.display()))?;
+    let mut buf = vec![0u8; 8192];
+    let n = f.read(&mut buf).map_err(fmt_err)?;
+    buf.truncate(n);
+    inspect_advanced_fs_or_raid_bytes(&buf)
+}

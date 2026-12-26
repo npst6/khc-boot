@@ -727,3 +727,77 @@ pub(super) fn run_set_volume_label(letter: char, raw_label: &str) -> (String, Ve
         )
     }
 }
+
+/// Build safe `diskpart` script to query max shrinkable space or shrink a volume without data loss.
+pub(super) fn build_shrink_volume_script(
+    vol_num: u32,
+    desired_mb: u64,
+    query_only: bool,
+) -> Result<String, String> {
+    if vol_num > 64 {
+        return Err(format!("Số Volume không hợp lệ: {vol_num} (tối đa 64)."));
+    }
+    if query_only {
+        return Ok(format!("select volume {vol_num}\nshrink querymax\nexit\n"));
+    }
+    if !(100..=10_000_000).contains(&desired_mb) {
+        return Err(format!(
+            "Dung lượng thu nhỏ không hợp lệ: {desired_mb} MB (yêu cầu 100 – 10,000,000 MB)."
+        ));
+    }
+    Ok(format!(
+        "select volume {vol_num}\nshrink desired={desired_mb} minimum={desired_mb}\nexit\n"
+    ))
+}
+
+pub(super) fn run_shrink_volume(
+    vol_num: u32,
+    desired_mb: u64,
+    query_only: bool,
+) -> (String, Vec<String>) {
+    let ok_msg = if query_only {
+        format!("Đã đo dung lượng tối đa có thể thu nhỏ của Volume {vol_num} (xem nhật ký).")
+    } else {
+        format!("Đã thu nhỏ Volume {vol_num} đi {desired_mb} MB (0 mất dữ liệu)!")
+    };
+    run_diskpart_simple(
+        "SHRINK_VOL",
+        build_shrink_volume_script(vol_num, desired_mb, query_only),
+        &ok_msg,
+        "Thu nhỏ Volume (diskpart shrink) chỉ hỗ trợ trên Windows / WinPE.",
+    )
+}
+
+/// Build safe `diskpart` quick-format script for NTFS / FAT32 / exFAT volumes.
+pub(super) fn build_format_volume_script(
+    vol_num: u32,
+    fs: &str,
+    raw_label: &str,
+) -> Result<String, String> {
+    if vol_num > 64 {
+        return Err(format!("Số Volume không hợp lệ: {vol_num} (tối đa 64)."));
+    }
+    let fs_norm = match fs.trim().to_ascii_uppercase().as_str() {
+        "NTFS" => "ntfs",
+        "FAT32" => "fat32",
+        "EXFAT" => "exfat",
+        other => {
+            return Err(format!(
+                "Định dạng '{other}' không được hỗ trợ (chỉ nhận NTFS, FAT32, exFAT)."
+            ));
+        }
+    };
+    let label = sanitize_volume_label(raw_label)?;
+    Ok(format!(
+        "select volume {vol_num}\nformat fs={fs_norm} label=\"{label}\" quick\nexit\n"
+    ))
+}
+
+pub(super) fn run_format_volume(vol_num: u32, fs: &str, raw_label: &str) -> (String, Vec<String>) {
+    run_diskpart_simple(
+        "FORMAT_VOL",
+        build_format_volume_script(vol_num, fs, raw_label),
+        &format!("Đã định dạng nhanh Volume {vol_num} sang {}!", fs.trim()),
+        "Định dạng Volume (diskpart format) chỉ hỗ trợ trên Windows / WinPE.",
+    )
+}
