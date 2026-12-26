@@ -869,11 +869,31 @@ fn wait_forensics_idle(st: &DiskForensicsState) {
 fn khc_image_rle_streaming_backup_verify_restore_and_fault_injection() {
     use super::imaging::RawBlockReader;
     use super::khc_image::{
-        create_compressed_image, create_compressed_image_from_reader, restore_or_verify_khc_image,
-        rle_decode, rle_encode,
+        create_compressed_image, create_compressed_image_from_reader, lz4_compress, lz4_decompress,
+        restore_or_verify_khc_image, rle_decode, rle_encode,
     };
 
-    // 1) RLE roundtrip & error guards
+    // 1) RLE + LZ4 roundtrip & error guards
+    assert!(lz4_compress(&[]).is_empty());
+    let mut lz_sample = Vec::new();
+    for i in 0..300u16 {
+        lz_sample.push((i % 251) as u8); // >255 literal ext-len
+    }
+    let pattern = b"KHC-BOOT-LZ4-BLOCK-PATTERN-0123456789-ABCDEF-";
+    for _ in 0..20 {
+        lz_sample.extend_from_slice(pattern); // >255 match ext-len + overlapping back-ref
+    }
+    lz_sample.extend_from_slice(b"TAIL!");
+    let lz_enc = lz4_compress(&lz_sample);
+    assert!(lz_enc.len() < lz_sample.len() / 2);
+    assert_eq!(lz4_decompress(&lz_enc, lz_sample.len()).unwrap(), lz_sample);
+    assert!(lz4_decompress(&[0xF0], 100).is_err()); // truncated lit ext
+    assert!(lz4_decompress(&[0x50, 1, 2], 100).is_err()); // literal overflow
+    assert!(lz4_decompress(&[0x10, 0x41, 0x01], 100).is_err()); // missing 2nd offset byte
+    assert!(lz4_decompress(&[0x10, 0x41, 0x00, 0x00], 100).is_err()); // zero offset
+    assert!(lz4_decompress(&[0x1F, 0x41, 0x01, 0x00], 100).is_err()); // truncated match ext
+    assert!(lz4_decompress(&[0x1F, 0x41, 0x01, 0x00, 0xFF, 0x05], 10).is_err()); // match overflow
+    assert!(lz4_decompress(&[0x10, 0x41], 5).is_err()); // length mismatch
     let mut mixed = Vec::new();
     for i in 0..140u8 {
         mixed.push(i); // >128 literal run
@@ -917,10 +937,31 @@ fn khc_image_rle_streaming_backup_verify_restore_and_fault_injection() {
     .unwrap();
     assert_eq!(rep.raw_bytes, 3 * 1024 * 1024);
     assert_eq!(rep.zero_chunks, 1);
-    assert_eq!(rep.rle_chunks, 1);
+    assert_eq!(rep.lz4_chunks, 1);
     assert_eq!(rep.raw_chunks, 1);
     assert!(rep.compressed_bytes < rep.raw_bytes / 2);
     assert!(last_pct >= 70.0);
+
+    // Backward-compat: verify a legacy TAG_RLE (0x02) .khcimg stream still decodes cleanly
+    let legacy_rle_img = tmp.join("legacy_rle.khcimg");
+    let leg_raw = vec![0x33u8; 64];
+    let leg_enc = rle_encode(&leg_raw);
+    let mut leg_h = crate::modules::updater::Sha256Hasher::new();
+    leg_h.update(&leg_raw);
+    let leg_sha = leg_h.finalize_hex();
+    let mut leg_buf = b"KHCIMG01".to_vec();
+    leg_buf.extend_from_slice(&4096u32.to_le_bytes());
+    leg_buf.push(0x02);
+    leg_buf.extend_from_slice(&(leg_raw.len() as u32).to_le_bytes());
+    leg_buf.extend_from_slice(&(leg_enc.len() as u32).to_le_bytes());
+    leg_buf.extend_from_slice(&leg_enc);
+    leg_buf.push(0xFF);
+    leg_buf.extend_from_slice(b"KHCEND01");
+    leg_buf.extend_from_slice(&(leg_raw.len() as u64).to_le_bytes());
+    leg_buf.extend_from_slice(leg_sha.as_bytes());
+    fs::write(&legacy_rle_img, &leg_buf).unwrap();
+    let leg_ver = restore_or_verify_khc_image(&legacy_rle_img, None, &cancel, &mut |_| {}).unwrap();
+    assert_eq!(leg_ver.restored_bytes, 64);
 
     // Verify-only & full restore
     let ver = restore_or_verify_khc_image(&img_path, None, &cancel, &mut |_| {}).unwrap();
@@ -1068,7 +1109,7 @@ fn khc_image_rle_streaming_backup_verify_restore_and_fault_injection() {
 
     st.start_compressed_imaging();
     wait_forensics_idle(&st);
-    assert!(st.status().contains("HOÀN TẤT ẢNH NÉN"));
+    assert!(st.status().contains("HOÀN TẤT ẢNH NÉN LZ4"));
 
     st.start_restore_khc_image(true);
     wait_forensics_idle(&st);

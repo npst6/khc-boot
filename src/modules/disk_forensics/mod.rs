@@ -577,9 +577,9 @@ impl DiskForensicsState {
                     let cmp_mb = rep.compressed_bytes as f64 / (1024.0 * 1024.0);
                     g.image_sha256 = rep.sha256.clone();
                     g.status = format!(
-                        "HOÀN TẤT ẢNH NÉN ({raw_mb:.1} MB -> {cmp_mb:.2} MB · {} zero, {} RLE, {} raw · {} bad) | SHA-256: {}...",
+                        "HOÀN TẤT ẢNH NÉN LZ4 ({raw_mb:.1} MB -> {cmp_mb:.2} MB · {} zero, {} LZ4, {} raw · {} bad) | SHA-256: {}...",
                         rep.zero_chunks,
-                        rep.rle_chunks,
+                        rep.lz4_chunks,
                         rep.raw_chunks,
                         rep.bad_blocks,
                         &rep.sha256[..16.min(rep.sha256.len())]

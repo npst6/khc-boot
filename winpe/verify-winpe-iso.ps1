@@ -68,6 +68,12 @@ try {
   if ($missing.Count -gt 0) {
     throw "ISO thieu thanh phan boot bat buoc: $($missing -join ', ')"
   }
+  $bootx64 = Join-Path "$drv\" "EFI\BOOT\BOOTX64.EFI"
+  $sig = Get-AuthenticodeSignature -FilePath $bootx64
+  if ($sig.Status -ne 'Valid' -or ($sig.SignerCertificate.Subject -notmatch 'Microsoft')) {
+    throw "EFI\BOOT\BOOTX64.EFI khong dat chu ky Microsoft Secure Boot (Status=$($sig.Status), Signer=$($sig.SignerCertificate.Subject))!"
+  }
+  Write-Host "  [OK] UEFI Secure Boot Authenticode: $($sig.SignerCertificate.Subject)" -ForegroundColor Green
   $wimPath = Join-Path "$drv\" "sources\boot.wim"
   $hdr = New-Object byte[] 8
   $fs = [System.IO.File]::OpenRead($wimPath)

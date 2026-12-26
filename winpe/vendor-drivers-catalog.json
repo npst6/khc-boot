@@ -1,0 +1,52 @@
+{
+  "schema": "khc-boot-vendor-drivers-v1",
+  "offline_root": "winpe/offline-drivers",
+  "usage": "Extract official vendor .inf/.sys/.cat packages into winpe/offline-drivers/<folder>/ and run winpe/run-all-winpe.ps1. All .inf packages are auto-injected into boot.wim and indexed in drivers-manifest.json.",
+  "packs": [
+    {
+      "id": "intel-vmd-rst",
+      "vendor": "Intel",
+      "category": "Storage",
+      "folder": "intel-vmd-rst",
+      "applies_to": "Intel Core 11th-15th Gen (VMD / RST NVMe)",
+      "official_url": "https://www.intel.com/content/www/us/en/download/720755/intel-rapid-storage-technology-driver-installation-software-with-intel-optane-memory-11th-up-to-13th-gen-platforms.html",
+      "extract_hint": "SetupRST.exe -extractdrivers winpe\\offline-drivers\\intel-vmd-rst"
+    },
+    {
+      "id": "amd-raid-nvme",
+      "vendor": "AMD",
+      "category": "Storage",
+      "folder": "amd-raid-nvme",
+      "applies_to": "AMD Ryzen AM4/AM5 RAID & NVMe Storage",
+      "official_url": "https://www.amd.com/en/support/download/drivers.html",
+      "extract_hint": "Extract WT64A\\NVMe_CC and RAID_SATA folders into winpe\\offline-drivers\\amd-raid-nvme"
+    },
+    {
+      "id": "intel-wifi-lan",
+      "vendor": "Intel",
+      "category": "WiFi/LAN",
+      "folder": "intel-wifi-lan",
+      "applies_to": "Intel AX200/AX210/BE200 Wi-Fi 6E/7 & I219/I225/I226 LAN",
+      "official_url": "https://www.intel.com/content/www/us/en/download/18231/intel-proset-wireless-software-and-wi-fi-drivers-for-it-administrators.html",
+      "extract_hint": "Unzip IT Admin Driver-only ZIP into winpe\\offline-drivers\\intel-wifi-lan"
+    },
+    {
+      "id": "realtek-lan-wifi",
+      "vendor": "Realtek",
+      "category": "LAN/WiFi",
+      "folder": "realtek-lan-wifi",
+      "applies_to": "Realtek PCIe 1G/2.5G/5G Ethernet & RTL8852/8922 Wi-Fi",
+      "official_url": "https://www.realtek.com/Download/List?cate_id=584",
+      "extract_hint": "Extract Win11 x64 .inf/.sys/.cat into winpe\\offline-drivers\\realtek-lan-wifi"
+    },
+    {
+      "id": "mediatek-qualcomm-wifi",
+      "vendor": "MediaTek / Qualcomm",
+      "category": "WiFi",
+      "folder": "mediatek-qualcomm-wifi",
+      "applies_to": "MT7921/MT7922/RZ616 & QCNFA765/FastConnect 7800",
+      "official_url": "https://www.catalog.update.microsoft.com/",
+      "extract_hint": "Download official Microsoft Update Catalog .cab, expand -F:* into winpe\\offline-drivers\\mediatek-qualcomm-wifi"
+    }
+  ]
+}
