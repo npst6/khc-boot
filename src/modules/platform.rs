@@ -21,6 +21,7 @@ pub fn lock_mut<T>(m: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 }
 
 /// Escapes single quotes (`'` -> `''`) for safe interpolation inside PowerShell single-quoted literals.
+#[cfg(any(target_os = "windows", test))]
 pub fn ps_escape_single_quoted(s: &str) -> String {
     s.replace('\'', "''")
 }
