@@ -98,6 +98,7 @@ pub struct KhcBootApp {
     pub updater: SelfUpdater,
     pub gpu_vram_target_mb: usize,
     pub gpu_shader: Option<Arc<Mutex<GpuShaderRenderer>>>,
+    gpu_shader_init_attempted: bool,
     pub probe: HardwareProbe,
     last_refresh: Instant,
     pub stress: StressController,
@@ -124,12 +125,8 @@ impl KhcBootApp {
         let dark_mode = saved.as_ref().map(|s| s.dark_mode).unwrap_or(true);
         load_vietnamese_fonts(&cc.egui_ctx);
         apply_app_style(&cc.egui_ctx, dark_mode);
-        let gpu_shader = cc.gl.as_ref().and_then(|gl| {
-            GpuShaderRenderer::new(gl)
-                .ok()
-                .map(|r| Arc::new(Mutex::new(r)))
-        });
-        Self::init_with_saved(saved, gpu_shader)
+        // Lazy-init OpenGL GPU stress shader only when ProDiag/GPU Stress is opened (faster startup & lower idle RAM/VRAM)
+        Self::init_with_saved(saved, None)
     }
 
     fn init_with_saved(
@@ -175,6 +172,7 @@ impl KhcBootApp {
             winpe_shell: WinPeShellState::default(),
             updater: SelfUpdater::default(),
             gpu_vram_target_mb: 256,
+            gpu_shader_init_attempted: gpu_shader.is_some(),
             gpu_shader,
             probe,
             last_refresh: Instant::now(),
@@ -430,6 +428,19 @@ impl eframe::App for KhcBootApp {
         }
         if (ctx.pixels_per_point() - self.ui_zoom).abs() > 0.01 {
             ctx.set_pixels_per_point(self.ui_zoom);
+        }
+        // Lazy-init GPU stress shader only when user enters ProDiag or triggers GPU/PSU stress
+        if !self.gpu_shader_init_attempted
+            && (self.active_tab == Tab::ProDiag
+                || self.pro_diag.gpu_stress_active
+                || self.pro_diag.psu_combo_active)
+        {
+            self.gpu_shader_init_attempted = true;
+            if let Some(gl) = frame.gl() {
+                self.gpu_shader = GpuShaderRenderer::new(gl)
+                    .ok()
+                    .map(|r| Arc::new(Mutex::new(r)));
+            }
         }
         // Immediately free GPU VRAM textures once GPU/PSU stress stops (keeps idle VRAM = 0 MB)
         if !self.pro_diag.gpu_stress_active && !self.pro_diag.psu_combo_active {

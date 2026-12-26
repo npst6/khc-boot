@@ -386,27 +386,10 @@ impl KhcBootApp {
             });
             ui.horizontal(|ui| {
                 if !self.stress.is_running() {
-                    if ui
-                        .add(
-                            egui::Button::new(
-                                egui::RichText::new("Bắt đầu Stress CPU")
-                                    .color(egui::Color32::WHITE),
-                            )
-                            .fill(p.blue),
-                        )
-                        .clicked()
-                    {
+                    if apple_button(ui, "Bắt đầu Stress CPU", p.blue).clicked() {
                         self.stress.start_cpu();
                     }
-                } else if ui
-                    .add(
-                        egui::Button::new(
-                            egui::RichText::new("DỪNG Stress CPU").color(egui::Color32::WHITE),
-                        )
-                        .fill(p.red),
-                    )
-                    .clicked()
-                {
+                } else if apple_button(ui, "DỪNG Stress CPU", p.red).clicked() {
                     self.stress.stop_cpu();
                 }
                 ui.label(format!(
@@ -459,15 +442,7 @@ impl KhcBootApp {
                 if self.stress.is_ram_running() {
                     ui.spinner();
                     ui.label(format!("{:.0}%", self.stress.ram_progress_pct()));
-                    if ui
-                        .add(
-                            egui::Button::new(
-                                egui::RichText::new("Hủy quét RAM").color(egui::Color32::WHITE),
-                            )
-                            .fill(p.red),
-                        )
-                        .clicked()
-                    {
+                    if apple_button(ui, "Hủy quét RAM", p.red).clicked() {
                         self.stress.cancel_ram_test();
                     }
                 } else if ui.button("Chạy quét RAM 3 vòng").clicked() {
@@ -494,15 +469,7 @@ impl KhcBootApp {
                 if self.disk_bench.is_running() {
                     ui.spinner();
                     ui.label("Đang đo trên luồng nền...");
-                } else if ui
-                    .add(
-                        egui::Button::new(
-                            egui::RichText::new("Chạy đo tốc độ (Seq + 4K QD8)")
-                                .color(egui::Color32::WHITE),
-                        )
-                        .fill(p.blue),
-                    )
-                    .clicked()
+                } else if apple_button(ui, "Chạy đo tốc độ (Seq + 4K QD8)", p.blue).clicked()
                 {
                     let free_hint = self.free_gb_for_path(&self.disk_bench.target_dir);
                     self.disk_bench.start_async(free_hint);

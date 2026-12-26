@@ -46,13 +46,11 @@ pub struct HardwareProbe {
 
 impl HardwareProbe {
     pub fn new() -> Self {
-        let mut sys = System::new_with_specifics(
+        let sys = System::new_with_specifics(
             RefreshKind::new()
                 .with_cpu(CpuRefreshKind::everything())
                 .with_memory(MemoryRefreshKind::everything()),
         );
-        sys.refresh_cpu_all();
-        sys.refresh_memory();
         let disks = Disks::new_with_refreshed_list();
         let snapshot = build_snapshot(&sys, &disks, String::new());
         Self {
@@ -71,16 +69,31 @@ impl HardwareProbe {
         lock_mut(&self.wmi_shared).running
     }
 
+    /// Lightweight in-place refresh: avoids redundant OS/Registry syscalls for static strings
+    /// (`host_name`/`os_name`/`os_version`/`cpu_brand`) and only re-enumerates disks every 10s.
     pub fn refresh_fast(&mut self) {
         self.sys.refresh_cpu_all();
         self.sys.refresh_memory();
-        // Throttle disk enumeration to every 10s so sleeping HDDs & network drives never stutter UI
+        let cpus = self.sys.cpus();
+        self.snapshot.cpu_threads = cpus.len();
+        self.snapshot.cpu_freq_mhz = cpus.first().map(|c| c.frequency()).unwrap_or(0);
+        self.snapshot.cpu_usage_pct = if cpus.is_empty() {
+            0.0
+        } else {
+            cpus.iter().map(|c| c.cpu_usage()).sum::<f32>() / (cpus.len() as f32)
+        };
+        self.snapshot.ram_total_gb = bytes_to_gb(self.sys.total_memory());
+        self.snapshot.ram_used_gb = bytes_to_gb(self.sys.used_memory());
+        self.snapshot.uptime_hours = (System::uptime() as f64) / 3600.0;
         if self.last_disk_refresh.elapsed() >= Duration::from_secs(10) {
             self.disks.refresh_list();
             self.last_disk_refresh = Instant::now();
+            self.snapshot.disks = collect_disks(&self.disks);
         }
-        let wmi_text = lock_mut(&self.wmi_shared).report.clone();
-        self.snapshot = build_snapshot(&self.sys, &self.disks, wmi_text);
+        let wmi_g = lock_mut(&self.wmi_shared);
+        if self.snapshot.deep_wmi_report != wmi_g.report {
+            self.snapshot.deep_wmi_report.clone_from(&wmi_g.report);
+        }
     }
 
     pub fn start_deep_wmi_async(&self) {
@@ -108,6 +121,20 @@ fn bytes_to_gb(bytes: u64) -> f64 {
     (bytes as f64) / (1024.0 * 1024.0 * 1024.0)
 }
 
+fn collect_disks(disks: &Disks) -> Vec<DiskSnapshot> {
+    disks
+        .iter()
+        .map(|d| DiskSnapshot {
+            name: d.name().to_string_lossy().to_string(),
+            mount_point: d.mount_point().to_string_lossy().to_string(),
+            file_system: d.file_system().to_string_lossy().to_string(),
+            kind: format!("{:?}", d.kind()),
+            total_gb: bytes_to_gb(d.total_space()),
+            free_gb: bytes_to_gb(d.available_space()),
+        })
+        .collect()
+}
+
 fn build_snapshot(sys: &System, disks: &Disks, deep_wmi_report: String) -> HardwareSnapshot {
     let cpus = sys.cpus();
     let cpu_brand = cpus
@@ -121,17 +148,7 @@ fn build_snapshot(sys: &System, disks: &Disks, deep_wmi_report: String) -> Hardw
         cpus.iter().map(|c| c.cpu_usage()).sum::<f32>() / (cpus.len() as f32)
     };
 
-    let disk_list = disks
-        .iter()
-        .map(|d| DiskSnapshot {
-            name: d.name().to_string_lossy().to_string(),
-            mount_point: d.mount_point().to_string_lossy().to_string(),
-            file_system: d.file_system().to_string_lossy().to_string(),
-            kind: format!("{:?}", d.kind()),
-            total_gb: bytes_to_gb(d.total_space()),
-            free_gb: bytes_to_gb(d.available_space()),
-        })
-        .collect();
+    let disk_list = collect_disks(disks);
 
     HardwareSnapshot {
         host_name: System::host_name().unwrap_or(String::from("Unknown")),
