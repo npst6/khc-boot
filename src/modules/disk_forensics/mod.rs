@@ -1,5 +1,7 @@
 mod fat_recovery;
+mod gpt_recovery;
 mod imaging;
+mod khc_image;
 mod ntfs;
 
 #[cfg(test)]
@@ -8,7 +10,9 @@ mod tests;
 
 use crate::modules::platform::{default_user_dir, lock_mut};
 use fat_recovery::{run_fat_exfat_undelete, run_lost_partition_scan};
+use gpt_recovery::{inspect_gpt_headers, recover_gpt_from_backup};
 use imaging::{carve_from_path, create_verified_image, format_carve_status};
+use khc_image::{create_compressed_image, restore_or_verify_khc_image};
 use ntfs::run_ntfs_mft_undelete;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
@@ -101,16 +105,18 @@ pub struct DiskForensicsState {
     pub mft_dest: String,
     pub mft_max_records: usize,
 
-    // Read-Only FAT32 / exFAT Undelete (USB / SD Card) & Lost Partition Scanner
+    // Read-Only FAT32 / exFAT Undelete (USB / SD Card) & Lost Partition Scanner + GPT Recovery
     pub fat_volume: String,
     pub fat_dest: String,
     pub fat_limit_mb: usize,
     pub part_scan_source: String,
     pub part_scan_limit_mb: usize,
+    pub confirm_gpt_write: bool,
 
-    // Verified Disk/Partition Image (.img + .sha256)
+    // Verified Disk/Partition Image (.img / .khcimg + .sha256)
     pub img_source: String,
     pub img_dest: String,
+    pub img_restore_dest: String,
     pub img_limit_mb: usize,
     pub confirm_img_write: bool,
 
@@ -145,8 +151,10 @@ impl Default for DiskForensicsState {
             fat_limit_mb: 64,
             part_scan_source: default_src.clone(),
             part_scan_limit_mb: 64,
+            confirm_gpt_write: false,
             img_source: default_src,
-            img_dest: default_user_dir("KHC-Boot-Backup.img"),
+            img_dest: default_user_dir("KHC-Boot-Backup.khcimg"),
+            img_restore_dest: default_user_dir("KHC-Boot-Restored.img"),
             img_limit_mb: 512,
             confirm_img_write: false,
             cancel: Arc::new(AtomicBool::new(false)),
@@ -523,6 +531,192 @@ impl DiskForensicsState {
                     Err(e) => g.status = format!("Lỗi sao ảnh ổ đĩa: {e}"),
                 }
             }
+        });
+    }
+
+    /// 3b) Compressed Streaming Disk Image (.khcimg: sparse zero-skip + RLE + SHA-256).
+    pub fn start_compressed_imaging(&self) {
+        if !self.confirm_img_write {
+            lock_mut(&self.shared).status =
+                "CHẶN AN TOÀN: hãy tick xác nhận trước khi ghi tệp ảnh nén (.khcimg).".to_string();
+            return;
+        }
+        let source = self.img_source.trim().to_string();
+        let dest = PathBuf::from(self.img_dest.trim());
+        let limit_mb = self.img_limit_mb.clamp(1, 65_536);
+        if source.is_empty() || self.img_dest.trim().is_empty() {
+            return;
+        }
+        {
+            let mut g = lock_mut(&self.shared);
+            if g.busy {
+                return;
+            }
+            g.busy = true;
+            g.progress_pct = 0.0;
+            g.image_sha256.clear();
+            g.status = format!(
+                "Đang sao ảnh nén {source} ({limit_mb} MB) -> {} (bỏ qua vùng trống + RLE + SHA-256)...",
+                dest.display()
+            );
+        }
+        self.cancel.store(false, Ordering::Relaxed);
+        let shared = Arc::clone(&self.shared);
+        let cancel = Arc::clone(&self.cancel);
+        thread::spawn(move || {
+            let mut on_prog = |pct: f32| {
+                lock_mut(&shared).progress_pct = pct;
+            };
+            let res = create_compressed_image(&source, &dest, limit_mb, &cancel, &mut on_prog);
+            let mut g = lock_mut(&shared);
+            g.busy = false;
+            g.progress_pct = 100.0;
+            match res {
+                Ok(rep) => {
+                    let raw_mb = rep.raw_bytes as f64 / (1024.0 * 1024.0);
+                    let cmp_mb = rep.compressed_bytes as f64 / (1024.0 * 1024.0);
+                    g.image_sha256 = rep.sha256.clone();
+                    g.status = format!(
+                        "HOÀN TẤT ẢNH NÉN ({raw_mb:.1} MB -> {cmp_mb:.2} MB · {} zero, {} RLE, {} raw · {} bad) | SHA-256: {}...",
+                        rep.zero_chunks,
+                        rep.rle_chunks,
+                        rep.raw_chunks,
+                        rep.bad_blocks,
+                        &rep.sha256[..16.min(rep.sha256.len())]
+                    );
+                }
+                Err(e) => g.status = format!("Lỗi sao ảnh nén: {e}"),
+            }
+        });
+    }
+
+    /// 3c) Verify or Restore a `.khcimg` archive with fail-closed SHA-256 check.
+    pub fn start_restore_khc_image(&self, verify_only: bool) {
+        if !verify_only && !self.confirm_img_write {
+            lock_mut(&self.shared).status =
+                "CHẶN AN TOÀN: hãy tick xác nhận trước khi khôi phục tệp ảnh nén (.khcimg)."
+                    .to_string();
+            return;
+        }
+        let src = PathBuf::from(self.img_dest.trim());
+        let dst = PathBuf::from(self.img_restore_dest.trim());
+        if self.img_dest.trim().is_empty()
+            || (!verify_only && self.img_restore_dest.trim().is_empty())
+        {
+            return;
+        }
+        {
+            let mut g = lock_mut(&self.shared);
+            if g.busy {
+                return;
+            }
+            g.busy = true;
+            g.progress_pct = 0.0;
+            g.status = if verify_only {
+                format!("Đang kiểm tra toàn vẹn SHA-256 cho {}...", src.display())
+            } else {
+                format!("Đang khôi phục {} -> {}...", src.display(), dst.display())
+            };
+        }
+        self.cancel.store(false, Ordering::Relaxed);
+        let shared = Arc::clone(&self.shared);
+        let cancel = Arc::clone(&self.cancel);
+        thread::spawn(move || {
+            let mut on_prog = |pct: f32| {
+                lock_mut(&shared).progress_pct = pct;
+            };
+            let dest_opt = (!verify_only).then_some(dst.as_path());
+            let res = restore_or_verify_khc_image(&src, dest_opt, &cancel, &mut on_prog);
+            let mut g = lock_mut(&shared);
+            g.busy = false;
+            g.progress_pct = 100.0;
+            match res {
+                Ok(rep) => {
+                    let mb = rep.restored_bytes as f64 / (1024.0 * 1024.0);
+                    g.image_sha256 = rep.sha256.clone();
+                    g.status = if verify_only {
+                        format!(
+                            "XÁC MINH ẢNH NÉN ĐẠT ({mb:.1} MB · SHA-256 khớp 100%: {}...)",
+                            &rep.sha256[..16.min(rep.sha256.len())]
+                        )
+                    } else {
+                        format!(
+                            "KHÔI PHỤC ẢNH NÉN ĐẠT ({mb:.1} MB -> {} · SHA-256 khớp 100%)",
+                            dst.display()
+                        )
+                    };
+                }
+                Err(e) => g.status = format!("Lỗi ảnh nén .khcimg: {e}"),
+            }
+        });
+    }
+
+    /// 6b) Inspect Primary & Backup GPT Headers (CRC32 verification).
+    pub fn start_gpt_inspect(&self) {
+        let src = PathBuf::from(self.part_scan_source.trim());
+        if self.part_scan_source.trim().is_empty() {
+            return;
+        }
+        {
+            let mut g = lock_mut(&self.shared);
+            if g.busy {
+                return;
+            }
+            g.busy = true;
+            g.progress_pct = 20.0;
+            g.status = format!(
+                "Đang kiểm tra GPT Primary & Backup (CRC32) trên {}...",
+                src.display()
+            );
+        }
+        let shared = Arc::clone(&self.shared);
+        thread::spawn(move || {
+            let res = inspect_gpt_headers(&src);
+            let mut g = lock_mut(&shared);
+            g.busy = false;
+            g.progress_pct = 100.0;
+            g.status = match res {
+                Ok(rep) => rep.summary,
+                Err(e) => format!("Lỗi kiểm tra GPT: {e}"),
+            };
+        });
+    }
+
+    /// 6c) Recover damaged Primary GPT Header + Entries from verified Backup GPT.
+    pub fn start_gpt_recover(&self, dry_run: bool) {
+        if !dry_run && !self.confirm_gpt_write {
+            lock_mut(&self.shared).status =
+                "CHẶN AN TOÀN: hãy tick xác nhận trước khi ghi khôi phục GPT chính (LBA 1)."
+                    .to_string();
+            return;
+        }
+        let src = PathBuf::from(self.part_scan_source.trim());
+        if self.part_scan_source.trim().is_empty() {
+            return;
+        }
+        {
+            let mut g = lock_mut(&self.shared);
+            if g.busy {
+                return;
+            }
+            g.busy = true;
+            g.progress_pct = 30.0;
+            g.status = format!(
+                "Đang {} khôi phục GPT từ Backup Header trên {}...",
+                if dry_run { "mô phỏng" } else { "ghi" },
+                src.display()
+            );
+        }
+        let shared = Arc::clone(&self.shared);
+        thread::spawn(move || {
+            let res = recover_gpt_from_backup(&src, dry_run);
+            let mut g = lock_mut(&shared);
+            g.busy = false;
+            g.progress_pct = 100.0;
+            g.status = match res {
+                Ok(rep) => rep.summary,
+                Err(e) => format!("Lỗi khôi phục GPT: {e}"),
+            };
         });
     }
 }

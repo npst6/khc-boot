@@ -232,46 +232,80 @@ impl KhcBootApp {
 
         ui.add_space(10.0);
 
-        // 3) Verified Raw Disk / Partition Imaging (.img + SHA-256)
+        // 3) Verified Raw / Compressed Disk Imaging (.img / .khcimg + SHA-256)
         apple_card(self.dark_mode).show(ui, |ui| {
-            ui.strong("3. Sao Ảnh Nguyên Khối Ổ Đĩa / Phân Vùng (.img + Tự Băm SHA-256 · Bỏ Qua Bad Sector)");
+            ui.strong("3. Sao Ảnh & Khôi Phục Ổ Đĩa (.img Nguyên Khối / .khcimg Nén Bỏ Vùng Trống + SHA-256)");
             ui.add_space(4.0);
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 ui.label("Nguồn:");
                 ui.add_sized(
-                    [180.0, 24.0],
+                    [170.0, 24.0],
                     egui::TextEdit::singleline(&mut self.forensics.img_source),
                 );
-                ui.label("Tệp .img đích:");
+                ui.label("Tệp ảnh:");
                 ui.add_sized(
-                    [220.0, 24.0],
+                    [210.0, 24.0],
                     egui::TextEdit::singleline(&mut self.forensics.img_dest),
                 );
                 ui.add(
                     egui::DragValue::new(&mut self.forensics.img_limit_mb)
-                        .range(4..=65_536)
+                        .range(1..=65_536)
                         .speed(64)
                         .suffix(" MB"),
                 );
             });
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
+                ui.label("Đích khôi phục (.khcimg):");
+                ui.add_sized(
+                    [220.0, 24.0],
+                    egui::TextEdit::singleline(&mut self.forensics.img_restore_dest),
+                );
                 ui.checkbox(
                     &mut self.forensics.confirm_img_write,
-                    "Xác nhận ghi tệp ảnh .img (kèm .sha256)",
+                    "Xác nhận ghi ảnh / khôi phục",
                 );
-                if !self.forensics.is_busy()
-                    && ui
+            });
+            ui.horizontal_wrapped(|ui| {
+                if !self.forensics.is_busy() {
+                    if ui
                         .add_enabled(
                             self.forensics.confirm_img_write,
                             egui::Button::new(
-                                egui::RichText::new("Tạo Ảnh Ổ Đĩa + SHA-256")
+                                egui::RichText::new("Sao Ảnh Nén .khcimg")
+                                    .strong()
                                     .color(egui::Color32::WHITE),
                             )
                             .fill(p.purple),
                         )
                         .clicked()
-                {
-                    self.forensics.start_verified_imaging();
+                    {
+                        self.forensics.start_compressed_imaging();
+                    }
+                    if ui
+                        .add_enabled(
+                            self.forensics.confirm_img_write,
+                            egui::Button::new("Sao Ảnh Thô .img"),
+                        )
+                        .clicked()
+                    {
+                        self.forensics.start_verified_imaging();
+                    }
+                    if ui.button("Kiểm Tra SHA-256 .khcimg").clicked() {
+                        self.forensics.start_restore_khc_image(true);
+                    }
+                    if ui
+                        .add_enabled(
+                            self.forensics.confirm_img_write,
+                            egui::Button::new(
+                                egui::RichText::new("Khôi Phục .khcimg")
+                                    .color(egui::Color32::WHITE),
+                            )
+                            .fill(p.blue),
+                        )
+                        .clicked()
+                    {
+                        self.forensics.start_restore_khc_image(false);
+                    }
                 }
             });
             let sha = self.forensics.image_sha256();
@@ -415,8 +449,8 @@ impl KhcBootApp {
                         .speed(8)
                         .suffix(" MB"),
                 );
-                if !self.forensics.is_busy()
-                    && ui
+                if !self.forensics.is_busy() {
+                    if ui
                         .add(
                             egui::Button::new(
                                 egui::RichText::new("Quét tìm phân vùng mất")
@@ -425,8 +459,35 @@ impl KhcBootApp {
                             .fill(p.orange),
                         )
                         .clicked()
+                    {
+                        self.forensics.start_lost_partition_scan();
+                    }
+                    if ui.button("Kiểm tra GPT (CRC32)").clicked() {
+                        self.forensics.start_gpt_inspect();
+                    }
+                    if ui.button("Mô phỏng cứu GPT").clicked() {
+                        self.forensics.start_gpt_recover(true);
+                    }
+                }
+            });
+            ui.horizontal_wrapped(|ui| {
+                ui.checkbox(
+                    &mut self.forensics.confirm_gpt_write,
+                    "Xác nhận ghi khôi phục GPT chính (LBA 1) từ Backup Header cuối đĩa",
+                );
+                if !self.forensics.is_busy()
+                    && ui
+                        .add_enabled(
+                            self.forensics.confirm_gpt_write,
+                            egui::Button::new(
+                                egui::RichText::new("Khôi phục GPT chính")
+                                    .color(egui::Color32::WHITE),
+                            )
+                            .fill(p.red),
+                        )
+                        .clicked()
                 {
-                    self.forensics.start_lost_partition_scan();
+                    self.forensics.start_gpt_recover(false);
                 }
             });
             let parts = self.forensics.found_partitions_snapshot();

@@ -1,0 +1,264 @@
+use crate::modules::platform::{append_app_log, fmt_err};
+use std::fs::{File, OpenOptions};
+use std::io::{Read, Seek, SeekFrom, Write};
+use std::path::Path;
+
+const GPT_SIG: &[u8; 8] = b"EFI PART";
+const SECTOR: u64 = 512;
+const MAX_ENTRIES_BYTES: u64 = 16 * 1024 * 1024; // 16 MiB safety cap
+
+/// Pure-Rust IEEE 802.3 CRC32 (standard GPT polynomial 0xEDB88320).
+pub fn crc32_ieee(data: &[u8]) -> u32 {
+    let mut crc = 0xFFFF_FFFFu32;
+    for &byte in data {
+        crc ^= byte as u32;
+        for _ in 0..8 {
+            let mask = (crc & 1).wrapping_neg();
+            crc = (crc >> 1) ^ (0xEDB8_8320 & mask);
+        }
+    }
+    !crc
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ParsedGptHeader {
+    pub header_size: u32,
+    pub header_crc_ok: bool,
+    pub current_lba: u64,
+    pub backup_lba: u64,
+    pub entries_lba: u64,
+    pub num_entries: u32,
+    pub entry_size: u32,
+    pub entries_crc32: u32,
+}
+
+#[derive(Debug, Clone)]
+#[cfg_attr(not(test), allow(dead_code))]
+pub struct GptHealthReport {
+    pub primary_valid: bool,
+    pub primary_entries_ok: bool,
+    pub backup_valid: bool,
+    pub backup_entries_ok: bool,
+    pub active_partitions: usize,
+    pub summary: String,
+}
+
+#[derive(Debug, Clone)]
+#[cfg_attr(not(test), allow(dead_code))]
+pub struct GptRecoveryReport {
+    pub dry_run: bool,
+    pub active_partitions: usize,
+    pub summary: String,
+}
+
+fn read_u32(buf: &[u8], off: usize) -> u32 {
+    u32::from_le_bytes([buf[off], buf[off + 1], buf[off + 2], buf[off + 3]])
+}
+
+fn read_u64(buf: &[u8], off: usize) -> u64 {
+    u64::from_le_bytes([
+        buf[off],
+        buf[off + 1],
+        buf[off + 2],
+        buf[off + 3],
+        buf[off + 4],
+        buf[off + 5],
+        buf[off + 6],
+        buf[off + 7],
+    ])
+}
+
+/// Parse and verify the CRC32 of a 512-byte GPT header sector.
+pub fn parse_gpt_header(sector: &[u8; 512]) -> Option<ParsedGptHeader> {
+    if &sector[0..8] != GPT_SIG {
+        return None;
+    }
+    let header_size = read_u32(sector, 12);
+    if !(92..=512).contains(&header_size) {
+        return None;
+    }
+    let stored_crc = read_u32(sector, 16);
+    let mut check = sector[..header_size as usize].to_vec();
+    check[16..20].fill(0);
+    let calc_crc = crc32_ieee(&check);
+
+    Some(ParsedGptHeader {
+        header_size,
+        header_crc_ok: calc_crc == stored_crc,
+        current_lba: read_u64(sector, 24),
+        backup_lba: read_u64(sector, 32),
+        entries_lba: read_u64(sector, 72),
+        num_entries: read_u32(sector, 80),
+        entry_size: read_u32(sector, 84),
+        entries_crc32: read_u32(sector, 88),
+    })
+}
+
+fn read_partition_array(
+    file: &mut File,
+    disk_bytes: u64,
+    hdr: &ParsedGptHeader,
+) -> Option<(Vec<u8>, usize)> {
+    if hdr.entry_size < 128 || hdr.num_entries == 0 {
+        return None;
+    }
+    let total_len = (hdr.num_entries as u64).checked_mul(hdr.entry_size as u64)?;
+    if total_len == 0 || total_len > MAX_ENTRIES_BYTES {
+        return None;
+    }
+    let start = hdr.entries_lba.checked_mul(SECTOR)?;
+    if start.checked_add(total_len)? > disk_bytes {
+        return None;
+    }
+    file.seek(SeekFrom::Start(start)).ok()?;
+    let mut entries = vec![0u8; total_len as usize];
+    file.read_exact(&mut entries).ok()?;
+    if crc32_ieee(&entries) != hdr.entries_crc32 {
+        return None;
+    }
+    let step = hdr.entry_size as usize;
+    let active = entries
+        .chunks_exact(step)
+        .filter(|e| e[0..16].iter().any(|&b| b != 0))
+        .count();
+    Some((entries, active))
+}
+
+fn read_sector_at(file: &mut File, lba: u64) -> Result<[u8; 512], String> {
+    let mut sec = [0u8; 512];
+    file.seek(SeekFrom::Start(lba * SECTOR)).map_err(fmt_err)?;
+    file.read_exact(&mut sec).map_err(fmt_err)?;
+    Ok(sec)
+}
+
+/// Inspect both Primary (LBA 1) and Backup (last LBA) GPT headers + partition entry CRC32.
+pub fn inspect_gpt_headers(path: &Path) -> Result<GptHealthReport, String> {
+    let mut file = File::open(path).map_err(|e| {
+        format!(
+            "Không mở được {} (cần quyền Admin với ổ vật lý): {e}",
+            path.display()
+        )
+    })?;
+    let disk_bytes = file.seek(SeekFrom::End(0)).map_err(fmt_err)?;
+    if disk_bytes < SECTOR * 68 {
+        return Err("Ổ đĩa / tệp ảnh quá nhỏ để chứa bảng phân vùng GPT (< 34 KB).".to_string());
+    }
+    let last_lba = (disk_bytes / SECTOR) - 1;
+
+    let p_sec = read_sector_at(&mut file, 1)?;
+    let b_sec = read_sector_at(&mut file, last_lba)?;
+    let primary = parse_gpt_header(&p_sec);
+    let backup = parse_gpt_header(&b_sec);
+
+    let primary_valid = primary.as_ref().is_some_and(|h| h.header_crc_ok);
+    let primary_arr = primary
+        .as_ref()
+        .filter(|h| h.header_crc_ok)
+        .and_then(|h| read_partition_array(&mut file, disk_bytes, h));
+    let backup_valid = backup.as_ref().is_some_and(|h| h.header_crc_ok);
+    let backup_arr = backup
+        .as_ref()
+        .filter(|h| h.header_crc_ok)
+        .and_then(|h| read_partition_array(&mut file, disk_bytes, h));
+
+    let primary_entries_ok = primary_arr.is_some();
+    let backup_entries_ok = backup_arr.is_some();
+    let active_partitions = primary_arr
+        .as_ref()
+        .or(backup_arr.as_ref())
+        .map(|(_, c)| *c)
+        .unwrap_or(0);
+
+    let summary = match (
+        primary_valid && primary_entries_ok,
+        backup_valid && backup_entries_ok,
+    ) {
+        (true, true) => format!(
+            "GPT KHỎE MẠNH: cả Primary (LBA 1) và Backup (LBA {last_lba}) đều chuẩn CRC32 ({active_partitions} phân vùng)."
+        ),
+        (false, true) => format!(
+            "PHÁT HIỆN HỎNG GPT CHÍNH (LBA 1) — Backup GPT (LBA {last_lba}) CÒN NGUYÊN VẸN ({active_partitions} phân vùng) → Có thể khôi phục!"
+        ),
+        (true, false) => format!(
+            "GPT chính (LBA 1) hợp lệ ({active_partitions} phân vùng), nhưng Backup GPT cuối đĩa bị hỏng CRC32."
+        ),
+        (false, false) => {
+            "Không tìm thấy bảng GPT hợp lệ ở cả LBA 1 và cuối đĩa (có thể ổ MBR hoặc hỏng toàn bộ).".to_string()
+        }
+    };
+
+    Ok(GptHealthReport {
+        primary_valid,
+        primary_entries_ok,
+        backup_valid,
+        backup_entries_ok,
+        active_partitions,
+        summary,
+    })
+}
+
+/// Reconstruct and restore Primary GPT (LBA 1 + LBA 2 entries) from a CRC32-verified Backup GPT header.
+pub fn recover_gpt_from_backup(path: &Path, dry_run: bool) -> Result<GptRecoveryReport, String> {
+    let mut file = if dry_run {
+        File::open(path)
+    } else {
+        OpenOptions::new().read(true).write(true).open(path)
+    }
+    .map_err(|e| format!("Không mở được {}: {e}", path.display()))?;
+
+    let disk_bytes = file.seek(SeekFrom::End(0)).map_err(fmt_err)?;
+    if disk_bytes < SECTOR * 68 {
+        return Err("Ổ đĩa / tệp ảnh quá nhỏ để khôi phục GPT (< 34 KB).".to_string());
+    }
+    let last_lba = (disk_bytes / SECTOR) - 1;
+    let backup_sec = read_sector_at(&mut file, last_lba)?;
+    let backup_hdr = parse_gpt_header(&backup_sec)
+        .filter(|h| h.header_crc_ok)
+        .ok_or_else(|| {
+            "CHẶN AN TOÀN: Backup GPT Header cuối đĩa không hợp lệ hoặc sai CRC32.".to_string()
+        })?;
+    let (entries, active_partitions) = read_partition_array(&mut file, disk_bytes, &backup_hdr)
+        .ok_or_else(|| {
+            "CHẶN AN TOÀN: Bảng phân vùng của Backup GPT sai CRC32 hoặc bị hỏng.".to_string()
+        })?;
+
+    // Rebuild Primary GPT header from Backup header: swap current/backup LBA, point entries to LBA 2, recompute CRC32.
+    let mut primary_sec = backup_sec;
+    primary_sec[24..32].copy_from_slice(&1u64.to_le_bytes()); // current_lba = 1
+    primary_sec[32..40].copy_from_slice(&last_lba.to_le_bytes()); // backup_lba = last_lba
+    primary_sec[72..80].copy_from_slice(&2u64.to_le_bytes()); // partition_entries_lba = 2
+    primary_sec[16..20].fill(0);
+    let new_crc = crc32_ieee(&primary_sec[..backup_hdr.header_size as usize]);
+    primary_sec[16..20].copy_from_slice(&new_crc.to_le_bytes());
+
+    if !dry_run {
+        append_app_log(
+            "GPT_RECOVER",
+            &format!(
+                "Restoring Primary GPT on {} from LBA {last_lba} ({active_partitions} partitions, CRC32=0x{new_crc:08X})",
+                path.display()
+            ),
+        );
+        file.seek(SeekFrom::Start(2 * SECTOR)).map_err(fmt_err)?;
+        file.write_all(&entries).map_err(fmt_err)?;
+        file.seek(SeekFrom::Start(SECTOR)).map_err(fmt_err)?;
+        file.write_all(&primary_sec).map_err(fmt_err)?;
+        file.sync_all().map_err(fmt_err)?;
+    }
+
+    let summary = if dry_run {
+        format!(
+            "MÔ PHỎNG KHÔI PHỤC GPT ĐẠT: Backup LBA {last_lba} hợp lệ ({active_partitions} phân vùng, Primary CRC32 mới = 0x{new_crc:08X}). Chưa ghi lên ổ."
+        )
+    } else {
+        format!(
+            "ĐÃ KHÔI PHỤC GPT CHÍNH (LBA 1 + {active_partitions} phân vùng) từ Backup LBA {last_lba} · CRC32 = 0x{new_crc:08X}!"
+        )
+    };
+
+    Ok(GptRecoveryReport {
+        dry_run,
+        active_partitions,
+        summary,
+    })
+}

@@ -1,0 +1,379 @@
+use super::imaging::RawBlockReader;
+use crate::modules::platform::fmt_err;
+use crate::modules::updater::Sha256Hasher;
+use std::fs::{self, File};
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+
+const MAGIC: &[u8; 8] = b"KHCIMG01";
+const TRAILER_MAGIC: &[u8; 8] = b"KHCEND01";
+const TAG_ZERO: u8 = 0x00;
+const TAG_RAW: u8 = 0x01;
+const TAG_RLE: u8 = 0x02;
+const TAG_EOF: u8 = 0xFF;
+const CHUNK_SIZE: usize = 1024 * 1024; // 1 MiB streaming window
+
+#[derive(Debug, Clone)]
+pub struct CompressedImageReport {
+    pub raw_bytes: u64,
+    pub compressed_bytes: u64,
+    pub zero_chunks: usize,
+    pub rle_chunks: usize,
+    pub raw_chunks: usize,
+    pub bad_blocks: usize,
+    pub sha256: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct RestoreImageReport {
+    pub restored_bytes: u64,
+    pub sha256: String,
+}
+
+/// Pure-Rust PackBits-style byte RLE encoder (0 external crates).
+/// Control byte `n`:
+/// - `0..=127`: copy next `n + 1` literal bytes
+/// - `128..=255`: repeat the next single byte `(257 - n)` times (2..=129 repeats)
+pub fn rle_encode(input: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(input.len() / 2 + 16);
+    let mut i = 0usize;
+    let len = input.len();
+    while i < len {
+        let mut run = 1usize;
+        while i + run < len && run < 129 && input[i + run] == input[i] {
+            run += 1;
+        }
+        if run >= 3 {
+            out.push((257 - run) as u8);
+            out.push(input[i]);
+            i += run;
+        } else {
+            let lit_start = i;
+            let mut lit_len = 0usize;
+            while i < len && lit_len < 128 {
+                if i + 2 < len && input[i] == input[i + 1] && input[i] == input[i + 2] {
+                    break;
+                }
+                i += 1;
+                lit_len += 1;
+            }
+            out.push((lit_len - 1) as u8);
+            out.extend_from_slice(&input[lit_start..lit_start + lit_len]);
+        }
+    }
+    out
+}
+
+/// Pure-Rust PackBits-style RLE decoder with strict output size bound.
+pub fn rle_decode(input: &[u8], expected_len: usize) -> Result<Vec<u8>, String> {
+    let mut out = Vec::with_capacity(expected_len);
+    let mut i = 0usize;
+    while i < input.len() {
+        let ctrl = input[i];
+        i += 1;
+        if ctrl <= 127 {
+            let count = (ctrl as usize) + 1;
+            if i + count > input.len() || out.len() + count > expected_len {
+                return Err("Dữ liệu RLE bị hỏng (literal vượt giới hạn).".to_string());
+            }
+            out.extend_from_slice(&input[i..i + count]);
+            i += count;
+        } else {
+            let count = 257usize - (ctrl as usize);
+            if i >= input.len() || out.len() + count > expected_len {
+                return Err("Dữ liệu RLE bị hỏng (repeat vượt giới hạn).".to_string());
+            }
+            let val = input[i];
+            i += 1;
+            out.resize(out.len() + count, val);
+        }
+    }
+    if out.len() != expected_len {
+        return Err(format!(
+            "Kích thước giải nén RLE không khớp ({} != {expected_len}).",
+            out.len()
+        ));
+    }
+    Ok(out)
+}
+
+fn read_chunk_resilient(
+    src: &mut dyn RawBlockReader,
+    offset: u64,
+    buf: &mut [u8],
+    bad_blocks: &mut usize,
+) -> usize {
+    match src.read_at(offset, buf) {
+        Ok(n) => n,
+        Err(_) => {
+            const FINE: usize = 4096;
+            let mut pos = 0usize;
+            while pos < buf.len() {
+                let step = (buf.len() - pos).min(FINE);
+                match src.read_at(offset + pos as u64, &mut buf[pos..pos + step]) {
+                    Ok(k) if k > 0 => {
+                        if k < step {
+                            buf[pos + k..pos + step].fill(0);
+                        }
+                    }
+                    _ => {
+                        *bad_blocks += 1;
+                        buf[pos..pos + step].fill(0);
+                    }
+                }
+                pos += step;
+            }
+            buf.len()
+        }
+    }
+}
+
+/// Stream a disk/partition into a compressed `.khcimg` archive (sparse zero-skip + RLE + SHA-256).
+pub fn create_compressed_image(
+    source: &str,
+    dest: &Path,
+    limit_mb: usize,
+    cancel: &AtomicBool,
+    on_progress: &mut dyn FnMut(f32),
+) -> Result<CompressedImageReport, String> {
+    let mut src = File::open(source).map_err(|e| format!("Không mở được nguồn {source}: {e}"))?;
+    create_compressed_image_from_reader(&mut src, dest, limit_mb, cancel, on_progress)
+}
+
+pub fn create_compressed_image_from_reader(
+    src: &mut dyn RawBlockReader,
+    dest: &Path,
+    limit_mb: usize,
+    cancel: &AtomicBool,
+    on_progress: &mut dyn FnMut(f32),
+) -> Result<CompressedImageReport, String> {
+    dest.parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .map(fs::create_dir_all)
+        .transpose()
+        .map_err(fmt_err)?;
+    let mut dst = File::create(dest).map_err(fmt_err)?;
+    let total_bytes = (limit_mb as u64) * 1024 * 1024;
+    let mut header = [0u8; 12];
+    header[..8].copy_from_slice(MAGIC);
+    header[8..12].copy_from_slice(&(CHUNK_SIZE as u32).to_le_bytes());
+    dst.write_all(&header).map_err(fmt_err)?;
+
+    let mut buf = vec![0u8; CHUNK_SIZE];
+    let mut hasher = Sha256Hasher::new();
+    let mut raw_bytes: u64 = 0;
+    let mut compressed_bytes: u64 = header.len() as u64;
+    let mut zero_chunks = 0usize;
+    let mut rle_chunks = 0usize;
+    let mut raw_chunks = 0usize;
+    let mut bad_blocks = 0usize;
+
+    while raw_bytes < total_bytes {
+        if cancel.load(Ordering::Relaxed) {
+            let _ = fs::remove_file(dest);
+            return Err("Đã hủy sao ảnh nén theo yêu cầu người dùng.".to_string());
+        }
+        let to_read = ((total_bytes - raw_bytes) as usize).min(CHUNK_SIZE);
+        let n = read_chunk_resilient(src, raw_bytes, &mut buf[..to_read], &mut bad_blocks);
+        if n == 0 {
+            break;
+        }
+        let slice = &buf[..n];
+        hasher.update(slice);
+
+        if slice.iter().all(|&b| b == 0) {
+            dst.write_all(&[TAG_ZERO]).map_err(fmt_err)?;
+            dst.write_all(&(n as u32).to_le_bytes()).map_err(fmt_err)?;
+            compressed_bytes += 5;
+            zero_chunks += 1;
+        } else {
+            let encoded = rle_encode(slice);
+            if encoded.len() + 4 < n {
+                dst.write_all(&[TAG_RLE]).map_err(fmt_err)?;
+                dst.write_all(&(n as u32).to_le_bytes()).map_err(fmt_err)?;
+                dst.write_all(&(encoded.len() as u32).to_le_bytes())
+                    .map_err(fmt_err)?;
+                dst.write_all(&encoded).map_err(fmt_err)?;
+                compressed_bytes += 9 + encoded.len() as u64;
+                rle_chunks += 1;
+            } else {
+                dst.write_all(&[TAG_RAW]).map_err(fmt_err)?;
+                dst.write_all(&(n as u32).to_le_bytes()).map_err(fmt_err)?;
+                dst.write_all(slice).map_err(fmt_err)?;
+                compressed_bytes += 5 + n as u64;
+                raw_chunks += 1;
+            }
+        }
+        raw_bytes += n as u64;
+        on_progress(((raw_bytes as f32) / (total_bytes.max(1) as f32) * 100.0).min(100.0));
+    }
+
+    let sha_hex = hasher.finalize_hex();
+    dst.write_all(&[TAG_EOF]).map_err(fmt_err)?;
+    dst.write_all(TRAILER_MAGIC).map_err(fmt_err)?;
+    dst.write_all(&raw_bytes.to_le_bytes()).map_err(fmt_err)?;
+    dst.write_all(sha_hex.as_bytes()).map_err(fmt_err)?;
+    dst.sync_all().map_err(fmt_err)?;
+    compressed_bytes += 1 + 8 + 8 + 64;
+
+    let sha_path = PathBuf::from(format!("{}.sha256", dest.display()));
+    let fname = dest
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or(String::from("image.khcimg"));
+    let _ = fs::write(&sha_path, format!("{sha_hex}  {fname} (raw)\n"));
+
+    Ok(CompressedImageReport {
+        raw_bytes,
+        compressed_bytes,
+        zero_chunks,
+        rle_chunks,
+        raw_chunks,
+        bad_blocks,
+        sha256: sha_hex,
+    })
+}
+
+fn read_u32_le(r: &mut dyn Read) -> Result<u32, String> {
+    let mut b = [0u8; 4];
+    r.read_exact(&mut b).map_err(fmt_err)?;
+    Ok(u32::from_le_bytes(b))
+}
+
+/// Restore (or verify when `dest` is `None`) a `.khcimg` archive with fail-closed SHA-256 verification.
+pub fn restore_or_verify_khc_image(
+    src_img: &Path,
+    dest: Option<&Path>,
+    cancel: &AtomicBool,
+    on_progress: &mut dyn FnMut(f32),
+) -> Result<RestoreImageReport, String> {
+    let mut src =
+        File::open(src_img).map_err(|e| format!("Không mở được ảnh {}: {e}", src_img.display()))?;
+    let total_file_len = src.metadata().map(|m| m.len()).unwrap_or(1).max(1);
+    let mut header = [0u8; 12];
+    src.read_exact(&mut header).map_err(fmt_err)?;
+    if &header[..8] != MAGIC {
+        return Err("Tệp không phải định dạng ảnh nén KHCIMG01 hợp lệ.".to_string());
+    }
+    let max_chunk = u32::from_le_bytes([header[8], header[9], header[10], header[11]]) as usize;
+    if max_chunk == 0 || max_chunk > 16 * 1024 * 1024 {
+        return Err(format!(
+            "Kích thước chunk trong header không hợp lệ: {max_chunk}."
+        ));
+    }
+
+    let mut out_file = match dest {
+        Some(p) => {
+            p.parent()
+                .filter(|d| !d.as_os_str().is_empty())
+                .map(fs::create_dir_all)
+                .transpose()
+                .map_err(fmt_err)?;
+            Some(File::create(p).map_err(fmt_err)?)
+        }
+        None => None,
+    };
+
+    let mut hasher = Sha256Hasher::new();
+    let mut restored_bytes: u64 = 0;
+    let mut consumed: u64 = 12;
+    let zero_buf = vec![0u8; max_chunk.min(CHUNK_SIZE)];
+
+    loop {
+        if cancel.load(Ordering::Relaxed) {
+            return Err("Đã hủy khôi phục ảnh theo yêu cầu người dùng.".to_string());
+        }
+        let mut tag = [0u8; 1];
+        src.read_exact(&mut tag).map_err(fmt_err)?;
+        consumed += 1;
+
+        match tag[0] {
+            TAG_ZERO => {
+                let raw_len = read_u32_le(&mut src)? as usize;
+                consumed += 4;
+                if raw_len > max_chunk {
+                    return Err("Chunk ZERO vượt quá kích thước tối đa.".to_string());
+                }
+                let mut left = raw_len;
+                while left > 0 {
+                    let step = left.min(zero_buf.len());
+                    hasher.update(&zero_buf[..step]);
+                    if let Some(f) = out_file.as_mut() {
+                        f.write_all(&zero_buf[..step]).map_err(fmt_err)?;
+                    }
+                    left -= step;
+                }
+                restored_bytes += raw_len as u64;
+            }
+            TAG_RAW => {
+                let raw_len = read_u32_le(&mut src)? as usize;
+                consumed += 4 + raw_len as u64;
+                if raw_len > max_chunk {
+                    return Err("Chunk RAW vượt quá kích thước tối đa.".to_string());
+                }
+                let mut raw = vec![0u8; raw_len];
+                src.read_exact(&mut raw).map_err(fmt_err)?;
+                hasher.update(&raw);
+                if let Some(f) = out_file.as_mut() {
+                    f.write_all(&raw).map_err(fmt_err)?;
+                }
+                restored_bytes += raw_len as u64;
+            }
+            TAG_RLE => {
+                let raw_len = read_u32_le(&mut src)? as usize;
+                let enc_len = read_u32_le(&mut src)? as usize;
+                consumed += 8 + enc_len as u64;
+                if raw_len > max_chunk || enc_len > max_chunk * 2 {
+                    return Err("Chunk RLE vượt quá kích thước tối đa.".to_string());
+                }
+                let mut enc = vec![0u8; enc_len];
+                src.read_exact(&mut enc).map_err(fmt_err)?;
+                let raw = rle_decode(&enc, raw_len)?;
+                hasher.update(&raw);
+                if let Some(f) = out_file.as_mut() {
+                    f.write_all(&raw).map_err(fmt_err)?;
+                }
+                restored_bytes += raw_len as u64;
+            }
+            TAG_EOF => {
+                let mut trailer = [0u8; 8 + 8 + 64];
+                src.read_exact(&mut trailer).map_err(fmt_err)?;
+                if &trailer[..8] != TRAILER_MAGIC {
+                    return Err("Thiếu chữ ký kết thúc KHCEND01 (tệp ảnh bị cắt cụt).".to_string());
+                }
+                let expected_bytes = u64::from_le_bytes([
+                    trailer[8],
+                    trailer[9],
+                    trailer[10],
+                    trailer[11],
+                    trailer[12],
+                    trailer[13],
+                    trailer[14],
+                    trailer[15],
+                ]);
+                let expected_sha = String::from_utf8_lossy(&trailer[16..80]).into_owned();
+                let actual_sha = hasher.finalize_hex();
+                if expected_bytes != restored_bytes || actual_sha != expected_sha {
+                    return Err(format!(
+                        "CHẶN TOÀN VẸN: SHA-256 hoặc kích thước không khớp! Kỳ vọng {expected_sha} ({expected_bytes}B), thực tế {actual_sha} ({restored_bytes}B)."
+                    ));
+                }
+                if let Some(f) = out_file.as_mut() {
+                    f.sync_all().map_err(fmt_err)?;
+                }
+                on_progress(100.0);
+                return Ok(RestoreImageReport {
+                    restored_bytes,
+                    sha256: actual_sha,
+                });
+            }
+            other => {
+                return Err(format!(
+                    "Mã chunk không hợp lệ trong .khcimg: 0x{other:02X}."
+                ));
+            }
+        }
+        on_progress(((consumed as f32) / (total_file_len as f32) * 99.0).min(99.0));
+    }
+}

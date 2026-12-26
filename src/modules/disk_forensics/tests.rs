@@ -855,3 +855,431 @@ fn fat32_exfat_undelete_and_lost_partition_scanner_cover_all_paths() {
 
     let _ = fs::remove_dir_all(&tmp);
 }
+
+fn wait_forensics_idle(st: &DiskForensicsState) {
+    for _ in 0..120 {
+        if !st.is_busy() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(15));
+    }
+}
+
+#[test]
+fn khc_image_rle_streaming_backup_verify_restore_and_fault_injection() {
+    use super::imaging::RawBlockReader;
+    use super::khc_image::{
+        create_compressed_image, create_compressed_image_from_reader, restore_or_verify_khc_image,
+        rle_decode, rle_encode,
+    };
+
+    // 1) RLE roundtrip & error guards
+    let mut mixed = Vec::new();
+    for i in 0..140u8 {
+        mixed.push(i); // >128 literal run
+    }
+    mixed.extend(std::iter::repeat_n(0xAAu8, 200)); // >129 repeat run
+    mixed.extend_from_slice(&[1, 2, 3, 4, 4, 4, 4, 5, 6]);
+    let enc = rle_encode(&mixed);
+    assert_eq!(rle_decode(&enc, mixed.len()).unwrap(), mixed);
+    assert!(rle_decode(&[10, 1, 2], 20).is_err()); // truncated literal
+    assert!(rle_decode(&[250], 20).is_err()); // truncated repeat
+    assert!(rle_decode(&[2, 1, 2, 3], 2).is_err()); // literal overflow
+    assert!(rle_decode(&[250, 0x55], 2).is_err()); // repeat overflow
+    assert!(rle_decode(&[0, 0x42], 5).is_err()); // length mismatch
+
+    // 2) Build 3 MiB source: 1 MiB ZERO + 1 MiB RLE-compressible + 1 MiB pseudo-random RAW
+    let tmp = std::env::temp_dir().join(format!("khc_img_test_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&tmp);
+    fs::create_dir_all(&tmp).unwrap();
+    let src_path = tmp.join("source.raw");
+    let mut raw_data = vec![0u8; 3 * 1024 * 1024];
+    for b in &mut raw_data[1024 * 1024..2 * 1024 * 1024] {
+        *b = 0x5A;
+    }
+    let mut rng = 0x1234_5678_9ABC_DEF0u64;
+    for b in &mut raw_data[2 * 1024 * 1024..3 * 1024 * 1024] {
+        rng = rng.wrapping_mul(6364136223846793005).wrapping_add(1);
+        *b = (rng >> 33) as u8;
+    }
+    fs::write(&src_path, &raw_data).unwrap();
+
+    let img_path = tmp.join("sub").join("disk.khcimg");
+    let cancel = AtomicBool::new(false);
+    let mut last_pct = 0.0f32;
+    let rep = create_compressed_image(
+        &src_path.to_string_lossy(),
+        &img_path,
+        4,
+        &cancel,
+        &mut |p| last_pct = p,
+    )
+    .unwrap();
+    assert_eq!(rep.raw_bytes, 3 * 1024 * 1024);
+    assert_eq!(rep.zero_chunks, 1);
+    assert_eq!(rep.rle_chunks, 1);
+    assert_eq!(rep.raw_chunks, 1);
+    assert!(rep.compressed_bytes < rep.raw_bytes / 2);
+    assert!(last_pct >= 70.0);
+
+    // Verify-only & full restore
+    let ver = restore_or_verify_khc_image(&img_path, None, &cancel, &mut |_| {}).unwrap();
+    assert_eq!(ver.restored_bytes, rep.raw_bytes);
+    assert_eq!(ver.sha256, rep.sha256);
+
+    let restored_path = tmp.join("out").join("restored.raw");
+    let res =
+        restore_or_verify_khc_image(&img_path, Some(&restored_path), &cancel, &mut |_| {}).unwrap();
+    assert_eq!(res.restored_bytes, rep.raw_bytes);
+    assert_eq!(fs::read(&restored_path).unwrap(), raw_data);
+
+    // 3) Bad-sector 4096B step-down & short-read fault injection
+    struct FaultyReader;
+    impl RawBlockReader for FaultyReader {
+        fn read_at(&mut self, offset: u64, buf: &mut [u8]) -> std::io::Result<usize> {
+            if buf.len() > 4096 {
+                return Err(std::io::Error::other("simulated 1M read error"));
+            }
+            if offset == 0 {
+                buf[..128].fill(0x77);
+                Ok(128) // short read triggers zero-pad of remainder
+            } else if offset == 4096 {
+                Err(std::io::Error::other("hard bad sector"))
+            } else {
+                buf.fill(0);
+                Ok(buf.len())
+            }
+        }
+    }
+    let fault_img = tmp.join("fault.khcimg");
+    let frep =
+        create_compressed_image_from_reader(&mut FaultyReader, &fault_img, 1, &cancel, &mut |_| {})
+            .unwrap();
+    assert_eq!(frep.bad_blocks, 1);
+
+    // 4) Cancel & tamper / corruption error paths
+    cancel.store(true, Ordering::Relaxed);
+    assert!(create_compressed_image(
+        &src_path.to_string_lossy(),
+        &tmp.join("cancelled.khcimg"),
+        1,
+        &cancel,
+        &mut |_| {},
+    )
+    .is_err());
+    assert!(restore_or_verify_khc_image(&img_path, None, &cancel, &mut |_| {}).is_err());
+    cancel.store(false, Ordering::Relaxed);
+
+    assert!(create_compressed_image(
+        "Z:\\missing_src_999.raw",
+        &tmp.join("x.khcimg"),
+        1,
+        &cancel,
+        &mut |_| {},
+    )
+    .is_err());
+    assert!(
+        restore_or_verify_khc_image(&tmp.join("missing.khcimg"), None, &cancel, &mut |_| {})
+            .is_err()
+    );
+
+    let bad_magic = tmp.join("bad_magic.khcimg");
+    fs::write(&bad_magic, b"NOTKHC000000").unwrap();
+    assert!(restore_or_verify_khc_image(&bad_magic, None, &cancel, &mut |_| {}).is_err());
+
+    let bad_chunk = tmp.join("bad_chunk.khcimg");
+    fs::write(&bad_chunk, b"KHCIMG01\x00\x00\x00\x00").unwrap();
+    assert!(restore_or_verify_khc_image(&bad_chunk, None, &cancel, &mut |_| {}).is_err());
+
+    let bad_tag = tmp.join("bad_tag.khcimg");
+    let mut bt = b"KHCIMG01".to_vec();
+    bt.extend_from_slice(&4096u32.to_le_bytes());
+    bt.push(0x99);
+    fs::write(&bad_tag, &bt).unwrap();
+    assert!(restore_or_verify_khc_image(&bad_tag, None, &cancel, &mut |_| {}).is_err());
+
+    let over_zero = tmp.join("over_zero.khcimg");
+    let mut oz = b"KHCIMG01".to_vec();
+    oz.extend_from_slice(&4096u32.to_le_bytes());
+    oz.push(0x00);
+    oz.extend_from_slice(&8192u32.to_le_bytes());
+    fs::write(&over_zero, &oz).unwrap();
+    assert!(restore_or_verify_khc_image(&over_zero, None, &cancel, &mut |_| {}).is_err());
+
+    let over_raw = tmp.join("over_raw.khcimg");
+    let mut orw = b"KHCIMG01".to_vec();
+    orw.extend_from_slice(&4096u32.to_le_bytes());
+    orw.push(0x01);
+    orw.extend_from_slice(&8192u32.to_le_bytes());
+    fs::write(&over_raw, &orw).unwrap();
+    assert!(restore_or_verify_khc_image(&over_raw, None, &cancel, &mut |_| {}).is_err());
+
+    let over_rle = tmp.join("over_rle.khcimg");
+    let mut orl = b"KHCIMG01".to_vec();
+    orl.extend_from_slice(&4096u32.to_le_bytes());
+    orl.push(0x02);
+    orl.extend_from_slice(&8192u32.to_le_bytes());
+    orl.extend_from_slice(&16u32.to_le_bytes());
+    fs::write(&over_rle, &orl).unwrap();
+    assert!(restore_or_verify_khc_image(&over_rle, None, &cancel, &mut |_| {}).is_err());
+
+    let bad_trailer = tmp.join("bad_trailer.khcimg");
+    let mut btr = b"KHCIMG01".to_vec();
+    btr.extend_from_slice(&4096u32.to_le_bytes());
+    btr.push(0xFF);
+    btr.extend_from_slice(&[0u8; 80]);
+    fs::write(&bad_trailer, &btr).unwrap();
+    assert!(restore_or_verify_khc_image(&bad_trailer, None, &cancel, &mut |_| {}).is_err());
+
+    // Tamper SHA-256 in valid image trailer -> fail-closed
+    let mut tampered = fs::read(&img_path).unwrap();
+    let last_idx = tampered.len() - 1;
+    tampered[last_idx] = if tampered[last_idx] == b'0' {
+        b'1'
+    } else {
+        b'0'
+    };
+    let tamper_path = tmp.join("tampered.khcimg");
+    fs::write(&tamper_path, &tampered).unwrap();
+    assert!(restore_or_verify_khc_image(&tamper_path, None, &cancel, &mut |_| {}).is_err());
+
+    // 5) Async DiskForensicsState dispatchers (guards + success + error)
+    let mut st = DiskForensicsState {
+        img_source: src_path.to_string_lossy().into_owned(),
+        img_dest: tmp.join("ui_out.khcimg").to_string_lossy().into_owned(),
+        img_restore_dest: tmp.join("ui_restored.raw").to_string_lossy().into_owned(),
+        img_limit_mb: 3,
+        confirm_img_write: false,
+        ..Default::default()
+    };
+    st.start_compressed_imaging();
+    assert!(st.status().contains("CHẶN AN TOÀN"));
+    st.start_restore_khc_image(false);
+    assert!(st.status().contains("CHẶN AN TOÀN"));
+
+    st.confirm_img_write = true;
+    st.img_source.clear();
+    st.start_compressed_imaging();
+    st.img_source = src_path.to_string_lossy().into_owned();
+    st.set_test_busy(true);
+    st.start_compressed_imaging();
+    st.start_restore_khc_image(true);
+    st.set_test_busy(false);
+
+    st.start_compressed_imaging();
+    wait_forensics_idle(&st);
+    assert!(st.status().contains("HOÀN TẤT ẢNH NÉN"));
+
+    st.start_restore_khc_image(true);
+    wait_forensics_idle(&st);
+    assert!(st.status().contains("XÁC MINH ẢNH NÉN ĐẠT"));
+
+    st.start_restore_khc_image(false);
+    wait_forensics_idle(&st);
+    assert!(st.status().contains("KHÔI PHỤC ẢNH NÉN ĐẠT"));
+
+    st.img_dest.clear();
+    st.start_restore_khc_image(true);
+    st.img_dest = tmp.join("no_such.khcimg").to_string_lossy().into_owned();
+    st.start_restore_khc_image(true);
+    wait_forensics_idle(&st);
+    assert!(st.status().contains("Lỗi ảnh nén"));
+
+    st.img_source = "Z:\\no_such_src_999.raw".into();
+    st.start_compressed_imaging();
+    wait_forensics_idle(&st);
+    assert!(st.status().contains("Lỗi sao ảnh nén"));
+
+    let _ = fs::remove_dir_all(&tmp);
+}
+
+fn build_synthetic_gpt_disk(total_sectors: u64) -> Vec<u8> {
+    use super::gpt_recovery::crc32_ieee;
+    let mut disk = vec![0u8; (total_sectors * 512) as usize];
+    let last_lba = total_sectors - 1;
+    let num_entries: u32 = 128;
+    let entry_size: u32 = 128;
+    let entries_bytes = (num_entries * entry_size) as usize; // 16384 bytes = 32 sectors
+    let mut entries = vec![0u8; entries_bytes];
+    // 2 active partition entries (non-zero Type GUID)
+    entries[0..16].copy_from_slice(&[
+        0xA2, 0xA0, 0xD0, 0xEB, 0xE5, 0xB9, 0x33, 0x44, 0x87, 0xC0, 0x68, 0xB6, 0xB7, 0x26, 0x99,
+        0xC7,
+    ]);
+    entries[128..144].copy_from_slice(&[
+        0x28, 0x73, 0x2A, 0xC1, 0x1F, 0xF8, 0xD2, 0x11, 0xBA, 0x4B, 0x00, 0xA0, 0xC9, 0x3E, 0xC9,
+        0x3B,
+    ]);
+    let entries_crc = crc32_ieee(&entries);
+
+    let make_hdr = |cur: u64, bak: u64, ent_lba: u64| -> [u8; 512] {
+        let mut h = [0u8; 512];
+        h[0..8].copy_from_slice(b"EFI PART");
+        h[8..12].copy_from_slice(&0x0001_0000u32.to_le_bytes());
+        h[12..16].copy_from_slice(&92u32.to_le_bytes());
+        h[24..32].copy_from_slice(&cur.to_le_bytes());
+        h[32..40].copy_from_slice(&bak.to_le_bytes());
+        h[40..48].copy_from_slice(&34u64.to_le_bytes());
+        h[48..56].copy_from_slice(&(last_lba - 33).to_le_bytes());
+        h[72..80].copy_from_slice(&ent_lba.to_le_bytes());
+        h[80..84].copy_from_slice(&num_entries.to_le_bytes());
+        h[84..88].copy_from_slice(&entry_size.to_le_bytes());
+        h[88..92].copy_from_slice(&entries_crc.to_le_bytes());
+        let crc = crc32_ieee(&h[..92]);
+        h[16..20].copy_from_slice(&crc.to_le_bytes());
+        h
+    };
+
+    let primary_hdr = make_hdr(1, last_lba, 2);
+    let backup_ent_lba = last_lba - 32;
+    let backup_hdr = make_hdr(last_lba, 1, backup_ent_lba);
+
+    disk[512..1024].copy_from_slice(&primary_hdr);
+    disk[1024..1024 + entries_bytes].copy_from_slice(&entries);
+    let bak_ent_off = (backup_ent_lba * 512) as usize;
+    disk[bak_ent_off..bak_ent_off + entries_bytes].copy_from_slice(&entries);
+    let bak_hdr_off = (last_lba * 512) as usize;
+    disk[bak_hdr_off..bak_hdr_off + 512].copy_from_slice(&backup_hdr);
+    disk
+}
+
+#[test]
+fn gpt_backup_header_inspection_and_recovery_end_to_end() {
+    use super::gpt_recovery::{
+        crc32_ieee, inspect_gpt_headers, parse_gpt_header, recover_gpt_from_backup,
+    };
+    // 1) Standard IEEE 802.3 CRC32 check vector
+    assert_eq!(crc32_ieee(b"123456789"), 0xCBF4_3926);
+    assert!(parse_gpt_header(&[0u8; 512]).is_none());
+    let mut bad_sz = [0u8; 512];
+    bad_sz[0..8].copy_from_slice(b"EFI PART");
+    bad_sz[12..16].copy_from_slice(&40u32.to_le_bytes());
+    assert!(parse_gpt_header(&bad_sz).is_none());
+
+    let tmp = std::env::temp_dir().join(format!("khc_gpt_test_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&tmp);
+    fs::create_dir_all(&tmp).unwrap();
+
+    // 2) Too small disk & missing file
+    let tiny = tmp.join("tiny.img");
+    fs::write(&tiny, vec![0u8; 4096]).unwrap();
+    assert!(inspect_gpt_headers(&tiny).is_err());
+    assert!(recover_gpt_from_backup(&tiny, true).is_err());
+    assert!(inspect_gpt_headers(&tmp.join("missing.img")).is_err());
+    assert!(recover_gpt_from_backup(&tmp.join("missing.img"), true).is_err());
+
+    // 3) Healthy disk (Primary + Backup valid)
+    let disk_path = tmp.join("gpt_disk.img");
+    let orig = build_synthetic_gpt_disk(256);
+    fs::write(&disk_path, &orig).unwrap();
+    let h1 = inspect_gpt_headers(&disk_path).unwrap();
+    assert!(h1.primary_valid && h1.primary_entries_ok && h1.backup_valid && h1.backup_entries_ok);
+    assert_eq!(h1.active_partitions, 2);
+    assert!(h1.summary.contains("GPT KHỎE MẠNH"));
+
+    // 4) Wipe Primary GPT (LBA 1 + LBA 2) -> inspect detects recoverable damage
+    let mut damaged = orig.clone();
+    damaged[512..2048].fill(0);
+    fs::write(&disk_path, &damaged).unwrap();
+    let h2 = inspect_gpt_headers(&disk_path).unwrap();
+    assert!(!h2.primary_valid && h2.backup_valid && h2.backup_entries_ok);
+    assert!(h2.summary.contains("Có thể khôi phục"));
+
+    // Dry-run recovery does not touch disk
+    let dry = recover_gpt_from_backup(&disk_path, true).unwrap();
+    assert!(dry.dry_run);
+    assert_eq!(dry.active_partitions, 2);
+    assert!(!inspect_gpt_headers(&disk_path).unwrap().primary_valid);
+
+    // Real recovery restores Primary GPT + entries
+    let real = recover_gpt_from_backup(&disk_path, false).unwrap();
+    assert!(!real.dry_run);
+    assert_eq!(real.active_partitions, 2);
+    let h3 = inspect_gpt_headers(&disk_path).unwrap();
+    assert!(h3.primary_valid && h3.primary_entries_ok && h3.backup_valid && h3.backup_entries_ok);
+
+    // 5) Corrupt Backup GPT -> Primary valid / Backup invalid; recover fails closed
+    let mut bad_bak = orig.clone();
+    let last_off = bad_bak.len() - 512;
+    bad_bak[last_off..last_off + 8].fill(0);
+    fs::write(&disk_path, &bad_bak).unwrap();
+    let h4 = inspect_gpt_headers(&disk_path).unwrap();
+    assert!(h4.primary_valid && !h4.backup_valid);
+    assert!(h4.summary.contains("Backup GPT cuối đĩa bị hỏng"));
+    assert!(recover_gpt_from_backup(&disk_path, true).is_err());
+
+    // Corrupt Backup entries (header valid, entries CRC wrong) -> fails closed
+    let mut bad_bak_ent = orig.clone();
+    let bak_ent_off = (255 - 32) * 512;
+    bad_bak_ent[bak_ent_off] ^= 0xFF;
+    fs::write(&disk_path, &bad_bak_ent).unwrap();
+    assert!(recover_gpt_from_backup(&disk_path, true).is_err());
+
+    // Corrupt Backup entry metadata (entry_size=0, huge num_entries, out-of-bounds LBA)
+    for mutate in [
+        |h: &mut [u8]| h[84..88].copy_from_slice(&64u32.to_le_bytes()), // entry_size < 128
+        |h: &mut [u8]| h[80..84].copy_from_slice(&200_000u32.to_le_bytes()), // > 16 MiB
+        |h: &mut [u8]| h[72..80].copy_from_slice(&999_999u64.to_le_bytes()), // out of disk
+    ] {
+        let mut d = orig.clone();
+        let off = d.len() - 512;
+        mutate(&mut d[off..off + 512]);
+        d[off + 16..off + 20].fill(0);
+        let c = crc32_ieee(&d[off..off + 92]);
+        d[off + 16..off + 20].copy_from_slice(&c.to_le_bytes());
+        fs::write(&disk_path, &d).unwrap();
+        assert!(recover_gpt_from_backup(&disk_path, true).is_err());
+    }
+
+    // Corrupt both Primary & Backup -> MBR / completely invalid
+    let mut neither = vec![0u8; 256 * 512];
+    neither[0] = 0xEB;
+    fs::write(&disk_path, &neither).unwrap();
+    let h5 = inspect_gpt_headers(&disk_path).unwrap();
+    assert!(!h5.primary_valid && !h5.backup_valid);
+    assert!(h5.summary.contains("Không tìm thấy bảng GPT"));
+
+    // 6) Async DiskForensicsState dispatchers
+    fs::write(&disk_path, &damaged).unwrap();
+    let mut st = DiskForensicsState {
+        part_scan_source: disk_path.to_string_lossy().into_owned(),
+        confirm_gpt_write: false,
+        ..Default::default()
+    };
+    st.start_gpt_recover(false);
+    assert!(st.status().contains("CHẶN AN TOÀN"));
+
+    st.confirm_gpt_write = true;
+    st.set_test_busy(true);
+    st.start_gpt_inspect();
+    st.start_gpt_recover(true);
+    st.set_test_busy(false);
+
+    st.part_scan_source.clear();
+    st.start_gpt_inspect();
+    st.start_gpt_recover(true);
+
+    st.part_scan_source = disk_path.to_string_lossy().into_owned();
+    st.start_gpt_inspect();
+    wait_forensics_idle(&st);
+    assert!(st.status().contains("Có thể khôi phục"));
+
+    st.start_gpt_recover(true);
+    wait_forensics_idle(&st);
+    assert!(st.status().contains("MÔ PHỎNG KHÔI PHỤC GPT ĐẠT"));
+
+    st.start_gpt_recover(false);
+    wait_forensics_idle(&st);
+    assert!(st.status().contains("ĐÃ KHÔI PHỤC GPT CHÍNH"));
+
+    st.part_scan_source = tmp.join("missing.img").to_string_lossy().into_owned();
+    st.start_gpt_inspect();
+    wait_forensics_idle(&st);
+    assert!(st.status().contains("Lỗi kiểm tra GPT"));
+
+    st.start_gpt_recover(true);
+    wait_forensics_idle(&st);
+    assert!(st.status().contains("Lỗi khôi phục GPT"));
+
+    let _ = fs::remove_dir_all(&tmp);
+}
