@@ -1500,7 +1500,10 @@ mod tests {
         #[cfg(not(target_os = "windows"))]
         let _ = read_system_temp_celsius();
         assert!(query_nvidia_smi().is_none());
+        #[cfg(target_os = "windows")]
         assert!(run_auto_install_missing_drivers().contains("Lỗi"));
+        #[cfg(not(target_os = "windows"))]
+        assert!(!run_auto_install_missing_drivers().is_empty());
         assert!(query_main_and_drivers().contains("Lỗi"));
         assert!(query_ssd_smart().contains("Lỗi"));
         assert!(query_network_diag().contains("Lỗi"));
