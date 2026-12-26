@@ -306,6 +306,52 @@ impl OfflineWinState {
         );
     }
 
+    /// Fix Boot Windows Pro: injects missing storage/VMD/NVMe drivers from driver folder + rebuilds BCD.
+    pub fn repair_boot_pro_with_drivers_async(&self) {
+        if !self.confirm_dangerous_op {
+            {
+                let mut g = lock_mut(&self.shared);
+                g.output =
+                    "CHẶN AN TOÀN: hãy tick xác nhận trước khi chạy Sửa Boot Pro (+ Bơm Driver)."
+                        .to_string();
+            }
+            return;
+        }
+        let Some(win_drv) = sanitize_drive_letter(&self.boot_repair_win_drive) else {
+            return;
+        };
+        let efi_drv = sanitize_drive_letter(&self.boot_repair_efi_drive);
+        let mode = match self.boot_repair_mode.as_str() {
+            "UEFI" => "UEFI",
+            "BIOS" => "BIOS",
+            _ => "ALL",
+        };
+        let drv_dir = self.driver_export_dir.trim().to_string();
+        self.spawn_task(
+            format!(
+                "Đang chạy Sửa Boot Pro ({win_drv}:\\Windows · {mode}) + bơm driver VMD/NVMe từ '{drv_dir}'..."
+            ),
+            move || run_boot_repair_pro(win_drv, efi_drv, mode, &drv_dir),
+        );
+    }
+
+    /// Reads BIOS ACPI MSDM OEM license edition hint and reports matching WIM/ESD Edition index.
+    pub fn detect_oem_edition_async(&self) {
+        let editions = self.wim_editions();
+        self.spawn_task(
+            "Đang đọc thông tin bản quyền OEM (ACPI MSDM) từ BIOS để tự gợi ý bản Windows..."
+                .to_string(),
+            move || {
+                let raw = query_bios_oem_edition();
+                if let Some(idx) = match_oem_edition_index(&editions, &raw) {
+                    format!("{raw}\n\n★ Khớp tự động với WIM Index [{idx}] — hãy chọn Index [{idx}] để cài đúng bản quyền gốc theo máy!")
+                } else {
+                    raw
+                }
+            },
+        );
+    }
+
     pub fn set_uefi_bootnext_async(&self) {
         let hex: String = self
             .uefi_bootnext_hex
@@ -839,6 +885,100 @@ fn run_wim_info(in_wim: &str) -> String {
         let _ = in_wim;
         "Đọc thông tin WIM/ESD hỗ trợ trên Windows/WinPE (dism) và KHC-Boot-Live Linux (wimlib-imagex).".to_string()
     }
+}
+
+/// Maps BIOS ACPI MSDM OEM edition description (e.g. "CoreSingleLanguage", "Professional", "Core")
+/// to the closest matching WIM/ESD Edition index (Anhdv WinSetup parity).
+pub fn match_oem_edition_index(editions: &[WimEdition], oem_hint: &str) -> Option<u32> {
+    let hint = oem_hint.to_ascii_lowercase();
+    let needle = if hint.contains("singlelanguage") || hint.contains("single language") {
+        "single language"
+    } else if hint.contains("education") {
+        "education"
+    } else if hint.contains("enterprise") {
+        "enterprise"
+    } else if hint.contains("professional") || hint.contains(" pro") || hint == "pro" {
+        "pro"
+    } else if hint.contains("core") || hint.contains("home") {
+        "home"
+    } else {
+        return None;
+    };
+    editions
+        .iter()
+        .find(|e| {
+            let n = e.name.to_ascii_lowercase();
+            if needle == "home" {
+                n.contains("home") && !n.contains("single language")
+            } else {
+                n.contains(needle)
+            }
+        })
+        .map(|e| e.index)
+}
+
+fn query_bios_oem_edition() -> String {
+    #[cfg(target_os = "windows")]
+    {
+        let script = r#"
+$ErrorActionPreference='SilentlyContinue'
+$sls = Get-CimInstance -ClassName SoftwareLicensingService | Select-Object -First 1
+$desc = if ($sls.OA3xOriginalProductKeyDescription) { $sls.OA3xOriginalProductKeyDescription } else { 'Khong tim thay OEM MSDM trong BIOS' }
+$hasKey = if ($sls.OA3xOriginalProductKey) { 'Co OEM Key tich hop san trong Mainboard (da an de bao mat)' } else { 'Khong co OEM Key tich hop' }
+Write-Output "BIOS OEM Edition : $desc"
+Write-Output "Trang thai Key   : $hasKey"
+"#;
+        let mut cmd = silent_cmd("powershell");
+        cmd.args(["-NoProfile", "-Command", script]);
+        fmt_cmd_output(run_cmd_with_timeout(cmd, Duration::from_secs(15)))
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        "Đọc OEM Key / Edition BIOS (ACPI MSDM) hỗ trợ trực tiếp trên Windows / WinPE.".to_string()
+    }
+}
+
+fn run_boot_repair_pro(
+    win_drive: char,
+    efi_drive: Option<char>,
+    mode: &str,
+    driver_dir: &str,
+) -> String {
+    #[cfg(target_os = "windows")]
+    {
+        let mut log = String::new();
+        if !driver_dir.is_empty() && std::path::Path::new(driver_dir).exists() {
+            let mut dism = silent_cmd("dism.exe");
+            dism.args([
+                &format!("/Image:{win_drive}:\\"),
+                "/Add-Driver",
+                &format!("/Driver:{driver_dir}"),
+                "/Recurse",
+            ]);
+            log.push_str(&format!(
+                "[1/2 Bơm Driver VMD/NVMe/Storage (DISM)]\n{}\n\n",
+                fmt_cmd_output(run_cmd_with_timeout(dism, Duration::from_secs(120)))
+            ));
+        } else {
+            log.push_str(
+                "[1/2 Bơm Driver VMD/NVMe] Bỏ qua (thư mục Driver trống hoặc chưa tồn tại).\n\n",
+            );
+        }
+        log.push_str("[2/2 Sửa Bootloader Windows (bootsect + bcdboot)]\n");
+        log.push_str(&run_boot_repair(win_drive, efi_drv_or(efi_drive), mode));
+        log
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = (win_drive, efi_drive, mode, driver_dir);
+        "Sửa Boot Pro (+ bơm driver VMD/NVMe bằng DISM & bcdboot) chạy trực tiếp trong Windows hoặc Win11PE."
+            .to_string()
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn efi_drv_or(efi_drive: Option<char>) -> Option<char> {
+    efi_drive
 }
 
 fn run_boot_repair(win_drive: char, efi_drive: Option<char>, mode: &str) -> String {
@@ -1477,6 +1617,74 @@ mod tests {
         assert!(st.output().contains("nvlddmkm"));
         #[cfg(not(target_os = "windows"))]
         assert!(!st.output().is_empty());
+
+        // OEM Edition Matcher + BIOS OEM Detection + Fix Boot Pro (+ VMD/NVMe driver injection)
+        let eds = vec![
+            WimEdition {
+                index: 1,
+                name: "Windows 11 Home".into(),
+            },
+            WimEdition {
+                index: 2,
+                name: "Windows 11 Home Single Language".into(),
+            },
+            WimEdition {
+                index: 3,
+                name: "Windows 11 Education".into(),
+            },
+            WimEdition {
+                index: 6,
+                name: "Windows 11 Pro".into(),
+            },
+            WimEdition {
+                index: 7,
+                name: "Windows 11 Enterprise".into(),
+            },
+        ];
+        assert_eq!(
+            match_oem_edition_index(&eds, "OEM_DM: CoreSingleLanguage"),
+            Some(2)
+        );
+        assert_eq!(match_oem_edition_index(&eds, "OEM_DM: Core"), Some(1));
+        assert_eq!(
+            match_oem_edition_index(&eds, "OEM_DM: Professional"),
+            Some(6)
+        );
+        assert_eq!(match_oem_edition_index(&eds, "Education"), Some(3));
+        assert_eq!(match_oem_edition_index(&eds, "Enterprise"), Some(7));
+        assert_eq!(match_oem_edition_index(&eds, "Unknown"), None);
+
+        st.seed_test_ui_data();
+        set_test_cmd_mock(|_, _| {
+            Ok(make_mock_output(
+                true,
+                "BIOS OEM Edition : Professional",
+                "",
+            ))
+        });
+        st.detect_oem_edition_async();
+        wait_idle(&st);
+        set_test_cmd_mock(|_, _| Ok(make_mock_output(true, "BIOS OEM Edition : Unknown", "")));
+        st.detect_oem_edition_async();
+        wait_idle(&st);
+
+        st.confirm_dangerous_op = false;
+        st.repair_boot_pro_with_drivers_async();
+        st.confirm_dangerous_op = true;
+        st.boot_repair_win_drive = "123".into();
+        st.repair_boot_pro_with_drivers_async();
+        st.boot_repair_win_drive = "C".into();
+        st.boot_repair_mode = "UEFI".into();
+        st.driver_export_dir = std::env::temp_dir().to_string_lossy().into_owned();
+        st.repair_boot_pro_with_drivers_async();
+        wait_idle(&st);
+        st.boot_repair_mode = "BIOS".into();
+        st.driver_export_dir = String::new();
+        st.repair_boot_pro_with_drivers_async();
+        wait_idle(&st);
+        st.boot_repair_mode = "ALL".into();
+        st.repair_boot_pro_with_drivers_async();
+        wait_idle(&st);
 
         let _ = std::fs::remove_file(&tmp_w);
         clear_test_cmd_mock();

@@ -456,6 +456,19 @@ impl KhcBootApp {
                     {
                         self.offline_win.repair_windows_boot_async();
                     }
+                    if ui
+                        .add_enabled(
+                            self.offline_win.confirm_dangerous_op,
+                            egui::Button::new(
+                                egui::RichText::new("Sửa Boot Pro (+ Bơm Driver VMD/NVMe)")
+                                    .color(egui::Color32::WHITE),
+                            )
+                            .fill(p.green),
+                        )
+                        .clicked()
+                    {
+                        self.offline_win.repair_boot_pro_with_drivers_async();
+                    }
                     ui.label("BootNext:");
                     ui.add_sized(
                         [52.0, 24.0],
@@ -496,6 +509,9 @@ impl KhcBootApp {
                 );
                 if !self.offline_win.is_busy() && ui.button("Đọc bản Win (Index)").clicked() {
                     self.offline_win.inspect_wim_editions_async();
+                }
+                if !self.offline_win.is_busy() && ui.button("Đọc OEM BIOS & Chọn bản Win").clicked() {
+                    self.offline_win.detect_oem_edition_async();
                 }
                 ui.label("Ổ cài/bung:");
                 ui.add_sized(

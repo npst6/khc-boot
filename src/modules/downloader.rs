@@ -92,6 +92,30 @@ impl Default for DownloaderState {
                 url: "https://fedoraproject.org/workstation/download",
                 out_filename: "",
             },
+            DownloadItem {
+                name: "Microsoft Safety Scanner (MSERT 64-bit — Quét Virus Offline)",
+                category: "Cứu hộ & Driver Chính chủ",
+                desc: "Tải trực tiếp công cụ diệt virus chính chủ Microsoft (chạy độc lập, không cần cài đặt)",
+                kind: DownloadKind::DirectUrl,
+                url: "https://go.microsoft.com/fwlink/?LinkId=212732",
+                out_filename: "msert_x64.exe",
+            },
+            DownloadItem {
+                name: "Intel VMD / RST Storage Driver (Chính chủ Intel Gen 11–14+)",
+                category: "Cứu hộ & Driver Chính chủ",
+                desc: "Mở trang tải driver Intel VMD/RST để bơm vào WinPE / sửa lỗi không nhận ổ NVMe",
+                kind: DownloadKind::OpenBrowser,
+                url: "https://www.intel.com/content/www/us/en/download/720755/intel-rapid-storage-technology-driver-installation-software-with-intel-optane-memory-11th-up-to-13th-gen-platforms.html",
+                out_filename: "",
+            },
+            DownloadItem {
+                name: "VirtIO-Win Stable Drivers ISO (Server / KVM / Proxmox)",
+                category: "Cứu hộ & Driver Chính chủ",
+                desc: "Mở link tải chính thức bộ driver ổ cứng & mạng VirtIO cho máy chủ ảo hóa",
+                kind: DownloadKind::OpenBrowser,
+                url: "https://fedorapeople.org/groups/virt/virtio-win/direct-downloads/stable-virtio/virtio-win.iso",
+                out_filename: "",
+            },
         ];
 
         Self {

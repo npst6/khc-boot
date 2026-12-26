@@ -45,7 +45,7 @@ jobs:
         if: runner.os == 'Linux'
         run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends libgtk-3-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev libssl-dev
       - name: Unit tests
-        run: cargo test --locked --no-fail-fast
+        run: cargo test --locked --no-fail-fast -- --test-threads=1
       - name: Clippy lint
         run: cargo clippy --locked --all-targets -- -D warnings
 
@@ -67,6 +67,27 @@ jobs:
       - name: Rename artifact
         shell: bash
         run: cp target/x86_64-pc-windows-msvc/release/khc-boot.exe khc-boot-windows-x64.exe
+      - name: Optional Authenticode Signing (SignPath OSS)
+        if: ${{ secrets.SIGNPATH_API_TOKEN != '' && secrets.SIGNPATH_ORG_ID != '' }}
+        uses: signpath/github-action-submit-signing-request@v2
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ secrets.SIGNPATH_ORG_ID }}
+          project-slug: khc-boot
+          signing-policy-slug: release-signing
+          artifact-configuration-slug: windows-exe
+          github-artifact-id: khc-boot-windows-x64.exe
+          wait-for-completion: true
+          output-artifact-directory: signed-out
+      - name: Promote signed binary if produced
+        shell: bash
+        run: |
+          if [ -f signed-out/khc-boot-windows-x64.exe ]; then
+            mv signed-out/khc-boot-windows-x64.exe khc-boot-windows-x64.exe
+            echo "Authenticode signed binary promoted."
+          else
+            echo "SignPath secrets not configured yet; publishing unsigned release binary."
+          fi
       - uses: actions/upload-artifact@v7
         with:
           name: khc-boot-windows-x64.exe
