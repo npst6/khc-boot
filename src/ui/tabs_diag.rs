@@ -1,5 +1,6 @@
 use crate::ui::theme::{
-    apple_button, apple_card, copyable_log, labeled_input, labeled_input_hint, palette, status_pill,
+    apple_button, apple_card, copyable_log, labeled_input, labeled_input_hint, palette, show_card,
+    status_pill,
 };
 use crate::KhcBootApp;
 use eframe::{egui, egui_glow};
@@ -14,7 +15,7 @@ impl KhcBootApp {
         ui.heading("WinPE Desktop Shell · Kết nối Wi-Fi · Quản lý Tệp · Cứu dữ liệu khách");
         ui.add_space(6.0);
 
-        apple_card(self.dark_mode).show(ui, |ui| {
+        show_card(ui, self.dark_mode, &mut |ui| {
             ui.strong("1. Thanh tác vụ nhanh WinPE (Thay thế Start Menu & Taskbar)");
             ui.horizontal_wrapped(|ui| {
                 if !self.winpe_shell.is_busy()
@@ -68,7 +69,7 @@ impl KhcBootApp {
 
         ui.add_space(8.0);
 
-        apple_card(self.dark_mode).show(ui, |ui| {
+        show_card(ui, self.dark_mode, &mut |ui| {
             ui.strong("2. Kết nối Wi-Fi trực quan (Windows · WinPE · Linux · macOS)");
             ui.horizontal(|ui| {
                 if self.winpe_shell.is_busy() {
@@ -142,7 +143,7 @@ impl KhcBootApp {
 
         ui.add_space(8.0);
 
-        apple_card(self.dark_mode).show(ui, |ui| {
+        show_card(ui, self.dark_mode, &mut |ui| {
             ui.strong("3. Quét & Cứu nhanh Tài liệu / Ảnh khách hàng (.docx · .xlsx · .pdf · .jpg · .mp4)");
             ui.horizontal(|ui| {
                 labeled_input(ui, "Quét từ:", &mut self.winpe_shell.scan_root, 180.0);
@@ -181,7 +182,7 @@ impl KhcBootApp {
 
         ui.add_space(8.0);
 
-        apple_card(self.dark_mode).show(ui, |ui| {
+        show_card(ui, self.dark_mode, &mut |ui| {
             ui.strong("4. Trình quản lý Tệp (Thuần Rust – Chép/Dán chạy nền không treo UI)");
             ui.horizontal(|ui| {
                 let quick_roots: Vec<String> = if cfg!(target_os = "windows") {
@@ -310,7 +311,7 @@ impl KhcBootApp {
         ui.heading("Phòng Lab Chuyên Sâu: MAIN · CPU · VGA · RAM · SSD SMART · PSU · Tản · Mạng");
         ui.add_space(8.0);
 
-        apple_card(self.dark_mode).show(ui, |ui| {
+        show_card(ui, self.dark_mode, &mut |ui| {
             ui.strong("1. Test Nguồn (PSU) & Tản Nhiệt Tổng Lực (CPU 100% + VGA 3D + RAM)");
             let th = self.pro_diag.thermal_snapshot();
             ui.horizontal(|ui| {
@@ -361,7 +362,7 @@ impl KhcBootApp {
 
         ui.add_space(8.0);
 
-        apple_card(self.dark_mode).show(ui, |ui| {
+        show_card(ui, self.dark_mode, &mut |ui| {
             let shader_tag = if self.gpu_shader.is_some() {
                 "GLSL Hardware Shader (100% GPU Core)"
             } else {
@@ -470,7 +471,7 @@ impl KhcBootApp {
 
         ui.add_space(8.0);
 
-        apple_card(self.dark_mode).show(ui, |ui| {
+        show_card(ui, self.dark_mode, &mut |ui| {
             ui.strong("3. Chấm Điểm Hiệu Năng CPU (Đơn nhân / Đa nhân) & Băng thông RAM (GB/s)");
             ui.horizontal(|ui| {
                 if self.pro_diag.is_benching_cpu_ram() {
@@ -486,7 +487,7 @@ impl KhcBootApp {
 
         ui.add_space(8.0);
 
-        apple_card(self.dark_mode).show(ui, |ui| {
+        show_card(ui, self.dark_mode, &mut |ui| {
             ui.strong("4. Kiểm tra MAIN · BIOS · TPM 2.0 · Secure Boot · Lỗi Driver (Code 43/28) · USB · Camera/Mic");
             ui.horizontal(|ui| {
                 if self.pro_diag.is_scanning_main() {
@@ -578,7 +579,7 @@ impl KhcBootApp {
 
         ui.add_space(8.0);
         // 7) Repair-Shop Screen Dead-Pixel (RGBW Fullscreen) & Interactive Keyboard Tester
-        apple_card(self.dark_mode).show(ui, |ui| {
+        show_card(ui, self.dark_mode, &mut |ui| {
             ui.strong("7. Test Phần Cứng Nhanh Tại Quầy (Điểm Chết Màn Hình RGBW · Liệt Phím)");
             ui.add_space(4.0);
             ui.horizontal_wrapped(|ui| {

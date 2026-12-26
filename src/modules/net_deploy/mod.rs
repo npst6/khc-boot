@@ -2,6 +2,7 @@ mod auto_install;
 mod http_server;
 mod tftp_server;
 mod win_deploy;
+pub mod wintune_slim;
 
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
@@ -60,6 +61,10 @@ pub struct NetDeployState {
     pub magic_confirm: bool,
     pub unattend_export_dir: String,
     pub unattend_export_status: String,
+    pub wintune_preset: wintune_slim::WinTunePreset,
+    pub wintune_update: wintune_slim::UpdatePolicy,
+    pub wintune_dns_cf: bool,
+    pub slim_opts: wintune_slim::SlimIsoOptions,
     deploy_shared: Arc<Mutex<SharedDeploy>>,
 
     // LAN HTTP ISO/Image Server
@@ -143,6 +148,10 @@ impl Default for NetDeployState {
             magic_confirm: false,
             unattend_export_dir: default_user_dir("KHC-Boot-Unattend"),
             unattend_export_status: String::new(),
+            wintune_preset: wintune_slim::WinTunePreset::Standard,
+            wintune_update: wintune_slim::UpdatePolicy::SecurityOnly,
+            wintune_dns_cf: true,
+            slim_opts: wintune_slim::SlimIsoOptions::default(),
             deploy_shared: Arc::new(Mutex::new(SharedDeploy {
                 running: false,
                 status:
@@ -360,6 +369,81 @@ impl NetDeployState {
             xml_path.display(),
             ps1_path.display()
         );
+    }
+
+    /// Runs KHC WinTune Pro (100% Offline, reversible with Restore Point) or SlimISO WIM-to-ESD Trimmer.
+    pub fn run_wintune_or_slim_async(&mut self, is_slim: bool, dry_run: bool) {
+        if self.is_deploy_running() {
+            return;
+        }
+        let script = if is_slim {
+            match wintune_slim::build_slim_wim_script(&self.slim_opts) {
+                Ok(s) => s,
+                Err(e) => {
+                    lock_mut(&self.deploy_shared).status = e;
+                    return;
+                }
+            }
+        } else {
+            wintune_slim::build_wintune_script(
+                self.wintune_preset,
+                self.wintune_update,
+                self.wintune_dns_cf,
+            )
+        };
+        let shared = Arc::clone(&self.deploy_shared);
+        let label = if is_slim {
+            "KHC SlimISO / WIM-to-ESD"
+        } else {
+            "KHC WinTune Pro (Offline)"
+        };
+        if dry_run {
+            let mut g = lock_mut(&shared);
+            g.status = format!("Dry-Run {label} — đã kiểm tra kịch bản hợp lệ.");
+            g.log_text = Arc::from(script);
+            return;
+        }
+        {
+            let mut g = lock_mut(&shared);
+            g.running = true;
+            g.status = format!("Đang chạy {label}...");
+        }
+        thread::spawn(move || {
+            let tmp = std::env::temp_dir().join(if is_slim {
+                "khc_slim_wim.ps1"
+            } else {
+                "khc_wintune_pro.ps1"
+            });
+            let msg = match fs::write(&tmp, &script) {
+                Err(e) => format!("Lỗi ghi script tạm: {e}"),
+                Ok(()) => {
+                    let mut cmd = silent_cmd("powershell");
+                    cmd.args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"]);
+                    cmd.arg(&tmp);
+                    let res = run_cmd_with_timeout(
+                        cmd,
+                        Duration::from_secs(if is_slim { 1800 } else { 180 }),
+                    );
+                    let _ = fs::remove_file(&tmp);
+                    match res {
+                        Ok(o) => {
+                            let out = String::from_utf8_lossy(&o.stdout).trim().to_string();
+                            let err = String::from_utf8_lossy(&o.stderr).trim().to_string();
+                            if o.status.success() {
+                                format!("HOÀN TẤT {label}!\n{out}")
+                            } else {
+                                format!("LỖI {label}: {err}\n{out}")
+                            }
+                        }
+                        Err(e) => format!("Lỗi thực thi {label}: {e}"),
+                    }
+                }
+            };
+            let mut g = lock_mut(&shared);
+            g.running = false;
+            g.status = msg.lines().next().unwrap_or(label).to_string();
+            g.log_text = Arc::from(msg);
+        });
     }
 
     /// 1-Click Zero-Touch Windows Auto-Install: automatically discovers target internal SSD,

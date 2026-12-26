@@ -1,7 +1,7 @@
 use crate::modules::disk_forensics::BlockGrade;
 use crate::ui::theme::{
-    apple_button, apple_button_enabled, apple_card, apple_page_header, copyable_log, labeled_input,
-    labeled_input_hint, palette, status_pill,
+    apple_button, apple_button_enabled, apple_page_header, copyable_log, labeled_input,
+    labeled_input_hint, palette, show_card, status_pill,
 };
 use crate::KhcBootApp;
 use eframe::egui;
@@ -49,7 +49,7 @@ impl KhcBootApp {
         ui.add_space(8.0);
 
         // 1) Surface Bad-Block Scanner + Live Heatmap
-        apple_card(self.dark_mode).show(ui, |ui| {
+        show_card(ui, self.dark_mode, &mut |ui| {
             ui.strong(
                 "1. Quét Bề Mặt Ổ Đĩa & Bản Đồ Bad Sector (Chỉ đọc · An toàn cho HDD/SSD yếu)",
             );
@@ -144,7 +144,7 @@ impl KhcBootApp {
         ui.add_space(10.0);
 
         // 2) Deleted File Carver (Raw Signature Recovery)
-        apple_card(self.dark_mode).show(ui, |ui| {
+        show_card(ui, self.dark_mode, &mut |ui| {
             ui.strong("2. Khôi Phục Tệp Đã Xóa / Format Nhầm / Ổ RAW (Carving: JPG · PNG · PDF · ZIP/Office · GIF · MP4)");
             ui.add_space(4.0);
             ui.horizontal(|ui| {
@@ -198,7 +198,7 @@ impl KhcBootApp {
         ui.add_space(10.0);
 
         // 3) Verified Raw / Compressed Disk Imaging (.img / .khcimg + SHA-256)
-        apple_card(self.dark_mode).show(ui, |ui| {
+        show_card(ui, self.dark_mode, &mut |ui| {
             ui.strong("3. Sao Ảnh & Khôi Phục Ổ Đĩa (.img Nguyên Khối / .khcimg Nén Bỏ Vùng Trống + SHA-256)");
             ui.add_space(4.0);
             ui.horizontal_wrapped(|ui| {
@@ -232,7 +232,8 @@ impl KhcBootApp {
             ui.horizontal_wrapped(|ui| {
                 if !self.forensics.is_busy() {
                     let w_ok = self.forensics.confirm_img_write;
-                    if apple_button_enabled(ui, w_ok, "Sao Ảnh Nén .khcimg", p.purple).clicked() {
+                    if apple_button_enabled(ui, w_ok, "Sao Ảnh Nén .khcimg", p.purple).clicked()
+                    {
                         self.forensics.start_compressed_imaging();
                     }
                     if ui
@@ -241,13 +242,8 @@ impl KhcBootApp {
                     {
                         self.forensics.start_verified_imaging();
                     }
-                    if apple_button_enabled(
-                        ui,
-                        w_ok,
-                        "Cứu Ổ Chết Cơ (2-Pass + Mapfile)",
-                        p.orange,
-                    )
-                    .clicked()
+                    if apple_button_enabled(ui, w_ok, "Cứu Ổ Chết Cơ (2-Pass + Mapfile)", p.orange)
+                        .clicked()
                     {
                         self.forensics.start_bad_disk_multipass_rescue();
                     }
@@ -295,13 +291,19 @@ impl KhcBootApp {
                     .show(ui, |ui| {
                         for (idx, f) in khc_files.iter().take(60).enumerate() {
                             ui.horizontal(|ui| {
-                                let state_tag = if f.is_deleted { "[ĐÃ XÓA]" } else { "[SỐNG]" };
+                                let state_tag = if f.is_deleted {
+                                    "[ĐÃ XÓA]"
+                                } else {
+                                    "[SỐNG]"
+                                };
                                 ui.monospace(format!(
                                     "{state_tag} {} ({:.1} KB)",
                                     f.rel_path,
                                     (f.size_bytes as f64) / 1024.0
                                 ));
-                                if !self.forensics.is_busy() && ui.small_button("Trích xuất").clicked() {
+                                if !self.forensics.is_busy()
+                                    && ui.small_button("Trích xuất").clicked()
+                                {
                                     extract_idx = Some(idx);
                                 }
                             });
@@ -315,7 +317,7 @@ impl KhcBootApp {
 
         ui.add_space(8.0);
         // 4) Read-Only NTFS $MFT Undelete (preserves original filename, 0 limit)
-        apple_card(self.dark_mode).show(ui, |ui| {
+        show_card(ui, self.dark_mode, &mut |ui| {
             ui.strong("4. Khôi Phục Tệp Đã Xóa Giữ Nguyên Tên Gốc (NTFS $MFT Read-Only · Không Giới Hạn Số Tệp)");
             ui.add_space(4.0);
             ui.horizontal_wrapped(|ui| {
@@ -378,7 +380,7 @@ impl KhcBootApp {
 
         ui.add_space(8.0);
         // 5) Read-Only FAT32 / exFAT Undelete (USB / SD Card / External Drives)
-        apple_card(self.dark_mode).show(ui, |ui| {
+        show_card(ui, self.dark_mode, &mut |ui| {
             ui.strong("5. Khôi Phục Tệp Đã Xóa Trên USB / Thẻ Nhớ (FAT32 & exFAT Read-Only)");
             ui.add_space(4.0);
             ui.horizontal_wrapped(|ui| {
@@ -416,7 +418,7 @@ impl KhcBootApp {
 
         ui.add_space(8.0);
         // 6) Lost Partition Recovery Scanner (GPT / NTFS / FAT32 / exFAT / ext4)
-        apple_card(self.dark_mode).show(ui, |ui| {
+        show_card(ui, self.dark_mode, &mut |ui| {
             ui.strong(
                 "6. Tìm Phân Vùng Bị Xóa / Hỏng Bảng Phân Vùng (GPT · NTFS · FAT32 · exFAT · ext4)",
             );
@@ -507,7 +509,7 @@ impl KhcBootApp {
 
         ui.add_space(8.0);
         // 7) Read-Only Raw Sector Hex & Boot Signature Inspector
-        apple_card(self.dark_mode).show(ui, |ui| {
+        show_card(ui, self.dark_mode, &mut |ui| {
             ui.strong("7. Soi Hex Sector & Chữ Ký Boot (LBA 0 MBR · LBA 1 GPT · NTFS/FAT32/exFAT VBR · Chỉ Đọc)");
             ui.add_space(4.0);
             ui.horizontal_wrapped(|ui| {
@@ -545,7 +547,7 @@ impl KhcBootApp {
 
         ui.add_space(8.0);
         // 8) Pure-Rust Linux ext4 Reader (works directly in WinPE/Windows!) & RAID-0 Reassembler
-        apple_card(self.dark_mode).show(ui, |ui| {
+        show_card(ui, self.dark_mode, &mut |ui| {
             ui.strong("8. Đọc & Cứu File Linux ext2/ext3/ext4 Ngay Trong WinPE + Ghép Ảo RAID-0 (0 Driver)");
             ui.add_space(4.0);
             ui.horizontal_wrapped(|ui| {
@@ -559,7 +561,8 @@ impl KhcBootApp {
                 ui.label("Offset (byte):");
                 ui.add(egui::DragValue::new(&mut self.forensics.ext4_part_offset).speed(4096));
                 labeled_input(ui, "Lọc:", &mut self.forensics.ext4_filter, 100.0);
-                if !self.forensics.is_busy() && apple_button(ui, "Duyệt Linux ext4", p.teal).clicked()
+                if !self.forensics.is_busy()
+                    && apple_button(ui, "Duyệt Linux ext4", p.teal).clicked()
                 {
                     self.forensics.start_browse_ext4();
                 }
@@ -579,7 +582,8 @@ impl KhcBootApp {
                                     f.path,
                                     (f.size_bytes as f64) / 1024.0
                                 ));
-                                if !self.forensics.is_busy() && ui.small_button("Trích xuất").clicked()
+                                if !self.forensics.is_busy()
+                                    && ui.small_button("Trích xuất").clicked()
                                 {
                                     ext_idx = Some(idx);
                                 }
@@ -625,7 +629,8 @@ impl KhcBootApp {
                                     f.path,
                                     (f.size_bytes as f64) / 1024.0
                                 ));
-                                if !self.forensics.is_busy() && ui.small_button("Trích xuất").clicked()
+                                if !self.forensics.is_busy()
+                                    && ui.small_button("Trích xuất").clicked()
                                 {
                                     app_idx = Some(idx);
                                 }
@@ -671,6 +676,28 @@ impl KhcBootApp {
                     }
                     if apple_button(ui, "Tái tạo RAID-5 (XOR)", p.orange).clicked() {
                         self.forensics.start_reassemble_raid5();
+                    }
+                }
+            });
+            ui.separator();
+            ui.strong("★ KHC Crypto Vault — Mã Hóa / Giải Mã Tệp & Ảnh .khcenc (ChaCha20-Poly1305 AEAD · PBKDF2-SHA256)");
+            ui.horizontal_wrapped(|ui| {
+                labeled_input(ui, "Nguồn:", &mut self.forensics.vault_src, 210.0);
+                labeled_input(ui, "Đích:", &mut self.forensics.vault_dst, 210.0);
+                ui.label("Mật khẩu:");
+                ui.add_sized(
+                    [130.0, 24.0],
+                    egui::TextEdit::singleline(&mut self.forensics.vault_password)
+                        .password(!self.forensics.vault_show_pw)
+                        .hint_text("≥ 4 ký tự"),
+                );
+                ui.checkbox(&mut self.forensics.vault_show_pw, "Hiện");
+                if !self.forensics.is_busy() {
+                    if apple_button(ui, "Mã hóa .khcenc", p.green).clicked() {
+                        self.forensics.start_vault_crypto(true);
+                    }
+                    if apple_button(ui, "Giải mã & Xác thực", p.blue).clicked() {
+                        self.forensics.start_vault_crypto(false);
                     }
                 }
             });

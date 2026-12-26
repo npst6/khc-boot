@@ -2,7 +2,7 @@ use crate::modules::launcher::ToolLauncher;
 use crate::modules::platform::{now_timestamp, open_target};
 use crate::modules::report::{export_report, InspectionReport, ProDiagReportSummary};
 use crate::ui::theme::{
-    apple_button, apple_card, apple_page_header, copyable_log, metric_tile, palette,
+    apple_button, apple_card, apple_page_header, copyable_log, metric_tile, palette, show_card,
 };
 use crate::{KhcBootApp, Tab};
 use eframe::egui;
@@ -368,7 +368,7 @@ impl KhcBootApp {
         ui.heading("Stress Test CPU đa luồng & Kiểm tra RAM 3 vòng (Chạy nền 0 treo UI)");
         ui.add_space(8.0);
 
-        apple_card(self.dark_mode).show(ui, |ui| {
+        show_card(ui, self.dark_mode, &mut |ui| {
             ui.strong("1. CPU Stress Test (có hẹn giờ tự dừng an toàn)");
             ui.horizontal(|ui| {
                 ui.label("Số luồng CPU:");
@@ -423,8 +423,8 @@ impl KhcBootApp {
                     .iter()
                     .enumerate()
                     .map(|(idx, &v)| {
-                        let x = rect.left()
-                            + (idx as f32 / (samples.len() - 1) as f32) * rect.width();
+                        let x =
+                            rect.left() + (idx as f32 / (samples.len() - 1) as f32) * rect.width();
                         let y = rect.bottom() - (v / 100.0) * rect.height();
                         egui::pos2(x, y)
                     })
@@ -434,7 +434,7 @@ impl KhcBootApp {
         });
 
         ui.add_space(10.0);
-        apple_card(self.dark_mode).show(ui, |ui| {
+        show_card(ui, self.dark_mode, &mut |ui| {
             ui.strong("2. Kiểm tra bộ nhớ RAM 3 vòng (0xAA/0x55 · Address-XOR · Bit-Flip · Khóa RAM thật)");
             ui.horizontal(|ui| {
                 ui.label("Dung lượng test (MB):");
@@ -449,7 +449,9 @@ impl KhcBootApp {
                     self.stress.start_ram_test_async();
                 }
             });
-            ui.add(egui::ProgressBar::new(self.stress.ram_progress_pct() / 100.0).show_percentage());
+            ui.add(
+                egui::ProgressBar::new(self.stress.ram_progress_pct() / 100.0).show_percentage(),
+            );
             ui.label(self.stress.last_ram_result());
         });
     }
@@ -458,7 +460,7 @@ impl KhcBootApp {
         let p = palette(self.dark_mode);
         ui.heading("Đo tốc độ Ổ đĩa thật (Unbuffered Direct I/O + Random 4K QD8)");
         ui.add_space(8.0);
-        apple_card(self.dark_mode).show(ui, |ui| {
+        show_card(ui, self.dark_mode, &mut |ui| {
             ui.horizontal(|ui| {
                 ui.label("Thư mục / ổ đĩa:");
                 ui.text_edit_singleline(&mut self.disk_bench.target_dir);
@@ -485,7 +487,7 @@ impl KhcBootApp {
         ui.heading("Test Màn hình · Bàn phím · Chuột · Loa (100% Offline)");
         ui.add_space(8.0);
 
-        apple_card(self.dark_mode).show(ui, |ui| {
+        show_card(ui, self.dark_mode, &mut |ui| {
             ui.strong("1. Test Màn hình (6 màu đơn sắc · Gradient 256 Banding · Thanh Ghosting 144Hz–360Hz)");
             if ui
                 .button("Mở Full-Screen Test (Click/Space đổi 8 chế độ, ESC thoát)")
@@ -498,7 +500,7 @@ impl KhcBootApp {
         });
 
         ui.add_space(8.0);
-        apple_card(self.dark_mode).show(ui, |ui| {
+        show_card(ui, self.dark_mode, &mut |ui| {
             ui.strong("2. Test Bàn phím (Bấm phím bất kỳ để ghi nhận)");
             ctx.input(|i| {
                 for ev in &i.events {
@@ -664,8 +666,10 @@ impl KhcBootApp {
         });
 
         ui.add_space(8.0);
-        apple_card(self.dark_mode).show(ui, |ui| {
-            ui.strong("3. Test Chuột (Double-Click lỗi <80ms · Polling Rate Hz · Mắt đọc Sensor Pad)");
+        show_card(ui, self.dark_mode, &mut |ui| {
+            ui.strong(
+                "3. Test Chuột (Double-Click lỗi <80ms · Polling Rate Hz · Mắt đọc Sensor Pad)",
+            );
             let pad_w = ui.available_width().clamp(320.0, 740.0);
             let (rect, resp) =
                 ui.allocate_exact_size(egui::vec2(pad_w, 110.0), egui::Sense::click());
@@ -741,7 +745,7 @@ impl KhcBootApp {
         });
 
         ui.add_space(8.0);
-        apple_card(self.dark_mode).show(ui, |ui| {
+        show_card(ui, self.dark_mode, &mut |ui| {
             ui.strong("4. Test Loa (Trái / Phải / Stereo – 100% Offline, chạy cả trên WinPE Lite)");
             ui.horizontal(|ui| {
                 if ui.button("Loa TRÁI (Left)").clicked() {
@@ -786,7 +790,7 @@ impl KhcBootApp {
         let p = palette(self.dark_mode);
         ui.heading("Xuất Biên Bản Kiểm Tra Phần Cứng");
         ui.add_space(8.0);
-        apple_card(self.dark_mode).show(ui, |ui| {
+        show_card(ui, self.dark_mode, &mut |ui| {
             egui::Grid::new("rep_form").show(ui, |ui| {
                 ui.label("Khách hàng:");
                 ui.text_edit_singleline(&mut self.customer_name);

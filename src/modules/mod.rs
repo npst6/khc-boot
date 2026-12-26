@@ -1,3 +1,4 @@
+pub mod crypto_vault;
 pub mod disk_bench;
 pub mod disk_forensics;
 pub mod downloader;

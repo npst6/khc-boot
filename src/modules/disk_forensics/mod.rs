@@ -208,6 +208,10 @@ pub struct DiskForensicsState {
     pub apple_source: String,
     pub apple_part_offset: u64,
     pub apple_filter: String,
+    pub vault_src: String,
+    pub vault_dst: String,
+    pub vault_password: String,
+    pub vault_show_pw: bool,
 
     cancel: Arc<AtomicBool>,
     shared: Arc<Mutex<SharedForensics>>,
@@ -267,6 +271,10 @@ impl Default for DiskForensicsState {
             apple_source: String::new(),
             apple_part_offset: 0,
             apple_filter: String::new(),
+            vault_src: default_user_dir("KHC-Boot-Backup.khcimg"),
+            vault_dst: default_user_dir("KHC-Boot-Backup.khcenc"),
+            vault_password: String::new(),
+            vault_show_pw: false,
             cancel: Arc::new(AtomicBool::new(false)),
             shared: Arc::new(Mutex::new(SharedForensics {
                 busy: false,
@@ -275,6 +283,64 @@ impl Default for DiskForensicsState {
                 ..Default::default()
             })),
         }
+    }
+}
+
+impl DiskForensicsState {
+    pub fn start_vault_crypto(&mut self, encrypt: bool) {
+        if self.is_busy() {
+            return;
+        }
+        let src = PathBuf::from(self.vault_src.trim());
+        let dst = PathBuf::from(self.vault_dst.trim());
+        let pw = self.vault_password.clone();
+        if self.vault_src.trim().is_empty() || self.vault_dst.trim().is_empty() {
+            lock_mut(&self.shared).status =
+                "Nhập đường dẫn tệp nguồn và đích cho KHC Vault.".into();
+            return;
+        }
+        let shared = Arc::clone(&self.shared);
+        {
+            let mut g = lock_mut(&shared);
+            g.busy = true;
+            g.progress_pct = 15.0;
+            g.status = if encrypt {
+                "Đang mã hóa ChaCha20-Poly1305 AEAD (PBKDF2-SHA256 100k)...".into()
+            } else {
+                "Đang giải mã & xác thực toàn vẹn AEAD (.khcenc)...".into()
+            };
+        }
+        std::thread::spawn(move || {
+            let t0 = Instant::now();
+            let res = if encrypt {
+                crate::modules::crypto_vault::encrypt_file_streaming(
+                    &src,
+                    &dst,
+                    &pw,
+                    crate::modules::crypto_vault::DEFAULT_PBKDF2_ITERS,
+                )
+            } else {
+                crate::modules::crypto_vault::decrypt_file_streaming(&src, &dst, &pw)
+            };
+            let msg = match res {
+                Ok(n) => format!(
+                    "{} HOÀN TẤT ({:.2} MB trong {:.2}s) → {}",
+                    if encrypt {
+                        "MÃ HÓA AEAD .khcenc"
+                    } else {
+                        "GIẢI MÃ & XÁC THỰC AEAD"
+                    },
+                    (n as f64) / 1_048_576.0,
+                    t0.elapsed().as_secs_f64(),
+                    dst.display()
+                ),
+                Err(e) => format!("LỖI KHC VAULT: {e}"),
+            };
+            let mut g = lock_mut(&shared);
+            g.busy = false;
+            g.progress_pct = 100.0;
+            g.status = msg;
+        });
     }
 }
 

@@ -1,6 +1,6 @@
 use crate::ui::theme::{
-    apple_button, apple_button_enabled, apple_card, apple_page_header, copyable_log, labeled_input,
-    labeled_input_hint, palette, small_btn,
+    apple_button, apple_button_enabled, apple_page_header, copyable_log, labeled_input,
+    labeled_input_hint, palette, show_card, small_btn,
 };
 use crate::KhcBootApp;
 use eframe::egui;
@@ -26,7 +26,7 @@ impl KhcBootApp {
         );
 
         // 1) BitLocker / FileVault / LUKS Inspector & 48-Digit Unlocker
-        apple_card(self.dark_mode).show(ui, |ui| {
+        show_card(ui, self.dark_mode, &mut |ui| {
             ui.strong("1. Kiểm tra Mã hóa Ổ đĩa (BitLocker / FileVault / LUKS) & Mở khóa Recovery Key 48 số");
             ui.add_space(4.0);
             ui.horizontal_wrapped(|ui| {
@@ -61,7 +61,7 @@ impl KhcBootApp {
         ui.add_space(8.0);
 
         // 2) BCD Boot Manager, BootRepair & UEFI Firmware Setup (BootICE / EasyUEFI replacement)
-        apple_card(self.dark_mode).show(ui, |ui| {
+        show_card(ui, self.dark_mode, &mut |ui| {
             ui.strong("2. Sửa Boot Windows 1 Chạm & Quản Lý UEFI/BCD (Thay BootICE · EasyUEFI)");
             ui.add_space(4.0);
             ui.horizontal_wrapped(|ui| {
@@ -173,19 +173,35 @@ impl KhcBootApp {
         ui.add_space(8.0);
 
         // 3) WinDeploy (.WIM/.ESD Installer) & DISM System Partition Backup (WinNTSetup / DISM++ replacement)
-        apple_card(self.dark_mode).show(ui, |ui| {
+        show_card(ui, self.dark_mode, &mut |ui| {
             ui.strong("3. Cài Windows Trực Tiếp (.WIM/.ESD) & Sao Lưu Hệ Thống (Thay WinNTSetup · DISM++)");
             ui.add_space(4.0);
             ui.horizontal_wrapped(|ui| {
-                labeled_input(ui, "Ổ nguồn:", &mut self.offline_win.wim_capture_drive, 34.0);
-                labeled_input(ui, "Tệp .WIM/.ESD:", &mut self.offline_win.wim_file_path, 230.0);
+                labeled_input(
+                    ui,
+                    "Ổ nguồn:",
+                    &mut self.offline_win.wim_capture_drive,
+                    34.0,
+                );
+                labeled_input(
+                    ui,
+                    "Tệp .WIM/.ESD:",
+                    &mut self.offline_win.wim_file_path,
+                    230.0,
+                );
                 if !self.offline_win.is_busy() && ui.button("Đọc bản Win (Index)").clicked() {
                     self.offline_win.inspect_wim_editions_async();
                 }
-                if !self.offline_win.is_busy() && ui.button("Đọc OEM BIOS & Chọn bản Win").clicked() {
+                if !self.offline_win.is_busy() && ui.button("Đọc OEM BIOS & Chọn bản Win").clicked()
+                {
                     self.offline_win.detect_oem_edition_async();
                 }
-                labeled_input(ui, "Ổ cài/bung:", &mut self.offline_win.wim_apply_drive, 34.0);
+                labeled_input(
+                    ui,
+                    "Ổ cài/bung:",
+                    &mut self.offline_win.wim_apply_drive,
+                    34.0,
+                );
             });
             let editions = self.offline_win.wim_editions();
             if !editions.is_empty() {
@@ -235,7 +251,7 @@ impl KhcBootApp {
         ui.add_space(8.0);
 
         // 4) Driver Harvester + Local Account Audit
-        apple_card(self.dark_mode).show(ui, |ui| {
+        show_card(ui, self.dark_mode, &mut |ui| {
             ui.strong("4. Trích Xuất Toàn Bộ Driver Chính Chủ Ra USB & Kiểm Tra Tài Khoản Cục Bộ");
             ui.add_space(4.0);
             ui.horizontal_wrapped(|ui| {
@@ -268,7 +284,7 @@ impl KhcBootApp {
         ui.add_space(8.0);
 
         // 5) 1-Click Rescue OS GUI Wrappers (chntpw, dislocker, ddrescue — zero CLI typing!)
-        apple_card(self.dark_mode).show(ui, |ui| {
+        show_card(ui, self.dark_mode, &mut |ui| {
             ui.strong("5. Cứu Hộ 1 Chạm Trong KHC Boot Live OS (Không Cần Gõ Lệnh: Auto-Mount · Phá Pass Win · BitLocker Linux · ddrescue)");
             ui.add_space(4.0);
             ui.horizontal_wrapped(|ui| {
@@ -296,7 +312,12 @@ impl KhcBootApp {
                 });
             }
             ui.horizontal_wrapped(|ui| {
-                labeled_input(ui, "Mount Win:", &mut self.offline_win.linux_win_mount, 110.0);
+                labeled_input(
+                    ui,
+                    "Mount Win:",
+                    &mut self.offline_win.linux_win_mount,
+                    110.0,
+                );
                 labeled_input(ui, "Tài khoản:", &mut self.offline_win.sam_username, 120.0);
                 if !self.offline_win.is_busy()
                     && apple_button_enabled(
@@ -351,8 +372,10 @@ impl KhcBootApp {
         });
 
         ui.add_space(8.0);
-        apple_card(self.dark_mode).show(ui, |ui| {
-            ui.strong("4b. Sửa Registry Offline · Tắt Driver/Service gây BSOD (Không vào được Windows)");
+        show_card(ui, self.dark_mode, &mut |ui| {
+            ui.strong(
+                "4b. Sửa Registry Offline · Tắt Driver/Service gây BSOD (Không vào được Windows)",
+            );
             ui.label(
                 egui::RichText::new(
                     "Nạp tệp Windows\\System32\\config\\SYSTEM của ổ Windows bị lỗi để liệt kê & tắt nhanh driver/service gây màn hình xanh (Start=4).",
@@ -361,7 +384,12 @@ impl KhcBootApp {
                 .weak(),
             );
             ui.horizontal_wrapped(|ui| {
-                labeled_input(ui, "Ổ Windows:", &mut self.offline_win.offline_win_drive, 40.0);
+                labeled_input(
+                    ui,
+                    "Ổ Windows:",
+                    &mut self.offline_win.offline_win_drive,
+                    40.0,
+                );
                 labeled_input_hint(
                     ui,
                     "Tên Service/Driver:",
@@ -424,7 +452,8 @@ impl KhcBootApp {
                     if apple_button_enabled(ui, ok, "Xóa Pass SAM (WinPE)", p.red).clicked() {
                         self.offline_win.blank_offline_sam_password_async();
                     }
-                    if apple_button_enabled(ui, ok, "Bật Admin Ẩn (MS Account)", p.blue).clicked() {
+                    if apple_button_enabled(ui, ok, "Bật Admin Ẩn (MS Account)", p.blue).clicked()
+                    {
                         self.offline_win.enable_builtin_admin_sam_async();
                     }
                     if apple_button_enabled(ui, ok, "Gỡ khóa PIN / Hello (Win 10/11)", p.orange)

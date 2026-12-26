@@ -3,7 +3,7 @@
 **Bộ công cụ Kỹ thuật Máy tính Mã nguồn mở (MIT License) viết 100% bằng Rust (`egui / eframe + GLSL`)** — 1 tệp duy nhất (~2.0 MB), 0 phụ thuộc, giao diện chuẩn Apple macOS Sequoia, chạy trên **Windows 10/11, WinPE, Linux và macOS (Apple Silicon & Intel)**.
 
 <!-- AUTO:META:START -->
-**Version:** `v3.5.1` · **Binary:** `~2.0 MB` · **Tests:** `109` unit tests · **Modules:** `18` Rust modules
+**Version:** `v3.5.1` · **Binary:** `2.73 MB` · **Tests:** `112` unit tests · **Modules:** `19` Rust modules
 <!-- AUTO:META:END -->
 
 > 📖 **[Đọc Hướng Dẫn Sử Dụng Đầy Đủ (Tiếng Việt — Dễ hiểu cho cả người mới)](docs/HUONG-DAN-SU-DUNG.md)**
@@ -83,6 +83,7 @@ khc-boot/
 |   |-- main.rs                  # App shell, Apple macOS Sequoia sidebar & event loop
 |   |-- ui/                      # Modular Apple UI (theme, tabs_core, tabs_diag, tabs_deploy)
 |   \-- modules/
+|       |-- crypto_vault.rs      # KHC Boot module
 |       |-- disk_bench.rs        # Unbuffered Direct I/O SSD Bench (Sequential + Multi-Thread 4K QD8)
 |       |-- disk_forensics/      # Surface Bad-Block Heatmap, Deleted File Carver (6 formats) & SHA-256 Disk Imaging
 |       |-- downloader.rs        # Official OS & Cross-Platform KHC Boot Downloader

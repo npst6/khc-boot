@@ -422,7 +422,7 @@ impl Sha256Hasher {
         }
     }
 
-    pub fn finalize_hex(mut self) -> String {
+    pub fn finalize_bytes(mut self) -> [u8; 32] {
         let bit_len = self.total_bytes.wrapping_mul(8);
         self.buf[self.buf_len] = 0x80;
         self.buf_len += 1;
@@ -436,9 +436,18 @@ impl Sha256Hasher {
         self.buf[56..64].copy_from_slice(&bit_len.to_be_bytes());
         let block = self.buf;
         Self::compress(&mut self.h, &block);
+        let mut out = [0u8; 32];
+        for (i, word) in self.h.into_iter().enumerate() {
+            out[i * 4..i * 4 + 4].copy_from_slice(&word.to_be_bytes());
+        }
+        out
+    }
+
+    pub fn finalize_hex(self) -> String {
+        let bytes = self.finalize_bytes();
         let mut out = String::with_capacity(64);
-        for word in self.h {
-            out.push_str(&format!("{word:08x}"));
+        for b in bytes {
+            out.push_str(&format!("{b:02x}"));
         }
         out
     }

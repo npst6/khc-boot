@@ -1,8 +1,8 @@
 use crate::modules::downloader::DownloadKind;
 use crate::modules::usb_boot::UsbFlashMode;
 use crate::ui::theme::{
-    apple_button, apple_button_enabled, apple_card, apple_page_header, copyable_log, labeled_input,
-    labeled_input_hint, palette, status_banner,
+    apple_button, apple_button_enabled, apple_page_header, copyable_log, labeled_input,
+    labeled_input_hint, palette, show_card, status_banner,
 };
 use crate::KhcBootApp;
 use eframe::egui;
@@ -29,7 +29,7 @@ impl KhcBootApp {
         ui.add_space(4.0);
         status_banner(ui, &self.downloader.status(), p.blue);
         ui.add_space(6.0);
-        apple_card(self.dark_mode).show(ui, |ui| {
+        show_card(ui, self.dark_mode, &mut |ui| {
             ui.strong("★ Tải thẳng tệp ISO / ESD / WIM từ URL (Chạy ngay trong WinPE — Không cần trình duyệt, hỗ trợ Resume)");
             ui.horizontal(|ui| {
                 labeled_input_hint(
@@ -86,7 +86,7 @@ impl KhcBootApp {
                         if item.category != cat {
                             continue;
                         }
-                        apple_card(self.dark_mode).show(ui, |ui| {
+                        show_card(ui, self.dark_mode, &mut |ui| {
                             ui.set_min_size(egui::vec2(card_w - 28.0, 68.0));
                             ui.set_max_width(card_w - 28.0);
                             ui.horizontal(|ui| {
@@ -173,8 +173,10 @@ impl KhcBootApp {
         }
         ui.add_space(8.0);
 
-        apple_card(self.dark_mode).show(ui, |ui| {
-            ui.strong("★ Tạo USB Boot 1 Chạm (UEFI + Legacy BIOS — Chuẩn Dual-Partition / Compact 2 GB)");
+        show_card(ui, self.dark_mode, &mut |ui| {
+            ui.strong(
+                "★ Tạo USB Boot 1 Chạm (UEFI + Legacy BIOS — Chuẩn Dual-Partition / Compact 2 GB)",
+            );
             ui.label(
                 egui::RichText::new(
                     "USB ≤ 4 GB: tự tạo 1 phân vùng FAT32 Active boot UEFI+Legacy. USB ≥ 8 GB: tự chia 2 phân vùng (Data NTFS chứa ISO >4GB + Boot FAT32 Active 1.5 GB).",
@@ -208,13 +210,8 @@ impl KhcBootApp {
                     360.0,
                     "https://... (mặc định KHC-Boot-Live.iso hoặc link WinPE riêng)",
                 );
-                if apple_button_enabled(
-                    ui,
-                    !self.usb_boot.is_running(),
-                    "Tải ISO (1 chạm)",
-                    p.blue,
-                )
-                .clicked()
+                if apple_button_enabled(ui, !self.usb_boot.is_running(), "Tải ISO (1 chạm)", p.blue)
+                    .clicked()
                 {
                     self.usb_boot.download_rescue_iso_async();
                 }
@@ -278,13 +275,8 @@ impl KhcBootApp {
                 }
                 let has_phys =
                     !self.usb_boot.is_running() && !self.usb_boot.physical_usbs.is_empty();
-                if apple_button_enabled(
-                    ui,
-                    has_phys,
-                    "Khóa USB Chỉ-Đọc (Chống Virus)",
-                    p.orange,
-                )
-                .clicked()
+                if apple_button_enabled(ui, has_phys, "Khóa USB Chỉ-Đọc (Chống Virus)", p.orange)
+                    .clicked()
                 {
                     self.usb_boot.set_selected_usb_readonly_async(true);
                 }
@@ -298,10 +290,8 @@ impl KhcBootApp {
         });
 
         ui.add_space(8.0);
-        apple_card(self.dark_mode).show(ui, |ui| {
-            ui.strong(
-                "★ Dựng WinPE 1 Chạm (Zero-ADK — Không cần tải Windows ADK 10 GB)",
-            );
+        show_card(ui, self.dark_mode, &mut |ui| {
+            ui.strong("★ Dựng WinPE 1 Chạm (Zero-ADK — Không cần tải Windows ADK 10 GB)");
             ui.label(
                 egui::RichText::new(
                     "Tận dụng trực tiếp Winre.wim & Bootloader UEFI/Legacy chính chủ trên máy Windows 10/11 đang chạy, tự nhúng KHC Boot + Font tiếng Việt + Driver máy chủ trong ~2 phút.",
@@ -375,16 +365,18 @@ impl KhcBootApp {
                     && !self.usb_boot.creator_confirm_wipe
                 {
                     ui.label(
-                        egui::RichText::new("↑ Tích xác nhận XÓA SẠCH USB ở khung trên để bật nút nạp USB")
-                            .small()
-                            .color(p.orange),
+                        egui::RichText::new(
+                            "↑ Tích xác nhận XÓA SẠCH USB ở khung trên để bật nút nạp USB",
+                        )
+                        .small()
+                        .color(p.orange),
                     );
                 }
             });
         });
 
         ui.add_space(8.0);
-        apple_card(self.dark_mode).show(ui, |ui| {
+        show_card(ui, self.dark_mode, &mut |ui| {
             ui.strong("1. Ổ USB đang cắm trên máy (quản lý file ISO):");
             if self.usb_boot.usb_drives.is_empty() {
                 ui.label("Không tìm thấy ổ USB Removable nào. Cắm USB rồi bấm Quét lại.");
@@ -434,7 +426,7 @@ impl KhcBootApp {
         });
 
         ui.add_space(8.0);
-        apple_card(self.dark_mode).show(ui, |ui| {
+        show_card(ui, self.dark_mode, &mut |ui| {
             ui.strong("2. File ISO hiện đang có trên USB:");
             let mut confirm_del_idx: Option<usize> = None;
             let mut ask_del_idx: Option<usize> = None;
@@ -470,7 +462,7 @@ impl KhcBootApp {
         });
 
         ui.add_space(8.0);
-        apple_card(self.dark_mode).show(ui, |ui| {
+        show_card(ui, self.dark_mode, &mut |ui| {
             ui.horizontal(|ui| {
                 ui.strong("3. Kho ISO trên máy:");
                 ui.text_edit_singleline(&mut self.usb_boot.iso_repo_dir);
@@ -514,7 +506,7 @@ impl KhcBootApp {
             Some(("RESCUE", p.green)),
         );
 
-        apple_card(self.dark_mode).show(ui, |ui| {
+        show_card(ui, self.dark_mode, &mut |ui| {
             ui.strong("1. Sao lưu dữ liệu khách & Lấy Key OEM Mainboard + Mật khẩu Wi-Fi đã lưu");
             ui.horizontal(|ui| {
                 labeled_input(
@@ -542,7 +534,7 @@ impl KhcBootApp {
 
         ui.add_space(8.0);
 
-        apple_card(self.dark_mode).show(ui, |ui| {
+        show_card(ui, self.dark_mode, &mut |ui| {
             ui.strong(
                 "2. Sửa lỗi không vào được Win (Boot Repair UEFI/Legacy · DISM · SFC Online/WinPE)",
             );
@@ -567,7 +559,7 @@ impl KhcBootApp {
 
         ui.add_space(8.0);
 
-        apple_card(self.dark_mode).show(ui, |ui| {
+        show_card(ui, self.dark_mode, &mut |ui| {
             ui.strong("3. Quản lý Phân vùng · Chuyển MBR → GPT (0 mất dữ liệu) · Format nhanh");
             ui.horizontal(|ui| {
                 if !self.rescue.is_running() && ui.button("Quét Ổ đĩa & Phân vùng").clicked()
@@ -623,7 +615,7 @@ impl KhcBootApp {
 
         ui.add_space(8.0);
 
-        apple_card(self.dark_mode).show(ui, |ui| {
+        show_card(ui, self.dark_mode, &mut |ui| {
             ui.strong("4. Tối ưu 1 chạm sau cài Win & Lối tắt quản trị");
             ui.horizontal_wrapped(|ui| {
                 if !self.rescue.is_running()
@@ -691,8 +683,10 @@ impl KhcBootApp {
             Some(("1-CLICK WIN", p.green)),
         );
 
-        apple_card(self.dark_mode).show(ui, |ui| {
-            ui.strong("⚡ 0. CÀI WINDOWS TỰ ĐỘNG 1 NÚT BẤM (Dành cho người dùng không cần biết kỹ thuật)");
+        show_card(ui, self.dark_mode, &mut |ui| {
+            ui.strong(
+                "⚡ 0. CÀI WINDOWS TỰ ĐỘNG 1 NÚT BẤM (Dành cho người dùng không cần biết kỹ thuật)",
+            );
             ui.label(
                 egui::RichText::new(
                     "Tự chọn ổ SSD nội bộ (khóa bảo vệ USB) → Tự tìm & check file ISO/ESD Windows chuẩn (hoặc tự tải từ Microsoft) → Tự gom Driver cũ → Cài Win + Tắt BitLocker 24H2 + Tối ưu + Cài sẵn Chrome/EVKey/7-Zip → Bỏ qua OOBE vào thẳng màn hình Desktop mới!",
@@ -747,7 +741,7 @@ impl KhcBootApp {
 
         ui.add_space(10.0);
 
-        apple_card(self.dark_mode).show(ui, |ui| {
+        show_card(ui, self.dark_mode, &mut |ui| {
             ui.strong("1. Máy chủ LAN (Phát ISO/WinPE cho máy khác tải hoặc boot qua dây mạng)");
             ui.add_space(6.0);
             ui.horizontal(|ui| {
@@ -803,12 +797,7 @@ impl KhcBootApp {
             ui.separator();
             ui.strong("Clone hàng loạt qua mạng LAN (Multi-PC Streaming Partclone + zstd — Không tốn ổ tạm):");
             ui.horizontal_wrapped(|ui| {
-                labeled_input(
-                    ui,
-                    "Tệp ảnh:",
-                    &mut self.net_deploy.lan_clone_image,
-                    165.0,
-                );
+                labeled_input(ui, "Tệp ảnh:", &mut self.net_deploy.lan_clone_image, 165.0);
                 ui.label("FS:");
                 for fs in ["ntfs", "ext4", "fat32", "dd"] {
                     ui.radio_value(&mut self.net_deploy.lan_clone_fs, fs.to_string(), fs);
@@ -834,7 +823,7 @@ impl KhcBootApp {
 
         ui.add_space(10.0);
 
-        apple_card(self.dark_mode).show(ui, |ui| {
+        show_card(ui, self.dark_mode, &mut |ui| {
             ui.strong("2. Cài Windows Online trực tiếp lên ổ cứng (Chạy trong WinPE Pro)");
             ui.add_space(6.0);
             ui.horizontal(|ui| {
@@ -943,10 +932,16 @@ impl KhcBootApp {
                 ui.checkbox(&mut self.net_deploy.pro_opts.app_unigetui, "UniGetUI");
                 ui.checkbox(&mut self.net_deploy.pro_opts.app_sumatrapdf, "SumatraPDF");
                 ui.checkbox(&mut self.net_deploy.pro_opts.app_bitwarden, "Bitwarden");
-                ui.checkbox(&mut self.net_deploy.pro_opts.app_flow_launcher, "Flow Launcher");
+                ui.checkbox(
+                    &mut self.net_deploy.pro_opts.app_flow_launcher,
+                    "Flow Launcher",
+                );
                 ui.checkbox(&mut self.net_deploy.pro_opts.app_obs, "OBS Studio");
                 ui.checkbox(&mut self.net_deploy.pro_opts.app_qbittorrent, "qBittorrent");
-                ui.checkbox(&mut self.net_deploy.pro_opts.app_win_terminal, "Win Terminal");
+                ui.checkbox(
+                    &mut self.net_deploy.pro_opts.app_win_terminal,
+                    "Win Terminal",
+                );
                 ui.checkbox(&mut self.net_deploy.pro_opts.app_vscode, "VS Code");
             });
             ui.separator();
@@ -1024,6 +1019,79 @@ impl KhcBootApp {
                 ui.separator();
                 copyable_log(ui, "net_deploy_log", &log_text);
             }
+            ui.separator();
+            // 4) KHC WinTune Pro (100% Offline, Undoable) & KHC SlimISO / WIM-to-ESD Trimmer
+            use crate::modules::net_deploy::wintune_slim::{UpdatePolicy, WinTunePreset};
+            ui.strong("4. KHC WinTune Pro (Tối ưu Offline · Có Hoàn Tác) & KHC SlimISO Builder");
+            ui.horizontal_wrapped(|ui| {
+                ui.label("Preset:");
+                for (v, lbl) in [
+                    (WinTunePreset::Standard, "Standard An Toàn"),
+                    (WinTunePreset::LaptopBattery, "Laptop Pin Trâu"),
+                    (WinTunePreset::GamingMax, "Gaming Tối Đa"),
+                    (WinTunePreset::UndoRestore, "Hoàn tác mặc định"),
+                ] {
+                    if ui.radio(self.net_deploy.wintune_preset == v, lbl).clicked() {
+                        self.net_deploy.wintune_preset = v;
+                    }
+                }
+            });
+            ui.horizontal_wrapped(|ui| {
+                ui.label("Windows Update:");
+                for (v, lbl) in [
+                    (UpdatePolicy::Default, "Mặc định"),
+                    (UpdatePolicy::SecurityOnly, "Chỉ Security"),
+                    (UpdatePolicy::PauseUpdates, "Tạm dừng"),
+                ] {
+                    if ui.radio(self.net_deploy.wintune_update == v, lbl).clicked() {
+                        self.net_deploy.wintune_update = v;
+                    }
+                }
+                ui.checkbox(&mut self.net_deploy.wintune_dns_cf, "DNS 1.1.1.1");
+                if !self.net_deploy.is_deploy_running() {
+                    if ui.button("Xem kịch bản").clicked() {
+                        self.net_deploy.run_wintune_or_slim_async(false, true);
+                    }
+                    if apple_button(ui, "Chạy WinTune Pro", p.blue).clicked() {
+                        self.net_deploy.run_wintune_or_slim_async(false, false);
+                    }
+                }
+            });
+            ui.horizontal_wrapped(|ui| {
+                labeled_input_hint(
+                    ui,
+                    "SlimISO/WIM:",
+                    &mut self.net_deploy.slim_opts.source_wim_or_iso,
+                    190.0,
+                    "D:\\Win11.iso",
+                );
+                ui.label("Idx:");
+                ui.add(
+                    egui::DragValue::new(&mut self.net_deploy.slim_opts.edition_index)
+                        .range(1..=16),
+                );
+                labeled_input(
+                    ui,
+                    "Đích .esd:",
+                    &mut self.net_deploy.slim_opts.output_esd_path,
+                    180.0,
+                );
+                ui.checkbox(&mut self.net_deploy.slim_opts.remove_bloat_appx, "Bloat");
+                ui.checkbox(&mut self.net_deploy.slim_opts.remove_onedrive, "OneDrive");
+                ui.checkbox(&mut self.net_deploy.slim_opts.remove_edge, "Edge");
+                ui.checkbox(
+                    &mut self.net_deploy.slim_opts.bypass_win11_checks,
+                    "Bypass Win11",
+                );
+                if !self.net_deploy.is_deploy_running() {
+                    if ui.button("Dry-Run Slim").clicked() {
+                        self.net_deploy.run_wintune_or_slim_async(true, true);
+                    }
+                    if apple_button(ui, "Tạo Slim .esd", p.purple).clicked() {
+                        self.net_deploy.run_wintune_or_slim_async(true, false);
+                    }
+                }
+            });
         });
     }
 }

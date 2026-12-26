@@ -1,7 +1,7 @@
 use crate::modules::partition_pro::PartRole;
 use crate::ui::theme::{
-    apple_button, apple_button_enabled, apple_card, apple_page_header, copyable_log, labeled_input,
-    palette, small_btn, status_pill,
+    apple_button, apple_button_enabled, apple_page_header, copyable_log, labeled_input, palette,
+    show_card, small_btn, status_pill,
 };
 use crate::KhcBootApp;
 use eframe::egui;
@@ -52,12 +52,12 @@ impl KhcBootApp {
 
         // 1) Visual Partition Bars (clickable blocks!)
         if disks.is_empty() {
-            apple_card(self.dark_mode).show(ui, |ui| {
+            show_card(ui, self.dark_mode, &mut |ui| {
                 ui.label("Bấm 'Quét sơ đồ ổ đĩa & phân vùng' để hiển thị thanh đồ họa trực quan của tất cả ổ NVMe / SATA / USB.");
             });
         } else {
             for (d_idx, disk) in disks.iter().enumerate() {
-                apple_card(self.dark_mode).show(ui, |ui| {
+                show_card(ui, self.dark_mode, &mut |ui| {
                     ui.horizontal_wrapped(|ui| {
                         let sel_disk = self.partition_pro.selected_disk_idx == d_idx;
                         if ui
@@ -160,8 +160,10 @@ impl KhcBootApp {
         ui.add_space(6.0);
 
         // 2) Non-Destructive Resize & Create Partition in Free Space
-        apple_card(self.dark_mode).show(ui, |ui| {
-            ui.strong("2. Co Giãn Phân Vùng Không Mất Dữ Liệu (Resize) & Tạo Phân Vùng Từ Vùng Trống");
+        show_card(ui, self.dark_mode, &mut |ui| {
+            ui.strong(
+                "2. Co Giãn Phân Vùng Không Mất Dữ Liệu (Resize) & Tạo Phân Vùng Từ Vùng Trống",
+            );
             ui.add_space(4.0);
             if let Some(disk) = disks.get(self.partition_pro.selected_disk_idx) {
                 if let Some(part) = disk.partitions.get(self.partition_pro.selected_part_idx) {
@@ -169,7 +171,11 @@ impl KhcBootApp {
                         "Đang chọn: Disk {} · Part {} · [{}] {} ({}) · {:.1} GB (Trống {:.1} GB)",
                         part.disk_number,
                         part.part_number,
-                        if part.drive_letter.is_empty() { "-" } else { &part.drive_letter },
+                        if part.drive_letter.is_empty() {
+                            "-"
+                        } else {
+                            &part.drive_letter
+                        },
                         part.label,
                         part.file_system,
                         part.size_gb,
@@ -238,7 +244,7 @@ impl KhcBootApp {
         ui.add_space(8.0);
 
         // 3) 1-Click OS Migration (Clone Windows -> New SSD + Auto UEFI Boot)
-        apple_card(self.dark_mode).show(ui, |ui| {
+        show_card(ui, self.dark_mode, &mut |ui| {
             ui.strong("3. Chuyển Windows Sang SSD Mới 1 Chạm (OS Migration · Tự Nạp Boot UEFI · Hỗ Trợ SSD Nhỏ Hơn)");
             ui.add_space(4.0);
             ui.horizontal_wrapped(|ui| {
@@ -249,7 +255,9 @@ impl KhcBootApp {
                     36.0,
                 );
                 ui.label("Ổ SSD đích (Disk #):");
-                ui.add(egui::DragValue::new(&mut self.partition_pro.migrate_dst_disk).range(0..=32));
+                ui.add(
+                    egui::DragValue::new(&mut self.partition_pro.migrate_dst_disk).range(0..=32),
+                );
                 if !self.partition_pro.is_busy() {
                     if ui.button("Chạy thử (Dry-Run an toàn)").clicked() {
                         self.partition_pro.start_os_migration_async(true);
@@ -281,7 +289,7 @@ impl KhcBootApp {
 
         ui.add_space(8.0);
         // 5) Lossless MBR -> GPT Conversion (mbr2gpt)
-        apple_card(self.dark_mode).show(ui, |ui| {
+        show_card(ui, self.dark_mode, &mut |ui| {
             ui.strong("5. Chuyển Đổi MBR → GPT Không Mất Dữ Liệu (Chuẩn Microsoft mbr2gpt · Hỗ Trợ Lên Windows 11 UEFI)");
             ui.add_space(4.0);
             ui.horizontal_wrapped(|ui| {
@@ -372,8 +380,7 @@ impl KhcBootApp {
                     if small_btn(ui, ok, "Khởi tạo MBR") {
                         self.partition_pro.clean_convert_selected_disk_async(false);
                     }
-                    if apple_button_enabled(ui, ok, "Xóa phân vùng chọn", p.red).clicked()
-                    {
+                    if apple_button_enabled(ui, ok, "Xóa phân vùng chọn", p.red).clicked() {
                         self.partition_pro.delete_selected_partition_async();
                     }
                 }
@@ -382,7 +389,7 @@ impl KhcBootApp {
 
         ui.add_space(8.0);
         // 4) Smart Block-Aware Partition Backup (Partclone + zstd + SHA-256 on Rescue OS)
-        apple_card(self.dark_mode).show(ui, |ui| {
+        show_card(ui, self.dark_mode, &mut |ui| {
             ui.strong("4. Sao Lưu Phân Vùng Nén Thông Minh (Partclone + zstd + SHA-256 · Chỉ Chép Block Có Dữ Liệu)");
             ui.add_space(4.0);
             ui.horizontal_wrapped(|ui| {

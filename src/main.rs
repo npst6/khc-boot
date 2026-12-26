@@ -433,6 +433,14 @@ impl KhcBootApp {
                     self.active_tab = Tab::NetDeploy;
                     self.toast_msg =
                         Some((format!("Đã nạp nguồn cài Windows: {fname}"), Instant::now()));
+                } else if low == "khcenc" {
+                    self.forensics.vault_src = p_str.clone();
+                    self.forensics.vault_dst = p_str.trim_end_matches(".khcenc").to_string();
+                    self.active_tab = Tab::Forensics;
+                    self.toast_msg = Some((
+                        format!("Đã nạp tệp mã hóa .khcenc vào KHC Vault: {fname}"),
+                        Instant::now(),
+                    ));
                 } else if low == "khcimg" {
                     self.forensics.img_dest = p_str;
                     self.active_tab = Tab::Forensics;
@@ -1244,6 +1252,7 @@ fn main() -> eframe::Result<()> {
     }
     let options = eframe::NativeOptions {
         viewport,
+        multisampling: if is_winpe_env { 0 } else { 4 },
         ..Default::default()
     };
     let res = eframe::run_native(
