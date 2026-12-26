@@ -879,10 +879,10 @@ impl KhcBootApp {
                 let driver_err_cnt = main_rep.matches("[LOI Code").count();
                 let bl_on = self.probe.snapshot.deep_wmi_report.contains("CANH BAO");
                 ProDiagReportSummary {
-                    main_driver_report: main_rep,
-                    smart_report: self.pro_diag.smart_report(),
-                    battery_report: self.pro_diag.battery_report(),
-                    net_report: self.pro_diag.net_report(),
+                    main_driver_report: main_rep.to_string(),
+                    smart_report: self.pro_diag.smart_report().to_string(),
+                    battery_report: self.pro_diag.battery_report().to_string(),
+                    net_report: self.pro_diag.net_report().to_string(),
                     cpu_ram_bench: self.pro_diag.bench_result(),
                     gpu_fps: self.pro_diag.gpu_fps,
                     gpu_telemetry: self.pro_diag.gpu_telemetry(),

@@ -176,16 +176,16 @@ pub fn parse_smart_cards(report: &str) -> Vec<SmartDiskCard> {
 #[derive(Default)]
 struct SharedProDiag {
     scanning_main: bool,
-    main_report: String,
+    main_report: Arc<str>,
     installing_drivers: bool,
     driver_install_status: String,
     scanning_smart: bool,
-    smart_report: String,
+    smart_report: Arc<str>,
     smart_cards: Vec<SmartDiskCard>,
     scanning_battery: bool,
-    battery_report: String,
+    battery_report: Arc<str>,
     scanning_net: bool,
-    net_report: String,
+    net_report: Arc<str>,
     benching_cpu_ram: bool,
     bench_result: Option<CpuRamBenchResult>,
     bench_status: String,
@@ -227,16 +227,20 @@ impl Default for ProDiagState {
             last_thermal_poll: Instant::now(),
             thermal_polling: Arc::new(AtomicBool::new(false)),
             shared: Arc::new(Mutex::new(SharedProDiag {
-                main_report: "Bấm 'Quét MAIN · Driver lỗi · TPM · USB · Camera/Mic' để kiểm tra toàn diện."
-                    .to_string(),
+                main_report: Arc::from(
+                    "Bấm 'Quét MAIN · Driver lỗi · TPM · USB · Camera/Mic' để kiểm tra toàn diện.",
+                ),
                 driver_install_status: "Bấm 'Tự cài Driver thiếu' để tự tải & cài driver chính chủ Microsoft Update + pnputil."
                     .to_string(),
-                smart_report: "Bấm 'Quét SMART SSD/HDD' để đọc nhiệt độ, % độ mòn và lỗi sector."
-                    .to_string(),
-                battery_report: "Bấm 'Kiểm tra Pin Laptop' để đọc độ chai pin, chu kỳ sạc & dung lượng thiết kế."
-                    .to_string(),
-                net_report: "Bấm 'Kiểm tra Mạng LAN/Wi-Fi' để đo tốc độ link, Ping, Jitter và mất gói."
-                    .to_string(),
+                smart_report: Arc::from(
+                    "Bấm 'Quét SMART SSD/HDD' để đọc nhiệt độ, % độ mòn và lỗi sector.",
+                ),
+                battery_report: Arc::from(
+                    "Bấm 'Kiểm tra Pin Laptop' để đọc độ chai pin, chu kỳ sạc & dung lượng thiết kế.",
+                ),
+                net_report: Arc::from(
+                    "Bấm 'Kiểm tra Mạng LAN/Wi-Fi' để đo tốc độ link, Ping, Jitter và mất gói.",
+                ),
                 bench_status: "Bấm 'Chấm điểm CPU & Băng thông RAM' (mất ~2 giây).".to_string(),
                 thermal: ThermalSample {
                     current_c: None,
@@ -397,20 +401,20 @@ impl ProDiagState {
     pub fn is_scanning_main(&self) -> bool {
         lock_mut(&self.shared).scanning_main
     }
-    pub fn main_report(&self) -> String {
+    pub fn main_report(&self) -> Arc<str> {
         self.shared
             .lock()
-            .map(|g| g.main_report.clone())
+            .map(|g| Arc::clone(&g.main_report))
             .unwrap_or_default()
     }
 
     pub fn is_scanning_smart(&self) -> bool {
         lock_mut(&self.shared).scanning_smart
     }
-    pub fn smart_report(&self) -> String {
+    pub fn smart_report(&self) -> Arc<str> {
         self.shared
             .lock()
-            .map(|g| g.smart_report.clone())
+            .map(|g| Arc::clone(&g.smart_report))
             .unwrap_or_default()
     }
 
@@ -425,10 +429,10 @@ impl ProDiagState {
         lock_mut(&self.shared).scanning_battery
     }
 
-    pub fn battery_report(&self) -> String {
+    pub fn battery_report(&self) -> Arc<str> {
         self.shared
             .lock()
-            .map(|g| g.battery_report.clone())
+            .map(|g| Arc::clone(&g.battery_report))
             .unwrap_or_default()
     }
 
@@ -440,7 +444,7 @@ impl ProDiagState {
             }
             g.scanning_battery = true;
             g.battery_report =
-                "Đang đọc thông số Pin Laptop (Design vs Full Charge & Cycle Count)...".to_string();
+                Arc::from("Đang đọc thông số Pin Laptop (Design vs Full Charge & Cycle Count)...");
         }
         let shared = Arc::clone(&self.shared);
         thread::spawn(move || {
@@ -448,7 +452,7 @@ impl ProDiagState {
             {
                 let mut g = lock_mut(&shared);
                 g.scanning_battery = false;
-                g.battery_report = report;
+                g.battery_report = Arc::from(report);
             }
         });
     }
@@ -456,10 +460,10 @@ impl ProDiagState {
     pub fn is_scanning_net(&self) -> bool {
         lock_mut(&self.shared).scanning_net
     }
-    pub fn net_report(&self) -> String {
+    pub fn net_report(&self) -> Arc<str> {
         self.shared
             .lock()
-            .map(|g| g.net_report.clone())
+            .map(|g| Arc::clone(&g.net_report))
             .unwrap_or_default()
     }
 
@@ -521,7 +525,9 @@ impl ProDiagState {
                 return;
             }
             g.scanning_main = true;
-            g.main_report = "Đang quét Mainboard · TPM · Secure Boot · Lỗi Driver (Code 43/28) · USB · Camera/Mic...".to_string();
+            g.main_report = Arc::from(
+                "Đang quét Mainboard · TPM · Secure Boot · Lỗi Driver (Code 43/28) · USB · Camera/Mic...",
+            );
         }
         let shared = Arc::clone(&self.shared);
         thread::spawn(move || {
@@ -529,7 +535,7 @@ impl ProDiagState {
             {
                 let mut g = lock_mut(&shared);
                 g.scanning_main = false;
-                g.main_report = txt;
+                g.main_report = Arc::from(txt);
             }
         });
     }
@@ -541,9 +547,9 @@ impl ProDiagState {
                 return;
             }
             g.scanning_smart = true;
-            g.smart_report =
-                "Đang đọc bộ đếm SMART (Nhiệt độ · % Độ mòn · Giờ chạy · Lỗi đọc/ghi)..."
-                    .to_string();
+            g.smart_report = Arc::from(
+                "Đang đọc bộ đếm SMART (Nhiệt độ · % Độ mòn · Giờ chạy · Lỗi đọc/ghi)...",
+            );
         }
         let shared = Arc::clone(&self.shared);
         thread::spawn(move || {
@@ -553,7 +559,7 @@ impl ProDiagState {
                 let mut g = lock_mut(&shared);
                 g.scanning_smart = false;
                 g.smart_cards = cards;
-                g.smart_report = txt;
+                g.smart_report = Arc::from(txt);
             }
         });
     }
@@ -565,9 +571,9 @@ impl ProDiagState {
                 return;
             }
             g.scanning_net = true;
-            g.net_report =
-                "Đang kiểm tra Card mạng (LAN/Wi-Fi Link Speed) & Ping 5 gói tới 1.1.1.1..."
-                    .to_string();
+            g.net_report = Arc::from(
+                "Đang kiểm tra Card mạng (LAN/Wi-Fi Link Speed) & Ping 5 gói tới 1.1.1.1...",
+            );
         }
         let shared = Arc::clone(&self.shared);
         thread::spawn(move || {
@@ -575,7 +581,7 @@ impl ProDiagState {
             {
                 let mut g = lock_mut(&shared);
                 g.scanning_net = false;
-                g.net_report = txt;
+                g.net_report = Arc::from(txt);
             }
         });
     }

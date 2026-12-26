@@ -44,6 +44,7 @@ struct SharedPart {
     busy: bool,
     status: String,
     log: Vec<String>,
+    log_text: Arc<str>,
     disks: Vec<VisualDisk>,
 }
 
@@ -85,6 +86,7 @@ impl Default for PartitionProState {
                 busy: false,
                 status: "Bấm 'Quét sơ đồ ổ đĩa' để xem thanh phân vùng trực quan, Resize 0 mất dữ liệu hoặc Clone Windows sang SSD mới.".to_string(),
                 log: Vec::new(),
+                log_text: Arc::default(),
                 disks: Vec::new(),
             })),
         }
@@ -253,6 +255,7 @@ impl PartitionProState {
                 ],
             }];
             g.log = vec!["Seeded visual disk".into()];
+            g.log_text = Arc::from("Seeded visual disk");
         }
     }
 
@@ -267,10 +270,18 @@ impl PartitionProState {
             .unwrap_or_default()
     }
 
+    #[cfg(test)]
     pub fn log(&self) -> Vec<String> {
         self.shared
             .lock()
             .map(|g| g.log.clone())
+            .unwrap_or_default()
+    }
+
+    pub fn log_text(&self) -> Arc<str> {
+        self.shared
+            .lock()
+            .map(|g| Arc::clone(&g.log_text))
             .unwrap_or_default()
     }
 
@@ -293,15 +304,18 @@ impl PartitionProState {
             g.busy = true;
             g.status = start_msg;
             g.log.clear();
+            g.log_text = Arc::default();
         }
         let shared = Arc::clone(&self.shared);
         thread::spawn(move || {
             let (status, log) = op();
+            let joined = Arc::from(log.join("\n"));
             {
                 let mut g = lock_mut(&shared);
                 g.busy = false;
                 g.status = status;
                 g.log = log;
+                g.log_text = joined;
             }
         });
     }

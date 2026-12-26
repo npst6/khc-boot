@@ -86,7 +86,7 @@ pub fn match_oem_edition_index(editions: &[WimEdition], oem_hint: &str) -> Optio
 #[derive(Default)]
 struct SharedOffline {
     busy: bool,
-    output: String,
+    output: Arc<str>,
     wim_editions: Vec<WimEdition>,
 }
 
@@ -155,8 +155,7 @@ impl Default for OfflineWinState {
             detected_linux_parts: Vec::new(),
             shared: Arc::new(Mutex::new(SharedOffline {
                 busy: false,
-                output: "Sẵn sàng Cài Windows (.WIM/.ESD), Sửa Boot UEFI/Legacy, Mở khóa BitLocker, Sao lưu BCD & Trích xuất Driver."
-                    .to_string(),
+                output: Arc::from("Sẵn sàng Cài Windows (.WIM/.ESD), Sửa Boot UEFI/Legacy, Mở khóa BitLocker, Sao lưu BCD & Trích xuất Driver."),
                 wim_editions: Vec::new(),
             })),
         }
@@ -286,10 +285,10 @@ impl OfflineWinState {
         lock_mut(&self.shared).busy
     }
 
-    pub fn output(&self) -> String {
+    pub fn output(&self) -> Arc<str> {
         self.shared
             .lock()
-            .map(|g| g.output.clone())
+            .map(|g| Arc::clone(&g.output))
             .unwrap_or_default()
     }
 
@@ -311,7 +310,9 @@ impl OfflineWinState {
                 return;
             }
             g.busy = true;
-            g.output = format!("Đang đọc danh sách bản Windows (Index) từ {wim}...");
+            g.output = Arc::from(format!(
+                "Đang đọc danh sách bản Windows (Index) từ {wim}..."
+            ));
         }
         let shared = Arc::clone(&self.shared);
         thread::spawn(move || {
@@ -321,7 +322,7 @@ impl OfflineWinState {
                 let mut g = lock_mut(&shared);
                 g.busy = false;
                 g.wim_editions = editions;
-                g.output = raw;
+                g.output = Arc::from(raw);
             }
         });
     }
@@ -330,8 +331,9 @@ impl OfflineWinState {
         if !self.confirm_dangerous_op {
             {
                 let mut g = lock_mut(&self.shared);
-                g.output = "CHẶN AN TOÀN: hãy tick xác nhận trước khi sửa Boot Windows (bcdboot)."
-                    .to_string();
+                g.output = Arc::from(
+                    "CHẶN AN TOÀN: hãy tick xác nhận trước khi sửa Boot Windows (bcdboot).",
+                );
             }
             return;
         }
@@ -355,9 +357,9 @@ impl OfflineWinState {
         if !self.confirm_dangerous_op {
             {
                 let mut g = lock_mut(&self.shared);
-                g.output =
-                    "CHẶN AN TOÀN: hãy tick xác nhận trước khi chạy Sửa Boot Pro (+ Bơm Driver)."
-                        .to_string();
+                g.output = Arc::from(
+                    "CHẶN AN TOÀN: hãy tick xác nhận trước khi chạy Sửa Boot Pro (+ Bơm Driver).",
+                );
             }
             return;
         }
@@ -407,7 +409,7 @@ impl OfflineWinState {
         if hex.len() != 4 {
             {
                 let mut g = lock_mut(&self.shared);
-                g.output = "Mã BootNext UEFI phải gồm đúng 4 ký tự hex (ví dụ: 0001).".to_string();
+                g.output = Arc::from("Mã BootNext UEFI phải gồm đúng 4 ký tự hex (ví dụ: 0001).");
             }
             return;
         }
@@ -421,8 +423,9 @@ impl OfflineWinState {
         if !self.confirm_dangerous_op {
             {
                 let mut g = lock_mut(&self.shared);
-                g.output = "CHẶN AN TOÀN: hãy tick xác nhận trước khi khởi động lại vào BIOS/UEFI."
-                    .to_string();
+                g.output = Arc::from(
+                    "CHẶN AN TOÀN: hãy tick xác nhận trước khi khởi động lại vào BIOS/UEFI.",
+                );
             }
             return;
         }
@@ -436,8 +439,8 @@ impl OfflineWinState {
         if !self.confirm_dangerous_op {
             {
                 let mut g = lock_mut(&self.shared);
-                g.output = "CHẶN AN TOÀN: hãy tick xác nhận trước khi cài Windows (.WIM/.ESD)."
-                    .to_string();
+                g.output =
+                    Arc::from("CHẶN AN TOÀN: hãy tick xác nhận trước khi cài Windows (.WIM/.ESD).");
             }
             return;
         }
@@ -474,7 +477,7 @@ impl OfflineWinState {
                 return;
             }
             g.busy = true;
-            g.output = start_msg;
+            g.output = Arc::from(start_msg);
         }
         let shared = Arc::clone(&self.shared);
         thread::spawn(move || {
@@ -482,7 +485,7 @@ impl OfflineWinState {
             {
                 let mut g = lock_mut(&shared);
                 g.busy = false;
-                g.output = out;
+                g.output = Arc::from(out);
             }
         });
     }
@@ -500,14 +503,14 @@ impl OfflineWinState {
             self.detected_linux_parts = scan_linux_block_partitions();
             if self.detected_linux_parts.is_empty() {
                 let mut g = lock_mut(&self.shared);
-                g.output = "Không phát hiện phân vùng block nào (/dev/...).".to_string();
+                g.output = Arc::from("Không phát hiện phân vùng block nào (/dev/...).");
             }
         }
         #[cfg(not(target_os = "linux"))]
         {
             self.detected_linux_parts = scan_linux_block_partitions();
             let mut g = lock_mut(&self.shared);
-            g.output = "Quét phân vùng /dev/... hoạt động trực tiếp trong KHC-Boot-Live.iso (Linux Rescue OS).".to_string();
+            g.output = Arc::from("Quét phân vùng /dev/... hoạt động trực tiếp trong KHC-Boot-Live.iso (Linux Rescue OS).");
         }
     }
 
@@ -530,7 +533,7 @@ impl OfflineWinState {
             {
                 let mut g = lock_mut(&self.shared);
                 g.output =
-                    "CHẶN AN TOÀN: hãy tick xác nhận trước khi sửa tệp SAM (chntpw).".to_string();
+                    Arc::from("CHẶN AN TOÀN: hãy tick xác nhận trước khi sửa tệp SAM (chntpw).");
             }
             return;
         }
@@ -538,9 +541,9 @@ impl OfflineWinState {
         if crate::modules::partition_pro::is_windows_hibernated_dirty(std::path::Path::new(&mnt)) {
             {
                 let mut g = lock_mut(&self.shared);
-                g.output = format!(
+                g.output = Arc::from(format!(
                     "CHẶN AN TOÀN: Phát hiện hiberfil.sys tại {mnt}! Không sửa SAM khi Windows đang Hibernate để tránh hỏng NTFS."
-                );
+                ));
             }
             return;
         }
@@ -549,7 +552,7 @@ impl OfflineWinState {
             Err(e) => {
                 {
                     let mut g = lock_mut(&self.shared);
-                    g.output = e;
+                    g.output = Arc::from(e);
                 }
                 return;
             }
@@ -570,7 +573,7 @@ impl OfflineWinState {
             Err(e) => {
                 {
                     let mut g = lock_mut(&self.shared);
-                    g.output = e;
+                    g.output = Arc::from(e);
                 }
                 return;
             }
@@ -588,8 +591,9 @@ impl OfflineWinState {
         if !self.confirm_dangerous_op {
             {
                 let mut g = lock_mut(&self.shared);
-                g.output = "CHẶN AN TOÀN: hãy tick xác nhận trước khi chạy ddrescue ghi tệp đích."
-                    .to_string();
+                g.output = Arc::from(
+                    "CHẶN AN TOÀN: hãy tick xác nhận trước khi chạy ddrescue ghi tệp đích.",
+                );
             }
             return;
         }
@@ -598,7 +602,7 @@ impl OfflineWinState {
             Err(e) => {
                 {
                     let mut g = lock_mut(&self.shared);
-                    g.output = e;
+                    g.output = Arc::from(e);
                 }
                 return;
             }
@@ -616,7 +620,7 @@ impl OfflineWinState {
         let Some(drv) = sanitize_drive_letter(&self.bitlocker_drive) else {
             {
                 let mut g = lock_mut(&self.shared);
-                g.output = "Ký tự ổ BitLocker không hợp lệ (nhập 1 chữ cái A-Z).".to_string();
+                g.output = Arc::from("Ký tự ổ BitLocker không hợp lệ (nhập 1 chữ cái A-Z).");
             }
             return;
         };
@@ -624,7 +628,7 @@ impl OfflineWinState {
         if !is_valid_bitlocker_key(&key) {
             {
                 let mut g = lock_mut(&self.shared);
-                g.output = "Mã khôi phục BitLocker phải gồm đúng 48 chữ số dạng 123456-123456-... (8 nhóm 6 số).".to_string();
+                g.output = Arc::from("Mã khôi phục BitLocker phải gồm đúng 48 chữ số dạng 123456-123456-... (8 nhóm 6 số).");
             }
             return;
         }
@@ -656,7 +660,7 @@ impl OfflineWinState {
         if !self.confirm_dangerous_op {
             {
                 let mut g = lock_mut(&self.shared);
-                g.output = "CHẶN AN TOÀN: hãy tick xác nhận trước khi khôi phục BCD.".to_string();
+                g.output = Arc::from("CHẶN AN TOÀN: hãy tick xác nhận trước khi khôi phục BCD.");
             }
             return;
         }
@@ -687,7 +691,7 @@ impl OfflineWinState {
         if !self.confirm_dangerous_op {
             {
                 let mut g = lock_mut(&self.shared);
-                g.output = "CHẶN AN TOÀN: hãy tick xác nhận trước khi bung ảnh .WIM.".to_string();
+                g.output = Arc::from("CHẶN AN TOÀN: hãy tick xác nhận trước khi bung ảnh .WIM.");
             }
             return;
         }
@@ -738,7 +742,7 @@ impl OfflineWinState {
     pub fn disable_offline_service_async(&self) {
         if !self.confirm_dangerous_op {
             let mut g = lock_mut(&self.shared);
-            g.output = "CHẶN AN TOÀN: hãy tick xác nhận trước khi tắt Driver/Service trong Registry Offline.".to_string();
+            g.output = Arc::from("CHẶN AN TOÀN: hãy tick xác nhận trước khi tắt Driver/Service trong Registry Offline.");
             return;
         }
         let Some(drv) = sanitize_drive_letter(&self.offline_win_drive) else {
@@ -747,9 +751,9 @@ impl OfflineWinState {
         let svc = self.offline_reg_service.trim().to_string();
         if !is_valid_service_name(&svc) {
             let mut g = lock_mut(&self.shared);
-            g.output =
-                "Tên Service/Driver không hợp lệ (chỉ cho phép chữ, số, _, -, . tối đa 64 ký tự)!"
-                    .to_string();
+            g.output = Arc::from(
+                "Tên Service/Driver không hợp lệ (chỉ cho phép chữ, số, _, -, . tối đa 64 ký tự)!",
+            );
             return;
         }
         crate::modules::platform::append_app_log(

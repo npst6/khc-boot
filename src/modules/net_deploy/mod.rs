@@ -38,6 +38,7 @@ struct SharedDeploy {
     running: bool,
     status: String,
     log: Vec<String>,
+    log_text: Arc<str>,
     disks: Vec<PhysicalDiskInfo>,
 }
 
@@ -130,6 +131,7 @@ impl Default for NetDeployState {
                     "Sẵn sàng quét ổ đĩa hoặc cài Windows Online (khuyên chạy trong WinPE Pro)."
                         .to_string(),
                 log: Vec::new(),
+                log_text: Arc::default(),
                 disks: Vec::new(),
             })),
             http_root: default_iso_dir,
@@ -173,10 +175,18 @@ impl NetDeployState {
             .unwrap_or_default()
     }
 
+    #[cfg(test)]
     pub fn deploy_log(&self) -> Vec<String> {
         self.deploy_shared
             .lock()
             .map(|g| g.log.clone())
+            .unwrap_or_default()
+    }
+
+    pub fn deploy_log_text(&self) -> Arc<str> {
+        self.deploy_shared
+            .lock()
+            .map(|g| Arc::clone(&g.log_text))
             .unwrap_or_default()
     }
 
@@ -283,6 +293,7 @@ impl NetDeployState {
             }
             g.running = true;
             g.log.clear();
+            g.log_text = Arc::default();
             g.status = format!("Đang đọc danh sách Edition Index từ {source}...");
         }
         thread::spawn(move || {
@@ -295,6 +306,7 @@ impl NetDeployState {
                 for line in msg.lines() {
                     g.log.push(line.to_string());
                 }
+                g.log_text = Arc::from(g.log.join("\n"));
             }
         });
     }
@@ -330,6 +342,7 @@ impl NetDeployState {
             }
             g.running = true;
             g.log.clear();
+            g.log_text = Arc::default();
             g.status = if dry_run {
                 "Đang tạo kịch bản kiểm thử (Dry-Run, không đụng ổ đĩa)...".to_string()
             } else {
@@ -353,6 +366,7 @@ impl NetDeployState {
             let push_log = |msg: String| {
                 let mut g = lock_mut(&shared);
                 g.log.push(msg);
+                g.log_text = Arc::from(g.log.join("\n"));
             };
 
             let (efi_drv, win_drv) = crate::modules::platform::pick_two_free_drive_letters();

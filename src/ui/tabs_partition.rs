@@ -337,10 +337,10 @@ impl KhcBootApp {
             });
         });
 
-        let logs = self.partition_pro.log();
-        if !logs.is_empty() {
+        let log_text = self.partition_pro.log_text();
+        if !log_text.is_empty() {
             ui.add_space(8.0);
-            copyable_log(ui, "partition_pro_log", &logs.join("\n"));
+            copyable_log(ui, "partition_pro_log", &log_text);
         }
     }
 }

@@ -13,7 +13,7 @@ fn run_out(prog: &str, args: &[&str], timeout_secs: u64) -> Result<std::process:
 
 struct SharedRescue {
     running: bool,
-    last_output: String,
+    last_output: Arc<str>,
 }
 
 pub struct RescueState {
@@ -39,7 +39,7 @@ impl Default for RescueState {
             confirm_disk_op: false,
             shared: Arc::new(Mutex::new(SharedRescue {
                 running: false,
-                last_output: "Sẵn sàng thực hiện các tác vụ cứu hộ, sửa Boot, đọc Key/Wi-Fi, quản lý phân vùng & tối ưu Windows.".to_string(),
+                last_output: Arc::from("Sẵn sàng thực hiện các tác vụ cứu hộ, sửa Boot, đọc Key/Wi-Fi, quản lý phân vùng & tối ưu Windows."),
             })),
         }
     }
@@ -50,10 +50,10 @@ impl RescueState {
         lock_mut(&self.shared).running
     }
 
-    pub fn last_output(&self) -> String {
+    pub fn last_output(&self) -> Arc<str> {
         self.shared
             .lock()
-            .map(|g| g.last_output.clone())
+            .map(|g| Arc::clone(&g.last_output))
             .unwrap_or_default()
     }
 
@@ -68,7 +68,7 @@ impl RescueState {
             Ok(_) => format!("Đã mở: {} {}", program, args.join(" ")),
             Err(e) => format!("Không mở được {}: {}", program, e),
         };
-        lock_mut(&self.shared).last_output = msg;
+        lock_mut(&self.shared).last_output = Arc::from(msg);
     }
 
     fn spawn_job<F>(&self, start_msg: String, job: F)
@@ -81,21 +81,21 @@ impl RescueState {
                 return;
             }
             g.running = true;
-            g.last_output = start_msg;
+            g.last_output = Arc::from(start_msg);
         }
         let shared = Arc::clone(&self.shared);
         thread::spawn(move || {
             let result = job();
             let mut g = lock_mut(&shared);
             g.running = false;
-            g.last_output = result;
+            g.last_output = Arc::from(result);
         });
     }
 
     pub fn start_backup_async(&self) {
         let dest = self.backup_dest.trim().to_string();
         if dest.is_empty() {
-            lock_mut(&self.shared).last_output = "Chưa nhập thư mục đích sao lưu!".to_string();
+            lock_mut(&self.shared).last_output = Arc::from("Chưa nhập thư mục đích sao lưu!");
             return;
         }
         self.spawn_job(
@@ -116,7 +116,7 @@ impl RescueState {
         let dest = self.backup_dest.trim().to_string();
         if dest.is_empty() {
             lock_mut(&self.shared).last_output =
-                "Chưa nhập thư mục đích (USB) để gom kho Driver!".to_string();
+                Arc::from("Chưa nhập thư mục đích (USB) để gom kho Driver!");
             return;
         }
         let drv_dest = PathBuf::from(&dest).join("Drivers");
@@ -134,7 +134,7 @@ impl RescueState {
         let efi = sanitize_drive_letter(&self.boot_efi_drive);
         let Some(win_l) = win else {
             lock_mut(&self.shared).last_output =
-                "Ký tự phân vùng Windows không hợp lệ (nhập 1 chữ cái A-Z).".to_string();
+                Arc::from("Ký tự phân vùng Windows không hợp lệ (nhập 1 chữ cái A-Z).");
             return;
         };
         self.spawn_job(
@@ -161,9 +161,9 @@ impl RescueState {
 
     pub fn start_mbr2gpt_async(&self, convert: bool) {
         if convert && !self.confirm_disk_op {
-            lock_mut(&self.shared).last_output =
-                "CHẶN AN TOÀN: hãy tick xác nhận thao tác ổ đĩa trước khi chuyển MBR -> GPT."
-                    .to_string();
+            lock_mut(&self.shared).last_output = Arc::from(
+                "CHẶN AN TOÀN: hãy tick xác nhận thao tác ổ đĩa trước khi chuyển MBR -> GPT.",
+            );
             return;
         }
         let disk = self.mbr2gpt_disk;
@@ -180,18 +180,18 @@ impl RescueState {
     pub fn start_quick_format_async(&self) {
         if !self.confirm_disk_op {
             lock_mut(&self.shared).last_output =
-                "CHẶN AN TOÀN: hãy tick xác nhận thao tác ổ đĩa trước khi Format.".to_string();
+                Arc::from("CHẶN AN TOÀN: hãy tick xác nhận thao tác ổ đĩa trước khi Format.");
             return;
         }
         let Some(drv) = sanitize_drive_letter(&self.format_drive) else {
             lock_mut(&self.shared).last_output =
-                "Ký tự ổ Format không hợp lệ (nhập 1 chữ cái A-Z).".to_string();
+                Arc::from("Ký tự ổ Format không hợp lệ (nhập 1 chữ cái A-Z).");
             return;
         };
         if is_protected_format_drive(drv) {
-            lock_mut(&self.shared).last_output = format!(
+            lock_mut(&self.shared).last_output = Arc::from(format!(
                 "CHẶN AN TOÀN: Không cho phép Format ổ {drv}: (ổ hệ thống Windows hoặc ổ đang chạy KHC Boot)!"
-            );
+            ));
             return;
         }
         let fs_kind = match self.format_fs.to_uppercase().as_str() {

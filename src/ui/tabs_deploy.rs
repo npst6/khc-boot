@@ -746,12 +746,10 @@ impl KhcBootApp {
             });
             ui.add_space(4.0);
             ui.label(self.net_deploy.deploy_status());
-            let logs = self.net_deploy.deploy_log();
-            if !logs.is_empty() {
+            let log_text = self.net_deploy.deploy_log_text();
+            if !log_text.is_empty() {
                 ui.separator();
-                for line in logs {
-                    ui.monospace(line);
-                }
+                copyable_log(ui, "net_deploy_log", &log_text);
             }
         });
     }
