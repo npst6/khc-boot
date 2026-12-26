@@ -55,7 +55,7 @@ jobs:
           if [ "${{ runner.os }}" = "Linux" ]; then
             export RUSTFLAGS="-C link-arg=-fuse-ld=lld"
           fi
-          cargo llvm-cov --locked --lcov --output-path "lcov-${{ matrix.label }}.info"
+          cargo llvm-cov --locked --lcov --output-path "lcov-${{ matrix.label }}.info" -- --test-threads=1
           echo "## KHC Boot Coverage – ${{ matrix.label }}" >> "$GITHUB_STEP_SUMMARY"
           echo '```text' >> "$GITHUB_STEP_SUMMARY"
           cargo llvm-cov report --summary-only | tee -a "$GITHUB_STEP_SUMMARY"
