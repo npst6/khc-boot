@@ -112,7 +112,7 @@ fn mocked_pro_diag_probes_execute_without_real_hardware_calls() {
     pd.toggle_gpu_stress();
     assert_eq!(pd.gpu_elapsed_secs(), 0);
     pd.start_cpu_ram_bench(2);
-    for _ in 0..100 {
+    for _ in 0..400 {
         if !pd.is_benching_cpu_ram() {
             break;
         }

@@ -649,6 +649,39 @@ pub(super) fn run_delete_partition(disk_num: u32, part_num: u32) -> (String, Vec
     )
 }
 
+/// Build safe `diskpart` script to clean & initialize a non-system disk to GPT or MBR.
+pub(super) fn build_clean_convert_disk_script(
+    disk_num: u32,
+    to_gpt: bool,
+) -> Result<String, String> {
+    if disk_num > 32 {
+        return Err(format!("Số Disk không hợp lệ: {disk_num} (tối đa 32)."));
+    }
+    let style = if to_gpt { "gpt" } else { "mbr" };
+    Ok(format!(
+        "select disk {disk_num}\nclean\nconvert {style}\nexit\n"
+    ))
+}
+
+pub(super) fn run_clean_convert_disk(disk_num: u32, to_gpt: bool) -> (String, Vec<String>) {
+    let style = if to_gpt { "GPT" } else { "MBR" };
+    run_diskpart_simple(
+        "CLEAN_CONVERT",
+        build_clean_convert_disk_script(disk_num, to_gpt),
+        &format!("Đã khởi tạo sạch Disk {disk_num} sang chuẩn {style}!"),
+        "Khởi tạo ổ đĩa GPT/MBR (diskpart) chỉ hỗ trợ trên Windows / WinPE.",
+    )
+}
+
+pub(super) fn run_list_volumes() -> (String, Vec<String>) {
+    run_diskpart_simple(
+        "LIST_VOL",
+        Ok("list volume\nexit\n".to_string()),
+        "Đã liệt kê toàn bộ Volume (xem số Volume # trong nhật ký bên dưới).",
+        "Liệt kê Volume (diskpart list volume) chỉ hỗ trợ trên Windows / WinPE.",
+    )
+}
+
 /// Sanitize a Windows volume label (alphanumeric, `-`, `_`, space; max 32 chars).
 pub(super) fn sanitize_volume_label(raw: &str) -> Result<String, String> {
     let clean: String = raw

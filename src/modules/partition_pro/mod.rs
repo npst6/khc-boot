@@ -9,9 +9,10 @@ use crate::modules::platform::lock_mut;
 use crate::modules::platform::{run_cmd_with_timeout, silent_cmd};
 use crate::modules::rescue::sanitize_drive_letter;
 use ops::{
-    query_visual_disks, run_change_drive_letter, run_convert_fat32_to_ntfs, run_create_partition,
-    run_delete_partition, run_extend_volume, run_mbr2gpt, run_os_migration, run_resize_partition,
-    run_set_partition_active, run_set_volume_hidden, run_set_volume_label,
+    query_visual_disks, run_change_drive_letter, run_clean_convert_disk, run_convert_fat32_to_ntfs,
+    run_create_partition, run_delete_partition, run_extend_volume, run_list_volumes, run_mbr2gpt,
+    run_os_migration, run_resize_partition, run_set_partition_active, run_set_volume_hidden,
+    run_set_volume_label,
 };
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -729,6 +730,43 @@ impl PartitionProState {
         );
         g.log_text = report.join("\n").into();
         g.log = report;
+    }
+
+    /// List all Windows/WinPE Volumes (`diskpart list volume`) so techs see exact Volume # before editing.
+    pub fn list_volumes_async(&self) {
+        self.spawn_op(
+            "Đang liệt kê danh sách Volume (diskpart list volume)...".to_string(),
+            run_list_volumes,
+        );
+    }
+
+    /// Clean & convert a non-system disk to GPT or MBR (`diskpart clean + convert gpt|mbr`).
+    pub fn clean_convert_selected_disk_async(&self, to_gpt: bool) {
+        if !self.confirm_destructive {
+            lock_mut(&self.shared).status =
+                "CHẶN AN TOÀN: hãy tick xác nhận trước khi khởi tạo sạch ổ đĩa GPT/MBR."
+                    .to_string();
+            return;
+        }
+        let disks = self.disks();
+        let Some(disk) = disks.get(self.selected_disk_idx) else {
+            lock_mut(&self.shared).status =
+                "Chưa có sơ đồ ổ đĩa — hãy bấm 'Quét sơ đồ ổ đĩa' trước.".to_string();
+            return;
+        };
+        if disk.is_boot_or_usb {
+            lock_mut(&self.shared).status = format!(
+                "CHẶN AN TOÀN: Không cho phép xóa sạch ổ đang chạy OS / USB (Disk {}).",
+                disk.number
+            );
+            return;
+        }
+        let d_num = disk.number;
+        let style = if to_gpt { "GPT" } else { "MBR" };
+        self.spawn_op(
+            format!("Đang khởi tạo sạch Disk {d_num} sang chuẩn {style} (diskpart)..."),
+            move || run_clean_convert_disk(d_num, to_gpt),
+        );
     }
 }
 

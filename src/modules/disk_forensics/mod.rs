@@ -15,7 +15,7 @@ use gpt_recovery::{
     backup_mbr_sector, inspect_ext4_superblock, inspect_gpt_headers, recover_gpt_from_backup,
     restore_mbr_sector,
 };
-use hex_inspector::read_sector_hex;
+use hex_inspector::{inspect_image_container, read_sector_hex};
 use imaging::{carve_from_path, create_verified_image, format_carve_status};
 use khc_image::{create_compressed_image, restore_or_verify_khc_image_with_base};
 use ntfs::{export_mft_list_csv, preview_bytes_text_or_hex, run_ntfs_mft_undelete};
@@ -927,6 +927,34 @@ impl DiskForensicsState {
                     g.status = format!("Lỗi đọc Hex Sector: {e}");
                 }
             }
+        });
+    }
+
+    /// 7b) Quick read-only container/format identifier for `.khcimg`, `.wim`, `.vhdx`, `.vhd`, `.iso`, `.qcow2`, `.vmdk`, raw disks.
+    pub fn start_identify_image(&self) {
+        let src = PathBuf::from(self.hex_source.trim());
+        if self.hex_source.trim().is_empty() {
+            return;
+        }
+        {
+            let mut g = lock_mut(&self.shared);
+            if g.busy {
+                return;
+            }
+            g.busy = true;
+            g.progress_pct = 40.0;
+            g.status = format!("Đang nhận diện định dạng ảnh/ổ {}...", src.display());
+        }
+        let shared = Arc::clone(&self.shared);
+        thread::spawn(move || {
+            let res = inspect_image_container(&src);
+            let mut g = lock_mut(&shared);
+            g.busy = false;
+            g.progress_pct = 100.0;
+            g.status = match res {
+                Ok(msg) => msg,
+                Err(e) => format!("Lỗi nhận diện tệp ảnh: {e}"),
+            };
         });
     }
 }

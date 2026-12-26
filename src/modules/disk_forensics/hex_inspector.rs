@@ -100,3 +100,43 @@ pub fn read_sector_hex(path: &Path, lba: u64, sectors: usize) -> Result<HexSecto
         dump_text,
     })
 }
+
+/// Identifies common disk/backup container formats by header magic bytes (read-only).
+pub fn identify_image_container_bytes(head: &[u8]) -> String {
+    if head.starts_with(b"KHCIMG01") {
+        return "KHC Boot Compressed Disk Image (.khcimg LZ4 + SHA-256)".to_string();
+    }
+    if head.starts_with(b"MSWIM\0\0\0") {
+        return "Windows Imaging Format (.wim / .esd)".to_string();
+    }
+    if head.starts_with(b"vhdxfile") {
+        return "Hyper-V / Windows Backup Virtual Disk (.vhdx)".to_string();
+    }
+    if head.starts_with(b"conectix") {
+        return "Legacy Virtual Hard Disk (.vhd)".to_string();
+    }
+    if head.starts_with(b"QFI\xFB") {
+        return "QEMU Copy-On-Write Disk Image (.qcow2)".to_string();
+    }
+    if head.starts_with(b"KDMV") {
+        return "VMware Virtual Disk (.vmdk)".to_string();
+    }
+    if head.len() > 0x8006 && &head[0x8001..0x8006] == b"CD001" {
+        return "ISO 9660 Optical / Bootable Image (.iso)".to_string();
+    }
+    identify_sector_signature(head)
+}
+
+/// Read-only quick container & header inspection for any disk image or backup file.
+pub fn inspect_image_container(path: &Path) -> Result<String, String> {
+    let mut file =
+        File::open(path).map_err(|e| format!("Không mở được tệp/ổ {}: {e}", path.display()))?;
+    let size_bytes = file.metadata().map(|m| m.len()).unwrap_or(0);
+    let mut buf = vec![0u8; 36_864];
+    let n = file.read(&mut buf).map_err(fmt_err)?;
+    let kind = identify_image_container_bytes(&buf[..n]);
+    let mb = size_bytes as f64 / (1024.0 * 1024.0);
+    Ok(format!(
+        "Định dạng: {kind} · Kích thước: {mb:.2} MB ({size_bytes} bytes)"
+    ))
+}

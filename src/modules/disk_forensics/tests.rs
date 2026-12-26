@@ -1450,6 +1450,38 @@ fn hex_sector_inspector_identifies_boot_signatures_and_dumps_hex_cleanly() {
     assert!(st.status().contains("Lỗi đọc Hex Sector"));
     assert!(st.hex_dump_snapshot().is_empty());
 
+    // 5) Image Container Format Identifier (.khcimg, .wim, .vhdx, .vhd, .qcow2, .vmdk, .iso, raw)
+    use super::hex_inspector::{identify_image_container_bytes, inspect_image_container};
+    assert!(identify_image_container_bytes(b"KHCIMG01xxxx").contains(".khcimg"));
+    assert!(identify_image_container_bytes(b"MSWIM\0\0\0xxxx").contains(".wim"));
+    assert!(identify_image_container_bytes(b"vhdxfilexxxx").contains(".vhdx"));
+    assert!(identify_image_container_bytes(b"conectixxxxx").contains(".vhd"));
+    assert!(identify_image_container_bytes(b"QFI\xFBxxxx").contains(".qcow2"));
+    assert!(identify_image_container_bytes(b"KDMVxxxx").contains(".vmdk"));
+    let mut iso_hdr = vec![0u8; 0x8010];
+    iso_hdr[0x8001..0x8006].copy_from_slice(b"CD001");
+    assert!(identify_image_container_bytes(&iso_hdr).contains(".iso"));
+    assert!(identify_image_container_bytes(&[0u8; 512]).contains("Sector trống"));
+    assert!(inspect_image_container(&tmp.join("missing.bin")).is_err());
+
+    let vhdx_p = tmp.join("backup.vhdx");
+    fs::write(&vhdx_p, b"vhdxfile00000000").unwrap();
+    assert!(inspect_image_container(&vhdx_p).unwrap().contains(".vhdx"));
+
+    st.set_test_busy(true);
+    st.start_identify_image();
+    st.set_test_busy(false);
+    st.hex_source.clear();
+    st.start_identify_image();
+    st.hex_source = vhdx_p.to_string_lossy().into_owned();
+    st.start_identify_image();
+    wait_forensics_idle(&st);
+    assert!(st.status().contains(".vhdx"));
+    st.hex_source = tmp.join("missing.bin").to_string_lossy().into_owned();
+    st.start_identify_image();
+    wait_forensics_idle(&st);
+    assert!(st.status().contains("Lỗi nhận diện"));
+
     let _ = fs::remove_dir_all(&tmp);
 }
 

@@ -580,6 +580,9 @@ impl KhcBootApp {
                         self.forensics.hex_lba = 1;
                         self.forensics.start_hex_inspect();
                     }
+                    if ui.small_button("Nhận diện ảnh").clicked() {
+                        self.forensics.start_identify_image();
+                    }
                     if ui
                         .add(
                             egui::Button::new(

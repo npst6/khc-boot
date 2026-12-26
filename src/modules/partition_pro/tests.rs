@@ -667,5 +667,39 @@ fn partition_pro_async_dispatchers_run_cleanly_with_mocked_commands() {
             .contains("Lỗi chạy label.exe"));
     }
 
+    // List Volumes & Clean Convert Disk (GPT / MBR)
+    use super::ops::{build_clean_convert_disk_script, run_clean_convert_disk, run_list_volumes};
+    assert!(build_clean_convert_disk_script(99, true).is_err());
+    assert!(build_clean_convert_disk_script(1, true)
+        .unwrap()
+        .contains("convert gpt"));
+    assert!(build_clean_convert_disk_script(1, false)
+        .unwrap()
+        .contains("convert mbr"));
+    assert!(run_clean_convert_disk(99, true).0.contains("không hợp lệ"));
+    set_test_cmd_mock(|_, _| Ok(make_mock_output(true, "Volume 0   C   NTFS", "")));
+    assert!(!run_list_volumes().0.is_empty());
+
+    st_guard.list_volumes_async();
+    wait_idle(&st_guard);
+
+    st_guard.confirm_destructive = false;
+    st_guard.clean_convert_selected_disk_async(true);
+    assert!(st_guard.status().contains("CHẶN AN TOÀN"));
+
+    st_guard.confirm_destructive = true;
+    st_empty.clean_convert_selected_disk_async(true);
+    assert!(st_empty.status().contains("Chưa có sơ đồ"));
+
+    lock_mut(&st_guard.shared).disks[0].is_boot_or_usb = true;
+    st_guard.clean_convert_selected_disk_async(true);
+    assert!(st_guard.status().contains("CHẶN AN TOÀN"));
+    lock_mut(&st_guard.shared).disks[0].is_boot_or_usb = false;
+
+    st_guard.clean_convert_selected_disk_async(true);
+    wait_idle(&st_guard);
+    st_guard.clean_convert_selected_disk_async(false);
+    wait_idle(&st_guard);
+
     clear_test_cmd_mock();
 }
