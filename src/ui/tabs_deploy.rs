@@ -703,13 +703,71 @@ impl KhcBootApp {
             ui,
             "🌐",
             p.purple,
-            "Cài Windows Online & Máy Chủ Boot LAN",
+            "Cài Windows Tự Động 1 Nút Bấm & Máy Chủ Boot LAN",
             &format!(
-                "IP LAN: {}  ·  HTTP Range + PXE TFTP (RFC 2348) · Auto-Driver sau cài Win",
+                "IP LAN: {}  ·  Zero-Touch Auto-Install (Vào thẳng Desktop) · HTTP Range + PXE TFTP",
                 ips.join(", ")
             ),
-            Some(("PXE + HTTP", p.teal)),
+            Some(("1-CLICK WIN", p.green)),
         );
+
+        apple_card(self.dark_mode).show(ui, |ui| {
+            ui.strong("⚡ 0. CÀI WINDOWS TỰ ĐỘNG 1 NÚT BẤM (Dành cho người dùng không cần biết kỹ thuật)");
+            ui.label(
+                egui::RichText::new(
+                    "Tự chọn ổ SSD nội bộ (khóa bảo vệ USB) → Tự tìm & check file ISO/ESD Windows chuẩn (hoặc tự tải từ Microsoft) → Tự gom Driver cũ → Cài Win + Tắt BitLocker 24H2 + Tối ưu + Cài sẵn Chrome/EVKey/7-Zip → Bỏ qua OOBE vào thẳng màn hình Desktop mới!",
+                )
+                .small()
+                .weak(),
+            );
+            ui.add_space(6.0);
+            ui.horizontal_wrapped(|ui| {
+                ui.label("Tên tài khoản Windows:");
+                ui.add_sized(
+                    [110.0, 24.0],
+                    egui::TextEdit::singleline(&mut self.net_deploy.magic_username),
+                );
+                ui.checkbox(
+                    &mut self.net_deploy.magic_auto_reboot,
+                    "Tự khởi động lại vào thẳng Desktop khi xong",
+                );
+                ui.checkbox(
+                    &mut self.net_deploy.magic_confirm,
+                    "Xác nhận cài mới Windows lên ổ cứng nội bộ",
+                );
+            });
+            ui.add_space(4.0);
+            ui.horizontal_wrapped(|ui| {
+                if self.net_deploy.is_deploy_running() {
+                    ui.spinner();
+                    ui.strong("Đang tự động cài đặt & tối ưu Windows...");
+                } else {
+                    if ui.button("Quét & Kiểm tra sẵn sàng (An toàn)").clicked() {
+                        self.net_deploy.start_one_click_magic_install(true);
+                    }
+                    let magic_btn = egui::Button::new(
+                        egui::RichText::new("⚡ CÀI WINDOWS TỰ ĐỘNG (1 NÚT BẤM)")
+                            .strong()
+                            .size(14.0)
+                            .color(egui::Color32::WHITE),
+                    )
+                    .fill(p.green);
+                    if ui
+                        .add_enabled(self.net_deploy.magic_confirm, magic_btn)
+                        .clicked()
+                    {
+                        self.net_deploy.start_one_click_magic_install(false);
+                    }
+                }
+            });
+            let st = self.net_deploy.deploy_status();
+            if !st.is_empty() {
+                ui.add_space(4.0);
+                ui.label(egui::RichText::new(st).color(p.blue));
+            }
+        });
+
+        ui.add_space(10.0);
 
         apple_card(self.dark_mode).show(ui, |ui| {
             ui.strong("1. Máy chủ LAN (Phát ISO/WinPE cho máy khác tải hoặc boot qua dây mạng)");

@@ -1,3 +1,4 @@
+mod auto_install;
 mod http_server;
 mod tftp_server;
 mod win_deploy;
@@ -54,6 +55,9 @@ pub struct NetDeployState {
     pub enable_auto_driver: bool,
     pub pro_opts: WinDeployProOptions,
     pub confirm_wipe: bool,
+    pub magic_username: String,
+    pub magic_auto_reboot: bool,
+    pub magic_confirm: bool,
     deploy_shared: Arc<Mutex<SharedDeploy>>,
 
     // LAN HTTP ISO/Image Server
@@ -132,6 +136,9 @@ impl Default for NetDeployState {
             enable_auto_driver: true,
             pro_opts: WinDeployProOptions::default(),
             confirm_wipe: false,
+            magic_username: "User".to_string(),
+            magic_auto_reboot: true,
+            magic_confirm: false,
             deploy_shared: Arc::new(Mutex::new(SharedDeploy {
                 running: false,
                 status:
@@ -315,6 +322,116 @@ impl NetDeployState {
                     g.log.push(line.to_string());
                 }
                 g.log_text = Arc::from(g.log.join("\n"));
+            }
+        });
+    }
+
+    /// 1-Click Zero-Touch Windows Auto-Install: automatically discovers target internal SSD,
+    /// locates & validates a real Windows 10/11 ISO/WIM/ESD (or falls back to official Microsoft
+    /// online ESD), harvests old drivers, installs UEFI GPT, disables BitLocker 24H2, skips OOBE
+    /// completely with AutoLogon, optimizes Windows, installs essential apps, and reboots to Desktop.
+    #[cfg_attr(coverage_nightly, coverage(off))]
+    pub fn start_one_click_magic_install(&self, dry_run: bool) {
+        if !dry_run && !self.magic_confirm {
+            lock_mut(&self.deploy_shared).status =
+                "CHẶN AN TOÀN: Hãy tích xác nhận cài mới Windows lên ổ cứng nội bộ trước khi bấm nút 1 chạm!"
+                    .to_string();
+            return;
+        }
+        {
+            let mut g = lock_mut(&self.deploy_shared);
+            if g.running {
+                return;
+            }
+            g.running = true;
+            g.log.clear();
+            g.log_text = Arc::default();
+            g.status = if dry_run {
+                "Đang tự động quét ổ đĩa, tìm ISO/ESD Windows chuẩn & kiểm tra bản Win..."
+                    .to_string()
+            } else {
+                "⚡ ĐANG CÀI WINDOWS TỰ ĐỘNG 1 CHẠM (Zero-Touch -> Vào thẳng Desktop)..."
+                    .to_string()
+            };
+        }
+
+        let username = self.magic_username.trim().to_string();
+        let auto_reboot = self.magic_auto_reboot;
+        let shared = Arc::clone(&self.deploy_shared);
+
+        thread::spawn(move || {
+            let push_log = |msg: String| {
+                let mut g = lock_mut(&shared);
+                g.log.push(msg);
+                g.log_text = Arc::from(g.log.join("\n"));
+            };
+
+            let disks = query_physical_disks();
+            {
+                let mut g = lock_mut(&shared);
+                g.disks = disks.clone();
+            }
+            let plan = match auto_install::build_auto_install_plan(&disks, &username) {
+                Ok(p) => p,
+                Err(e) => {
+                    let mut g = lock_mut(&shared);
+                    g.running = false;
+                    g.status = e;
+                    return;
+                }
+            };
+
+            push_log(format!(
+                "• Ổ đích tự chọn (An toàn, bỏ qua USB): {}",
+                plan.target_disk_label
+            ));
+            push_log(format!("• Nguồn Windows tự tìm: {}", plan.source_label));
+            push_log(format!(
+                "• Phiên bản Windows tự chọn: {} (Index {})",
+                plan.edition_name, plan.edition_index
+            ));
+            if !plan.old_win_drive.is_empty() {
+                push_log(format!(
+                    "• Tự động gom Driver từ Windows cũ ({}:\\) trước khi cài → bơm sang Win mới",
+                    plan.old_win_drive
+                ));
+            }
+            push_log(format!(
+                "• Zero-Touch OOBE: Tự tạo tài khoản '{}' (Admin), AutoLogon vào thẳng Desktop + Tắt BitLocker 24H2 + Bypass Win11 + Tối ưu & Cài 7-Zip/Chrome/EVKey/VC++",
+                if plan.local_username.is_empty() { "User" } else { &plan.local_username }
+            ));
+
+            if dry_run {
+                let mut g = lock_mut(&shared);
+                g.running = false;
+                g.status =
+                    "KIỂM TRA SẴN SÀNG! Bấm 'CÀI WINDOWS TỰ ĐỘNG (1 NÚT BẤM)' để chạy.".to_string();
+                return;
+            }
+
+            #[cfg(not(target_os = "windows"))]
+            {
+                let _ = auto_reboot;
+                push_log(
+                    "Cài Windows tự động 1 chạm chạy trực tiếp trong môi trường Windows / WinPE."
+                        .to_string(),
+                );
+                let mut g = lock_mut(&shared);
+                g.running = false;
+                g.status = "Hãy khởi động vào WinPE để chạy Cài Windows 1 nút bấm.".to_string();
+            }
+
+            #[cfg(target_os = "windows")]
+            {
+                let res =
+                    auto_install::execute_one_click_auto_install(&plan, auto_reboot, &push_log);
+                let mut g = lock_mut(&shared);
+                g.running = false;
+                g.status = match res {
+                    Ok(()) => "HOÀN TẤT 100%! Windows mới đã sẵn sàng lên thẳng màn hình Desktop."
+                        .to_string(),
+                    Err(e) => format!("Cài Windows tự động thất bại: {e}"),
+                };
             }
         });
     }

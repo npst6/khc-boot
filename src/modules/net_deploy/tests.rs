@@ -834,3 +834,78 @@ fn pro_windows_deploy_generators_disable_bitlocker_bypass_win11_and_build_apps()
     assert!(apps_ps.contains("HideFileExt"));
     assert!(apps_ps.contains("86ca1aa0-34aa-4e8b-a509-50c905bae2a2"));
 }
+
+#[test]
+fn one_click_zero_touch_auto_install_picks_disk_iso_edition_and_skips_oobe() {
+    // 1) ISO scorer rejects WinPE/Linux/small files and prefers Windows 11 Pro/Official ISOs
+    let gb4 = 4u64 * 1024 * 1024 * 1024;
+    let gb6 = 6u64 * 1024 * 1024 * 1024;
+    assert_eq!(
+        auto_install::score_windows_iso_candidate("KHC-Boot-WinPE-Pro.iso", gb4),
+        0
+    );
+    assert_eq!(
+        auto_install::score_windows_iso_candidate("ubuntu-24.04-desktop.iso", gb6),
+        0
+    );
+    assert_eq!(
+        auto_install::score_windows_iso_candidate("Win11_Tiny.iso", 500 * 1024 * 1024),
+        0
+    );
+    let s10 = auto_install::score_windows_iso_candidate("Win10_22H2.iso", gb6);
+    let s11 = auto_install::score_windows_iso_candidate("Win11_24H2_Pro_Official.iso", gb6);
+    assert!(s11 > s10 && s10 > 0);
+
+    // 2) Target disk picker strictly blocks USB/Boot and prefers internal NVMe over SATA
+    let disks = vec![
+        PhysicalDiskInfo {
+            number: 0,
+            name: "SanDisk USB 64GB".into(),
+            size_gb: 64.0,
+            bus_type: "USB".into(),
+            is_boot_or_usb: true,
+        },
+        PhysicalDiskInfo {
+            number: 1,
+            name: "WD Blue HDD 1TB".into(),
+            size_gb: 1000.0,
+            bus_type: "SATA".into(),
+            is_boot_or_usb: false,
+        },
+        PhysicalDiskInfo {
+            number: 2,
+            name: "Samsung 990 PRO NVMe".into(),
+            size_gb: 512.0,
+            bus_type: "NVMe".into(),
+            is_boot_or_usb: false,
+        },
+    ];
+    let picked = auto_install::pick_best_target_disk(&disks).expect("nvme target");
+    assert_eq!(picked.number, 2);
+    assert!(auto_install::pick_best_target_disk(&disks[0..1]).is_err());
+
+    // 3) Edition parser & selector matches OEM BIOS hint or defaults to clean Windows 11 Pro
+    let raw_dism = "Index : 1\nName : Windows 11 Home\nIndex : 2\nName : Windows 11 Home Single Language\nIndex : 5\nName : Windows 11 Pro\nIndex : 6\nName : Windows 11 Pro N\n";
+    let eds = auto_install::parse_dism_editions(raw_dism);
+    assert_eq!(eds.len(), 4);
+    assert_eq!(auto_install::select_best_windows_edition(&eds, None).0, 5);
+    assert_eq!(
+        auto_install::select_best_windows_edition(&eds, Some("CoreSingleLanguage")).0,
+        2
+    );
+
+    // 4) Zero-Touch Unattend.xml skips OOBE completely & configures AutoLogon + Local Admin + No BitLocker
+    let xml = auto_install::generate_zero_touch_unattend_xml("KHC-AUTO", "KhachHang!", true);
+    assert!(xml.contains("<ComputerName>KHC-AUTO</ComputerName>"));
+    assert!(xml.contains("<SkipMachineOOBE>true</SkipMachineOOBE>"));
+    assert!(xml.contains("<SkipUserOOBE>true</SkipUserOOBE>"));
+    assert!(xml.contains("<AutoLogon>"));
+    assert!(xml.contains("<Username>KhachHang</Username>"));
+    assert!(xml.contains("<Group>Administrators</Group>"));
+    assert!(xml.contains("<PreventDeviceEncryption>true</PreventDeviceEncryption>"));
+
+    // 5) Safety guard blocks real install without confirmation checkbox
+    let nd = NetDeployState::default();
+    nd.start_one_click_magic_install(false);
+    assert!(nd.deploy_status().contains("CHẶN AN TOÀN"));
+}
