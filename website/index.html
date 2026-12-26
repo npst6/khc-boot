@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>KHC Boot v3.3.0 — Bộ Công Cụ Cứu Hộ & Chẩn Đoán Phần Cứng Đa Nền Tảng</title>
-  <meta name="description" content="KHC Boot v3.3.0: Bộ công cụ cứu hộ máy tính, cài Windows, cứu dữ liệu, sửa Boot UEFI/Legacy và kiểm tra phần cứng 100% thuần Rust, mã nguồn mở MIT, 240+ driver WHQL." />
+  <title>KHC Boot v3.5.1 — Bộ Công Cụ Cứu Hộ &amp; Chẩn Đoán Phần Cứng Đa Nền Tảng</title>
+  <meta name="description" content="KHC Boot v3.5.1: Cài Windows 1 nút bấm, Zero-ADK WinPE, cứu dữ liệu RAID-5 XOR, 2-Pass Bad Sector Mapfile, đọc APFS/HFS+/ext4 ngay trong WinPE — 100% thuần Rust, mã nguồn mở MIT." />
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
@@ -12,7 +12,7 @@
     <div class="container nav-inner">
       <a class="brand" href="#top">
         <span class="brand-badge">KHC</span>
-        <span class="brand-text">KHC Boot <small>v3.3.0</small></span>
+        <span class="brand-text">KHC Boot <small>v3.5.1</small></span>
       </a>
       <nav class="nav-links" aria-label="Điều hướng chính">
         <a href="#tinh-nang">Tính năng</a>
@@ -40,17 +40,18 @@
           </div>
           <h1>Bộ cứu hộ máy tính &amp; chẩn đoán phần cứng thế hệ mới — <span>100% thuần Rust</span>.</h1>
           <p class="lead">
-            Một ứng dụng duy nhất <strong>2.50 MB</strong> gói gọn toàn bộ quy trình của kỹ thuật viên:
-            tạo USB Boot 1 chạm, sửa Boot UEFI/Legacy, tự chẩn đoán lỗi Windows, xóa mật khẩu SAM ngay trong WinPE,
-            cứu dữ liệu giữ nguyên cây thư mục, sao ảnh <code>.khcimg</code> có SHA-256 và kiểm tra phần cứng xuất biên bản.
+            Một ứng dụng duy nhất <strong>&lt; 2.50 MB</strong> gói gọn toàn bộ quy trình của kỹ thuật viên:
+            tạo USB Boot <strong>Zero-ADK</strong> 1 chạm, <strong>cài Windows tự động 1 nút bấm</strong> (kèm tùy biến gỡ bloatware/Copilot/BitLocker 24H2),
+            sửa Boot UEFI/Legacy, gỡ PIN/SAM/Server Shell, cứu dữ liệu <strong>RAID-5 XOR · 2-Pass Bad Sector Mapfile · macOS APFS/HFS+ · Linux ext4</strong>,
+            duyệt file lẻ trong ảnh <code>.khcimg</code> &amp; xuất biên bản kiểm tra phần cứng.
           </p>
           <div class="cta-row">
-            <a class="btn btn-primary btn-lg" href="#phien-ban">⬇ Tải KHC Boot v3.3.0</a>
+            <a class="btn btn-primary btn-lg" href="#phien-ban">⬇ Tải KHC Boot v3.5.1</a>
             <a class="btn btn-outline btn-lg" href="#huong-dan">📖 Xem hướng dẫn từ A→Z</a>
             <a class="btn btn-ghost btn-lg" href="https://github.com/npst6/khc-boot" target="_blank" rel="noopener">GitHub Repo ↗</a>
           </div>
           <p class="hero-note">
-            ✓ Không quảng cáo · ✓ Không báo nhầm virus · ✓ 96/96 test · 100.00% Functions &amp; 100.00% Lines coverage
+            ✓ Không quảng cáo · ✓ Không báo nhầm virus · ✓ 106/106 unit tests · 0 Clippy warnings · CI 3 HĐH
           </p>
         </div>
 
@@ -58,7 +59,7 @@
         <div class="hero-preview" aria-label="Xem trước giao diện KHC Boot">
           <div class="win-bar">
             <span class="dot red"></span><span class="dot yellow"></span><span class="dot green"></span>
-            <span class="win-title">KHC Boot v3.3.0 — Cross-Platform Hardware Lab [ADMIN]</span>
+            <span class="win-title">KHC Boot v3.5.1 — Cross-Platform Hardware Lab [ADMIN]</span>
             <span class="kbd-hint">Ctrl+K</span>
           </div>
           <div class="mock-tabs" role="tablist">
@@ -75,7 +76,7 @@
     <!-- METRICS STRIP -->
     <section class="metrics">
       <div class="container metrics-grid">
-        <div class="metric"><strong>2.52 MB</strong><span>Tệp thực thi Rust duy nhất</span></div>
+        <div class="metric"><strong>&lt; 2.50 MB</strong><span>Tệp thực thi Rust duy nhất</span></div>
         <div class="metric"><strong>314+</strong><span>Gói driver WHQL (Dell + HP + 2026)</span></div>
         <div class="metric"><strong>15 Tab</strong><span>Tất cả công cụ trong 1 giao diện</span></div>
         <div class="metric"><strong>SHA-256</strong><span>Khóa toàn vẹn fail-closed</span></div>
@@ -117,9 +118,9 @@
             <div class="card-icon purple">⛨</div>
             <h3>Cứu Dữ Liệu &amp; Sao Ảnh <code>.khcimg</code></h3>
             <ul>
-              <li><strong>NTFS <code>$MFT</code> 2-pass</strong>: quét thử (Dry-Run), lọc theo đuôi/tên (<code>.docx,.pdf,.jpg</code>), khôi phục <strong>nguyên cây thư mục gốc</strong>.</li>
-              <li><strong>Sao ảnh nén <code>.khcimg</code></strong>: nén LZ4, bỏ vùng trống, hỗ trợ <strong>Incremental (<code>TAG_SAME</code>)</strong> &amp; xác minh <strong>SHA-256 fail-closed</strong>.</li>
-              <li>Cứu FAT32/exFAT, Carving 6 định dạng, sửa <strong>GPT Backup CRC32</strong>, sao lưu/khôi phục <strong>MBR 512B</strong>, soi Hex Sector &amp; Linux <code>ext2/3/4</code>.</li>
+              <li><strong>NTFS <code>$MFT</code> 2-pass</strong> &amp; <strong>RAW Carver 26 định dạng</strong>: quét thử, lọc đuôi/tên, khôi phục nguyên cây thư mục gốc.</li>
+              <li><strong>Sao ảnh Smart <code>.khcimg</code></strong>: đọc NTFS <code>$Bitmap</code> bỏ vùng trống, nén LZ4, <strong>duyệt &amp; trích xuất file lẻ 0 driver</strong> + SHA-256 fail-closed.</li>
+              <li><strong>Ca cực nặng thuần Rust (0 Driver ngay trong WinPE):</strong> Tái tạo <strong>RAID-5 XOR Parity</strong> (kể cả chết 1 đĩa), <strong>cứu ổ chết cơ 2-Pass + <code>.mapfile</code></strong> (thuận 1MB + ngược 4KB), đọc/trích xuất <strong>macOS APFS/HFS+</strong> &amp; <strong>Linux ext2/3/4</strong>.</li>
             </ul>
           </article>
 
@@ -194,7 +195,7 @@
           <div class="edition-card">
             <div class="ed-badge">CHẠY TRỰC TIẾP</div>
             <h3>KHC Boot Portable</h3>
-            <div class="ed-size">2.50 MB <span>/ tệp .exe · Linux · macOS</span></div>
+            <div class="ed-size">&lt; 2.50 MB <span>/ tệp .exe · Linux · macOS</span></div>
             <p class="ed-desc">Chạy ngay trên Windows, Linux hoặc macOS đang hoạt động để test phần cứng, tạo USB Boot, sao ảnh, cứu dữ liệu.</p>
             <ul>
               <li>✓ Không cần cài đặt, chạy tức thì</li>
@@ -215,23 +216,23 @@
               <li>✓ Nhúng sẵn <strong>314 gói driver WHQL</strong> (Dell + HP + Intel + AMD + Realtek)</li>
               <li>✓ Đủ PowerShell, DISM, BitLocker, Gắn VHDX/ISO</li>
               <li>✓ Tích hợp sẵn <strong>RustDesk · TestDisk · 7-Zip · SumatraPDF</strong></li>
-              <li>✓ Tự mở toàn màn hình KHC Boot v3.4.0 quyền ADMIN (nạp 100% vào RAM — rút USB vẫn chạy!)</li>
+              <li>✓ Tự mở toàn màn hình KHC Boot v3.5.1 quyền ADMIN (nạp 100% vào RAM — rút USB vẫn chạy!)</li>
             </ul>
-            <a class="btn btn-primary btn-block" href="https://github.com/npst6/khc-boot/releases/latest" target="_blank" rel="noopener">⬇ Tải KHC Boot v3.4.0 ↗</a>
+            <a class="btn btn-primary btn-block" href="https://github.com/npst6/khc-boot/releases/latest" target="_blank" rel="noopener">⬇ Tải KHC Boot v3.5.1 ↗</a>
           </div>
 
           <div class="edition-card">
-            <div class="ed-badge">MÁY RAM YẾU · USB 2 GB</div>
-            <h3>WinPE Lite ISO</h3>
-            <div class="ed-size">~755 MB <span>/ Chạy mượt RAM 1.5 GB</span></div>
-            <p class="ed-desc">Phiên bản tinh gọn lược bỏ gói WMI nặng nhưng vẫn giữ đủ 314 driver WHQL và toàn bộ ứng dụng KHC Boot.</p>
+            <div class="ed-badge">MÁY CŨ 512 MB · 1.5 GB RAM</div>
+            <h3>Live Ultra-Light &amp; WinPE Lite</h3>
+            <div class="ed-size">~755 MB <span>/ Hỗ trợ cả máy cũ 512 MB RAM</span></div>
+            <p class="ed-desc">Chế độ <strong>Ultra-Light GUI Rescue</strong> chạy KHC Boot đồ họa chỉ tốn ~220 MB RAM cho máy cổ 512 MB RAM, cùng WinPE Lite cho máy 1.5 GB RAM.</p>
             <ul>
-              <li>✓ Boot mượt trên máy RAM thấp 1.5 – 2 GB</li>
-              <li>✓ Vừa gọn USB 2 GB / 4 GB</li>
+              <li>✓ Chế độ <strong>Ultra-Light GUI (512 MB RAM)</strong> &amp; Console Rescue</li>
+              <li>✓ Chạy mượt trong RAM (<code>toram</code>) — rút USB vẫn dùng</li>
               <li>✓ Giữ nguyên 314 gói driver WHQL &amp; Secure Boot</li>
               <li>✓ Tự nhận thêm công cụ trong USB <code>\Apps\</code></li>
             </ul>
-            <a class="btn btn-outline btn-block" href="https://github.com/npst6/khc-boot/releases" target="_blank" rel="noopener">Tải WinPE Lite ISO ↗</a>
+            <a class="btn btn-outline btn-block" href="https://github.com/npst6/khc-boot/releases/latest" target="_blank" rel="noopener">Tải KHC-Boot-Live.iso ↗</a>
           </div>
         </div>
       </div>
@@ -404,11 +405,12 @@
   <footer class="footer">
     <div class="container footer-inner">
       <div>
-        <strong>KHC Boot v3.3.0</strong> · Mã nguồn mở giấy phép <strong>MIT</strong> · Xây dựng 100% bằng Rust.
+        <strong>KHC Boot v3.5.1</strong> · Mã nguồn mở giấy phép <strong>MIT</strong> · Xây dựng 100% bằng Rust.
       </div>
       <div class="footer-links">
         <a href="https://github.com/npst6/khc-boot" target="_blank" rel="noopener">GitHub</a>
-        <a href="https://github.com/npst6/khc-boot/releases" target="_blank" rel="noopener">Tải bản phát hành</a>
+        <a href="https://github.com/npst6/khc-boot/releases/latest" target="_blank" rel="noopener">Tải bản phát hành</a>
+        <a href="https://github.com/npst6/khc-boot/blob/main/docs/HUONG-DAN-SU-DUNG.md" target="_blank" rel="noopener">Hướng dẫn chi tiết</a>
         <a href="https://github.com/npst6/khc-boot/blob/main/docs/REAL-HARDWARE-TEST-CHECKLIST.md" target="_blank" rel="noopener">Checklist test máy thật</a>
       </div>
     </div>
