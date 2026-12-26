@@ -485,6 +485,7 @@ fn partition_pro_async_dispatchers_run_cleanly_with_mocked_commands() {
         .unwrap()
         .contains("clear hidden"));
     assert!(run_set_volume_hidden(99, true).0.contains("không hợp lệ"));
+    assert!(!run_convert_fat32_to_ntfs('D').0.is_empty());
 
     st_guard.confirm_destructive = false;
     st_guard.set_volume_hidden_async(true);
