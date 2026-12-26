@@ -46,6 +46,33 @@ fn mock_store() -> &'static std::sync::RwLock<Option<CmdMockFn>> {
     GLOBAL_TEST_CMD_MOCK.get_or_init(|| std::sync::RwLock::new(None))
 }
 
+#[cfg(test)]
+static TEST_CMD_MOCK_SERIAL: std::sync::OnceLock<std::sync::Mutex<()>> = std::sync::OnceLock::new();
+
+/// RAII guard that serializes tests using `set_test_cmd_mock` under multi-threaded `cargo test`
+/// and automatically clears the mock on drop (even on panic).
+#[cfg(test)]
+pub struct TestCmdMockGuard {
+    _guard: std::sync::MutexGuard<'static, ()>,
+}
+
+#[cfg(test)]
+#[cfg_attr(coverage_nightly, coverage(off))]
+impl Drop for TestCmdMockGuard {
+    fn drop(&mut self) {
+        clear_test_cmd_mock();
+    }
+}
+
+#[cfg(test)]
+#[cfg_attr(coverage_nightly, coverage(off))]
+pub fn lock_test_cmd_mock() -> TestCmdMockGuard {
+    let m = TEST_CMD_MOCK_SERIAL.get_or_init(|| std::sync::Mutex::new(()));
+    let _guard = m.lock().unwrap_or_else(|e| e.into_inner());
+    clear_test_cmd_mock();
+    TestCmdMockGuard { _guard }
+}
+
 /// Installs a process-scoped mock for `run_cmd_with_timeout` under `#[cfg(test)]` only
 /// (safe across spawned worker threads and isolated per-process under `cargo nextest`).
 /// Zero bytes and zero runtime overhead in release builds.
@@ -313,6 +340,9 @@ fn open_target_os(target: &str) -> Result<(), String> {
     {
         Command::new("open")
             .arg(target)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
             .spawn()
             .map(|_| ())
             .map_err(fmt_err)
@@ -321,6 +351,9 @@ fn open_target_os(target: &str) -> Result<(), String> {
     {
         Command::new("xdg-open")
             .arg(target)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
             .spawn()
             .map(|_| ())
             .map_err(fmt_err)
@@ -560,6 +593,7 @@ mod tests {
 
     #[test]
     fn mock_hook_intercepts_run_cmd_with_timeout_safely() {
+        let _mock_lock = lock_test_cmd_mock();
         set_test_cmd_mock(|prog, args| {
             Ok(make_mock_output(
                 true,
@@ -620,6 +654,7 @@ mod tests {
 
     #[test]
     fn real_run_cmd_with_timeout_handles_success_timeout_and_spawn_error() {
+        let _mock_lock = lock_test_cmd_mock();
         clear_test_cmd_mock();
         #[cfg(target_os = "windows")]
         let ok_cmd = {

@@ -258,6 +258,7 @@ mod tests {
 
     #[test]
     fn probe_initializes_snapshot() {
+        let _mock_lock = crate::modules::platform::lock_test_cmd_mock();
         use crate::modules::platform::{clear_test_cmd_mock, make_mock_output, set_test_cmd_mock};
         set_test_cmd_mock(|_, _| {
             Ok(make_mock_output(

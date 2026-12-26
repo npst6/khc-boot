@@ -281,6 +281,7 @@ mod tests {
 
     #[test]
     fn peripheral_tester_tracks_keys_clicks_polling_trail_and_resets() {
+        let _mock_lock = crate::modules::platform::lock_test_cmd_mock();
         let mut t = PeripheralTester::default();
         t.record_key("A".into());
         t.record_key("Enter".into());

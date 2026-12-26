@@ -641,6 +641,26 @@ pub fn generate_unattend_xml(computer_name: &str) -> String {
 }
 
 #[cfg(any(target_os = "windows", test))]
+/// Generates a 100% official `winget` Post-Install Essential Apps PowerShell script
+/// (7-Zip, VC++ Runtime, Google Chrome, Notepad++) to run after Windows setup (Anhdv Toolkit parity).
+#[cfg(any(target_os = "windows", test))]
+pub fn generate_post_install_apps_ps1() -> &'static str {
+    r#"# KHC Boot - Post-Install Essential Apps (100% Official winget packages)
+$ErrorActionPreference = 'Continue'
+$pkgs = @(
+  '7zip.7zip',
+  'Microsoft.VCRedist.2015+.x64',
+  'Google.Chrome',
+  'Notepad++.Notepad++'
+)
+foreach ($id in $pkgs) {
+  Write-Host ">>> Installing $id ..."
+  winget install --id $id -e --silent --accept-package-agreements --accept-source-agreements
+}
+Write-Host "HOAN TAT cai bo phan mem hau ky chuan!"
+"#
+}
+
 pub fn generate_auto_driver_ps1() -> &'static str {
     r#"$ErrorActionPreference = 'SilentlyContinue'
 Start-Transcript -Path 'C:\Windows\Setup\Scripts\KHC Boot-AutoDriver.log' -Force | Out-Null
@@ -909,6 +929,11 @@ fn execute_windows_online_deploy(
 
     if enable_auto_driver {
         let scripts_dir = PathBuf::from("W:\\Windows\\Setup\\Scripts");
+        let _ = fs::create_dir_all(&scripts_dir);
+        let _ = fs::write(
+            scripts_dir.join("KHC-PostInstall-Apps.ps1"),
+            generate_post_install_apps_ps1(),
+        );
         fs::create_dir_all(&scripts_dir).map_err(|e| format!("Tạo thư mục Scripts: {e}"))?;
         fs::write(
             scripts_dir.join("KHC Boot-AutoDriver.ps1"),
@@ -1925,6 +1950,7 @@ mod tests {
 
     #[test]
     fn net_deploy_toggles_guards_and_mocked_windows_online_deploy_work() {
+        let _mock_lock = crate::modules::platform::lock_test_cmd_mock();
         use crate::modules::platform::{clear_test_cmd_mock, make_mock_output, set_test_cmd_mock};
         let dir = std::env::temp_dir().join(format!("khc_nd_full_{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
@@ -2321,6 +2347,16 @@ mod tests {
         nd.http_root = "Z:\\missing_lan_999".into();
         nd.lan_clone_image = "img.pcl.zst".into();
         nd.export_lan_clone_scripts();
+
+        let post_apps = generate_post_install_apps_ps1();
+        assert!(post_apps.contains("winget install") && post_apps.contains("7zip.7zip"));
+        // Wait for any background deploy thread to finish before releasing mock
+        for _ in 0..40 {
+            if !nd.is_deploy_running() {
+                break;
+            }
+            thread::sleep(Duration::from_millis(15));
+        }
 
         clear_test_cmd_mock();
         let _ = fs::remove_dir_all(&dir);

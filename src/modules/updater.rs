@@ -611,6 +611,7 @@ mod tests {
 
     #[test]
     fn mocked_self_update_and_usb_update_handle_up_to_date_and_network_errors() {
+        let _mock_lock = crate::modules::platform::lock_test_cmd_mock();
         use crate::modules::platform::{clear_test_cmd_mock, make_mock_output, set_test_cmd_mock};
         let cur = env!("CARGO_PKG_VERSION");
         let same_json = format!(r#"{{"tag_name":"v{cur}","assets":[]}}"#);

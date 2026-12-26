@@ -346,6 +346,9 @@ impl UsbBootState {
                     &dest_path.to_string_lossy(),
                     &url,
                 ])
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
                 .spawn();
 
             let res = match child {
@@ -1390,6 +1393,7 @@ mod tests {
 
     #[test]
     fn mocked_usb_detection_probe_iso_scan_and_bootable_creator_work() {
+        let _mock_lock = crate::modules::platform::lock_test_cmd_mock();
         use crate::modules::platform::{clear_test_cmd_mock, make_mock_output, set_test_cmd_mock};
         let tmp = std::env::temp_dir().join(format!("khc_usb_mock_{}", std::process::id()));
         let _ = fs::remove_dir_all(&tmp);

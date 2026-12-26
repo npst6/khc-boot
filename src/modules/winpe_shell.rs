@@ -928,6 +928,7 @@ mod tests {
 
     #[test]
     fn winpe_shell_file_manager_navigates_creates_folder_and_scans_customer_data() {
+        let _mock_lock = crate::modules::platform::lock_test_cmd_mock();
         let tmp = std::env::temp_dir().join(format!("khc_winpe_fm_{}", std::process::id()));
         let _ = fs::remove_dir_all(&tmp);
         fs::create_dir_all(&tmp).unwrap();

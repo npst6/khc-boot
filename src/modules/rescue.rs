@@ -62,7 +62,13 @@ impl RescueState {
     }
 
     pub fn open_tool(&self, program: &str, args: &[&str]) {
-        let msg = match silent_cmd(program).args(args).spawn() {
+        let msg = match silent_cmd(program)
+            .args(args)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+        {
             Ok(_) => format!("Đã mở: {} {}", program, args.join(" ")),
             Err(e) => format!("Không mở được {}: {}", program, e),
         };
@@ -672,6 +678,7 @@ mod tests {
 
     #[test]
     fn rescue_workers_handle_mocked_success_and_error_paths_safely() {
+        let _mock_lock = crate::modules::platform::lock_test_cmd_mock();
         use crate::modules::platform::{clear_test_cmd_mock, make_mock_output, set_test_cmd_mock};
         let tmp = std::env::temp_dir().join(format!("khc_rescue_mock_{}", std::process::id()));
         let _ = fs::create_dir_all(&tmp);
@@ -717,6 +724,7 @@ mod tests {
 
     #[test]
     fn rescue_async_dispatchers_run_cleanly_with_mocked_commands() {
+        let _mock_lock = crate::modules::platform::lock_test_cmd_mock();
         use crate::modules::platform::{clear_test_cmd_mock, make_mock_output, set_test_cmd_mock};
         set_test_cmd_mock(|prog, _| Ok(make_mock_output(true, &format!("OK-{prog}"), "")));
         let wait_idle = |r: &RescueState| {

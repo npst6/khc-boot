@@ -910,6 +910,7 @@ mod tests {
 
     #[test]
     fn headless_egui_renders_all_15_tabs_in_dark_and_light_modes_without_panic() {
+        let _mock_lock = modules::platform::lock_test_cmd_mock();
         modules::platform::set_test_cmd_mock(|_, _| {
             Ok(modules::platform::make_mock_output(true, "", ""))
         });
@@ -1264,6 +1265,7 @@ mod tests {
 
     #[test]
     fn headless_egui_clicks_all_interactive_buttons_across_15_tabs() {
+        let _mock_lock = modules::platform::lock_test_cmd_mock();
         modules::platform::set_test_cmd_mock(|_, _| {
             Ok(modules::platform::make_mock_output(true, "OK", ""))
         });
@@ -1415,6 +1417,29 @@ mod tests {
             total_clicked >= 40,
             "expected >=40 clickable widgets, got {total_clicked}"
         );
+        // Stop all background workers & wait briefly so zero child processes leak stdout handles
+        app.stress.stop_cpu();
+        app.stress.cancel_ram_test();
+        app.forensics.cancel();
+        for _ in 0..40 {
+            let busy = app.probe.is_wmi_running()
+                || app.pro_diag.is_scanning_main()
+                || app.pro_diag.is_scanning_smart()
+                || app.pro_diag.is_scanning_battery()
+                || app.pro_diag.is_scanning_net()
+                || app.disk_bench.is_running()
+                || app.usb_boot.is_running()
+                || app.rescue.is_running()
+                || app.offline_win.is_busy()
+                || app.partition_pro.is_busy()
+                || app.winpe_shell.is_busy()
+                || app.updater.is_busy()
+                || app.downloader.is_running();
+            if !busy {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
         modules::platform::clear_test_cmd_mock();
     }
 }

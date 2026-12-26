@@ -1337,6 +1337,7 @@ mod tests {
 
     #[test]
     fn offline_win_safety_guards_and_mocked_commands_execute_cleanly() {
+        let _mock_lock = crate::modules::platform::lock_test_cmd_mock();
         use crate::modules::platform::{clear_test_cmd_mock, make_mock_output, set_test_cmd_mock};
 
         // Safety guards block dangerous ops without confirmation

@@ -1003,6 +1003,7 @@ mod tests {
 
     #[test]
     fn mocked_partition_pro_scan_resize_create_and_os_migration_run_safely() {
+        let _mock_lock = crate::modules::platform::lock_test_cmd_mock();
         use crate::modules::platform::{clear_test_cmd_mock, make_mock_output, set_test_cmd_mock};
         set_test_cmd_mock(|prog, _| {
             if prog.eq_ignore_ascii_case("powershell") {
@@ -1040,6 +1041,7 @@ mod tests {
 
     #[test]
     fn partition_pro_async_dispatchers_run_cleanly_with_mocked_commands() {
+        let _mock_lock = crate::modules::platform::lock_test_cmd_mock();
         use crate::modules::platform::{clear_test_cmd_mock, make_mock_output, set_test_cmd_mock};
         set_test_cmd_mock(|prog, _| {
             if prog.eq_ignore_ascii_case("powershell") {

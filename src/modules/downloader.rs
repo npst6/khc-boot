@@ -193,7 +193,8 @@ impl DownloaderState {
                     std::time::Duration::from_secs(310),
                 ) {
                     Ok(o) if o.status.success() => {
-                        format!("Tải thành công: {}", out_file.display())
+                        let sig_note = verify_downloaded_authenticode(&out_file);
+                        format!("Tải thành công: {}{sig_note}", out_file.display())
                     }
                     Ok(o) => {
                         let _ = std::fs::remove_file(&out_file);
@@ -209,6 +210,45 @@ impl DownloaderState {
     }
 }
 
+fn verify_downloaded_authenticode(path: &std::path::Path) -> String {
+    #[cfg(target_os = "windows")]
+    {
+        if !path
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(|e| e.eq_ignore_ascii_case("exe"))
+            .unwrap_or(false)
+        {
+            return String::new();
+        }
+        let escaped = path.to_string_lossy().replace('\'', "''");
+        let script = format!(
+            "$s = Get-AuthenticodeSignature -LiteralPath '{escaped}'; Write-Output \"$($s.Status)|$($s.SignerCertificate.Subject)\""
+        );
+        let mut cmd = silent_cmd("powershell");
+        cmd.args(["-NoProfile", "-Command", &script]);
+        match crate::modules::platform::run_cmd_with_timeout(
+            cmd,
+            std::time::Duration::from_secs(15),
+        ) {
+            Ok(o) if o.status.success() => {
+                let raw = String::from_utf8_lossy(&o.stdout).trim().to_string();
+                if raw.starts_with("Valid|") {
+                    format!(" · Chữ ký số hợp lệ ({raw})")
+                } else {
+                    format!(" · CẢNH BÁO chữ ký số: {raw}")
+                }
+            }
+            _ => " · Chưa xác minh được chữ ký số Authenticode".to_string(),
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = path;
+        String::new()
+    }
+}
+
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
@@ -216,7 +256,10 @@ mod tests {
 
     #[test]
     fn downloader_has_official_os_items() {
-        use crate::modules::platform::{clear_test_cmd_mock, make_mock_output, set_test_cmd_mock};
+        use crate::modules::platform::{
+            clear_test_cmd_mock, lock_test_cmd_mock, make_mock_output, set_test_cmd_mock,
+        };
+        let _mock_lock = lock_test_cmd_mock();
         let tmp = std::env::temp_dir().join(format!("khc_dl_test_{}", std::process::id()));
         let d = DownloaderState {
             save_dir: tmp.to_string_lossy().into_owned(),
@@ -295,6 +338,27 @@ mod tests {
             assert!(d.status().contains("Không mở được"));
             clear_test_cmd_mock();
         }
+        // Verify Authenticode helper branches (non-exe, Valid, NotSigned, Err)
+        assert!(verify_downloaded_authenticode(std::path::Path::new("x.iso")).is_empty());
+        set_test_cmd_mock(|_, _| Ok(make_mock_output(true, "Valid|CN=Microsoft Corporation", "")));
+        let v_ok = verify_downloaded_authenticode(std::path::Path::new("msert_x64.exe"));
+        #[cfg(target_os = "windows")]
+        assert!(v_ok.contains("Chữ ký số hợp lệ"));
+        #[cfg(not(target_os = "windows"))]
+        assert!(v_ok.is_empty());
+        set_test_cmd_mock(|_, _| Ok(make_mock_output(true, "NotSigned|", "")));
+        let v_warn = verify_downloaded_authenticode(std::path::Path::new("msert_x64.exe"));
+        #[cfg(target_os = "windows")]
+        assert!(v_warn.contains("CẢNH BÁO"));
+        #[cfg(not(target_os = "windows"))]
+        assert!(v_warn.is_empty());
+        set_test_cmd_mock(|_, _| Err("pwsh err".into()));
+        let v_err = verify_downloaded_authenticode(std::path::Path::new("msert_x64.exe"));
+        #[cfg(target_os = "windows")]
+        assert!(v_err.contains("Chưa xác minh"));
+        #[cfg(not(target_os = "windows"))]
+        assert!(v_err.is_empty());
+        clear_test_cmd_mock();
         let _ = std::fs::remove_dir_all(&tmp);
     }
 }

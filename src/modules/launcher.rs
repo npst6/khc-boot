@@ -72,6 +72,9 @@ impl ToolLauncher {
         if let Some(dir) = tool.path.parent() {
             cmd.current_dir(dir);
         }
+        cmd.stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null());
         match cmd.spawn() {
             Ok(_) => self.last_status = format!("Đã mở: {}", tool.name),
             Err(e) => self.last_status = format!("Lỗi khi mở {}: {}", tool.name, e),

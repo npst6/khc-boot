@@ -4,6 +4,9 @@ on:
   push:
     tags:
       - 'v*'
+  schedule:
+    # Weekly Sunday 03:00 UTC automated Linux Rescue ISO + QEMU OVMF 4Kn/1.5GB RAM boot verification
+    - cron: '0 3 * * 0'
   workflow_dispatch:
 
 concurrency:
