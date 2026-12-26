@@ -1165,31 +1165,31 @@ if ($pings) {
     }
     #[cfg(target_os = "macos")]
     {
-        let nic = silent_cmd("sh")
-            .args([
-                "-c",
-                "ifconfig | awk '/^[a-z0-9]+:/{iface=$1} /inet /{if($2!=\"127.0.0.1\") print iface, $2}'",
-            ])
-            .output()
+        let mut nic_cmd = silent_cmd("sh");
+        nic_cmd.args([
+            "-c",
+            "ifconfig | awk '/^[a-z0-9]+:/{iface=$1} /inet /{if($2!=\"127.0.0.1\") print iface, $2}'",
+        ]);
+        let nic = run_cmd_with_timeout(nic_cmd, Duration::from_secs(10))
             .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
             .unwrap_or_default();
-        let ping = silent_cmd("ping")
-            .args(["-c", "4", "1.1.1.1"])
-            .output()
+        let mut ping_cmd = silent_cmd("ping");
+        ping_cmd.args(["-c", "4", "1.1.1.1"]);
+        let ping = run_cmd_with_timeout(ping_cmd, Duration::from_secs(15))
             .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
             .unwrap_or_else(|e| format!("Lỗi chạy ping: {e}"));
         format!("Giao diện mạng:\n{nic}\n\n{ping}")
     }
     #[cfg(target_os = "linux")]
     {
-        let nic = silent_cmd("ip")
-            .args(["-br", "addr", "show", "up"])
-            .output()
+        let mut nic_cmd = silent_cmd("ip");
+        nic_cmd.args(["-br", "addr", "show", "up"]);
+        let nic = run_cmd_with_timeout(nic_cmd, Duration::from_secs(10))
             .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
             .unwrap_or_default();
-        let ping = silent_cmd("ping")
-            .args(["-c", "4", "1.1.1.1"])
-            .output()
+        let mut ping_cmd = silent_cmd("ping");
+        ping_cmd.args(["-c", "4", "1.1.1.1"]);
+        let ping = run_cmd_with_timeout(ping_cmd, Duration::from_secs(15))
             .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
             .unwrap_or_else(|e| format!("Lỗi chạy ping: {e}"));
         format!("Giao diện mạng:\n{nic}\n\n{ping}")
