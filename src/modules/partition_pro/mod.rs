@@ -10,7 +10,8 @@ use crate::modules::platform::{run_cmd_with_timeout, silent_cmd};
 use crate::modules::rescue::sanitize_drive_letter;
 use ops::{
     query_visual_disks, run_change_drive_letter, run_convert_fat32_to_ntfs, run_create_partition,
-    run_mbr2gpt, run_os_migration, run_resize_partition, run_set_volume_hidden,
+    run_extend_volume, run_mbr2gpt, run_os_migration, run_resize_partition,
+    run_set_partition_active, run_set_volume_hidden,
 };
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -626,6 +627,44 @@ impl PartitionProState {
         self.spawn_op(
             format!("Đang chuyển ổ {drv}:\\ từ FAT32 sang NTFS (không mất dữ liệu)..."),
             move || run_convert_fat32_to_ntfs(drv),
+        );
+    }
+
+    /// Extend a volume into adjacent unallocated space (`diskpart extend`).
+    pub fn extend_volume_async(&self) {
+        if !self.confirm_destructive {
+            lock_mut(&self.shared).status =
+                "CHẶN AN TOÀN: hãy tick xác nhận trước khi mở rộng Volume.".to_string();
+            return;
+        }
+        let vol = self.vol_letter_num;
+        self.spawn_op(
+            format!("Đang mở rộng Volume {vol} lấy hết vùng trống liền kề..."),
+            move || run_extend_volume(vol),
+        );
+    }
+
+    /// Mark the currently selected MBR partition Active (`diskpart active`).
+    pub fn set_selected_partition_active_async(&self) {
+        if !self.confirm_destructive {
+            lock_mut(&self.shared).status =
+                "CHẶN AN TOÀN: hãy tick xác nhận trước khi đặt phân vùng Active.".to_string();
+            return;
+        }
+        let disks = self.disks();
+        let Some(disk) = disks.get(self.selected_disk_idx) else {
+            lock_mut(&self.shared).status =
+                "Chưa có sơ đồ ổ đĩa — hãy bấm 'Quét sơ đồ ổ đĩa' trước.".to_string();
+            return;
+        };
+        let Some(part) = disk.partitions.get(self.selected_part_idx) else {
+            lock_mut(&self.shared).status = "Chưa chọn phân vùng hợp lệ trên ổ đĩa.".to_string();
+            return;
+        };
+        let (d_num, p_num) = (disk.number, part.part_number);
+        self.spawn_op(
+            format!("Đang đặt Disk {d_num} Partition {p_num} thành Active (MBR)..."),
+            move || run_set_partition_active(d_num, p_num),
         );
     }
 }

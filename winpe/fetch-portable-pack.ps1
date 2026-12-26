@@ -34,9 +34,10 @@ try {
 try {
   $tdDir = Join-Path $AppsDir "TestDisk-PhotoRec"
   $tdZip = Join-Path $env:TEMP "testdisk-7.2.win64.zip"
+  New-Item -ItemType Directory -Force -Path $tdDir | Out-Null
   Write-Host "  + Downloading TestDisk & PhotoRec 7.2 Win64..." -ForegroundColor Green
   curl.exe -fsSL -o $tdZip "https://www.cgsecurity.org/testdisk-7.2.win64.zip"
-  Expand-Archive -Path $tdZip -DestinationPath $tdDir -Force
+  tar.exe -xf $tdZip -C $tdDir
   Remove-Item $tdZip -Force -ErrorAction SilentlyContinue
 } catch {
   Write-Host "  ! TestDisk skip: $($_.Exception.Message)" -ForegroundColor Yellow

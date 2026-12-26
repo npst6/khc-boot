@@ -83,4 +83,15 @@
       }
     });
   });
+
+  // 5) Live FAQ search filter
+  const faqInput = document.getElementById("faqSearch");
+  faqInput?.addEventListener("input", () => {
+    const q = faqInput.value.trim().toLowerCase();
+    document.querySelectorAll(".faq-item").forEach((item) => {
+      const match = !q || item.textContent.toLowerCase().includes(q);
+      item.style.display = match ? "" : "none";
+      if (q && match) item.setAttribute("open", "");
+    });
+  });
 })();

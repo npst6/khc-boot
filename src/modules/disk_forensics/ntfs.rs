@@ -372,6 +372,35 @@ pub fn parse_mft_deleted_record_with_sector(
     })
 }
 
+/// Exports an NTFS `$MFT` scan result list to a standard RFC-4180 CSV file for customer reporting or filtering.
+pub fn export_mft_list_csv(entries: &[MftDeletedEntry], out_path: &Path) -> Result<usize, String> {
+    if entries.is_empty() {
+        return Err("Chưa có kết quả quét $MFT nào để xuất CSV.".to_string());
+    }
+    if let Some(parent) = out_path.parent().filter(|p| !p.as_os_str().is_empty()) {
+        fs::create_dir_all(parent).map_err(crate::modules::platform::fmt_err)?;
+    }
+    let mut csv = String::from("record_id,parent_ref,size_bytes,relative_path,saved_path\n");
+    for e in entries {
+        let esc = |s: &str| format!("\"{}\"", s.replace('"', "\"\""));
+        let saved = e
+            .saved_path
+            .as_ref()
+            .map(|p| p.display().to_string())
+            .unwrap_or_default();
+        csv.push_str(&format!(
+            "{},{},{},{},{}\n",
+            e.record_id,
+            e.parent_ref,
+            e.size_bytes,
+            esc(&e.name),
+            esc(&saved)
+        ));
+    }
+    fs::write(out_path, csv).map_err(crate::modules::platform::fmt_err)?;
+    Ok(entries.len())
+}
+
 /// Returns `true` if a recovered NTFS filename/path matches a comma/semicolon-separated filter
 /// (e.g., `".docx, .xlsx, hoadon"`). An empty filter matches everything.
 pub fn matches_mft_filter(rel_path: &str, filter: &str) -> bool {

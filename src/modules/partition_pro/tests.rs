@@ -524,5 +524,70 @@ fn partition_pro_async_dispatchers_run_cleanly_with_mocked_commands() {
             .contains("Lỗi chạy convert.exe"));
     }
 
+    // Set Active (MBR) & Extend Volume (lossless)
+    use super::ops::{
+        build_extend_volume_script, build_set_active_script, run_extend_volume,
+        run_set_partition_active,
+    };
+    assert!(build_set_active_script(99, 1).is_err());
+    assert!(build_set_active_script(0, 0).is_err());
+    assert!(build_set_active_script(1, 1).unwrap().contains("active"));
+    assert!(build_extend_volume_script(99).is_err());
+    assert!(build_extend_volume_script(2).unwrap().contains("extend"));
+    assert!(run_set_partition_active(99, 1).0.contains("không hợp lệ"));
+    assert!(run_extend_volume(99).0.contains("không hợp lệ"));
+
+    st_guard.confirm_destructive = false;
+    st_guard.extend_volume_async();
+    assert!(st_guard.status().contains("CHẶN AN TOÀN"));
+    st_guard.set_selected_partition_active_async();
+    assert!(st_guard.status().contains("CHẶN AN TOÀN"));
+
+    st_guard.confirm_destructive = true;
+    set_test_cmd_mock(|_, _| Ok(make_mock_output(true, "OK", "")));
+    st_guard.vol_letter_num = 2;
+    st_guard.extend_volume_async();
+    wait_idle(&st_guard);
+
+    let st_empty = PartitionProState {
+        confirm_destructive: true,
+        ..Default::default()
+    };
+    st_empty.set_selected_partition_active_async();
+    assert!(st_empty.status().contains("Chưa có sơ đồ"));
+
+    st_guard.selected_disk_idx = 0;
+    st_guard.selected_part_idx = 99;
+    st_guard.set_selected_partition_active_async();
+    assert!(st_guard.status().contains("Chưa chọn phân vùng"));
+
+    lock_mut(&st_guard.shared).disks[0]
+        .partitions
+        .push(VisualPartition {
+            disk_number: 1,
+            part_number: 1,
+            drive_letter: "D".into(),
+            label: "DATA".into(),
+            file_system: "NTFS".into(),
+            part_type: "Basic".into(),
+            size_gb: 100.0,
+            free_gb: 50.0,
+            min_resize_gb: 50.0,
+            max_resize_gb: 100.0,
+            role: PartRole::Data,
+        });
+    st_guard.selected_part_idx = 0;
+    st_guard.set_selected_partition_active_async();
+    wait_idle(&st_guard);
+    #[cfg(target_os = "windows")]
+    {
+        set_test_cmd_mock(|_, _| Ok(make_mock_output(false, "", "fail")));
+        assert!(run_extend_volume(2).0.contains("diskpart báo lỗi"));
+        set_test_cmd_mock(|_, _| Err("spawn err".into()));
+        assert!(run_set_partition_active(1, 1)
+            .0
+            .contains("Lỗi chạy diskpart"));
+    }
+
     clear_test_cmd_mock();
 }

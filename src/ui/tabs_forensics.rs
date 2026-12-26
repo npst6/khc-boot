@@ -351,6 +351,9 @@ impl KhcBootApp {
                     if ui.button("Quét thử $MFT").clicked() {
                         self.forensics.start_ntfs_mft_scan(true);
                     }
+                    if ui.button("Xuất CSV $MFT").clicked() {
+                        self.forensics.export_mft_csv_report();
+                    }
                     if ui
                         .add(
                             egui::Button::new(

@@ -1459,13 +1459,41 @@ fn ntfs_mft_dir_tree_and_incremental_khcimg_restore_work_end_to_end() {
         create_compressed_image, create_compressed_image_with_base, load_chunk_index,
         restore_or_verify_khc_image_with_base,
     };
-    use super::ntfs::{matches_mft_filter, parse_mft_dir_record_with_sector, safe_mft_output_path};
+    use super::ntfs::{
+        export_mft_list_csv, matches_mft_filter, parse_mft_dir_record_with_sector,
+        safe_mft_output_path,
+    };
 
-    // 0) NTFS $MFT filename/extension filter
+    // 0) NTFS $MFT filename/extension filter & CSV report exporter
     assert!(matches_mft_filter("Docs/report.docx", ""));
     assert!(matches_mft_filter("Docs/Report.DOCX", ".pdf, .docx"));
     assert!(matches_mft_filter("Photos/hoadon_01.jpg", "hoadon;.png"));
     assert!(!matches_mft_filter("Docs/notes.txt", ".docx,.pdf"));
+    assert!(export_mft_list_csv(&[], &PathBuf::from("unused.csv")).is_err());
+    let csv_tmp = std::env::temp_dir().join(format!("khc_mft_csv_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&csv_tmp);
+    let st_csv = DiskForensicsState {
+        mft_dest: csv_tmp.to_string_lossy().into_owned(),
+        ..Default::default()
+    };
+    st_csv.export_mft_csv_report();
+    assert!(st_csv.status().contains("Chưa có kết quả"));
+    lock_mut(&st_csv.shared)
+        .mft_recovered
+        .push(MftDeletedEntry {
+            record_id: 42,
+            parent_ref: 5,
+            name: "Docs/\"BaoCao\".docx".into(),
+            size_bytes: 1234,
+            resident_data: None,
+            data_runs: Vec::new(),
+            saved_path: Some(csv_tmp.join("42_BaoCao.docx")),
+        });
+    st_csv.export_mft_csv_report();
+    assert!(st_csv.status().contains("Đã xuất danh sách 1 tệp"));
+    let csv_body = fs::read_to_string(csv_tmp.join("mft_scan_report.csv")).unwrap();
+    assert!(csv_body.contains("42,5,1234") && csv_body.contains("\"\"BaoCao\"\""));
+    let _ = fs::remove_dir_all(&csv_tmp);
 
     // 1) NTFS MFT directory record parser + safe hierarchical output path
     assert!(parse_mft_dir_record_with_sector(&[0u8; 16], 512).is_none());

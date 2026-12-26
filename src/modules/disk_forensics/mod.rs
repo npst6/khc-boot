@@ -18,7 +18,7 @@ use gpt_recovery::{
 use hex_inspector::read_sector_hex;
 use imaging::{carve_from_path, create_verified_image, format_carve_status};
 use khc_image::{create_compressed_image, restore_or_verify_khc_image_with_base};
-use ntfs::run_ntfs_mft_undelete;
+use ntfs::{export_mft_list_csv, run_ntfs_mft_undelete};
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::PathBuf;
@@ -405,6 +405,20 @@ impl DiskForensicsState {
                 g.status = msg;
             }
         });
+    }
+
+    /// Export current `$MFT` scan results to a CSV file inside `mft_dest` (`mft_scan_report.csv`).
+    pub fn export_mft_csv_report(&self) {
+        let entries = self.mft_snapshot();
+        let out_path = PathBuf::from(self.mft_dest.trim()).join("mft_scan_report.csv");
+        let msg = match export_mft_list_csv(&entries, &out_path) {
+            Ok(n) => format!(
+                "Đã xuất danh sách {n} tệp $MFT ra CSV -> {}",
+                out_path.display()
+            ),
+            Err(e) => e,
+        };
+        lock_mut(&self.shared).status = msg;
     }
 
     pub fn image_sha256(&self) -> String {

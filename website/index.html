@@ -16,9 +16,10 @@
       </a>
       <nav class="nav-links" aria-label="Điều hướng chính">
         <a href="#tinh-nang">Tính năng</a>
+        <a href="#hinh-anh">Ảnh thực tế</a>
         <a href="#phien-ban">Phiên bản</a>
-        <a href="#huong-dan">Hướng dẫn sử dụng</a>
-        <a href="#faq">Hỏi đáp (FAQ)</a>
+        <a href="#huong-dan">Hướng dẫn</a>
+        <a href="#faq">FAQ</a>
       </nav>
       <div class="nav-actions">
         <button id="themeToggle" class="btn btn-ghost" type="button" aria-label="Đổi giao diện Sáng/Tối">☀ Sáng</button>
@@ -151,6 +152,31 @@
               <li><strong>Tự động nhận App Portable</strong> trong USB <code>\Apps\</code>, <code>\Tools\</code>, <code>\Portable\</code> (gồm RustDesk Remote WinPE).</li>
             </ul>
           </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- REAL SCREENSHOTS -->
+    <section id="hinh-anh" class="section">
+      <div class="container">
+        <div class="section-head">
+          <span class="eyebrow">BẰNG CHỨNG BOOT THỰC TẾ</span>
+          <h2>Ảnh chụp màn hình thực tế trong môi trường WinPE</h2>
+          <p>Kiểm chứng tự động trên cả 3 cấu hình: UEFI + NVMe, Legacy BIOS + SATA và máy cấu hình thấp RAM 1.5 GB.</p>
+        </div>
+        <div class="gallery-grid">
+          <figure class="shot-card">
+            <img src="assets/winpe-uefi-nvme-pro.png" alt="KHC Boot WinPE Pro boot UEFI + NVMe" loading="lazy" />
+            <figcaption><strong>UEFI Secure Boot + NVMe (Pro ISO)</strong><span>Độ phân giải 1280×800 · Tự nhận ổ NVMe &amp; quyền ADMIN</span></figcaption>
+          </figure>
+          <figure class="shot-card">
+            <img src="assets/winpe-legacy-sata-pro.png" alt="KHC Boot WinPE Pro boot Legacy BIOS + SATA" loading="lazy" />
+            <figcaption><strong>Legacy BIOS + SATA (Pro ISO)</strong><span>Độ phân giải 1024×768 · Tự phóng toàn màn hình, không cắt mép</span></figcaption>
+          </figure>
+          <figure class="shot-card">
+            <img src="assets/winpe-uefi-lowram-lite.png" alt="KHC Boot WinPE Lite boot RAM 1.5 GB" loading="lazy" />
+            <figcaption><strong>Máy RAM yếu 1.5 GB (Lite ISO)</strong><span>Chạy ổn định dưới 1 GB RAM · Đủ 240 gói driver WHQL</span></figcaption>
+          </figure>
         </div>
       </div>
     </section>
@@ -334,6 +360,9 @@
         <div class="section-head">
           <span class="eyebrow">CÂU HỎI THƯỜNG GẶP</span>
           <h2>Giải đáp nhanh cho kỹ thuật viên</h2>
+          <div class="faq-search-wrap">
+            <input id="faqSearch" type="search" placeholder="Tìm nhanh: VMD, Secure Boot, BitLocker, RAM, Wi-Fi, USB..." aria-label="Tìm kiếm câu hỏi thường gặp" />
+          </div>
         </div>
 
         <div class="faq-list">

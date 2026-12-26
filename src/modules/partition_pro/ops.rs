@@ -607,3 +607,92 @@ pub(super) fn run_convert_fat32_to_ntfs(letter: char) -> (String, Vec<String>) {
         )
     }
 }
+
+/// Build safe `diskpart` script to mark an MBR partition Active (bootable).
+pub(super) fn build_set_active_script(disk_num: u32, part_num: u32) -> Result<String, String> {
+    if disk_num > 32 || part_num == 0 || part_num > 64 {
+        return Err(format!(
+            "Tham số Disk {disk_num} / Partition {part_num} không hợp lệ."
+        ));
+    }
+    Ok(format!(
+        "select disk {disk_num}\nselect partition {part_num}\nactive\nexit\n"
+    ))
+}
+
+/// Build safe `diskpart` script to extend a volume into adjacent unallocated space (lossless).
+pub(super) fn build_extend_volume_script(vol_num: u32) -> Result<String, String> {
+    if vol_num > 64 {
+        return Err(format!("Số Volume không hợp lệ: {vol_num} (tối đa 64)."));
+    }
+    Ok(format!("select volume {vol_num}\nextend\nexit\n"))
+}
+
+pub(super) fn run_diskpart_simple(
+    tag: &str,
+    script: Result<String, String>,
+    ok_msg: &str,
+    non_win_msg: &str,
+) -> (String, Vec<String>) {
+    let script = match script {
+        Ok(s) => s,
+        Err(e) => return (e, Vec::new()),
+    };
+    crate::modules::platform::append_app_log(tag, ok_msg);
+    #[cfg(target_os = "windows")]
+    {
+        let _ = non_win_msg;
+        let dp_path = std::env::temp_dir().join(format!(
+            "khc_boot_{}_{}.txt",
+            tag.to_ascii_lowercase(),
+            std::process::id()
+        ));
+        if let Err(e) = std::fs::write(&dp_path, &script) {
+            return on_diskpart_write_err(e, vec![script]);
+        }
+        let mut cmd = silent_cmd("diskpart");
+        cmd.args(["/s", &dp_path.to_string_lossy()]);
+        let res = run_cmd_with_timeout(cmd, Duration::from_secs(30));
+        let _ = std::fs::remove_file(&dp_path);
+        match res {
+            Ok(o) if o.status.success() => (
+                ok_msg.to_string(),
+                vec![
+                    script,
+                    String::from_utf8_lossy(&o.stdout).trim().to_string(),
+                ],
+            ),
+            Ok(o) => (
+                format!("diskpart báo lỗi mã {:?}.", o.status.code()),
+                vec![
+                    script,
+                    String::from_utf8_lossy(&o.stdout).trim().to_string(),
+                ],
+            ),
+            Err(e) => (format!("Lỗi chạy diskpart: {e}"), vec![script]),
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = ok_msg;
+        (non_win_msg.to_string(), vec![script])
+    }
+}
+
+pub(super) fn run_set_partition_active(disk_num: u32, part_num: u32) -> (String, Vec<String>) {
+    run_diskpart_simple(
+        "SET_ACTIVE",
+        build_set_active_script(disk_num, part_num),
+        &format!("Đã đặt Disk {disk_num} Partition {part_num} thành Active (khởi động MBR)!"),
+        "Đặt phân vùng Active (diskpart) chỉ hỗ trợ trên Windows / WinPE.",
+    )
+}
+
+pub(super) fn run_extend_volume(vol_num: u32) -> (String, Vec<String>) {
+    run_diskpart_simple(
+        "EXTEND_VOL",
+        build_extend_volume_script(vol_num),
+        &format!("Đã mở rộng Volume {vol_num} lấy hết vùng trống liền kề (0 mất dữ liệu)!"),
+        "Mở rộng Volume (diskpart extend) chỉ hỗ trợ trên Windows / WinPE.",
+    )
+}
