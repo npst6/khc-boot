@@ -80,6 +80,13 @@ pub struct WinDeployProOptions {
     pub app_sharex: bool,
     pub app_bleachbit: bool,
     pub app_unigetui: bool,
+    pub app_bitwarden: bool,
+    pub app_flow_launcher: bool,
+    pub app_obs: bool,
+    pub app_sumatrapdf: bool,
+    pub app_qbittorrent: bool,
+    pub app_win_terminal: bool,
+    pub app_vscode: bool,
 }
 
 impl Default for WinDeployProOptions {
@@ -110,6 +117,13 @@ impl Default for WinDeployProOptions {
             app_sharex: false,
             app_bleachbit: false,
             app_unigetui: false,
+            app_bitwarden: false,
+            app_flow_launcher: false,
+            app_obs: false,
+            app_sumatrapdf: true,
+            app_qbittorrent: false,
+            app_win_terminal: false,
+            app_vscode: false,
         }
     }
 }
@@ -415,6 +429,27 @@ pub fn generate_pro_post_install_apps_ps1(pro: &WinDeployProOptions) -> String {
     }
     if pro.app_unigetui {
         pkgs.push("MartiCliment.UniGetUI");
+    }
+    if pro.app_bitwarden {
+        pkgs.push("Bitwarden.Bitwarden");
+    }
+    if pro.app_flow_launcher {
+        pkgs.push("Flow-Launcher.Flow-Launcher");
+    }
+    if pro.app_obs {
+        pkgs.push("OBSProject.OBSStudio");
+    }
+    if pro.app_sumatrapdf {
+        pkgs.push("SumatraPDF.SumatraPDF");
+    }
+    if pro.app_qbittorrent {
+        pkgs.push("qBittorrent.qBittorrent");
+    }
+    if pro.app_win_terminal {
+        pkgs.push("Microsoft.WindowsTerminal");
+    }
+    if pro.app_vscode {
+        pkgs.push("Microsoft.VisualStudioCode");
     }
     if !pkgs.is_empty() {
         let pkg_lines = pkgs

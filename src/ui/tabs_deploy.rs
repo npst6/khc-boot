@@ -976,6 +976,13 @@ impl KhcBootApp {
                 ui.checkbox(&mut self.net_deploy.pro_opts.app_sharex, "ShareX");
                 ui.checkbox(&mut self.net_deploy.pro_opts.app_bleachbit, "BleachBit");
                 ui.checkbox(&mut self.net_deploy.pro_opts.app_unigetui, "UniGetUI");
+                ui.checkbox(&mut self.net_deploy.pro_opts.app_sumatrapdf, "SumatraPDF");
+                ui.checkbox(&mut self.net_deploy.pro_opts.app_bitwarden, "Bitwarden");
+                ui.checkbox(&mut self.net_deploy.pro_opts.app_flow_launcher, "Flow Launcher");
+                ui.checkbox(&mut self.net_deploy.pro_opts.app_obs, "OBS Studio");
+                ui.checkbox(&mut self.net_deploy.pro_opts.app_qbittorrent, "qBittorrent");
+                ui.checkbox(&mut self.net_deploy.pro_opts.app_win_terminal, "Win Terminal");
+                ui.checkbox(&mut self.net_deploy.pro_opts.app_vscode, "VS Code");
             });
             ui.separator();
             ui.horizontal_wrapped(|ui| {

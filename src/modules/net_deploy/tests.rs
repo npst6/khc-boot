@@ -809,6 +809,12 @@ fn pro_windows_deploy_generators_disable_bitlocker_bypass_win11_and_build_apps()
         app_sharex: true,
         app_bleachbit: true,
         app_unigetui: true,
+        app_bitwarden: true,
+        app_flow_launcher: true,
+        app_obs: true,
+        app_qbittorrent: true,
+        app_win_terminal: true,
+        app_vscode: true,
         ..Default::default()
     };
 
