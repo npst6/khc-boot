@@ -725,15 +725,20 @@ fn on_diskpart_write_err(e: std::io::Error, logs: Vec<String>) -> (String, Vec<S
 #[cfg_attr(coverage_nightly, coverage(off))]
 fn run_os_migration(src_drv: char, dst_disk: u32, dry_run: bool) -> (String, Vec<String>) {
     let mut logs = Vec::new();
+    let (efi_drv, win_drv) = crate::modules::platform::pick_two_free_drive_letters();
+    crate::modules::platform::append_app_log(
+        "OS_MIGRATE",
+        &format!("src={src_drv}:\\ dst_disk={dst_disk} dry_run={dry_run} efi={efi_drv}: win={win_drv}:"),
+    );
     let dp_script = format!(
-        "select disk {dst_disk}\nclean\nconvert gpt\ncreate partition efi size=260\nformat quick fs=fat32 label=\"EFI\"\nassign letter=\"S\"\ncreate partition msr size=16\ncreate partition primary\nformat quick fs=ntfs label=\"Windows\"\nassign letter=\"W\"\nexit\n"
+        "select disk {dst_disk}\nclean\nconvert gpt\ncreate partition efi size=260\nformat quick fs=fat32 label=\"EFI\"\nassign letter=\"{efi_drv}\"\ncreate partition msr size=16\ncreate partition primary\nformat quick fs=ntfs label=\"Windows\"\nassign letter=\"{win_drv}\"\nexit\n"
     );
     if dry_run {
-        logs.push(format!("[DRY-RUN] 1. Khởi tạo GPT UEFI trên SSD đích Disk {dst_disk}:\n{dp_script}"));
+        logs.push(format!("[DRY-RUN] 1. Khởi tạo GPT UEFI trên SSD đích Disk {dst_disk} (EFI={efi_drv}:, Win={win_drv}:):\n{dp_script}"));
         logs.push(format!(
-            "[DRY-RUN] 2. Clone toàn bộ hệ điều hành & dữ liệu {src_drv}:\\ -> W:\\ (robocopy /B /MIR /COPYALL /XJ /MT:16, bỏ qua pagefile.sys/hiberfil.sys)"
+            "[DRY-RUN] 2. Clone toàn bộ hệ điều hành & dữ liệu {src_drv}:\\ -> {win_drv}:\\ (robocopy /B /MIR /COPYALL /XJ /MT:16, bỏ qua pagefile.sys/hiberfil.sys)"
         ));
-        logs.push("[DRY-RUN] 3. Nạp Boot UEFI mới trên SSD đích: bcdboot W:\\Windows /s S: /f UEFI".to_string());
+        logs.push(format!("[DRY-RUN] 3. Nạp Boot UEFI mới trên SSD đích: bcdboot {win_drv}:\\Windows /s {efi_drv}: /f UEFI"));
         return (
             "Dry-Run Clone OS hoàn tất! Kiểm tra kỹ Disk đích trước khi chạy thật (khuyên chạy trong WinPE).".to_string(),
             logs,
@@ -755,11 +760,12 @@ fn run_os_migration(src_drv: char, dst_disk: u32, dry_run: bool) -> (String, Vec
             return ("Lỗi diskpart trên SSD đích — đã hủy Clone OS!".to_string(), logs);
         }
 
-        logs.push(format!("[2/3] Đang sao chép hệ điều hành {src_drv}:\\ -> W:\\ (robocopy /B /MIR /COPYALL /XJ /MT:16)..."));
+        logs.push(format!("[2/3] Đang sao chép hệ điều hành {src_drv}:\\ -> {win_drv}:\\ (robocopy /B /MIR /COPYALL /XJ /MT:16)..."));
         let mut rc = silent_cmd("robocopy");
+        let dst_win_root = format!("{win_drv}:\\");
         rc.args([
             &format!("{src_drv}:\\"),
-            "W:\\",
+            &dst_win_root,
             "/B",
             "/MIR",
             "/COPYALL",
@@ -790,9 +796,11 @@ fn run_os_migration(src_drv: char, dst_disk: u32, dry_run: bool) -> (String, Vec
             Err(e) => return (format!("Lỗi robocopy: {e}"), logs),
         }
 
-        logs.push("[3/3] Đang nạp phân vùng khởi động UEFI (bcdboot W:\\Windows /s S: /f UEFI)...".to_string());
+        logs.push(format!("[3/3] Đang nạp phân vùng khởi động UEFI (bcdboot {win_drv}:\\Windows /s {efi_drv}: /f UEFI)..."));
         let mut bcd = silent_cmd("bcdboot");
-        bcd.args(["W:\\Windows", "/s", "S:", "/f", "UEFI"]);
+        let win_dir = format!("{win_drv}:\\Windows");
+        let efi_arg = format!("{efi_drv}:");
+        bcd.args([win_dir.as_str(), "/s", efi_arg.as_str(), "/f", "UEFI"]);
         match run_cmd_with_timeout(bcd, Duration::from_secs(30)) {
             Ok(o) if o.status.success() => (
                 format!("HOÀN TẤT CLONE OS SANG DISK {dst_disk}! Tắt máy, tháo ổ cũ và boot thẳng bằng SSD mới!"),

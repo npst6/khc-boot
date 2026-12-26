@@ -11,7 +11,8 @@ param(
   [string]$OutIso      = (Join-Path $env:TEMP "KHC-Boot-WinPE-Pro.iso"),
   [string]$UsbLetter   = "",
   [switch]$LiteMode,
-  [switch]$ExportHostDrivers
+  [switch]$ExportHostDrivers,
+  [switch]$AllowUnsignedDrivers
 )
 
 $ErrorActionPreference = 'Stop'
@@ -99,10 +100,12 @@ try {
     & $adkDism /Online /Export-Driver /Destination:"$DriverDir" | Out-Null
   }
 
-  # Inject NVMe / VMD / LAN / Wi-Fi / Chipset drivers offline into boot.wim
+  # Inject signed NVMe / VMD / LAN / Wi-Fi / Chipset drivers offline into boot.wim (Secure Boot safe by default)
   if ($DriverDir -and (Test-Path $DriverDir)) {
     Write-Host "  + Dang nhung toan bo driver (NVMe/VMD/LAN/Wi-Fi) tu $DriverDir vao WinPE..."
-    & $adkDism /Image:"$mnt" /Add-Driver /Driver:"$DriverDir" /Recurse /ForceUnsigned | Out-Null
+    $drvArgs = @("/Image:$mnt", "/Add-Driver", "/Driver:$DriverDir", "/Recurse")
+    if ($AllowUnsignedDrivers) { $drvArgs += "/ForceUnsigned" }
+    & $adkDism @drvArgs | Out-Null
   }
 
   # 5) Embed missing WinPE system DLLs (pdh.dll, glu32.dll) + Mesa3D Software OpenGL (LLVMpipe) + Fonts + KHC Boot

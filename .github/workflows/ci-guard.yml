@@ -66,4 +66,12 @@ jobs:
             echo "::error::Deprecated actions/checkout@v4 found in workflows!"
             exit 1
           fi
-          echo "OK: Updater test & GitHub Actions versions clean"
+          if grep -q '(n + 511) & !511' src/modules/usb_boot.rs; then
+            echo "::error::usb_boot.rs must pad to 4096-byte boundary for 4Kn compatibility (AUD-03)!"
+            exit 1
+          fi
+          if grep -q 'if let Some(sha_asset)' src/modules/updater.rs; then
+            echo "::error::updater.rs must fail-closed on missing SHA256SUMS.txt (AUD-01)!"
+            exit 1
+          fi
+          echo "OK: Updater fail-closed, 4Kn pad & GitHub Actions versions clean"

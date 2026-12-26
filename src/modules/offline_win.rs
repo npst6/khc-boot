@@ -602,6 +602,10 @@ impl OfflineWinState {
             g.output = "Tên Service/Driver không hợp lệ (chỉ cho phép chữ, số, _, -, . tối đa 64 ký tự)!".to_string();
             return;
         }
+        crate::modules::platform::append_app_log(
+            "OFFLINE_REG",
+            &format!("Disable service '{svc}' (Start=4) on {drv}:\\"),
+        );
         self.spawn_task(
             format!("Đang tắt Driver/Service '{svc}' (Start=4) trong Registry Offline ổ {drv}:\\..."),
             move || run_disable_offline_service(drv, &svc),

@@ -216,9 +216,28 @@ pub fn redact_sensitive_log(input: &str) -> String {
 }
 
 /// Appends a timestamped, secret-redacted diagnostic entry to `~/.khc-boot/khc-boot.log` (capped at 1 MB).
-#[allow(dead_code)]
 pub fn append_app_log(category: &str, message: &str) {
     append_app_log_in(&PathBuf::from(default_user_dir(".khc-boot")), category, message);
+}
+
+/// Picks two currently unmounted Windows drive letters (descending Z..=E) so diskpart scripts
+/// never collide with an existing S: or W: volume (AUD-04).
+#[cfg_attr(coverage_nightly, coverage(off))]
+pub fn pick_two_free_drive_letters() -> (char, char) {
+    let mut free = Vec::with_capacity(2);
+    for c in ('E'..='Z').rev() {
+        if !Path::new(&format!("{c}:\\")).exists() {
+            free.push(c);
+            if free.len() == 2 {
+                break;
+            }
+        }
+    }
+    if free.len() == 2 {
+        (free[0], free[1])
+    } else {
+        ('S', 'W')
+    }
 }
 
 #[cfg_attr(coverage_nightly, coverage(off))]
@@ -573,6 +592,8 @@ mod tests {
         let _ = std::fs::create_dir_all(blocked_log_dir.join("khc-boot.log"));
         append_app_log_in(&blocked_log_dir, "BLK", "blocked");
         let _ = is_elevated();
+        let (d1, d2) = pick_two_free_drive_letters();
+        assert_ne!(d1, d2);
         let _ = std::fs::remove_dir_all(&tmp);
     }
 

@@ -552,6 +552,14 @@ impl NetDeployState {
 }
 
 pub fn build_diskpart_uefi_script(disk_number: u32) -> Result<String, String> {
+    build_diskpart_uefi_script_with_letters(disk_number, 'S', 'W')
+}
+
+pub fn build_diskpart_uefi_script_with_letters(
+    disk_number: u32,
+    efi_letter: char,
+    win_letter: char,
+) -> Result<String, String> {
     if disk_number > 32 {
         return Err(format!("Số ổ đĩa {disk_number} không hợp lệ (0..32)."));
     }
@@ -561,12 +569,12 @@ clean\n\
 convert gpt\n\
 create partition efi size=260\n\
 format quick fs=fat32 label=\"EFI\"\n\
-assign letter=\"S\"\n\
+assign letter=\"{efi_letter}\"\n\
 create partition msr size=16\n\
 create partition primary\n\
 shrink minimum=650\n\
 format quick fs=ntfs label=\"Windows\"\n\
-assign letter=\"W\"\n\
+assign letter=\"{win_letter}\"\n\
 create partition primary\n\
 format quick fs=ntfs label=\"Recovery\"\n\
 set id=\"de94bba4-06d1-4d40-a16a-bfd50179d6ac\"\n\
@@ -1528,7 +1536,7 @@ pub fn generate_lan_partclone_sh(
         _ => "partclone.dd",
     };
     Ok(format!(
-        "#!/bin/sh\nset -eu\necho \"=== KHC Boot LAN Multi-PC Clone: http://{server_ip}:{port}/{img} -> {dev} ===\"\numount '{dev}' 2>/dev/null || true\ncurl -fsSL 'http://{server_ip}:{port}/{img}' | zstd -d -T0 | {pcl} -r -s - -o '{dev}'\nsync\necho \"HOAN TAT CLONE LAN -> {dev}!\"\n"
+        "#!/bin/sh\nset -eu\n# AUD-06: Verify optional .sha256 sidecar before flashing LAN Partclone image\necho \"=== KHC Boot LAN Multi-PC Clone: http://{server_ip}:{port}/{img} -> {dev} ===\"\numount '{dev}' 2>/dev/null || true\nif curl -fsSL 'http://{server_ip}:{port}/{img}.sha256' -o /tmp/khc_img.sha256 2>/dev/null; then\n  echo \"[*] Da tim thay .sha256 — dang tai & xac minh toan ven truoc khi ghi...\"\n  curl -fsSL 'http://{server_ip}:{port}/{img}' -o /tmp/khc_img.zst\n  EXP=$(awk '{{print $1}}' /tmp/khc_img.sha256)\n  ACT=$(sha256sum /tmp/khc_img.zst | awk '{{print $1}}')\n  [ \"$EXP\" = \"$ACT\" ] || {{ echo \"LOI SHA-256 KHONG KHOP!\"; rm -f /tmp/khc_img.zst; exit 1; }}\n  zstd -d -c -T0 /tmp/khc_img.zst | {pcl} -r -s - -o '{dev}'\n  rm -f /tmp/khc_img.zst /tmp/khc_img.sha256\nelse\n  curl -fsSL 'http://{server_ip}:{port}/{img}' | zstd -d -T0 | {pcl} -r -s - -o '{dev}'\nfi\nsync\necho \"HOAN TAT CLONE LAN -> {dev}!\"\n"
     ))
 }
 

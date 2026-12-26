@@ -154,12 +154,22 @@ pub fn decode_ntfs_runlist(runlist: &[u8]) -> Vec<(i64, u64)> {
 }
 
 /// Applies NTFS Update Sequence Array (USA) fixups to a mutable $MFT record copy so the last 2
-/// bytes of every 512-byte sector are restored to their real payload before attribute parsing.
+/// bytes of every sector (512B or 4096B on 4Kn volumes, AUD-05) are restored before attribute parsing.
 #[cfg_attr(coverage_nightly, coverage(off))]
 pub fn apply_ntfs_usa_fixup(rec: &mut [u8]) -> bool {
+    apply_ntfs_usa_fixup_with_sector(rec, 512)
+}
+
+#[cfg_attr(coverage_nightly, coverage(off))]
+pub fn apply_ntfs_usa_fixup_with_sector(rec: &mut [u8], sector_bytes: usize) -> bool {
     if rec.len() < 48 || &rec[0..4] != b"FILE" {
         return false;
     }
+    let step = if sector_bytes >= 512 && sector_bytes.is_power_of_two() {
+        sector_bytes
+    } else {
+        512
+    };
     let usa_off = u16::from_le_bytes([rec[4], rec[5]]) as usize;
     let usa_cnt = u16::from_le_bytes([rec[6], rec[7]]) as usize;
     if usa_cnt < 2 || usa_off < 42 || usa_off + usa_cnt * 2 > rec.len() {
@@ -167,7 +177,7 @@ pub fn apply_ntfs_usa_fixup(rec: &mut [u8]) -> bool {
     }
     let usn = [rec[usa_off], rec[usa_off + 1]];
     for s in 1..usa_cnt {
-        let sector_end = s * 512 - 2;
+        let sector_end = s * step - 2;
         if sector_end + 2 > rec.len() {
             break;
         }
@@ -882,9 +892,20 @@ pub fn create_verified_image<F: FnMut(f32)>(
             Ok(0) => break,
             Ok(n) => n,
             Err(_) => {
-                // Zero-fill unreadable sector (ddrescue style) so imaging doesn't abort
-                bad_blocks += 1;
-                buf[..to_read].fill(0);
+                // AUD-05: Step down to 4096-byte granularity instead of zero-filling the whole 4 MB chunk!
+                const FINE: usize = 4096;
+                let mut pos = 0usize;
+                while pos < to_read {
+                    let step = (to_read - pos).min(FINE);
+                    let off = written + pos as u64;
+                    if src.seek(SeekFrom::Start(off)).is_err()
+                        || src.read_exact(&mut buf[pos..pos + step]).is_err()
+                    {
+                        bad_blocks += 1;
+                        buf[pos..pos + step].fill(0);
+                    }
+                    pos += step;
+                }
                 let _ = src.seek(SeekFrom::Start(written + to_read as u64));
                 to_read
             }

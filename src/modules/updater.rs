@@ -353,30 +353,38 @@ fn run_usb_iso_update(usb_root: &Path) -> String {
     );
     match dl {
         Ok(st) if st.status.success() => {
-            if let Some(sha_asset) = rel.assets.iter().find(|a| a.name == "SHA256SUMS.txt") {
-                if let Ok(sha_out) = run_curl_out(
-                    &[
-                        "-fsSL",
-                        "--connect-timeout",
-                        "15",
-                        "--max-time",
-                        "30",
-                        "-H",
-                        "User-Agent: KHC Boot",
-                        &sha_asset.browser_download_url,
-                    ],
-                    35,
-                ) {
-                    let manifest = String::from_utf8_lossy(&sha_out.stdout);
-                    if manifest.contains("KHC-Boot-Live.iso") {
-                        if let Err(e) = sha256_file_hex(&tmp_iso)
-                            .and_then(|h| verify_sha256_manifest(&manifest, "KHC-Boot-Live.iso", &h))
-                        {
-                            let _ = fs::remove_file(&tmp_iso);
-                            return e;
-                        }
-                    }
+            // Fail-closed SHA-256 verification (AUD-01): SHA256SUMS.txt is MANDATORY
+            let Some(sha_asset) = rel.assets.iter().find(|a| a.name == "SHA256SUMS.txt") else {
+                let _ = fs::remove_file(&tmp_iso);
+                return "CHẶN AN TOÀN: Bản phát hành thiếu SHA256SUMS.txt — đã hủy cập nhật ISO!"
+                    .to_string();
+            };
+            let sha_out = match run_curl_out(
+                &[
+                    "-fsSL",
+                    "--connect-timeout",
+                    "15",
+                    "--max-time",
+                    "30",
+                    "-H",
+                    "User-Agent: KHC Boot",
+                    &sha_asset.browser_download_url,
+                ],
+                35,
+            ) {
+                Ok(o) if o.status.success() => o.stdout,
+                _ => {
+                    let _ = fs::remove_file(&tmp_iso);
+                    return "Không tải được SHA256SUMS.txt để xác minh ISO — đã hủy cập nhật!"
+                        .to_string();
                 }
+            };
+            let manifest = String::from_utf8_lossy(&sha_out);
+            if let Err(e) = sha256_file_hex(&tmp_iso)
+                .and_then(|h| verify_sha256_manifest(&manifest, "KHC-Boot-Live.iso", &h))
+            {
+                let _ = fs::remove_file(&tmp_iso);
+                return e;
             }
             if let Err(msg) = finalize_rename_or_cleanup(&tmp_iso, &final_iso, "Không lưu được ISO vào USB") {
                 return msg;
@@ -466,35 +474,38 @@ fn run_self_update() -> String {
 
     match dl_res {
         Ok(s) if s.status.success() => {
-            // Fail-closed SHA-256 verification: if SHA256SUMS.txt is published, it MUST download and match
-            if let Some(sha_asset) = rel.assets.iter().find(|a| a.name == "SHA256SUMS.txt") {
-                let sha_out = match run_curl_out(
-                    &[
-                        "-fsSL",
-                        "--connect-timeout",
-                        "15",
-                        "--max-time",
-                        "30",
-                        "-H",
-                        "User-Agent: KHC Boot",
-                        &sha_asset.browser_download_url,
-                    ],
-                    35,
-                ) {
-                    Ok(o) if o.status.success() => o.stdout,
-                    _ => {
-                        let _ = fs::remove_file(&tmp_path);
-                        return "Không tải được SHA256SUMS.txt để xác minh an toàn — đã hủy cập nhật!"
-                            .to_string();
-                    }
-                };
-                let manifest = String::from_utf8_lossy(&sha_out);
-                if let Err(e) = sha256_file_hex(&tmp_path)
-                    .and_then(|h| verify_sha256_manifest(&manifest, &asset.name, &h))
-                {
+            // Fail-closed SHA-256 verification (AUD-01): SHA256SUMS.txt is MANDATORY
+            let Some(sha_asset) = rel.assets.iter().find(|a| a.name == "SHA256SUMS.txt") else {
+                let _ = fs::remove_file(&tmp_path);
+                return "CHẶN AN TOÀN: Bản phát hành thiếu SHA256SUMS.txt — đã hủy cập nhật!"
+                    .to_string();
+            };
+            let sha_out = match run_curl_out(
+                &[
+                    "-fsSL",
+                    "--connect-timeout",
+                    "15",
+                    "--max-time",
+                    "30",
+                    "-H",
+                    "User-Agent: KHC Boot",
+                    &sha_asset.browser_download_url,
+                ],
+                35,
+            ) {
+                Ok(o) if o.status.success() => o.stdout,
+                _ => {
                     let _ = fs::remove_file(&tmp_path);
-                    return e;
+                    return "Không tải được SHA256SUMS.txt để xác minh an toàn — đã hủy cập nhật!"
+                        .to_string();
                 }
+            };
+            let manifest = String::from_utf8_lossy(&sha_out);
+            if let Err(e) = sha256_file_hex(&tmp_path)
+                .and_then(|h| verify_sha256_manifest(&manifest, &asset.name, &h))
+            {
+                let _ = fs::remove_file(&tmp_path);
+                return e;
             }
             if let Err(msg) = finalize_rename_or_cleanup(&tmp_path, &out_path, "Không thể lưu tệp cập nhật") {
                 return msg;
@@ -740,7 +751,7 @@ mod tests {
         assert!(run_self_update().contains("Lỗi tải bản mới"));
         assert!(run_usb_iso_update(&tmp_usb).contains("Lỗi chạy curl"));
 
-        // Cover ISO dir with SHA256SUMS manifest NOT containing KHC-Boot-Live.iso + no SHA256SUMS asset
+        // Fail-closed AUD-01 tests: missing SHA256SUMS.txt MUST abort both USB ISO & self-update!
         let upd_asset = format!("test-upd-{}", select_asset_suffix());
         let json_no_sha = format!(
             r#"{{"tag_name":"v99.0.0","assets":[{{"name":"KHC-Boot-Live.iso","browser_download_url":"https://x/iso"}},{{"name":"{upd_asset}","browser_download_url":"https://x/bin"}}]}}"#
@@ -758,13 +769,16 @@ mod tests {
             }
             Ok(make_mock_output(true, &j1, ""))
         });
-        assert!(run_usb_iso_update(&tmp_usb).contains("HOÀN TẤT"));
-        assert!(run_self_update().contains("Đã tải"));
+        assert!(run_usb_iso_update(&tmp_usb).contains("CHẶN AN TOÀN"));
+        assert!(run_self_update().contains("CHẶN AN TOÀN"));
 
-        // Cover rename failure (curl succeeds without writing tmp file) & SHA256SUMS without ISO entry
+        // SHA256SUMS.txt missing entry or download failure MUST also fail closed!
         let j2 = json_with_sha.clone();
         set_test_cmd_mock(move |_, args| {
-            if args.iter().any(|a| a == "-o") {
+            if let Some(pos) = args.iter().position(|a| a == "-o") {
+                if let Some(out_file) = args.get(pos + 1) {
+                    let _ = fs::write(out_file, payload);
+                }
                 return Ok(make_mock_output(true, "", ""));
             }
             if args.iter().any(|a| a.contains("SHA256SUMS")) {
@@ -772,10 +786,10 @@ mod tests {
             }
             Ok(make_mock_output(true, &j2, ""))
         });
-        assert!(run_usb_iso_update(&tmp_usb).contains("Không lưu được"));
-        assert!(!run_self_update().is_empty());
-        // Also cover self-update rename fail without SHA256SUMS & USB SHA256SUMS Err
-        let j3 = json_with_sha;
+        assert!(run_usb_iso_update(&tmp_usb).contains("Không tìm thấy mã băm"));
+        assert!(run_self_update().contains("Không tìm thấy mã băm"));
+
+        let j3 = json_with_sha.clone();
         set_test_cmd_mock(move |_, args| {
             if args.iter().any(|a| a == "-o") {
                 return Ok(make_mock_output(true, "", ""));
@@ -785,15 +799,34 @@ mod tests {
             }
             Ok(make_mock_output(true, &j3, ""))
         });
-        assert!(run_usb_iso_update(&tmp_usb).contains("Không lưu được"));
-        let j4 = json_no_sha;
+        assert!(run_usb_iso_update(&tmp_usb).contains("SHA256SUMS.txt"));
+        assert!(run_self_update().contains("SHA256SUMS.txt"));
+
+        // Cover rename failure on valid matching SHA-256 (finalize_rename_or_cleanup Err branch)
+        let valid_hash = sha256_hex(payload);
+        let good_manifest = format!("{valid_hash}  KHC-Boot-Live.iso\n{valid_hash}  {upd_asset}\n");
+        let _ = fs::create_dir_all(tmp_usb.join("ISO").join("KHC-Boot-Live.iso").join("nonempty"));
+        let j4 = json_with_sha;
         set_test_cmd_mock(move |_, args| {
-            if args.iter().any(|a| a == "-o") {
+            if let Some(pos) = args.iter().position(|a| a == "-o") {
+                if let Some(out_file) = args.get(pos + 1) {
+                    let _ = fs::write(out_file, payload);
+                }
                 return Ok(make_mock_output(true, "", ""));
+            }
+            if args.iter().any(|a| a.contains("SHA256SUMS")) {
+                return Ok(make_mock_output(true, &good_manifest, ""));
             }
             Ok(make_mock_output(true, &j4, ""))
         });
+        assert!(run_usb_iso_update(&tmp_usb).contains("Không lưu được"));
+        assert!(run_self_update().contains("Đã tải"));
+        // Also cover self-update finalize_rename_or_cleanup Err branch (curl succeeds without writing tmp file -> SHA fails? No, make out_path a non-empty dir!)
+        let self_dest = resolve_update_dest_dir().join(&upd_asset);
+        let _ = fs::remove_file(&self_dest);
+        let _ = fs::create_dir_all(self_dest.join("nonempty"));
         assert!(run_self_update().contains("Không thể lưu"));
+        let _ = fs::remove_dir_all(&self_dest);
 
         clear_test_cmd_mock();
         let _ = fs::remove_dir_all(&tmp_usb);

@@ -792,14 +792,27 @@ fn run_flash_hybrid_raw_iso(
             _ => return "Không đọc được dung lượng tệp ISO!".to_string(),
         };
         let disk_num = disk.disk_number;
+        let expected_name = disk.name.replace('\'', "''");
+        let min_bytes = ((disk.size_gb * 0.90) * 1073741824.0) as u64;
+        let max_bytes = ((disk.size_gb * 1.10) * 1073741824.0).max(1073741824.0) as u64;
+        crate::modules::platform::append_app_log(
+            "USB_FLASH",
+            &format!("Start raw flash ISO={} -> Disk {} ({}, {:.1} GB)", iso_path.display(), disk_num, disk.name, disk.size_gb),
+        );
 
-        // Step 1: Verify disk is USB & non-system, then clean partition table so Windows releases all volume locks
+        // Step 1 (AUD-02 TOCTOU guard): Re-verify BusType=USB, non-system, FriendlyName & Size right before clean!
         let prep_ps = format!(
             r#"
 $ErrorActionPreference = 'Stop'
 $d = Get-Disk -Number {disk_num}
 if ($d.BusType -ne 'USB' -or $d.IsSystem -or $d.IsBoot) {{
   throw "CHẶN AN TOÀN: Disk {disk_num} không phải USB rời hợp lệ!"
+}}
+if ('{expected_name}' -ne '' -and $d.FriendlyName -ne '{expected_name}') {{
+  throw "CHẶN TOCTOU: Disk {disk_num} đã đổi thiết bị ($($d.FriendlyName) != {expected_name}) — hãy Quét lại USB!"
+}}
+if ($d.Size -lt {min_bytes} -or $d.Size -gt {max_bytes}) {{
+  throw "CHẶN TOCTOU: Dung lượng Disk {disk_num} đã thay đổi — hãy Quét lại USB!"
 }}
 $dp = Join-Path $env:TEMP "khc_boot_raw_clean_{disk_num}.txt"
 @"
@@ -906,8 +919,8 @@ fn stream_iso_to_device(
             Ok(n) => n,
             Err(e) => return on_iso_read_err(e),
         };
-        // Pad final partial read to 512-byte sector boundary required by PhysicalDriveN
-        let write_len = (n + 511) & !511;
+        // Pad final partial read to 4096-byte boundary (AUD-03: valid for BOTH 512e AND 4Kn USB/NVMe enclosures!)
+        let write_len = (n + 4095) & !4095;
         if write_len > n {
             buf[n..write_len].fill(0);
         }
@@ -1442,7 +1455,7 @@ mod tests {
             let dst_img = tmp.join("dd_out.img");
             let ok_dd = stream_iso_to_device(&src_iso, &dst_img, 2, 11, false, &shared);
             assert!(ok_dd.contains("HOÀN TẤT 100%"));
-            assert_eq!(fs::metadata(&dst_img).unwrap().len(), 512);
+            assert_eq!(fs::metadata(&dst_img).unwrap().len(), 4096);
             assert!(stream_iso_to_device(Path::new("Z:\\missing_999.iso"), &dst_img, 2, 11, false, &shared).contains("Không mở được file ISO"));
             assert!(stream_iso_to_device(&src_iso, Path::new("Z:\\missing_dir_999\\out.img"), 2, 11, true, &shared).contains("Không mở được"));
         }
