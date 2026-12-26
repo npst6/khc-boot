@@ -848,6 +848,45 @@ pub(super) fn patch_sam_f_value_unlock(f_bytes: &mut [u8]) -> Result<bool, Strin
     Ok(was_locked)
 }
 
+/// Pure-Rust Windows SAM `V`-value binary patcher: zeroes LM hash length (0xA0) & NT hash length (0xAC)
+/// so Windows treats the local account password as blank (same mechanism as NTPWEdit/chntpw).
+#[cfg(test)]
+pub(super) fn patch_sam_v_value_blank_password(v_bytes: &mut [u8]) -> Result<bool, String> {
+    if v_bytes.len() < 0xCC {
+        return Err("Cấu trúc SAM V-value không hợp lệ (nhỏ hơn 204 byte).".to_string());
+    }
+    let lm_len = u32::from_le_bytes([v_bytes[0xA0], v_bytes[0xA1], v_bytes[0xA2], v_bytes[0xA3]]);
+    let nt_len = u32::from_le_bytes([v_bytes[0xAC], v_bytes[0xAD], v_bytes[0xAE], v_bytes[0xAF]]);
+    let had_pass = lm_len > 0 || nt_len > 0;
+    v_bytes[0xA0..0xA4].copy_from_slice(&0u32.to_le_bytes());
+    v_bytes[0xAC..0xB0].copy_from_slice(&0u32.to_le_bytes());
+    Ok(had_pass)
+}
+
+pub(super) fn run_blank_offline_sam_password(win_drv: char, username: &str) -> String {
+    crate::modules::platform::append_app_log(
+        "OFFLINE_SAM_BLANK_PW",
+        &format!("Blank offline SAM password for '{username}' on {win_drv}:\\"),
+    );
+    #[cfg(target_os = "windows")]
+    {
+        let hive = format!("{win_drv}:\\Windows\\System32\\config\\SAM");
+        let bak = format!("{win_drv}:\\Windows\\System32\\config\\SAM.khc_bak");
+        let ps = format!(
+            "$ErrorActionPreference='Stop'; if(-not (Test-Path '{bak}')){{ Copy-Item '{hive}' '{bak}' -Force }}; reg load HKLM\\KHC_OFFLINE_SAM '{hive}' | Out-Null; try {{ $nk=[Microsoft.Win32.Registry]::LocalMachine.OpenSubKey('KHC_OFFLINE_SAM\\SAM\\Domains\\Account\\Users\\Names\\{username}', $false); if(-not $nk){{ throw 'Khong tim thay tai khoan {username} trong SAM!' }}; $rid=[int]$nk.GetValueKind(''); $nk.Close(); $ridHex=$rid.ToString('X8'); $uk=[Microsoft.Win32.Registry]::LocalMachine.OpenSubKey(\"KHC_OFFLINE_SAM\\SAM\\Domains\\Account\\Users\\$ridHex\", $true); if(-not $uk){{ throw \"Khong mo duoc RID $ridHex!\" }}; [byte[]]$f=$uk.GetValue('F'); if($f.Length -ge 68){{ $f[0x38]=$f[0x38] -band 0xEE; $f[0x40]=0; $f[0x41]=0; $uk.SetValue('F', $f, [Microsoft.Win32.RegistryValueKind]::Binary) }}; [byte[]]$v=$uk.GetValue('V'); if($v.Length -lt 204){{ throw 'SAM V-value khong hop le!' }}; for($i=0;$i -lt 4;$i++){{ $v[0xA0+$i]=0; $v[0xAC+$i]=0 }}; $uk.SetValue('V', $v, [Microsoft.Win32.RegistryValueKind]::Binary); $uk.Close(); Write-Output \"HOAN TAT: Da xoa trang mat khau & mo khoa tai khoan '{username}' (RID 0x$ridHex)! Ban sao du phong: {bak}\" }} finally {{ [gc]::Collect(); Start-Sleep -Milliseconds 150; reg unload HKLM\\KHC_OFFLINE_SAM | Out-Null }}"
+        );
+        let mut cmd = silent_cmd("powershell");
+        cmd.args(["-NoProfile", "-Command", &ps]);
+        fmt_cmd_output(run_cmd_with_timeout(cmd, Duration::from_secs(30)))
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = (win_drv, username);
+        "Xóa trắng mật khẩu SAM Offline trực tiếp hỗ trợ trên Windows / WinPE (hoặc dùng chntpw trên Linux Live)."
+            .to_string()
+    }
+}
+
 pub(super) fn run_delete_offline_startup(win_drv: char, entry_name: &str) -> String {
     crate::modules::platform::append_app_log(
         "OFFLINE_STARTUP_DEL",

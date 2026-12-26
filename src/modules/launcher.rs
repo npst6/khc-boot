@@ -21,13 +21,33 @@ impl ToolLauncher {
             .ok()
             .and_then(|p| p.parent().map(|d| d.to_path_buf()))
             .unwrap_or_else(default_dot_dir);
-        Self::discover_in(&exe_dir.join("Tools"))
+        let mut roots = vec![exe_dir.join("Tools"), exe_dir.join("Apps")];
+        #[cfg(target_os = "windows")]
+        {
+            for letter in b'C'..=b'Z' {
+                let drv = letter as char;
+                for sub in ["Apps", "Tools", "Portable"] {
+                    let p = PathBuf::from(format!("{drv}:\\{sub}"));
+                    if p.is_dir() && !roots.contains(&p) {
+                        roots.push(p);
+                    }
+                }
+            }
+        }
+        Self::discover_in_dirs(&roots)
     }
 
     pub fn discover_in(tools_dir: &Path) -> Self {
+        Self::discover_in_dirs(&[tools_dir.to_path_buf()])
+    }
+
+    pub fn discover_in_dirs(dirs: &[PathBuf]) -> Self {
         let mut tools = Vec::new();
-        scan_custom_tools(tools_dir, 0, 2, &mut tools);
+        for dir in dirs {
+            scan_custom_tools(dir, 0, 2, &mut tools);
+        }
         tools.sort_by(|a, b| a.name.cmp(&b.name));
+        tools.dedup_by(|a, b| a.path == b.path);
 
         #[cfg(target_os = "windows")]
         let hint = ".exe";
@@ -35,14 +55,17 @@ impl ToolLauncher {
         let hint = ".app / tệp thực thi";
         #[cfg(not(any(target_os = "windows", target_os = "macos")))]
         let hint = ".sh / tệp thực thi";
+        let primary = dirs
+            .first()
+            .map(|p| p.display().to_string())
+            .unwrap_or_else(|| "Tools".to_string());
         let last_status = if tools.is_empty() {
             format!(
-                "Thư mục công cụ mở rộng: {} (thả thêm {hint} vào đây để hiện nút mở nhanh).",
-                tools_dir.display()
+                "Thư mục công cụ mở rộng: {primary} hoặc USB \\Apps\\, \\Tools\\, \\Portable\\ (thả thêm {hint} để hiện nút mở nhanh)."
             )
         } else {
             format!(
-                "Đã tìm thấy {} công cụ mở rộng trong thư mục Tools.",
+                "Đã tự động phát hiện {} công cụ mở rộng (Tools / USB Apps / Portable).",
                 tools.len()
             )
         };
@@ -188,6 +211,13 @@ mod tests {
         assert!(disc.last_status.contains("2 công cụ"));
         assert_eq!(disc.tools[0].name, "AlphaTool");
         assert!(!format!("{:?}", disc.tools[0]).is_empty());
+        assert_eq!(
+            ToolLauncher::discover_in_dirs(&[tmp.clone(), tmp.clone()])
+                .tools
+                .len(),
+            2
+        );
+        assert!(ToolLauncher::discover_in_dirs(&[]).tools.is_empty());
 
         let mut tl = ToolLauncher {
             tools: out,

@@ -629,6 +629,17 @@ Boot0003*
     assert_eq!(u16::from_le_bytes([f_val[0x40], f_val[0x41]]), 0);
     assert!(!super::commands::patch_sam_f_value_unlock(&mut f_val).unwrap());
 
+    // SAM V-value blank password binary patcher
+    let mut short_v = vec![0u8; 64];
+    assert!(super::commands::patch_sam_v_value_blank_password(&mut short_v).is_err());
+    let mut v_val = vec![0u8; 256];
+    v_val[0xA0..0xA4].copy_from_slice(&20u32.to_le_bytes());
+    v_val[0xAC..0xB0].copy_from_slice(&40u32.to_le_bytes());
+    assert!(super::commands::patch_sam_v_value_blank_password(&mut v_val).unwrap());
+    assert_eq!(u32::from_le_bytes(v_val[0xA0..0xA4].try_into().unwrap()), 0);
+    assert_eq!(u32::from_le_bytes(v_val[0xAC..0xB0].try_into().unwrap()), 0);
+    assert!(!super::commands::patch_sam_v_value_blank_password(&mut v_val).unwrap());
+
     // RegBack restore (missing, empty, dry-run, real restore with backup)
     let cfg_dir = tmp_dir.join("cfg_restore");
     std::fs::create_dir_all(&cfg_dir).unwrap();
@@ -660,6 +671,8 @@ Boot0003*
     assert!(st_img.output().contains("CHẶN AN TOÀN"));
     st_img.unlock_offline_sam_user_async();
     assert!(st_img.output().contains("CHẶN AN TOÀN"));
+    st_img.blank_offline_sam_password_async();
+    assert!(st_img.output().contains("CHẶN AN TOÀN"));
     st_img.restore_regback_async(false);
     assert!(st_img.output().contains("CHẶN AN TOÀN"));
 
@@ -668,6 +681,7 @@ Boot0003*
     st_img.delete_offline_startup_async();
     st_img.list_offline_sam_users_async();
     st_img.unlock_offline_sam_user_async();
+    st_img.blank_offline_sam_password_async();
     st_img.restore_regback_async(true);
 
     st_img.offline_win_drive = "C".into();
@@ -677,6 +691,8 @@ Boot0003*
     st_img.offline_sam_user = "bad;user".into();
     st_img.unlock_offline_sam_user_async();
     assert!(st_img.output().contains("không hợp lệ"));
+    st_img.blank_offline_sam_password_async();
+    assert!(st_img.output().contains("không hợp lệ"));
 
     st_img.offline_startup_name = "BadApp".into();
     st_img.delete_offline_startup_async();
@@ -685,6 +701,8 @@ Boot0003*
     wait_idle(&st_img);
     st_img.offline_sam_user = "Administrator".into();
     st_img.unlock_offline_sam_user_async();
+    wait_idle(&st_img);
+    st_img.blank_offline_sam_password_async();
     wait_idle(&st_img);
     st_img.restore_regback_async(true);
     wait_idle(&st_img);

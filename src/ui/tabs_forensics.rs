@@ -1127,6 +1127,19 @@ impl KhcBootApp {
                     {
                         self.offline_win.unlock_offline_sam_user_async();
                     }
+                    if ui
+                        .add_enabled(
+                            self.offline_win.confirm_dangerous_op,
+                            egui::Button::new(
+                                egui::RichText::new("Xóa Pass SAM (WinPE)")
+                                    .color(egui::Color32::WHITE),
+                            )
+                            .fill(p.red),
+                        )
+                        .clicked()
+                    {
+                        self.offline_win.blank_offline_sam_password_async();
+                    }
                 }
             });
             ui.add_space(4.0);

@@ -13,13 +13,13 @@ use crate::modules::platform::{run_cmd_with_timeout, silent_cmd};
 use crate::modules::rescue::sanitize_drive_letter;
 use commands::{
     query_bios_oem_edition, run_bcd_export, run_bcd_import, run_bitlocker_status,
-    run_bitlocker_turn_off, run_bitlocker_unlock, run_boot_repair, run_boot_repair_pro,
-    run_delete_offline_startup, run_disable_offline_service, run_export_drivers,
-    run_inspect_regback, run_install_hdd_boot, run_list_accounts, run_list_boot_entries,
-    run_list_offline_boot_drivers, run_list_offline_sam_users, run_list_offline_startup,
-    run_mount_virtual_image, run_reboot_to_firmware, run_rescue_shell_cmd, run_restore_regback,
-    run_set_uefi_bootnext, run_unlock_offline_sam_user, run_wim_apply, run_wim_capture,
-    run_wim_info, run_win_deploy,
+    run_bitlocker_turn_off, run_bitlocker_unlock, run_blank_offline_sam_password, run_boot_repair,
+    run_boot_repair_pro, run_delete_offline_startup, run_disable_offline_service,
+    run_export_drivers, run_inspect_regback, run_install_hdd_boot, run_list_accounts,
+    run_list_boot_entries, run_list_offline_boot_drivers, run_list_offline_sam_users,
+    run_list_offline_startup, run_mount_virtual_image, run_reboot_to_firmware,
+    run_rescue_shell_cmd, run_restore_regback, run_set_uefi_bootnext, run_unlock_offline_sam_user,
+    run_wim_apply, run_wim_capture, run_wim_info, run_win_deploy,
 };
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -963,6 +963,30 @@ impl OfflineWinState {
         self.spawn_task(
             format!("Đang mở khóa & bật tài khoản '{user}' trong SAM Offline ổ {drv}:\\..."),
             move || run_unlock_offline_sam_user(drv, &user),
+        );
+    }
+
+    /// Blank (clear) a local account password directly in offline Windows `SAM` hive (WinPE-native, auto-backs up SAM).
+    pub fn blank_offline_sam_password_async(&self) {
+        if !self.confirm_dangerous_op {
+            lock_mut(&self.shared).output = Arc::from(
+                "CHẶN AN TOÀN: hãy tick xác nhận trước khi xóa trắng mật khẩu trong SAM Offline.",
+            );
+            return;
+        }
+        let Some(drv) = sanitize_drive_letter(&self.offline_win_drive) else {
+            return;
+        };
+        let user = self.offline_sam_user.trim().to_string();
+        if !is_valid_service_name(&user) {
+            lock_mut(&self.shared).output = Arc::from(
+                "Tên tài khoản Local không hợp lệ (chỉ cho phép chữ, số, _, -, . tối đa 64 ký tự)!",
+            );
+            return;
+        }
+        self.spawn_task(
+            format!("Đang xóa trắng mật khẩu tài khoản '{user}' trong SAM Offline ổ {drv}:\\ (có sao lưu SAM.khc_bak)..."),
+            move || run_blank_offline_sam_password(drv, &user),
         );
     }
 
