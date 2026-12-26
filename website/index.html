@@ -1,0 +1,384 @@
+<!DOCTYPE html>
+<html lang="vi" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>KHC Boot v3.3.0 — Bộ Công Cụ Cứu Hộ & Chẩn Đoán Phần Cứng Đa Nền Tảng</title>
+  <meta name="description" content="KHC Boot v3.3.0: Bộ công cụ cứu hộ máy tính, cài Windows, cứu dữ liệu, sửa Boot UEFI/Legacy và kiểm tra phần cứng 100% thuần Rust, mã nguồn mở MIT, 240+ driver WHQL." />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="navbar">
+    <div class="container nav-inner">
+      <a class="brand" href="#top">
+        <span class="brand-badge">KHC</span>
+        <span class="brand-text">KHC Boot <small>v3.3.0</small></span>
+      </a>
+      <nav class="nav-links" aria-label="Điều hướng chính">
+        <a href="#tinh-nang">Tính năng</a>
+        <a href="#phien-ban">Phiên bản</a>
+        <a href="#huong-dan">Hướng dẫn sử dụng</a>
+        <a href="#faq">Hỏi đáp (FAQ)</a>
+      </nav>
+      <div class="nav-actions">
+        <button id="themeToggle" class="btn btn-ghost" type="button" aria-label="Đổi giao diện Sáng/Tối">☀ Sáng</button>
+        <a class="btn btn-primary" href="#phien-ban">Tải miễn phí</a>
+      </div>
+    </div>
+  </header>
+
+  <main id="top">
+    <!-- HERO -->
+    <section class="hero">
+      <div class="container hero-grid">
+        <div class="hero-copy">
+          <div class="pill-row">
+            <span class="pill pill-green">● Mã nguồn mở MIT · 0đ</span>
+            <span class="pill pill-blue">UEFI Secure Boot + Legacy</span>
+            <span class="pill pill-purple">240+ Driver WHQL</span>
+          </div>
+          <h1>Bộ cứu hộ máy tính &amp; chẩn đoán phần cứng thế hệ mới — <span>100% thuần Rust</span>.</h1>
+          <p class="lead">
+            Một ứng dụng duy nhất <strong>2.50 MB</strong> gói gọn toàn bộ quy trình của kỹ thuật viên:
+            tạo USB Boot 1 chạm, sửa Boot UEFI/Legacy, tự chẩn đoán lỗi Windows, xóa mật khẩu SAM ngay trong WinPE,
+            cứu dữ liệu giữ nguyên cây thư mục, sao ảnh <code>.khcimg</code> có SHA-256 và kiểm tra phần cứng xuất biên bản.
+          </p>
+          <div class="cta-row">
+            <a class="btn btn-primary btn-lg" href="#phien-ban">⬇ Tải KHC Boot v3.3.0</a>
+            <a class="btn btn-outline btn-lg" href="#huong-dan">📖 Xem hướng dẫn từ A→Z</a>
+            <a class="btn btn-ghost btn-lg" href="https://github.com/npst6/khc-boot" target="_blank" rel="noopener">GitHub Repo ↗</a>
+          </div>
+          <p class="hero-note">
+            ✓ Không quảng cáo · ✓ Không báo nhầm virus · ✓ Tự động kiểm định 96/96 test &amp; 100% Functions coverage
+          </p>
+        </div>
+
+        <!-- INTERACTIVE MOCKUP -->
+        <div class="hero-preview" aria-label="Xem trước giao diện KHC Boot">
+          <div class="win-bar">
+            <span class="dot red"></span><span class="dot yellow"></span><span class="dot green"></span>
+            <span class="win-title">KHC Boot v3.3.0 — Cross-Platform Hardware Lab [ADMIN]</span>
+            <span class="kbd-hint">Ctrl+K</span>
+          </div>
+          <div class="mock-tabs" role="tablist">
+            <button class="mock-tab active" data-mock="dashboard" type="button">Bảng điều khiển</button>
+            <button class="mock-tab" data-mock="rescue" type="button">Cứu Win Offline</button>
+            <button class="mock-tab" data-mock="forensics" type="button">Cứu dữ liệu</button>
+            <button class="mock-tab" data-mock="diag" type="button">Test phần cứng</button>
+          </div>
+          <div id="mockBody" class="mock-body"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- METRICS STRIP -->
+    <section class="metrics">
+      <div class="container metrics-grid">
+        <div class="metric"><strong>2.50 MB</strong><span>Tệp thực thi Rust duy nhất</span></div>
+        <div class="metric"><strong>240+</strong><span>Gói driver WHQL (2014–2026)</span></div>
+        <div class="metric"><strong>15 Tab</strong><span>Tất cả công cụ trong 1 giao diện</span></div>
+        <div class="metric"><strong>SHA-256</strong><span>Khóa toàn vẹn fail-closed</span></div>
+        <div class="metric"><strong>3 HĐH</strong><span>Windows/WinPE · Linux · macOS</span></div>
+      </div>
+    </section>
+
+    <!-- FEATURES -->
+    <section id="tinh-nang" class="section">
+      <div class="container">
+        <div class="section-head">
+          <span class="eyebrow">TÍNH NĂNG TOÀN DIỆN</span>
+          <h2>Mọi công cụ kỹ thuật viên cần — gọn trong 1 nút bấm</h2>
+          <p>Thiết kế để thay thế hàng chục phần mềm rời rạc, giảm thao tác gõ lệnh và chặn tuyệt đối nguy cơ format nhầm ổ dữ liệu khách.</p>
+        </div>
+
+        <div class="feature-grid">
+          <article class="card">
+            <div class="card-icon blue">⚡</div>
+            <h3>Tạo USB Boot &amp; HDD Boot 1 chạm</h3>
+            <ul>
+              <li>Hỗ trợ song song <strong>UEFI Secure Boot</strong> (ký số Microsoft) &amp; <strong>Legacy BIOS</strong>.</li>
+              <li>Tự động chọn <strong>Dual-Partition</strong> (NTFS Data + FAT32 Boot ẩn) cho USB ≥ 8 GB hoặc <strong>Compact</strong> cho USB 2 GB.</li>
+              <li><strong>HDD Boot 1 chạm</strong>: cài WinPE ngay vào menu khởi động ổ cứng, cứu hộ không cần USB.</li>
+            </ul>
+          </article>
+
+          <article class="card">
+            <div class="card-icon orange">🛡</div>
+            <h3>Cứu Windows Offline &amp; Tự Chẩn Đoán</h3>
+            <ul>
+              <li><strong>Tự chẩn đoán 1 chạm</strong>: quét <code>winload</code>, Registry hives, <code>RegBack</code>, <code>Minidump</code> BSOD → chỉ rõ bước sửa.</li>
+              <li><strong>Xóa trắng mật khẩu &amp; mở khóa tài khoản SAM</strong> ngay trong WinPE (tự sao lưu <code>SAM.khc_bak</code>).</li>
+              <li><strong>Gỡ Windows Update lỗi offline</strong>, tắt Driver BSOD (<code>Start=4</code>), sửa SFC/DISM/CHKDSK, khôi phục <code>RegBack</code>, mở/tắt BitLocker.</li>
+            </ul>
+          </article>
+
+          <article class="card">
+            <div class="card-icon purple">⛨</div>
+            <h3>Cứu Dữ Liệu &amp; Sao Ảnh <code>.khcimg</code></h3>
+            <ul>
+              <li><strong>NTFS <code>$MFT</code> 2-pass</strong>: quét thử (Dry-Run), lọc theo đuôi/tên (<code>.docx,.pdf,.jpg</code>), khôi phục <strong>nguyên cây thư mục gốc</strong>.</li>
+              <li><strong>Sao ảnh nén <code>.khcimg</code></strong>: nén LZ4, bỏ vùng trống, hỗ trợ <strong>Incremental (<code>TAG_SAME</code>)</strong> &amp; xác minh <strong>SHA-256 fail-closed</strong>.</li>
+              <li>Cứu FAT32/exFAT, Carving 6 định dạng, sửa <strong>GPT Backup CRC32</strong>, sao lưu/khôi phục <strong>MBR 512B</strong>, soi Hex Sector &amp; Linux <code>ext2/3/4</code>.</li>
+            </ul>
+          </article>
+
+          <article class="card">
+            <div class="card-icon green">▤</div>
+            <h3>Quản Lý Phân Vùng &amp; Cài Win LAN</h3>
+            <ul>
+              <li>Sơ đồ phân vùng trực quan, Resize không mất dữ liệu, <strong>MBR → GPT</strong>, <strong>FAT32 → NTFS (0 mất dữ liệu)</strong>, Ẩn/Hiện Volume, Đổi ký tự ổ.</li>
+              <li><strong>WinDeploy tự động</strong>: cài WIM/ESD, Bypass Win11, tự khớp Edition theo Key OEM BIOS, tự bơm driver VMD/NVMe.</li>
+              <li>Tích hợp sẵn máy chủ <strong>HTTP Range + PXE TFTP</strong> để cài Win &amp; Clone hàng loạt qua mạng LAN.</li>
+            </ul>
+          </article>
+
+          <article class="card">
+            <div class="card-icon teal">🔬</div>
+            <h3>Kiểm Tra Phần Cứng &amp; Xuất Biên Bản</h3>
+            <ul>
+              <li><strong>Stress CPU đa luồng</strong>, <strong>Quét RAM 3 vòng khóa trang vật lý</strong>, <strong>Stress GPU OpenGL</strong> (60 FPS realtime).</li>
+              <li>Đo tốc độ SSD Unbuffered thật, đọc <strong>SMART NVMe/SATA</strong>, đo độ chai Pin.</li>
+              <li>Test Màn hình 6 màu, Phím 104, Chuột (Hz + phát hiện Double-click), Loa trái/phải, Mic dBFS, Webcam → <strong>xuất biên bản HTML bàn giao khách</strong>.</li>
+            </ul>
+          </article>
+
+          <article class="card">
+            <div class="card-icon red">🔌</div>
+            <h3>Full 240+ Driver WHQL &amp; Mở Rộng USB</h3>
+            <ul>
+              <li>Nhúng sẵn <strong>240 gói driver ký số Microsoft WHQL</strong> (Intel VMD Gen 8–15, AMD RAID/NVMe, Intel I217–I226, Realtek, Broadcom, Killer, Wi-Fi 6E/7, Touchpad I2C, USB RNDIS chia mạng từ điện thoại).</li>
+              <li><strong>Tự động nhận driver bổ sung</strong> trong USB <code>\Drivers\</code> khi boot WinPE.</li>
+              <li><strong>Tự động nhận App Portable</strong> trong USB <code>\Apps\</code>, <code>\Tools\</code>, <code>\Portable\</code> (gồm RustDesk Remote WinPE).</li>
+            </ul>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- EDITIONS / DOWNLOAD -->
+    <section id="phien-ban" class="section section-alt">
+      <div class="container">
+        <div class="section-head">
+          <span class="eyebrow">CHỌN PHIÊN BẢN PHÙ HỢP</span>
+          <h2>Tải miễn phí — Không giới hạn tính năng</h2>
+          <p>Tất cả phiên bản đều công khai mã nguồn MIT trên GitHub, kèm mã băm SHA-256 để kiểm chứng toàn vẹn.</p>
+        </div>
+
+        <div class="edition-grid">
+          <div class="edition-card">
+            <div class="ed-badge">CHẠY TRỰC TIẾP</div>
+            <h3>KHC Boot Portable</h3>
+            <div class="ed-size">2.50 MB <span>/ tệp .exe · Linux · macOS</span></div>
+            <p class="ed-desc">Chạy ngay trên Windows, Linux hoặc macOS đang hoạt động để test phần cứng, tạo USB Boot, sao ảnh, cứu dữ liệu.</p>
+            <ul>
+              <li>✓ Không cần cài đặt, chạy tức thì</li>
+              <li>✓ Đủ 15 tab công cụ + Command Palette <code>Ctrl+K</code></li>
+              <li>✓ Tạo USB Boot 1 chạm cho máy khác</li>
+              <li>✓ Xuất biên bản kiểm tra phần cứng HTML</li>
+            </ul>
+            <a class="btn btn-outline btn-block" href="https://github.com/npst6/khc-boot/releases" target="_blank" rel="noopener">Tải bản Portable ↗</a>
+          </div>
+
+          <div class="edition-card featured">
+            <div class="ed-badge primary">KHUYÊN DÙNG CHO THỢ</div>
+            <h3>WinPE Pro ISO</h3>
+            <div class="ed-size">~734 MB <span>/ Boot UEFI + Legacy</span></div>
+            <p class="ed-desc">Môi trường cứu hộ toàn diện nhất: đầy đủ WMI, PowerShell, BitLocker, WinRE, 240 gói driver WHQL &amp; RustDesk Remote.</p>
+            <ul>
+              <li>✓ Boot chuẩn <strong>UEFI Secure Boot</strong> &amp; <strong>Legacy BIOS</strong></li>
+              <li>✓ Nhúng sẵn <strong>240 gói driver WHQL</strong> (2014–2026)</li>
+              <li>✓ Đủ PowerShell, DISM, BitLocker, Gắn VHDX/ISO</li>
+              <li>✓ Tích hợp sẵn <strong>RustDesk Portable</strong> hỗ trợ từ xa</li>
+              <li>✓ Tự mở toàn màn hình KHC Boot v3.3.0 quyền ADMIN</li>
+            </ul>
+            <a class="btn btn-primary btn-block" href="https://github.com/npst6/khc-boot/releases" target="_blank" rel="noopener">⬇ Tải WinPE Pro ISO ↗</a>
+          </div>
+
+          <div class="edition-card">
+            <div class="ed-badge">MÁY RAM YẾU · USB 2 GB</div>
+            <h3>WinPE Lite ISO</h3>
+            <div class="ed-size">~619 MB <span>/ Chạy mượt RAM 1.5 GB</span></div>
+            <p class="ed-desc">Phiên bản tinh gọn lược bỏ gói WMI nặng nhưng vẫn giữ đủ 240 driver WHQL và toàn bộ ứng dụng KHC Boot.</p>
+            <ul>
+              <li>✓ Boot mượt trên máy RAM thấp 1.5 – 2 GB</li>
+              <li>✓ Vừa gọn USB 2 GB / 4 GB</li>
+              <li>✓ Giữ nguyên 240 gói driver WHQL &amp; Secure Boot</li>
+              <li>✓ Tự nhận thêm công cụ trong USB <code>\Apps\</code></li>
+            </ul>
+            <a class="btn btn-outline btn-block" href="https://github.com/npst6/khc-boot/releases" target="_blank" rel="noopener">Tải WinPE Lite ISO ↗</a>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- USER GUIDE -->
+    <section id="huong-dan" class="section">
+      <div class="container">
+        <div class="section-head">
+          <span class="eyebrow">HƯỚNG DẪN SỬ DỤNG TỪ A → Z</span>
+          <h2>Quy trình thực chiến cho từng tình huống</h2>
+          <p>Chọn tình huống bạn đang gặp ở thanh bên dưới để xem từng bước chi tiết.</p>
+        </div>
+
+        <div class="guide-tabs" role="tablist">
+          <button class="guide-tab active" data-guide="usb" type="button">1. Tạo USB Boot</button>
+          <button class="guide-tab" data-guide="boot" type="button">2. Sửa lỗi không vào Win</button>
+          <button class="guide-tab" data-guide="pass" type="button">3. Quên Pass &amp; BitLocker</button>
+          <button class="guide-tab" data-guide="data" type="button">4. Cứu dữ liệu &amp; Sao ảnh</button>
+          <button class="guide-tab" data-guide="install" type="button">5. Cài Win &amp; Mở rộng USB</button>
+        </div>
+
+        <div class="guide-panel active" id="guide-usb">
+          <h3>Cách 1: Tạo USB Boot 1 chạm trực tiếp trong KHC Boot</h3>
+          <ol class="steps">
+            <li>Cắm USB dung lượng từ <strong>2 GB trở lên</strong> (khuyên dùng 8–32 GB để chép thêm bộ cài Windows ISO).</li>
+            <li>Chạy <code>khc-boot.exe</code> bằng quyền <strong>Administrator</strong> → mở tab <strong>Tạo USB Boot 1 Chạm</strong>.</li>
+            <li>Chọn đúng ổ USB trong danh sách (KHC Boot tự động khóa ổ hệ thống để tránh chọn nhầm).</li>
+            <li>Chọn tệp <code>KHC-Boot-WinPE-Pro.iso</code>, tick <strong>Xác nhận xóa USB</strong> rồi bấm <strong>Tạo USB Boot 1 Chạm</strong>.</li>
+            <li>Khởi động lại máy cần cứu → bấm phím Boot Menu (<code>F12</code> Dell/Lenovo, <code>F9</code> HP, <code>F8/ESC</code> Asus, <code>F11</code> MSI) → chọn USB UEFI hoặc Legacy.</li>
+          </ol>
+          <div class="callout">
+            <strong>Mẹo kỹ thuật:</strong> Với USB ≥ 8 GB, KHC Boot tự chia 2 phân vùng (phân vùng Boot FAT32 ẩn chống virus + phân vùng Data NTFS chép được file ISO Windows &gt; 4 GB).
+          </div>
+        </div>
+
+        <div class="guide-panel" id="guide-boot">
+          <h3>Quy trình chuẩn cứu máy không vào được Windows / Màn hình xanh (BSOD)</h3>
+          <ol class="steps">
+            <li>Boot vào <strong>KHC Boot WinPE</strong> → bấm <code>Ctrl+K</code> gõ <em>"Windows Offline"</em> hoặc mở tab <strong>BitLocker &amp; Win Offline</strong>.</li>
+            <li>Kiểm tra đúng ký tự ổ chứa thư mục <code>Windows\</code> (trong WinPE thường là <code>C:</code> hoặc <code>D:</code>), nhập vào ô <strong>Ổ Windows</strong>.</li>
+            <li>Bấm nút xanh <strong>Tự chẩn đoán lỗi Win</strong> — KHC Boot sẽ tự kiểm tra <code>winload.efi/exe</code>, Registry hives, <code>RegBack</code>, <code>hiberfil.sys</code> và số file BSOD <code>Minidump</code> rồi chỉ ra đúng lỗi:
+              <ul>
+                <li><strong>Lỗi BCD / Mất Boot:</strong> Bấm <strong>Sửa Boot Pro (bcdboot)</strong> (tự nhận UEFI/Legacy và bơm driver VMD/NVMe nếu cần).</li>
+                <li><strong>Lỗi sau khi Windows Update:</strong> Bấm <strong>Xem gói Update</strong> → chép tên gói KB mới nhất → bấm <strong>Gỡ gói Update</strong>.</li>
+                <li><strong>BSOD do driver lỗi:</strong> Bấm <strong>Liệt kê Boot Drivers</strong> → nhập tên driver lỗi (vd <code>nvlddmkm</code>) → bấm <strong>Tắt Service/Driver (Start=4)</strong>.</li>
+                <li><strong>Lỗi Registry (<code>0xc000021a</code>):</strong> Bấm <strong>Mô phỏng cứu RegBack</strong> → nếu có bản sạch, bấm <strong>Khôi phục RegBack</strong> (tự sao lưu bản cũ trước khi ghi).</li>
+                <li><strong>Lỗi file hệ thống / ổ NTFS Dirty:</strong> Bấm <strong>SFC + DISM Offline</strong> hoặc <strong>Sửa NTFS (chkdsk)</strong>.</li>
+              </ul>
+            </li>
+          </ol>
+        </div>
+
+        <div class="guide-panel" id="guide-pass">
+          <h3>Xóa trắng mật khẩu Local &amp; Mở khóa BitLocker ngay trong WinPE</h3>
+          <ol class="steps">
+            <li><strong>Với tài khoản Windows Local bị quên mật khẩu / bị vô hiệu hóa:</strong>
+              <ul>
+                <li>Vào tab <strong>BitLocker &amp; Win Offline</strong> → mục <strong>4b</strong>, nhập đúng ký tự ổ Windows.</li>
+                <li>Bấm <strong>Quét User SAM</strong> để xem danh sách tài khoản cục bộ trên máy.</li>
+                <li>Nhập tên tài khoản (vd <code>Administrator</code> hoặc tên user khách) → tick xác nhận an toàn → bấm <strong>Mở khóa User SAM</strong> (chỉ mở khóa/bật tài khoản) hoặc <strong>Xóa Pass SAM (WinPE)</strong> (xóa trắng mật khẩu, tự động sao lưu <code>SAM.khc_bak</code>).</li>
+              </ul>
+            </li>
+            <li><strong>Với ổ bị khóa BitLocker:</strong>
+              <ul>
+                <li>Vào mục <strong>1. BitLocker</strong> → bấm <strong>Kiểm tra trạng thái</strong>.</li>
+                <li>Nhập mã Recovery Key 48 số → bấm <strong>Mở khóa BitLocker</strong> để truy cập dữ liệu, hoặc bấm <strong>Tắt BitLocker (-off)</strong> để giải mã vĩnh viễn ổ đĩa.</li>
+              </ul>
+            </li>
+          </ol>
+        </div>
+
+        <div class="guide-panel" id="guide-data">
+          <h3>Cứu file xóa nhầm giữ nguyên cây thư mục &amp; Sao ảnh <code>.khcimg</code></h3>
+          <ol class="steps">
+            <li><strong>Khôi phục file đã xóa trên ổ NTFS (giữ nguyên tên &amp; thư mục gốc):</strong>
+              <ul>
+                <li>Vào tab <strong>Cứu File &amp; Bad Sector</strong> → mục <strong>4. NTFS <code>$MFT</code></strong>.</li>
+                <li>Chọn phân vùng NTFS nguồn (vd <code>\\.\D:</code>) và thư mục lưu ra (nên lưu sang ổ khác).</li>
+                <li>Nhập bộ lọc ở ô <strong>Lọc đuôi/tên</strong> (vd: <code>.docx, .xlsx, .pdf, .jpg</code>) → bấm <strong>Quét thử $MFT</strong> để xem trước danh sách tệp không tốn dung lượng.</li>
+                <li>Bấm <strong>Quét &amp; Cứu File</strong> để xuất tệp đúng cấu trúc thư mục gốc.</li>
+              </ul>
+            </li>
+            <li><strong>Sao ảnh ổ đĩa nén LZ4 + Incremental + SHA-256:</strong>
+              <ul>
+                <li>Mục <strong>3. Sao Ảnh &amp; Khôi Phục</strong>: chọn nguồn ổ, đường dẫn tệp <code>.khcimg</code> → bấm <strong>Sao Ảnh Nén .khcimg</strong> (tự bỏ qua vùng trống, tạo thêm <code>.sha256</code> và <code>.khcidx</code> cho lần sao lưu tăng dần sau).</li>
+                <li>Trước khi bung ảnh, luôn có thể bấm <strong>Kiểm Tra SHA-256 .khcimg</strong> để chắc chắn ảnh không bị lỗi bit.</li>
+              </ul>
+            </li>
+          </ol>
+        </div>
+
+        <div class="guide-panel" id="guide-install">
+          <h3>Cài Windows mới, Cài qua mạng LAN &amp; Tự thêm App/Driver vào USB</h3>
+          <ol class="steps">
+            <li><strong>Cài Windows 10/11 (kể cả máy không TPM):</strong> Vào tab <strong>BitLocker &amp; Win Offline</strong> → chọn tệp <code>install.wim</code> / <code>install.esd</code> → bấm <strong>Đọc Edition</strong> → bật <strong>Bypass Win11</strong> &amp; <strong>Bơm Driver</strong> → bấm <strong>Cài Windows</strong>.</li>
+            <li><strong>Cài hàng loạt qua mạng LAN:</strong> Vào tab <strong>Cài Win Online &amp; LAN</strong> → bật <strong>HTTP Server</strong> &amp; <strong>PXE TFTP</strong> để máy trạm boot qua mạng và tải ảnh cài trực tiếp.</li>
+            <li><strong>Thêm phần mềm Portable &amp; Driver riêng vào USB:</strong>
+              <ul>
+                <li>Thả bất kỳ ứng dụng <code>.exe</code> nào vào thư mục <code>\Apps\</code>, <code>\Tools\</code> hoặc <code>\Portable\</code> ở gốc USB → KHC Boot tự phát hiện và hiện nút mở 1 chạm.</li>
+                <li>Thả thư mục driver <code>.inf</code> của đời máy đặc thù vào <code>\Drivers\</code> ở gốc USB → WinPE tự chạy <code>pnputil</code> nạp khi khởi động.</li>
+              </ul>
+            </li>
+          </ol>
+          <div class="code-box">
+            <div class="code-head">
+              <span>Lệnh PowerShell tự dựng WinPE Pro &amp; Lite ISO từ mã nguồn</span>
+              <button class="copy-btn" data-copy="powershell -ExecutionPolicy Bypass -File .\winpe\run-all-winpe.ps1" type="button">Sao chép</button>
+            </div>
+            <pre><code>powershell -ExecutionPolicy Bypass -File .\winpe\run-all-winpe.ps1</code></pre>
+          </div>
+          <div class="code-box">
+            <div class="code-head">
+              <span>Tải nhanh gói ứng dụng mở rộng nguồn mở (RustDesk + TestDisk) vào USB \Apps\</span>
+              <button class="copy-btn" data-copy="powershell -ExecutionPolicy Bypass -File .\winpe\fetch-portable-pack.ps1 -AppsDir E:\Apps" type="button">Sao chép</button>
+            </div>
+            <pre><code>powershell -ExecutionPolicy Bypass -File .\winpe\fetch-portable-pack.ps1 -AppsDir E:\Apps</code></pre>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- FAQ -->
+    <section id="faq" class="section section-alt">
+      <div class="container">
+        <div class="section-head">
+          <span class="eyebrow">CÂU HỎI THƯỜNG GẶP</span>
+          <h2>Giải đáp nhanh cho kỹ thuật viên</h2>
+        </div>
+
+        <div class="faq-list">
+          <details class="faq-item" open>
+            <summary>1. Máy Intel Gen 11–15 bật VMD/RST không thấy ổ cứng NVMe thì xử lý thế nào?</summary>
+            <p>Bản <strong>WinPE Pro &amp; Lite ISO</strong> đã nhúng sẵn driver <strong>Intel VMD/RST Gen 8–15</strong> và <strong>AMD RAID/NVMe</strong> ký số WHQL. Nếu gặp đời mainboard quá mới chưa có trong kho, bạn chỉ cần giải nén thư mục <code>.inf</code> vào <code>\Drivers\</code> trên USB — WinPE sẽ tự nạp khi khởi động.</p>
+          </details>
+          <details class="faq-item">
+            <summary>2. Có cần tắt Secure Boot trong BIOS để boot KHC Boot WinPE không?</summary>
+            <p><strong>Không cần.</strong> Bootloader UEFI của KHC Boot WinPE dùng nhị phân chuẩn ký số bởi <strong>Microsoft Windows Production CA</strong> và toàn bộ 240 gói driver nhúng đều ký số WHQL nên boot trực tiếp khi bật Secure Boot.</p>
+          </details>
+          <details class="faq-item">
+            <summary>3. Máy vào WinPE không có Wi-Fi hoặc dây LAN thì làm sao có mạng?</summary>
+            <p>Chỉ cần cắm cáp USB từ điện thoại Android/iPhone vào máy tính, bật <em>Chia sẻ mạng qua USB (USB Tethering)</em> rồi bấm nút <strong>Bật USB Tethering RNDIS</strong> trong tab <strong>WinPE Shell · Wi-Fi</strong> — máy có mạng ngay lập tức.</p>
+          </details>
+          <details class="faq-item">
+            <summary>4. Tại sao KHC Boot không bị Windows Defender hay phần mềm diệt virus báo nhầm?</summary>
+            <p>KHC Boot được viết <strong>100% bằng Rust thuần</strong>, mã nguồn mở MIT công khai trên GitHub, không đóng gói phần mềm bẻ khóa hay công cụ chỉnh sửa hệ thống mờ ám, mọi bản build đều qua 7 quy trình CI tự động.</p>
+          </details>
+          <details class="faq-item">
+            <summary>5. Máy RAM chỉ có 2 GB có chạy được KHC Boot WinPE không?</summary>
+            <p><strong>Có.</strong> Hãy dùng bản <strong>WinPE Lite ISO (~619 MB)</strong> — đã kiểm chứng boot ổn định trên cấu hình QEMU RAM 1.5 GB (<code>1536 MB</code>), không tràn RAM.</p>
+          </details>
+          <details class="faq-item">
+            <summary>6. Có thể dùng thêm các phần mềm Portable quen tay trên USB KHC Boot không?</summary>
+            <p><strong>Hoàn toàn được.</strong> Thả bất kỳ tệp <code>.exe</code> portable nào vào thư mục <code>\Apps\</code>, <code>\Tools\</code> hoặc <code>\Portable\</code> ở gốc USB, KHC Boot sẽ tự quét qua các ổ <code>C:</code>–<code>Z:</code> và hiển thị nút mở nhanh ngay trong ứng dụng.</p>
+          </details>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-inner">
+      <div>
+        <strong>KHC Boot v3.3.0</strong> · Mã nguồn mở giấy phép <strong>MIT</strong> · Xây dựng 100% bằng Rust.
+      </div>
+      <div class="footer-links">
+        <a href="https://github.com/npst6/khc-boot" target="_blank" rel="noopener">GitHub</a>
+        <a href="https://github.com/npst6/khc-boot/releases" target="_blank" rel="noopener">Tải bản phát hành</a>
+        <a href="https://github.com/npst6/khc-boot/blob/main/docs/REAL-HARDWARE-TEST-CHECKLIST.md" target="_blank" rel="noopener">Checklist test máy thật</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>
