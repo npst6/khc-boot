@@ -8,7 +8,9 @@ use crate::modules::platform::lock_mut;
 #[cfg(target_os = "linux")]
 use crate::modules::platform::{run_cmd_with_timeout, silent_cmd};
 use crate::modules::rescue::sanitize_drive_letter;
-use ops::{query_visual_disks, run_create_partition, run_os_migration, run_resize_partition};
+use ops::{
+    query_visual_disks, run_create_partition, run_mbr2gpt, run_os_migration, run_resize_partition,
+};
 use std::sync::{Arc, Mutex};
 use std::thread;
 #[cfg(target_os = "linux")]
@@ -530,4 +532,58 @@ impl PartitionProState {
             move || run_os_migration(src_drv, dst_disk, dry_run),
         );
     }
+
+    pub fn convert_selected_mbr_to_gpt_async(&self, validate_only: bool) {
+        let disks = self.disks();
+        let Some(disk) = disks.get(self.selected_disk_idx) else {
+            lock_mut(&self.shared).status =
+                "Hãy bấm 'Quét sơ đồ ổ đĩa' và chọn ổ MBR trước khi chuyển sang GPT.".to_string();
+            return;
+        };
+        if let Err(e) = validate_mbr2gpt_eligibility(disk) {
+            lock_mut(&self.shared).status = e;
+            return;
+        }
+        if !validate_only && !self.confirm_destructive {
+            lock_mut(&self.shared).status =
+                "CHẶN AN TOÀN: hãy tick xác nhận thao tác ghi phân vùng trước khi chuyển MBR -> GPT."
+                    .to_string();
+            return;
+        }
+        let d_num = disk.number;
+        let msg = if validate_only {
+            format!("Đang kiểm tra điều kiện MBR -> GPT (mbr2gpt /validate) cho Disk {d_num}...")
+        } else {
+            format!(
+                "Đang chuyển Disk {d_num} từ MBR -> GPT không mất dữ liệu (mbr2gpt /convert)..."
+            )
+        };
+        self.spawn_op(msg, move || run_mbr2gpt(d_num, validate_only));
+    }
+}
+
+/// Check 4K sector alignment for SSDs (misaligned partitions lose 30-50% random write speed).
+pub fn is_4k_aligned(offset_bytes: u64) -> bool {
+    offset_bytes > 0 && offset_bytes.is_multiple_of(4096)
+}
+
+/// Validate Microsoft MBR2GPT preconditions before touching any partition table.
+pub fn validate_mbr2gpt_eligibility(disk: &VisualDisk) -> Result<(), String> {
+    if disk.bus_type.eq_ignore_ascii_case("USB") {
+        return Err("CHẶN AN TOÀN: không chuyển đổi MBR2GPT trên ổ USB di động.".to_string());
+    }
+    if !disk.style.eq_ignore_ascii_case("MBR") {
+        return Err(format!(
+            "Ổ Disk {} đang là chuẩn {} (chỉ cần chuyển khi ổ đang là MBR).",
+            disk.number, disk.style
+        ));
+    }
+    let primary_count = disk.partitions.iter().filter(|p| p.part_number > 0).count();
+    if primary_count > 3 {
+        return Err(format!(
+            "Ổ Disk {} có {} phân vùng (> 3). MBR2GPT yêu cầu tối đa 3 phân vùng để còn chỗ tạo EFI.",
+            disk.number, primary_count
+        ));
+    }
+    Ok(())
 }

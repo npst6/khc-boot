@@ -318,6 +318,92 @@ fn partition_pro_async_dispatchers_run_cleanly_with_mocked_commands() {
     st_guard.resize_selected_partition_async();
     wait_idle(&st_guard);
     st_guard.partclone_src_dev = "/tmp/invalid".into();
+    // Cover 4K alignment + MBR2GPT validator & async dispatcher (mocked)
+    assert!(is_4k_aligned(1_048_576));
+    assert!(!is_4k_aligned(0));
+    assert!(!is_4k_aligned(512));
+
+    let usb_disk = VisualDisk {
+        number: 2,
+        name: "USB".into(),
+        style: "MBR".into(),
+        bus_type: "USB".into(),
+        total_gb: 32.0,
+        is_boot_or_usb: true,
+        partitions: vec![],
+    };
+    assert!(validate_mbr2gpt_eligibility(&usb_disk).is_err());
+
+    let gpt_disk = VisualDisk {
+        number: 0,
+        name: "NVMe".into(),
+        style: "GPT".into(),
+        bus_type: "NVMe".into(),
+        total_gb: 500.0,
+        is_boot_or_usb: false,
+        partitions: vec![],
+    };
+    assert!(validate_mbr2gpt_eligibility(&gpt_disk).is_err());
+
+    let make_p = |n: u32| VisualPartition {
+        disk_number: 1,
+        part_number: n,
+        drive_letter: "".into(),
+        label: "P".into(),
+        file_system: "NTFS".into(),
+        part_type: "Basic".into(),
+        size_gb: 50.0,
+        free_gb: 10.0,
+        min_resize_gb: 0.0,
+        max_resize_gb: 0.0,
+        role: PartRole::Data,
+    };
+    let mbr_4p = VisualDisk {
+        number: 1,
+        name: "MBR4".into(),
+        style: "MBR".into(),
+        bus_type: "SATA".into(),
+        total_gb: 250.0,
+        is_boot_or_usb: false,
+        partitions: vec![make_p(1), make_p(2), make_p(3), make_p(4)],
+    };
+    assert!(validate_mbr2gpt_eligibility(&mbr_4p).is_err());
+
+    let mbr_ok = VisualDisk {
+        number: 1,
+        name: "MBR2".into(),
+        style: "MBR".into(),
+        bus_type: "SATA".into(),
+        total_gb: 250.0,
+        is_boot_or_usb: false,
+        partitions: vec![make_p(1), make_p(2)],
+    };
+    assert!(validate_mbr2gpt_eligibility(&mbr_ok).is_ok());
+
+    let mut st_mbr = PartitionProState::default();
+    st_mbr.convert_selected_mbr_to_gpt_async(true); // no disk yet
+    {
+        let mut g = lock_mut(&st_mbr.shared);
+        g.disks = vec![gpt_disk, mbr_ok];
+    }
+    st_mbr.selected_disk_idx = 0;
+    st_mbr.convert_selected_mbr_to_gpt_async(true); // GPT -> blocked
+    st_mbr.selected_disk_idx = 1;
+    st_mbr.confirm_destructive = false;
+    st_mbr.convert_selected_mbr_to_gpt_async(false); // unconfirmed -> blocked
+    set_test_cmd_mock(|_, _| Ok(make_mock_output(true, "MBR2GPT: Validation completed", "")));
+    st_mbr.convert_selected_mbr_to_gpt_async(true);
+    wait_idle(&st_mbr);
+    st_mbr.confirm_destructive = true;
+    st_mbr.convert_selected_mbr_to_gpt_async(false);
+    wait_idle(&st_mbr);
+    #[cfg(target_os = "windows")]
+    {
+        set_test_cmd_mock(|_, _| Ok(make_mock_output(false, "", "mbr2gpt fail")));
+        assert!(run_mbr2gpt(1, false).0.contains("mbr2gpt.exe"));
+        set_test_cmd_mock(|_, _| Err("mbr2gpt spawn err".into()));
+        assert!(run_mbr2gpt(1, true).0.contains("Không chạy được"));
+    }
     st_guard.start_smart_partclone_backup_async();
     st_guard.confirm_destructive = false;
     st_guard.migrate_src_drive = "Z".into(); // non-hibernated drive passes hiberfil guard

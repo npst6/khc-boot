@@ -252,17 +252,21 @@ pub fn render_html_report(r: &InspectionReport) -> String {
 body{{font-family:Segoe UI,Arial,sans-serif;max-width:840px;margin:24px auto;color:#111;line-height:1.5}}
 h1{{margin:0 0 6px;color:#0958d9}} .meta{{color:#555;font-size:13px;margin-bottom:14px}}
 .badge{{display:inline-block;padding:4px 12px;border-radius:6px;color:#fff;font-weight:700;font-size:13px;margin-bottom:12px}}
-table{{width:100%;border-collapse:collapse;margin:10px 0 18px}}
+table{{width:100%;border-collapse:collapse;margin:10px 0 18px;break-inside:avoid}}
 th,td{{border:1px solid #ccc;padding:6px 10px;text-align:left;font-size:13px}} th{{background:#f3f4f6;width:220px}}
 pre{{background:#f8fafc;border:1px solid #e2e8f0;padding:10px;font-size:12px;white-space:pre-wrap}}
-.sign{{display:flex;justify-content:space-between;margin-top:32px;text-align:center;font-size:13px}}
-@media print{{button{{display:none}}}}
+.scorebar{{height:8px;width:260px;background:#e2e8f0;border-radius:99px;overflow:hidden;margin:6px 0}}
+.scorebar>div{{height:100%;border-radius:99px}}
+.sign{{display:flex;justify-content:space-between;margin-top:32px;text-align:center;font-size:13px;break-inside:avoid}}
+@page{{size:A4;margin:12mm}}
+@media print{{body{{margin:0}}button{{display:none}}}}
 </style></head><body>
 <h1>BIÊN BẢN KIỂM TRA PHẦN CỨNG</h1>
 <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:10px">
   <div>
     <div class="badge" style="background:{vcolor}">KẾT LUẬN: {vtext}</div>
     <div class="badge" style="background:{gcolor};margin-left:6px">{glabel} · {score}/100 ĐIỂM</div>
+    <div class="scorebar"><div style="width:{score}%;background:{gcolor}"></div></div>
     <div style="font-size:11px;color:#64748b">Mã xác thực SHA-256: <code>{stamp_id}</code></div>
   </div>
   <div>{stamp_svg}</div>

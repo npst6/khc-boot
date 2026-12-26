@@ -301,6 +301,40 @@ impl KhcBootApp {
         });
 
         ui.add_space(8.0);
+        // 5) Lossless MBR -> GPT Conversion (mbr2gpt)
+        apple_card(self.dark_mode).show(ui, |ui| {
+            ui.strong("5. Chuyển Đổi MBR → GPT Không Mất Dữ Liệu (Chuẩn Microsoft mbr2gpt · Hỗ Trợ Lên Windows 11 UEFI)");
+            ui.add_space(4.0);
+            ui.horizontal_wrapped(|ui| {
+                if !self.partition_pro.is_busy() {
+                    if ui.button("Kiểm tra điều kiện (/validate)").clicked() {
+                        self.partition_pro.convert_selected_mbr_to_gpt_async(true);
+                    }
+                    if ui
+                        .add_enabled(
+                            self.partition_pro.confirm_destructive,
+                            egui::Button::new(
+                                egui::RichText::new("Chuyển MBR → GPT (0 mất dữ liệu)")
+                                    .color(egui::Color32::WHITE),
+                            )
+                            .fill(p.orange),
+                        )
+                        .clicked()
+                    {
+                        self.partition_pro.convert_selected_mbr_to_gpt_async(false);
+                    }
+                }
+            });
+            ui.label(
+                egui::RichText::new(
+                    "Tự chặn ổ USB, ổ đã là GPT hoặc ổ có > 3 phân vùng trước khi chạy mbr2gpt.",
+                )
+                .small()
+                .weak(),
+            );
+        });
+
+        ui.add_space(8.0);
         // 4) Smart Block-Aware Partition Backup (Partclone + zstd + SHA-256 on Rescue OS)
         apple_card(self.dark_mode).show(ui, |ui| {
             ui.strong("4. Sao Lưu Phân Vùng Nén Thông Minh (Partclone + zstd + SHA-256 · Chỉ Chép Block Có Dữ Liệu)");

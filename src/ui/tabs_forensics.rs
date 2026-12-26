@@ -340,6 +340,106 @@ impl KhcBootApp {
                 }
             }
         });
+
+        ui.add_space(8.0);
+        // 5) Read-Only FAT32 / exFAT Undelete (USB / SD Card / External Drives)
+        apple_card(self.dark_mode).show(ui, |ui| {
+            ui.strong("5. Khôi Phục Tệp Đã Xóa Trên USB / Thẻ Nhớ (FAT32 & exFAT Read-Only)");
+            ui.add_space(4.0);
+            ui.horizontal_wrapped(|ui| {
+                ui.label("Ổ FAT32/exFAT:");
+                ui.add_sized(
+                    [130.0, 24.0],
+                    egui::TextEdit::singleline(&mut self.forensics.fat_volume),
+                );
+                ui.label("Lưu ra:");
+                ui.add_sized(
+                    [200.0, 24.0],
+                    egui::TextEdit::singleline(&mut self.forensics.fat_dest),
+                );
+                ui.add(
+                    egui::DragValue::new(&mut self.forensics.fat_limit_mb)
+                        .range(1..=512)
+                        .speed(8)
+                        .suffix(" MB"),
+                );
+                if !self.forensics.is_busy() {
+                    if ui.button("Quét thử FAT/exFAT").clicked() {
+                        self.forensics.start_fat_exfat_undelete(false);
+                    }
+                    if ui
+                        .add(
+                            egui::Button::new(
+                                egui::RichText::new("Cứu tệp FAT32/exFAT")
+                                    .color(egui::Color32::WHITE),
+                            )
+                            .fill(p.teal),
+                        )
+                        .clicked()
+                    {
+                        self.forensics.start_fat_exfat_undelete(true);
+                    }
+                }
+            });
+            let fat_list = self.forensics.fat_snapshot();
+            if !fat_list.is_empty() {
+                ui.add_space(4.0);
+                for e in fat_list.iter().take(15) {
+                    ui.monospace(format!(
+                        "• [{}] {} ({:.1} KB · cluster #{})",
+                        e.fs_kind,
+                        e.name,
+                        e.size_bytes as f64 / 1024.0,
+                        e.first_cluster
+                    ));
+                }
+            }
+        });
+
+        ui.add_space(8.0);
+        // 6) Lost Partition Recovery Scanner (GPT / NTFS / FAT32 / exFAT / ext4)
+        apple_card(self.dark_mode).show(ui, |ui| {
+            ui.strong(
+                "6. Tìm Phân Vùng Bị Xóa / Hỏng Bảng Phân Vùng (GPT · NTFS · FAT32 · exFAT · ext4)",
+            );
+            ui.add_space(4.0);
+            ui.horizontal_wrapped(|ui| {
+                ui.label("Ổ đĩa / Tệp ảnh:");
+                ui.add_sized(
+                    [200.0, 24.0],
+                    egui::TextEdit::singleline(&mut self.forensics.part_scan_source),
+                );
+                ui.add(
+                    egui::DragValue::new(&mut self.forensics.part_scan_limit_mb)
+                        .range(1..=512)
+                        .speed(8)
+                        .suffix(" MB"),
+                );
+                if !self.forensics.is_busy()
+                    && ui
+                        .add(
+                            egui::Button::new(
+                                egui::RichText::new("Quét tìm phân vùng mất")
+                                    .color(egui::Color32::WHITE),
+                            )
+                            .fill(p.orange),
+                        )
+                        .clicked()
+                {
+                    self.forensics.start_lost_partition_scan();
+                }
+            });
+            let parts = self.forensics.found_partitions_snapshot();
+            if !parts.is_empty() {
+                ui.add_space(4.0);
+                for fp in parts.iter().take(20) {
+                    ui.monospace(format!(
+                        "• [{}] LBA {} · {:.1} GB — {}",
+                        fp.fs_kind, fp.lba_start, fp.size_gb, fp.note
+                    ));
+                }
+            }
+        });
     }
 
     pub fn ui_offline_win(&mut self, ui: &mut egui::Ui) {

@@ -116,6 +116,30 @@ impl Default for DownloaderState {
                 url: "https://fedorapeople.org/groups/virt/virtio-win/direct-downloads/stable-virtio/virtio-win.iso",
                 out_filename: "",
             },
+            DownloadItem {
+                name: "RustDesk Portable (Điều khiển từ xa Mã Nguồn Mở — Thay AnyDesk/UltraViewer)",
+                category: "Cứu hộ & Driver Chính chủ",
+                desc: "Mở trang phát hành chính thức RustDesk (chạy được trong Windows & WinPE, 100% open-source)",
+                kind: DownloadKind::OpenBrowser,
+                url: "https://github.com/rustdesk/rustdesk/releases/latest",
+                out_filename: "",
+            },
+            DownloadItem {
+                name: "AMD Chipset & NVMe/RAID Storage Drivers (Chính chủ AMD)",
+                category: "Cứu hộ & Driver Chính chủ",
+                desc: "Mở trang tải driver AMD RAID/NVMe & Chipset chính thức cho dòng Ryzen/AM4/AM5",
+                kind: DownloadKind::OpenBrowser,
+                url: "https://www.amd.com/en/support/download/drivers.html",
+                out_filename: "",
+            },
+            DownloadItem {
+                name: "Realtek PCIe/USB Ethernet & Wi-Fi Drivers (Chính chủ Realtek)",
+                category: "Cứu hộ & Driver Chính chủ",
+                desc: "Mở trang tải driver mạng LAN 1G/2.5G/5G & Wi-Fi chính chủ Realtek cho WinPE",
+                kind: DownloadKind::OpenBrowser,
+                url: "https://www.realtek.com/Download/Index?cate_id=194",
+                out_filename: "",
+            },
         ];
 
         Self {

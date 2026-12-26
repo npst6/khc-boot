@@ -39,6 +39,30 @@ impl KhcBootApp {
                     if ui.button("Task Manager").clicked() {
                         self.rescue.open_tool("taskmgr", &[]);
                     }
+                    if ui
+                        .add(
+                            egui::Button::new(
+                                egui::RichText::new("Hỗ trợ từ xa (RustDesk)")
+                                    .color(egui::Color32::WHITE),
+                            )
+                            .fill(p.teal),
+                        )
+                        .clicked()
+                    {
+                        let candidates = [
+                            "X:\\KHC_Boot\\Tools\\rustdesk.exe",
+                            "Tools\\rustdesk.exe",
+                            "rustdesk.exe",
+                        ];
+                        if let Some(found) = candidates
+                            .iter()
+                            .find(|c| std::path::Path::new(c).is_file())
+                        {
+                            self.rescue.open_tool(found, &[]);
+                        } else {
+                            self.active_tab = crate::Tab::Downloader;
+                        }
+                    }
                 }
                 if let Some(is_reboot) = self.winpe_shell.pending_power_action {
                     let confirm_lbl = if is_reboot {

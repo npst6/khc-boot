@@ -1,3 +1,4 @@
+mod fat_recovery;
 mod imaging;
 mod ntfs;
 
@@ -6,6 +7,7 @@ mod ntfs;
 mod tests;
 
 use crate::modules::platform::{default_user_dir, lock_mut};
+use fat_recovery::{run_fat_exfat_undelete, run_lost_partition_scan};
 use imaging::{carve_from_path, create_verified_image, format_carve_status};
 use ntfs::run_ntfs_mft_undelete;
 use std::fs::File;
@@ -16,6 +18,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Instant;
 
+pub use fat_recovery::{FatDeletedEntry, FoundPartition};
 pub use ntfs::MftDeletedEntry;
 
 /// Clinical read-latency classification for each scanned disk block (Victoria / HD Tune style).
@@ -77,6 +80,8 @@ pub(super) struct SharedForensics {
     pub(super) surface: SurfaceStats,
     pub(super) carved: Vec<CarvedFile>,
     pub(super) mft_recovered: Vec<MftDeletedEntry>,
+    pub(super) fat_recovered: Vec<FatDeletedEntry>,
+    pub(super) found_partitions: Vec<FoundPartition>,
     pub(super) image_sha256: String,
 }
 
@@ -95,6 +100,13 @@ pub struct DiskForensicsState {
     pub mft_volume: String,
     pub mft_dest: String,
     pub mft_max_records: usize,
+
+    // Read-Only FAT32 / exFAT Undelete (USB / SD Card) & Lost Partition Scanner
+    pub fat_volume: String,
+    pub fat_dest: String,
+    pub fat_limit_mb: usize,
+    pub part_scan_source: String,
+    pub part_scan_limit_mb: usize,
 
     // Verified Disk/Partition Image (.img + .sha256)
     pub img_source: String,
@@ -125,9 +137,14 @@ impl Default for DiskForensicsState {
             carve_dest: default_user_dir("KHC-Boot-Carved"),
             carve_limit_mb: 256,
             carve_max_files: 200,
-            mft_volume,
+            mft_volume: mft_volume.clone(),
             mft_dest: default_user_dir("KHC-Boot-MFT-Undelete"),
             mft_max_records: 50_000,
+            fat_volume: mft_volume,
+            fat_dest: default_user_dir("KHC-Boot-FAT-Undelete"),
+            fat_limit_mb: 64,
+            part_scan_source: default_src.clone(),
+            part_scan_limit_mb: 64,
             img_source: default_src,
             img_dest: default_user_dir("KHC-Boot-Backup.img"),
             img_limit_mb: 512,
@@ -173,6 +190,20 @@ impl DiskForensicsState {
                 data_runs: vec![],
                 saved_path: Some(PathBuf::from("42_HopDong.pdf")),
             }];
+            g.fat_recovered = vec![FatDeletedEntry {
+                fs_kind: "exFAT",
+                name: "AnhGiaDinh.jpg".into(),
+                size_bytes: 4096,
+                first_cluster: 3,
+                data_offset: 8192,
+                saved_path: Some(PathBuf::from("AnhGiaDinh.jpg")),
+            }];
+            g.found_partitions = vec![FoundPartition {
+                fs_kind: "NTFS",
+                lba_start: 2048,
+                size_gb: 238.5,
+                note: "VBR NTFS · 500170752 sectors".into(),
+            }];
             g.progress_pct = 55.0;
         }
     }
@@ -213,6 +244,89 @@ impl DiskForensicsState {
             .lock()
             .map(|g| g.carved.clone())
             .unwrap_or_default()
+    }
+
+    pub fn fat_snapshot(&self) -> Vec<FatDeletedEntry> {
+        self.shared
+            .lock()
+            .map(|g| g.fat_recovered.clone())
+            .unwrap_or_default()
+    }
+
+    pub fn found_partitions_snapshot(&self) -> Vec<FoundPartition> {
+        self.shared
+            .lock()
+            .map(|g| g.found_partitions.clone())
+            .unwrap_or_default()
+    }
+
+    pub fn start_fat_exfat_undelete(&self, write_files: bool) {
+        let vol = self.fat_volume.clone();
+        let dest = self.fat_dest.clone();
+        let limit_mb = self.fat_limit_mb.clamp(1, 512);
+        {
+            let mut g = lock_mut(&self.shared);
+            if g.busy {
+                return;
+            }
+            g.busy = true;
+            g.progress_pct = 15.0;
+            g.fat_recovered.clear();
+            g.status = format!("Đang quét FAT32/exFAT {vol} (tối đa {limit_mb} MB)...");
+        }
+        let shared = Arc::clone(&self.shared);
+        thread::spawn(move || {
+            let res = run_fat_exfat_undelete(&vol, &dest, limit_mb, write_files);
+            let mut g = lock_mut(&shared);
+            g.busy = false;
+            g.progress_pct = 100.0;
+            match res {
+                Ok(items) => {
+                    let saved = items.iter().filter(|e| e.saved_path.is_some()).count();
+                    g.status = format!(
+                        "HOÀN TẤT FAT32/exFAT: tìm thấy {} tệp đã xóa (đã cứu {} tệp ra {}).",
+                        items.len(),
+                        saved,
+                        dest
+                    );
+                    g.fat_recovered = items;
+                }
+                Err(e) => g.status = format!("Lỗi quét FAT32/exFAT: {e}"),
+            }
+        });
+    }
+
+    pub fn start_lost_partition_scan(&self) {
+        let src = self.part_scan_source.clone();
+        let limit_mb = self.part_scan_limit_mb.clamp(1, 512);
+        {
+            let mut g = lock_mut(&self.shared);
+            if g.busy {
+                return;
+            }
+            g.busy = true;
+            g.progress_pct = 15.0;
+            g.found_partitions.clear();
+            g.status =
+                format!("Đang quét tìm phân vùng bị xóa (GPT/NTFS/FAT32/exFAT/ext4) trên {src}...");
+        }
+        let shared = Arc::clone(&self.shared);
+        thread::spawn(move || {
+            let res = run_lost_partition_scan(&src, limit_mb);
+            let mut g = lock_mut(&shared);
+            g.busy = false;
+            g.progress_pct = 100.0;
+            match res {
+                Ok(items) => {
+                    g.status = format!(
+                        "HOÀN TẤT QUÉT PHÂN VÙNG: phát hiện {} chữ ký bảng/phân vùng (GPT/NTFS/FAT32/exFAT/ext4).",
+                        items.len()
+                    );
+                    g.found_partitions = items;
+                }
+                Err(e) => g.status = format!("Lỗi quét phân vùng: {e}"),
+            }
+        });
     }
 
     pub fn mft_snapshot(&self) -> Vec<MftDeletedEntry> {

@@ -376,3 +376,54 @@ pub(super) fn run_os_migration(
         )
     }
 }
+
+pub(super) fn run_mbr2gpt(disk_num: u32, validate_only: bool) -> (String, Vec<String>) {
+    let mode = if validate_only {
+        "/validate"
+    } else {
+        "/convert"
+    };
+    let disk_arg = format!("/disk:{disk_num}");
+    let cmd_preview = format!("mbr2gpt.exe {mode} {disk_arg} /allowFullOS");
+    #[cfg(target_os = "windows")]
+    {
+        let mut cmd = silent_cmd("mbr2gpt.exe");
+        cmd.args([mode, &disk_arg, "/allowFullOS"]);
+        match run_cmd_with_timeout(cmd, Duration::from_secs(120)) {
+            Ok(o) if o.status.success() => (
+                if validate_only {
+                    format!("ĐẠT CHUẨN! Disk {disk_num} đủ điều kiện chuyển MBR -> GPT không mất dữ liệu.")
+                } else {
+                    format!("HOÀN TẤT! Đã chuyển Disk {disk_num} sang GPT UEFI không mất dữ liệu — hãy vào BIOS đổi sang UEFI Boot.")
+                },
+                vec![
+                    cmd_preview,
+                    String::from_utf8_lossy(&o.stdout).trim().to_string(),
+                ],
+            ),
+            Ok(o) => (
+                format!(
+                    "mbr2gpt.exe dừng với mã {:?} (cần quyền Admin / WinPE).",
+                    o.status.code()
+                ),
+                vec![
+                    cmd_preview,
+                    String::from_utf8_lossy(&o.stdout).trim().to_string(),
+                    String::from_utf8_lossy(&o.stderr).trim().to_string(),
+                ],
+            ),
+            Err(e) => (
+                format!("Không chạy được mbr2gpt.exe: {e}"),
+                vec![cmd_preview],
+            ),
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        (
+            "Chuyển đổi MBR -> GPT bằng mbr2gpt.exe chỉ chạy trên Windows 10/11 hoặc WinPE (Linux dùng gdisk)."
+                .to_string(),
+            vec![cmd_preview],
+        )
+    }
+}

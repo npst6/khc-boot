@@ -591,3 +591,267 @@ fn fault_injection_bad_sector_preserves_surrounding_4k_blocks_and_matches_sha256
     assert!(format_carve_status(false, 1, 0, false, &tmp).contains("Quét thử hoàn tất"));
     let _ = fs::remove_dir_all(&tmp);
 }
+
+#[test]
+fn fat32_exfat_undelete_and_lost_partition_scanner_cover_all_paths() {
+    use super::fat_recovery::{
+        run_fat_exfat_undelete, run_lost_partition_scan, scan_exfat_deleted_entries,
+        scan_fat32_deleted_entries, scan_lost_partitions,
+    };
+
+    // 1) FAT32 invalid & valid deleted file recovery
+    assert!(scan_fat32_deleted_entries(&[0u8; 100]).is_err());
+    let mut bad_bpb = vec![0u8; 512];
+    bad_bpb[510] = 0x55;
+    bad_bpb[511] = 0xAA;
+    assert!(scan_fat32_deleted_entries(&bad_bpb).is_err());
+
+    let mut fat_img = vec![0u8; 8192];
+    fat_img[11..13].copy_from_slice(&512u16.to_le_bytes()); // bps=512
+    fat_img[13] = 2; // spc=2 -> cluster=1024
+    fat_img[14..16].copy_from_slice(&2u16.to_le_bytes()); // rsvd=2
+    fat_img[16] = 2; // num_fats=2
+    fat_img[36..40].copy_from_slice(&1u32.to_le_bytes()); // fat_sz=1 -> data_start = 4*512 = 2048
+    fat_img[44..48].copy_from_slice(&2u32.to_le_bytes()); // root_clus=2 -> root_offset=2048
+    fat_img[510] = 0x55;
+    fat_img[511] = 0xAA;
+    // Root cluster too far check
+    let mut fat_oob = fat_img[..512].to_vec();
+    fat_oob[44..48].copy_from_slice(&2u32.to_le_bytes());
+    assert!(scan_fat32_deleted_entries(&fat_oob).is_err());
+
+    // Deleted entry #1: _EPORT.TXT (with non-ASCII char in base & ext) at cluster 3 (offset 3072)
+    let e1 = &mut fat_img[2048..2080];
+    e1[0] = 0xE5;
+    e1[1..8].copy_from_slice(b"EPORT\x01 ");
+    e1[8..11].copy_from_slice(b"TX\x01");
+    e1[11] = 0x20;
+    e1[26..28].copy_from_slice(&3u16.to_le_bytes());
+    e1[28..32].copy_from_slice(&12u32.to_le_bytes());
+    // Deleted entry #2: no extension, dots-only name -> tests sanitize fallback
+    let e2 = &mut fat_img[2080..2112];
+    e2[0] = 0xE5;
+    e2[1..8].copy_from_slice(b"       ");
+    e2[8..11].copy_from_slice(b"   ");
+    e2[11] = 0x20;
+    e2[26..28].copy_from_slice(&4u16.to_le_bytes());
+    e2[28..32].copy_from_slice(&4u32.to_le_bytes());
+    // Deleted entry #3: zero size (skipped) + #4: out-of-range cluster (not written)
+    let e3 = &mut fat_img[2112..2144];
+    e3[0] = 0xE5;
+    e3[11] = 0x20;
+    let e4 = &mut fat_img[2144..2176];
+    e4[0] = 0xE5;
+    e4[1..8].copy_from_slice(b"FARFILE");
+    e4[8..11].copy_from_slice(b"BIN");
+    e4[11] = 0x20;
+    e4[26..28].copy_from_slice(&999u16.to_le_bytes());
+    e4[28..32].copy_from_slice(&16u32.to_le_bytes());
+    fat_img[3072..3084].copy_from_slice(b"HELLO-FAT32!");
+    fat_img[4096..4100].copy_from_slice(b"DATA");
+
+    let fat_found = scan_fat32_deleted_entries(&fat_img).expect("fat32 scan");
+    assert_eq!(fat_found.len(), 3);
+    assert!(fat_found[0].name.ends_with(".TX"));
+    assert_eq!(fat_found[1].name, "_");
+
+    // 2) exFAT invalid & valid deleted file recovery (0x05 / 0x40 / 0x41)
+    assert!(scan_exfat_deleted_entries(&[0u8; 100]).is_err());
+    let mut bad_ex = vec![0u8; 512];
+    bad_ex[3..11].copy_from_slice(b"EXFAT   ");
+    bad_ex[510] = 0x55;
+    bad_ex[511] = 0xAA;
+    assert!(scan_exfat_deleted_entries(&bad_ex).is_err());
+    bad_ex[108] = 9; // 512B
+    bad_ex[109] = 1; // 1024B cluster
+    assert!(scan_exfat_deleted_entries(&bad_ex).is_err()); // root_clus=0
+    bad_ex[88..92].copy_from_slice(&4u32.to_le_bytes());
+    bad_ex[96..100].copy_from_slice(&2u32.to_le_bytes());
+    assert!(scan_exfat_deleted_entries(&bad_ex).is_err()); // root oob
+
+    let mut ex_img = vec![0u8; 8192];
+    ex_img[3..11].copy_from_slice(b"EXFAT   ");
+    ex_img[88..92].copy_from_slice(&4u32.to_le_bytes()); // heap_off=4 -> data_start=2048
+    ex_img[96..100].copy_from_slice(&2u32.to_le_bytes()); // root_clus=2 -> root_off=2048
+    ex_img[108] = 9; // 512
+    ex_img[109] = 1; // 1024B cluster
+    ex_img[510] = 0x55;
+    ex_img[511] = 0xAA;
+    // Deleted exFAT set at offset 2048: 0x05 (sec_count=3) + 0x40 + 0x41 + non-0x41
+    ex_img[2048] = 0x05;
+    ex_img[2049] = 3;
+    ex_img[2080] = 0x40;
+    ex_img[2083] = 6; // name_len=6 (truncates longer UTF-16)
+    ex_img[2100..2104].copy_from_slice(&3u32.to_le_bytes()); // cluster 3 -> offset 3072
+    ex_img[2104..2112].copy_from_slice(&11u64.to_le_bytes()); // 11 bytes
+    ex_img[2112] = 0x41;
+    let utf16_name: Vec<u16> = "a:b.jpg\0".encode_utf16().collect();
+    for (i, ch) in utf16_name.iter().enumerate() {
+        let off = 2114 + i * 2;
+        ex_img[off..off + 2].copy_from_slice(&ch.to_le_bytes());
+    }
+    ex_img[2144] = 0x00; // non-0x41 stops loop
+    ex_img[3072..3083].copy_from_slice(b"EXFAT-PHOTO");
+    // Second entry with dots-only name to cover empty sanitize fallback
+    ex_img[2240] = 0x05;
+    ex_img[2241] = 2;
+    ex_img[2272] = 0x40;
+    ex_img[2275] = 2;
+    ex_img[2292..2296].copy_from_slice(&4u32.to_le_bytes());
+    ex_img[2296..2304].copy_from_slice(&4u64.to_le_bytes());
+    ex_img[2304] = 0x41;
+    ex_img[2306..2310].copy_from_slice(&[b'.', 0, b'.', 0]);
+    ex_img[4096..4100].copy_from_slice(b"ABCD");
+    // Third entry with data_len=0 (skipped) & fourth with sec_count=1 (ignored)
+    ex_img[2368] = 0x05;
+    ex_img[2369] = 2;
+    ex_img[2400] = 0x40;
+    ex_img[2432] = 0x41;
+    ex_img[2496] = 0x05;
+    ex_img[2497] = 1;
+
+    let ex_found = scan_exfat_deleted_entries(&ex_img).expect("exfat scan");
+    assert_eq!(ex_found.len(), 2);
+    assert_eq!(ex_found[0].fs_kind, "exFAT");
+
+    // 3) File-based run_fat_exfat_undelete & Lost Partition Scanner (GPT + NTFS + exFAT + FAT32 + ext4)
+    let tmp = std::env::temp_dir().join(format!("khc_fat_part_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&tmp);
+    fs::create_dir_all(&tmp).unwrap();
+    let fat_path = tmp.join("fat32.img");
+    let ex_path = tmp.join("exfat.img");
+    let out_dir = tmp.join("out");
+    fs::write(&fat_path, &fat_img).unwrap();
+    fs::write(&ex_path, &ex_img).unwrap();
+    fs::create_dir_all(out_dir.join("_")).unwrap();
+    let r_fat = run_fat_exfat_undelete(
+        &fat_path.to_string_lossy(),
+        &out_dir.to_string_lossy(),
+        1,
+        true,
+    )
+    .expect("fat undelete");
+    assert_eq!(r_fat.len(), 3);
+    assert!(r_fat[0].saved_path.is_some());
+    assert!(r_fat[2].saved_path.is_none());
+    let r_ex = run_fat_exfat_undelete(
+        &ex_path.to_string_lossy(),
+        &out_dir.to_string_lossy(),
+        1,
+        true,
+    )
+    .expect("exfat undelete");
+    assert_eq!(r_ex.len(), 2);
+    assert!(r_ex[1].saved_path.is_some());
+    assert!(run_fat_exfat_undelete(
+        &ex_path.to_string_lossy(),
+        &fat_path.to_string_lossy(),
+        1,
+        true
+    )
+    .is_err());
+    assert!(run_fat_exfat_undelete(
+        "Z:\\no_such_vol_999.img",
+        &out_dir.to_string_lossy(),
+        1,
+        false
+    )
+    .is_err());
+
+    // Synthetic disk image with MBR (0x55AA non-FS), GPT, NTFS (4K-aligned at LBA 8), exFAT, FAT32, ext4 & invalid ext4
+    let mut disk_img = vec![0u8; 512 * 12];
+    // Sector 0: MBR signature (not NTFS/exFAT/FAT32)
+    disk_img[510] = 0x55;
+    disk_img[511] = 0xAA;
+    // Sector 1: GPT header
+    disk_img[512..520].copy_from_slice(b"EFI PART");
+    disk_img[552..560].copy_from_slice(&34u64.to_le_bytes());
+    disk_img[560..568].copy_from_slice(&200_000u64.to_le_bytes());
+    // Sector 8 (LBA 8 -> 4096B aligned): NTFS VBR
+    disk_img[4096 + 3..4096 + 11].copy_from_slice(b"NTFS    ");
+    disk_img[4096 + 40..4096 + 48].copy_from_slice(&4096u64.to_le_bytes());
+    disk_img[4096 + 510] = 0x55;
+    disk_img[4096 + 511] = 0xAA;
+    // Sector 3 (misaligned): exFAT VBR
+    disk_img[1536 + 3..1536 + 11].copy_from_slice(b"EXFAT   ");
+    disk_img[1536 + 72..1536 + 80].copy_from_slice(&8192u64.to_le_bytes());
+    disk_img[1536 + 510] = 0x55;
+    disk_img[1536 + 511] = 0xAA;
+    // Sector 4: FAT32 VBR
+    disk_img[2048 + 82..2048 + 90].copy_from_slice(b"FAT32   ");
+    disk_img[2048 + 32..2048 + 36].copy_from_slice(&2048u32.to_le_bytes());
+    disk_img[2048 + 510] = 0x55;
+    disk_img[2048 + 511] = 0xAA;
+    // Sector 10: ext4 superblock (+2 sectors after partition start LBA 8)
+    disk_img[5120 + 4..5120 + 8].copy_from_slice(&65536u32.to_le_bytes());
+    disk_img[5120 + 24..5120 + 28].copy_from_slice(&2u32.to_le_bytes());
+    disk_img[5120 + 56] = 0x53;
+    disk_img[5120 + 57] = 0xEF;
+    // Sector 11: ext4 magic with blocks=0 (ignored)
+    disk_img[5632 + 56] = 0x53;
+    disk_img[5632 + 57] = 0xEF;
+
+    let found_parts = scan_lost_partitions(&disk_img, 0);
+    assert_eq!(found_parts.len(), 5);
+    let disk_path = tmp.join("lost_parts.img");
+    fs::write(&disk_path, &disk_img).unwrap();
+    assert_eq!(
+        run_lost_partition_scan(&disk_path.to_string_lossy(), 1)
+            .unwrap()
+            .len(),
+        5
+    );
+    assert!(run_lost_partition_scan("Z:\\no_such_disk_999.img", 1).is_err());
+
+    // 4) Async DiskForensicsState dispatchers (ok, err, busy guard)
+    let mut st = DiskForensicsState {
+        fat_volume: fat_path.to_string_lossy().into_owned(),
+        fat_dest: out_dir.to_string_lossy().into_owned(),
+        part_scan_source: disk_path.to_string_lossy().into_owned(),
+        ..Default::default()
+    };
+    st.set_test_busy(true);
+    st.start_fat_exfat_undelete(false);
+    st.start_lost_partition_scan();
+    st.set_test_busy(false);
+
+    st.start_fat_exfat_undelete(false);
+    for _ in 0..80 {
+        if !st.is_busy() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(15));
+    }
+    assert_eq!(st.fat_snapshot().len(), 3);
+
+    st.fat_volume = "Z:\\no_fat_999.img".into();
+    st.start_fat_exfat_undelete(false);
+    for _ in 0..80 {
+        if !st.is_busy() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(15));
+    }
+    assert!(st.status().contains("Lỗi"));
+
+    st.start_lost_partition_scan();
+    for _ in 0..80 {
+        if !st.is_busy() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(15));
+    }
+    assert_eq!(st.found_partitions_snapshot().len(), 5);
+
+    st.part_scan_source = "Z:\\no_part_999.img".into();
+    st.start_lost_partition_scan();
+    for _ in 0..80 {
+        if !st.is_busy() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(15));
+    }
+    assert!(st.status().contains("Lỗi"));
+
+    let _ = fs::remove_dir_all(&tmp);
+}
