@@ -57,7 +57,7 @@ jobs:
           if grep -q 'boot\\etfsboot\.com' winpe/verify-winpe-iso.ps1; then
             echo "::error::verify-winpe-iso.ps1 must not expect boot\\etfsboot.com inside mounted ISO (El Torito boot sector is not in Media\\boot\\)!"
             exit 1
-          }
+          fi
           echo "OK: WinPE builder invariants verified"
 
       - name: Guard against updater test clobbering khc-boot.exe & deprecated GH Actions
