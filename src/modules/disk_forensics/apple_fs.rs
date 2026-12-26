@@ -1,7 +1,7 @@
-use crate::modules::platform::fmt_err;
+use super::{be16, be32, be64, le16, le32, le64, read_exact_at as read_at};
+use crate::modules::platform::{fmt_err, sanitize_rel_path};
 use std::collections::HashMap;
 use std::fs::{self, File};
-use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
 /// File or volume entry discovered inside a macOS HFS+ or APFS container (pure Rust,
@@ -24,48 +24,6 @@ pub struct AppleFsSummary {
 }
 
 type RawHfsFile = (u32, String, u64, u64, Vec<(u64, u64)>);
-
-fn read_at(f: &mut File, offset: u64, buf: &mut [u8]) -> Result<(), String> {
-    f.seek(SeekFrom::Start(offset)).map_err(fmt_err)?;
-    f.read_exact(buf).map_err(fmt_err)
-}
-
-fn be16(b: &[u8], o: usize) -> u16 {
-    u16::from_be_bytes([b[o], b[o + 1]])
-}
-fn be32(b: &[u8], o: usize) -> u32 {
-    u32::from_be_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]])
-}
-fn be64(b: &[u8], o: usize) -> u64 {
-    u64::from_be_bytes([
-        b[o],
-        b[o + 1],
-        b[o + 2],
-        b[o + 3],
-        b[o + 4],
-        b[o + 5],
-        b[o + 6],
-        b[o + 7],
-    ])
-}
-fn le16(b: &[u8], o: usize) -> u16 {
-    u16::from_le_bytes([b[o], b[o + 1]])
-}
-fn le32(b: &[u8], o: usize) -> u32 {
-    u32::from_le_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]])
-}
-fn le64(b: &[u8], o: usize) -> u64 {
-    u64::from_le_bytes([
-        b[o],
-        b[o + 1],
-        b[o + 2],
-        b[o + 3],
-        b[o + 4],
-        b[o + 5],
-        b[o + 6],
-        b[o + 7],
-    ])
-}
 
 /// Parses an HFS+ (`H+`) or HFSX (`HX`) volume header + Catalog B-Tree leaf nodes.
 fn browse_hfs_plus(
@@ -475,20 +433,7 @@ pub fn extract_apple_fs_file(
         out_bytes.extend_from_slice(&chunk);
     }
 
-    let mut safe_rel = PathBuf::new();
-    for seg in entry.path.split(['/', '\\']) {
-        let clean: String = seg
-            .chars()
-            .filter(|c| !matches!(c, '<' | '>' | ':' | '"' | '|' | '?' | '*' | '\0'))
-            .collect();
-        if clean.is_empty() || clean == "." || clean == ".." {
-            continue;
-        }
-        safe_rel.push(clean);
-    }
-    if safe_rel.as_os_str().is_empty() {
-        safe_rel.push(format!("apple_file_{}.bin", entry.id));
-    }
+    let safe_rel = sanitize_rel_path(&entry.path, &format!("apple_file_{}.bin", entry.id));
     let out_path = dest_dir.join(&safe_rel);
     if let Some(p) = out_path.parent() {
         fs::create_dir_all(p).map_err(fmt_err)?;

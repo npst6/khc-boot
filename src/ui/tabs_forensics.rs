@@ -1,5 +1,8 @@
 use crate::modules::disk_forensics::BlockGrade;
-use crate::ui::theme::{apple_card, apple_page_header, copyable_log, palette, status_pill};
+use crate::ui::theme::{
+    apple_button, apple_button_enabled, apple_card, apple_page_header, copyable_log, labeled_input,
+    labeled_input_hint, palette, status_pill,
+};
 use crate::KhcBootApp;
 use eframe::egui;
 
@@ -36,15 +39,7 @@ impl KhcBootApp {
                         .desired_width(320.0)
                         .show_percentage(),
                 );
-                if ui
-                    .add(
-                        egui::Button::new(
-                            egui::RichText::new("Dừng ngay").color(egui::Color32::WHITE),
-                        )
-                        .fill(p.red),
-                    )
-                    .clicked()
-                {
+                if apple_button(ui, "Dừng ngay", p.red).clicked() {
                     self.forensics.cancel();
                 }
             });
@@ -59,11 +54,7 @@ impl KhcBootApp {
             );
             ui.add_space(4.0);
             ui.horizontal_wrapped(|ui| {
-                ui.label("Ổ / Tệp ảnh:");
-                ui.add_sized(
-                    [210.0, 24.0],
-                    egui::TextEdit::singleline(&mut self.forensics.scan_source),
-                );
+                labeled_input(ui, "Ổ / Tệp ảnh:", &mut self.forensics.scan_source, 210.0);
                 let presets: &[&str] = if cfg!(target_os = "windows") {
                     &[
                         "\\\\.\\PhysicalDrive0",
@@ -90,16 +81,7 @@ impl KhcBootApp {
                         .suffix(" MB"),
                 );
                 if !self.forensics.is_busy()
-                    && ui
-                        .add(
-                            egui::Button::new(
-                                egui::RichText::new("Bắt đầu Quét Bề Mặt")
-                                    .strong()
-                                    .color(egui::Color32::WHITE),
-                            )
-                            .fill(p.blue),
-                        )
-                        .clicked()
+                    && apple_button(ui, "Bắt đầu Quét Bề Mặt", p.blue).clicked()
                 {
                     self.forensics.start_surface_scan();
                 }
@@ -165,16 +147,8 @@ impl KhcBootApp {
             ui.strong("2. Khôi Phục Tệp Đã Xóa / Format Nhầm / Ổ RAW (Carving: JPG · PNG · PDF · ZIP/Office · GIF · MP4)");
             ui.add_space(4.0);
             ui.horizontal(|ui| {
-                ui.label("Nguồn ổ/ảnh:");
-                ui.add_sized(
-                    [190.0, 24.0],
-                    egui::TextEdit::singleline(&mut self.forensics.carve_source),
-                );
-                ui.label("Lưu về:");
-                ui.add_sized(
-                    [200.0, 24.0],
-                    egui::TextEdit::singleline(&mut self.forensics.carve_dest),
-                );
+                labeled_input(ui, "Nguồn ổ/ảnh:", &mut self.forensics.carve_source, 190.0);
+                labeled_input(ui, "Lưu về:", &mut self.forensics.carve_dest, 200.0);
             });
             ui.horizontal(|ui| {
                 ui.label("Quét tối đa:");
@@ -190,17 +164,7 @@ impl KhcBootApp {
                     if ui.button("Quét thử chữ ký").clicked() {
                         self.forensics.start_file_carving(false);
                     }
-                    if ui
-                        .add(
-                            egui::Button::new(
-                                egui::RichText::new("Quét & Khôi phục tệp")
-                                    .strong()
-                                    .color(egui::Color32::WHITE),
-                            )
-                            .fill(p.green),
-                        )
-                        .clicked()
-                    {
+                    if apple_button(ui, "Quét & Khôi phục tệp", p.green).clicked() {
                         self.forensics.start_file_carving(true);
                     }
                 }
@@ -237,16 +201,8 @@ impl KhcBootApp {
             ui.strong("3. Sao Ảnh & Khôi Phục Ổ Đĩa (.img Nguyên Khối / .khcimg Nén Bỏ Vùng Trống + SHA-256)");
             ui.add_space(4.0);
             ui.horizontal_wrapped(|ui| {
-                ui.label("Nguồn:");
-                ui.add_sized(
-                    [170.0, 24.0],
-                    egui::TextEdit::singleline(&mut self.forensics.img_source),
-                );
-                ui.label("Tệp ảnh:");
-                ui.add_sized(
-                    [210.0, 24.0],
-                    egui::TextEdit::singleline(&mut self.forensics.img_dest),
-                );
+                labeled_input(ui, "Nguồn:", &mut self.forensics.img_source, 170.0);
+                labeled_input(ui, "Tệp ảnh:", &mut self.forensics.img_dest, 210.0);
                 ui.add(
                     egui::DragValue::new(&mut self.forensics.img_limit_mb)
                         .range(1..=65_536)
@@ -255,15 +211,17 @@ impl KhcBootApp {
                 );
             });
             ui.horizontal_wrapped(|ui| {
-                ui.label("Đích khôi phục (.khcimg):");
-                ui.add_sized(
-                    [200.0, 24.0],
-                    egui::TextEdit::singleline(&mut self.forensics.img_restore_dest),
+                labeled_input(
+                    ui,
+                    "Đích khôi phục (.khcimg):",
+                    &mut self.forensics.img_restore_dest,
+                    200.0,
                 );
-                ui.label("Ảnh gốc Incremental (tùy chọn):");
-                ui.add_sized(
-                    [180.0, 24.0],
-                    egui::TextEdit::singleline(&mut self.forensics.img_base_raw),
+                labeled_input(
+                    ui,
+                    "Ảnh gốc Incremental (tùy chọn):",
+                    &mut self.forensics.img_base_raw,
+                    180.0,
                 );
                 ui.checkbox(
                     &mut self.forensics.confirm_img_write,
@@ -272,56 +230,30 @@ impl KhcBootApp {
             });
             ui.horizontal_wrapped(|ui| {
                 if !self.forensics.is_busy() {
-                    if ui
-                        .add_enabled(
-                            self.forensics.confirm_img_write,
-                            egui::Button::new(
-                                egui::RichText::new("Sao Ảnh Nén .khcimg")
-                                    .strong()
-                                    .color(egui::Color32::WHITE),
-                            )
-                            .fill(p.purple),
-                        )
-                        .clicked()
-                    {
+                    let w_ok = self.forensics.confirm_img_write;
+                    if apple_button_enabled(ui, w_ok, "Sao Ảnh Nén .khcimg", p.purple).clicked() {
                         self.forensics.start_compressed_imaging();
                     }
                     if ui
-                        .add_enabled(
-                            self.forensics.confirm_img_write,
-                            egui::Button::new("Sao Ảnh Thô .img"),
-                        )
+                        .add_enabled(w_ok, egui::Button::new("Sao Ảnh Thô .img"))
                         .clicked()
                     {
                         self.forensics.start_verified_imaging();
                     }
-                    if ui
-                        .add_enabled(
-                            self.forensics.confirm_img_write,
-                            egui::Button::new(
-                                egui::RichText::new("Cứu Ổ Chết Cơ (2-Pass + Mapfile)")
-                                    .color(egui::Color32::WHITE),
-                            )
-                            .fill(p.orange),
-                        )
-                        .clicked()
+                    if apple_button_enabled(
+                        ui,
+                        w_ok,
+                        "Cứu Ổ Chết Cơ (2-Pass + Mapfile)",
+                        p.orange,
+                    )
+                    .clicked()
                     {
                         self.forensics.start_bad_disk_multipass_rescue();
                     }
                     if ui.button("Kiểm Tra SHA-256 .khcimg").clicked() {
                         self.forensics.start_restore_khc_image(true);
                     }
-                    if ui
-                        .add_enabled(
-                            self.forensics.confirm_img_write,
-                            egui::Button::new(
-                                egui::RichText::new("Khôi Phục .khcimg")
-                                    .color(egui::Color32::WHITE),
-                            )
-                            .fill(p.blue),
-                        )
-                        .clicked()
-                    {
+                    if apple_button_enabled(ui, w_ok, "Khôi Phục .khcimg", p.blue).clicked() {
                         self.forensics.start_restore_khc_image(false);
                     }
                 }
@@ -333,27 +265,21 @@ impl KhcBootApp {
             ui.separator();
             ui.strong("★ Duyệt & Trích Xuất File Lẻ Trong Ảnh .khcimg (Không cần bung cả ổ đĩa · 0 Driver)");
             ui.horizontal_wrapped(|ui| {
-                ui.label("Lọc tên/đuôi:");
-                ui.add_sized(
-                    [150.0, 22.0],
-                    egui::TextEdit::singleline(&mut self.forensics.khc_browse_filter)
-                        .hint_text("vd: .docx, .pdf, hopdong"),
+                labeled_input_hint(
+                    ui,
+                    "Lọc tên/đuôi:",
+                    &mut self.forensics.khc_browse_filter,
+                    150.0,
+                    "vd: .docx, .pdf, hopdong",
                 );
-                ui.label("Thư mục trích xuất:");
-                ui.add_sized(
-                    [200.0, 22.0],
-                    egui::TextEdit::singleline(&mut self.forensics.khc_extract_dest),
+                labeled_input(
+                    ui,
+                    "Thư mục trích xuất:",
+                    &mut self.forensics.khc_extract_dest,
+                    200.0,
                 );
                 if !self.forensics.is_busy()
-                    && ui
-                        .add(
-                            egui::Button::new(
-                                egui::RichText::new("Duyệt File trong .khcimg")
-                                    .color(egui::Color32::WHITE),
-                            )
-                            .fill(p.teal),
-                        )
-                        .clicked()
+                    && apple_button(ui, "Duyệt File trong .khcimg", p.teal).clicked()
                 {
                     self.forensics.start_browse_khc_image();
                 }
@@ -392,21 +318,14 @@ impl KhcBootApp {
             ui.strong("4. Khôi Phục Tệp Đã Xóa Giữ Nguyên Tên Gốc (NTFS $MFT Read-Only · Không Giới Hạn Số Tệp)");
             ui.add_space(4.0);
             ui.horizontal_wrapped(|ui| {
-                ui.label("Phân vùng NTFS:");
-                ui.add_sized(
-                    [110.0, 24.0],
-                    egui::TextEdit::singleline(&mut self.forensics.mft_volume),
-                );
-                ui.label("Lưu ra:");
-                ui.add_sized(
-                    [190.0, 24.0],
-                    egui::TextEdit::singleline(&mut self.forensics.mft_dest),
-                );
-                ui.label("Lọc đuôi/tên:");
-                ui.add_sized(
-                    [140.0, 24.0],
-                    egui::TextEdit::singleline(&mut self.forensics.mft_filter)
-                        .hint_text("vd: .docx,.pdf,.jpg"),
+                labeled_input(ui, "Phân vùng NTFS:", &mut self.forensics.mft_volume, 110.0);
+                labeled_input(ui, "Lưu ra:", &mut self.forensics.mft_dest, 190.0);
+                labeled_input_hint(
+                    ui,
+                    "Lọc đuôi/tên:",
+                    &mut self.forensics.mft_filter,
+                    140.0,
+                    "vd: .docx,.pdf,.jpg",
                 );
                 ui.add(
                     egui::DragValue::new(&mut self.forensics.mft_max_records)
@@ -421,16 +340,7 @@ impl KhcBootApp {
                     if ui.button("Xuất CSV $MFT").clicked() {
                         self.forensics.export_mft_csv_report();
                     }
-                    if ui
-                        .add(
-                            egui::Button::new(
-                                egui::RichText::new("Quét & Cứu File")
-                                    .color(egui::Color32::WHITE),
-                            )
-                            .fill(p.green),
-                        )
-                        .clicked()
-                    {
+                    if apple_button(ui, "Quét & Cứu File", p.green).clicked() {
                         self.forensics.start_ntfs_mft_undelete();
                     }
                 }
@@ -471,16 +381,8 @@ impl KhcBootApp {
             ui.strong("5. Khôi Phục Tệp Đã Xóa Trên USB / Thẻ Nhớ (FAT32 & exFAT Read-Only)");
             ui.add_space(4.0);
             ui.horizontal_wrapped(|ui| {
-                ui.label("Ổ FAT32/exFAT:");
-                ui.add_sized(
-                    [130.0, 24.0],
-                    egui::TextEdit::singleline(&mut self.forensics.fat_volume),
-                );
-                ui.label("Lưu ra:");
-                ui.add_sized(
-                    [200.0, 24.0],
-                    egui::TextEdit::singleline(&mut self.forensics.fat_dest),
-                );
+                labeled_input(ui, "Ổ FAT32/exFAT:", &mut self.forensics.fat_volume, 130.0);
+                labeled_input(ui, "Lưu ra:", &mut self.forensics.fat_dest, 200.0);
                 ui.add(
                     egui::DragValue::new(&mut self.forensics.fat_limit_mb)
                         .range(1..=512)
@@ -491,16 +393,7 @@ impl KhcBootApp {
                     if ui.button("Quét thử FAT/exFAT").clicked() {
                         self.forensics.start_fat_exfat_undelete(false);
                     }
-                    if ui
-                        .add(
-                            egui::Button::new(
-                                egui::RichText::new("Cứu tệp FAT32/exFAT")
-                                    .color(egui::Color32::WHITE),
-                            )
-                            .fill(p.teal),
-                        )
-                        .clicked()
-                    {
+                    if apple_button(ui, "Cứu tệp FAT32/exFAT", p.teal).clicked() {
                         self.forensics.start_fat_exfat_undelete(true);
                     }
                 }
@@ -528,10 +421,11 @@ impl KhcBootApp {
             );
             ui.add_space(4.0);
             ui.horizontal_wrapped(|ui| {
-                ui.label("Ổ đĩa / Tệp ảnh:");
-                ui.add_sized(
-                    [200.0, 24.0],
-                    egui::TextEdit::singleline(&mut self.forensics.part_scan_source),
+                labeled_input(
+                    ui,
+                    "Ổ đĩa / Tệp ảnh:",
+                    &mut self.forensics.part_scan_source,
+                    200.0,
                 );
                 ui.add(
                     egui::DragValue::new(&mut self.forensics.part_scan_limit_mb)
@@ -540,16 +434,7 @@ impl KhcBootApp {
                         .suffix(" MB"),
                 );
                 if !self.forensics.is_busy() {
-                    if ui
-                        .add(
-                            egui::Button::new(
-                                egui::RichText::new("Quét tìm phân vùng mất")
-                                    .color(egui::Color32::WHITE),
-                            )
-                            .fill(p.orange),
-                        )
-                        .clicked()
-                    {
+                    if apple_button(ui, "Quét tìm phân vùng mất", p.orange).clicked() {
                         self.forensics.start_lost_partition_scan();
                     }
                     if ui.button("Kiểm tra GPT (CRC32)").clicked() {
@@ -566,16 +451,13 @@ impl KhcBootApp {
                     "Xác nhận ghi khôi phục GPT chính (LBA 1) / MBR (LBA 0)",
                 );
                 if !self.forensics.is_busy() {
-                    if ui
-                        .add_enabled(
-                            self.forensics.confirm_gpt_write,
-                            egui::Button::new(
-                                egui::RichText::new("Khôi phục GPT chính")
-                                    .color(egui::Color32::WHITE),
-                            )
-                            .fill(p.red),
-                        )
-                        .clicked()
+                    if apple_button_enabled(
+                        ui,
+                        self.forensics.confirm_gpt_write,
+                        "Khôi phục GPT chính",
+                        p.red,
+                    )
+                    .clicked()
                     {
                         self.forensics.start_gpt_recover(false);
                     }
@@ -585,10 +467,11 @@ impl KhcBootApp {
                 }
             });
             ui.horizontal_wrapped(|ui| {
-                ui.label("Tệp sao lưu MBR:");
-                ui.add_sized(
-                    [230.0, 24.0],
-                    egui::TextEdit::singleline(&mut self.forensics.mbr_backup_path),
+                labeled_input(
+                    ui,
+                    "Tệp sao lưu MBR:",
+                    &mut self.forensics.mbr_backup_path,
+                    230.0,
                 );
                 if !self.forensics.is_busy() {
                     if ui.button("Sao lưu MBR").clicked() {
@@ -597,15 +480,13 @@ impl KhcBootApp {
                     if ui.button("Mô phỏng cứu MBR").clicked() {
                         self.forensics.start_mbr_restore(true);
                     }
-                    if ui
-                        .add_enabled(
-                            self.forensics.confirm_gpt_write,
-                            egui::Button::new(
-                                egui::RichText::new("Khôi phục MBR").color(egui::Color32::WHITE),
-                            )
-                            .fill(p.red),
-                        )
-                        .clicked()
+                    if apple_button_enabled(
+                        ui,
+                        self.forensics.confirm_gpt_write,
+                        "Khôi phục MBR",
+                        p.red,
+                    )
+                    .clicked()
                     {
                         self.forensics.start_mbr_restore(false);
                     }
@@ -629,11 +510,7 @@ impl KhcBootApp {
             ui.strong("7. Soi Hex Sector & Chữ Ký Boot (LBA 0 MBR · LBA 1 GPT · NTFS/FAT32/exFAT VBR · Chỉ Đọc)");
             ui.add_space(4.0);
             ui.horizontal_wrapped(|ui| {
-                ui.label("Ổ / Tệp ảnh:");
-                ui.add_sized(
-                    [200.0, 24.0],
-                    egui::TextEdit::singleline(&mut self.forensics.hex_source),
-                );
+                labeled_input(ui, "Ổ / Tệp ảnh:", &mut self.forensics.hex_source, 200.0);
                 ui.label("LBA:");
                 ui.add(egui::DragValue::new(&mut self.forensics.hex_lba).speed(1));
                 ui.label("Số sector:");
@@ -653,15 +530,7 @@ impl KhcBootApp {
                     if ui.small_button("Soi APFS/ReFS/RAID").clicked() {
                         self.forensics.start_advanced_fs_raid_inspect();
                     }
-                    if ui
-                        .add(
-                            egui::Button::new(
-                                egui::RichText::new("Đọc Hex Sector").color(egui::Color32::WHITE),
-                            )
-                            .fill(p.blue),
-                        )
-                        .clicked()
-                    {
+                    if apple_button(ui, "Đọc Hex Sector", p.blue).clicked() {
                         self.forensics.start_hex_inspect();
                     }
                 }
@@ -679,28 +548,17 @@ impl KhcBootApp {
             ui.strong("8. Đọc & Cứu File Linux ext2/ext3/ext4 Ngay Trong WinPE + Ghép Ảo RAID-0 (0 Driver)");
             ui.add_space(4.0);
             ui.horizontal_wrapped(|ui| {
-                ui.label("Nguồn ext4:");
-                ui.add_sized(
-                    [180.0, 22.0],
-                    egui::TextEdit::singleline(&mut self.forensics.ext4_source)
-                        .hint_text("vd: \\\\.\\PhysicalDrive1 hoặc linux.img"),
+                labeled_input_hint(
+                    ui,
+                    "Nguồn ext4:",
+                    &mut self.forensics.ext4_source,
+                    180.0,
+                    "vd: \\\\.\\PhysicalDrive1 hoặc linux.img",
                 );
                 ui.label("Offset (byte):");
                 ui.add(egui::DragValue::new(&mut self.forensics.ext4_part_offset).speed(4096));
-                ui.label("Lọc:");
-                ui.add_sized(
-                    [100.0, 22.0],
-                    egui::TextEdit::singleline(&mut self.forensics.ext4_filter),
-                );
-                if !self.forensics.is_busy()
-                    && ui
-                        .add(
-                            egui::Button::new(
-                                egui::RichText::new("Duyệt Linux ext4").color(egui::Color32::WHITE),
-                            )
-                            .fill(p.teal),
-                        )
-                        .clicked()
+                labeled_input(ui, "Lọc:", &mut self.forensics.ext4_filter, 100.0);
+                if !self.forensics.is_busy() && apple_button(ui, "Duyệt Linux ext4", p.teal).clicked()
                 {
                     self.forensics.start_browse_ext4();
                 }
@@ -734,29 +592,18 @@ impl KhcBootApp {
             ui.separator();
             ui.strong("★ Đọc & Cứu File macOS APFS / HFS+ Ngay Trong WinPE (0 Driver)");
             ui.horizontal_wrapped(|ui| {
-                ui.label("Nguồn macOS:");
-                ui.add_sized(
-                    [180.0, 22.0],
-                    egui::TextEdit::singleline(&mut self.forensics.apple_source)
-                        .hint_text("vd: \\\\.\\PhysicalDrive1 hoặc mac.img"),
+                labeled_input_hint(
+                    ui,
+                    "Nguồn macOS:",
+                    &mut self.forensics.apple_source,
+                    180.0,
+                    "vd: \\\\.\\PhysicalDrive1 hoặc mac.img",
                 );
                 ui.label("Offset:");
                 ui.add(egui::DragValue::new(&mut self.forensics.apple_part_offset).speed(4096));
-                ui.label("Lọc:");
-                ui.add_sized(
-                    [95.0, 22.0],
-                    egui::TextEdit::singleline(&mut self.forensics.apple_filter),
-                );
+                labeled_input(ui, "Lọc:", &mut self.forensics.apple_filter, 95.0);
                 if !self.forensics.is_busy()
-                    && ui
-                        .add(
-                            egui::Button::new(
-                                egui::RichText::new("Duyệt macOS APFS/HFS+")
-                                    .color(egui::Color32::WHITE),
-                            )
-                            .fill(p.blue),
-                        )
-                        .clicked()
+                    && apple_button(ui, "Duyệt macOS APFS/HFS+", p.blue).clicked()
                 {
                     self.forensics.start_browse_apple_fs();
                 }
@@ -818,27 +665,10 @@ impl KhcBootApp {
                         .suffix(" MB"),
                 );
                 if !self.forensics.is_busy() {
-                    if ui
-                        .add(
-                            egui::Button::new(
-                                egui::RichText::new("Ghép RAID-0").color(egui::Color32::WHITE),
-                            )
-                            .fill(p.purple),
-                        )
-                        .clicked()
-                    {
+                    if apple_button(ui, "Ghép RAID-0", p.purple).clicked() {
                         self.forensics.start_reassemble_raid0();
                     }
-                    if ui
-                        .add(
-                            egui::Button::new(
-                                egui::RichText::new("Tái tạo RAID-5 (XOR)")
-                                    .color(egui::Color32::WHITE),
-                            )
-                            .fill(p.orange),
-                        )
-                        .clicked()
-                    {
+                    if apple_button(ui, "Tái tạo RAID-5 (XOR)", p.orange).clicked() {
                         self.forensics.start_reassemble_raid5();
                     }
                 }

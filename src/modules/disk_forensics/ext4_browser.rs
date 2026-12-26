@@ -1,4 +1,5 @@
-use crate::modules::platform::fmt_err;
+use super::{le16, le32, read_exact_at};
+use crate::modules::platform::{fmt_err, sanitize_rel_path};
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
@@ -22,36 +23,28 @@ struct Ext4Super {
     desc_size: u16,
 }
 
-fn read_exact_at(f: &mut File, offset: u64, buf: &mut [u8]) -> Result<(), String> {
-    f.seek(SeekFrom::Start(offset)).map_err(fmt_err)?;
-    f.read_exact(buf).map_err(fmt_err)
-}
-
 fn parse_ext4_super(f: &mut File, part_offset: u64) -> Result<Ext4Super, String> {
     let mut sb = [0u8; 1024];
     read_exact_at(f, part_offset + 1024, &mut sb)?;
-    let magic = u16::from_le_bytes([sb[56], sb[57]]);
-    if magic != 0xEF53 {
+    if le16(&sb, 56) != 0xEF53 {
         return Err("Không phải phân vùng Linux ext2/ext3/ext4 (thiếu chữ ký 0xEF53).".to_string());
     }
-    let log_blk = u32::from_le_bytes([sb[24], sb[25], sb[26], sb[27]]);
+    let log_blk = le32(&sb, 24);
     if log_blk > 6 {
         return Err(format!("Kích thước block ext4 bất thường: 2^{log_blk}"));
     }
     let block_size = 1024u64 << log_blk;
-    let inodes_per_group = u32::from_le_bytes([sb[40], sb[41], sb[42], sb[43]]);
+    let inodes_per_group = le32(&sb, 40);
     if inodes_per_group == 0 {
         return Err("inodes_per_group = 0 trong superblock ext4.".to_string());
     }
-    let rev = u32::from_le_bytes([sb[76], sb[77], sb[78], sb[79]]);
-    let inode_size = if rev >= 1 {
-        u16::from_le_bytes([sb[88], sb[89]]).max(128)
+    let inode_size = if le32(&sb, 76) >= 1 {
+        le16(&sb, 88).max(128)
     } else {
         128
     };
-    let incompat = u32::from_le_bytes([sb[96], sb[97], sb[98], sb[99]]);
-    let desc_size = if (incompat & 0x80) != 0 {
-        u16::from_le_bytes([sb[254], sb[255]]).max(32)
+    let desc_size = if (le32(&sb, 96) & 0x80) != 0 {
+        le16(&sb, 254).max(32)
     } else {
         32
     };
@@ -262,20 +255,7 @@ pub fn extract_ext4_file(
     let inode_raw = read_inode_bytes(&mut f, part_offset, sb, entry.inode)?;
     let data = read_inode_data(&mut f, part_offset, sb, &inode_raw, 64 * 1024 * 1024)?;
 
-    let mut safe_rel = PathBuf::new();
-    for seg in entry.path.split(['/', '\\']) {
-        let clean: String = seg
-            .chars()
-            .filter(|c| !matches!(c, '<' | '>' | ':' | '"' | '|' | '?' | '*' | '\0'))
-            .collect();
-        if clean.is_empty() || clean == "." || clean == ".." {
-            continue;
-        }
-        safe_rel.push(clean);
-    }
-    if safe_rel.as_os_str().is_empty() {
-        safe_rel.push(format!("inode_{}.bin", entry.inode));
-    }
+    let safe_rel = sanitize_rel_path(&entry.path, &format!("inode_{}.bin", entry.inode));
     let out_path = dest_dir.join(&safe_rel);
     if let Some(p) = out_path.parent() {
         fs::create_dir_all(p).map_err(fmt_err)?;

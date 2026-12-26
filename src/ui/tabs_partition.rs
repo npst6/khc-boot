@@ -1,5 +1,8 @@
 use crate::modules::partition_pro::PartRole;
-use crate::ui::theme::{apple_card, apple_page_header, copyable_log, palette, status_pill};
+use crate::ui::theme::{
+    apple_button, apple_button_enabled, apple_card, apple_page_header, copyable_log, labeled_input,
+    palette, status_pill,
+};
 use crate::KhcBootApp;
 use eframe::egui;
 
@@ -28,16 +31,7 @@ impl KhcBootApp {
         ui.horizontal(|ui| {
             if self.partition_pro.is_busy() {
                 ui.spinner();
-            } else if ui
-                .add(
-                    egui::Button::new(
-                        egui::RichText::new("Quét sơ đồ ổ đĩa & phân vùng")
-                            .strong()
-                            .color(egui::Color32::WHITE),
-                    )
-                    .fill(p.blue),
-                )
-                .clicked()
+            } else if apple_button(ui, "Quét sơ đồ ổ đĩa & phân vùng", p.blue).clicked()
             {
                 self.partition_pro.scan_disks_async();
             }
@@ -194,16 +188,13 @@ impl KhcBootApp {
                                 .suffix(" GB"),
                             );
                             if !self.partition_pro.is_busy()
-                                && ui
-                                    .add_enabled(
-                                        self.partition_pro.confirm_destructive,
-                                        egui::Button::new(
-                                            egui::RichText::new("Áp dụng Resize (0 mất dữ liệu)")
-                                                .color(egui::Color32::WHITE),
-                                        )
-                                        .fill(p.blue),
-                                    )
-                                    .clicked()
+                                && apple_button_enabled(
+                                    ui,
+                                    self.partition_pro.confirm_destructive,
+                                    "Áp dụng Resize (0 mất dữ liệu)",
+                                    p.blue,
+                                )
+                                .clicked()
                             {
                                 self.partition_pro.resize_selected_partition_async();
                             }
@@ -221,32 +212,22 @@ impl KhcBootApp {
             }
             ui.separator();
             ui.horizontal_wrapped(|ui| {
-                ui.label("Tạo phân vùng mới từ vùng trống Disk đang chọn — Chữ cái:");
-                ui.add_sized(
-                    [36.0, 24.0],
-                    egui::TextEdit::singleline(&mut self.partition_pro.new_drive_letter),
+                labeled_input(
+                    ui,
+                    "Tạo phân vùng mới từ vùng trống Disk đang chọn — Chữ cái:",
+                    &mut self.partition_pro.new_drive_letter,
+                    36.0,
                 );
-                ui.label("Chuẩn:");
-                ui.add_sized(
-                    [68.0, 24.0],
-                    egui::TextEdit::singleline(&mut self.partition_pro.new_part_fs),
-                );
-                ui.label("Nhãn:");
-                ui.add_sized(
-                    [90.0, 24.0],
-                    egui::TextEdit::singleline(&mut self.partition_pro.new_part_label),
-                );
+                labeled_input(ui, "Chuẩn:", &mut self.partition_pro.new_part_fs, 68.0);
+                labeled_input(ui, "Nhãn:", &mut self.partition_pro.new_part_label, 90.0);
                 if !self.partition_pro.is_busy()
-                    && ui
-                        .add_enabled(
-                            self.partition_pro.confirm_destructive && !disks.is_empty(),
-                            egui::Button::new(
-                                egui::RichText::new("Tạo phân vùng mới")
-                                    .color(egui::Color32::WHITE),
-                            )
-                            .fill(p.green),
-                        )
-                        .clicked()
+                    && apple_button_enabled(
+                        ui,
+                        self.partition_pro.confirm_destructive && !disks.is_empty(),
+                        "Tạo phân vùng mới",
+                        p.green,
+                    )
+                    .clicked()
                 {
                     self.partition_pro.create_partition_in_free_space_async();
                 }
@@ -260,10 +241,11 @@ impl KhcBootApp {
             ui.strong("3. Chuyển Windows Sang SSD Mới 1 Chạm (OS Migration · Tự Nạp Boot UEFI · Hỗ Trợ SSD Nhỏ Hơn)");
             ui.add_space(4.0);
             ui.horizontal_wrapped(|ui| {
-                ui.label("Phân vùng Windows nguồn:");
-                ui.add_sized(
-                    [36.0, 24.0],
-                    egui::TextEdit::singleline(&mut self.partition_pro.migrate_src_drive),
+                labeled_input(
+                    ui,
+                    "Phân vùng Windows nguồn:",
+                    &mut self.partition_pro.migrate_src_drive,
+                    36.0,
                 );
                 ui.label("Ổ SSD đích (Disk #):");
                 ui.add(egui::DragValue::new(&mut self.partition_pro.migrate_dst_disk).range(0..=32));
@@ -271,17 +253,13 @@ impl KhcBootApp {
                     if ui.button("Chạy thử (Dry-Run an toàn)").clicked() {
                         self.partition_pro.start_os_migration_async(true);
                     }
-                    if ui
-                        .add_enabled(
-                            self.partition_pro.confirm_destructive,
-                            egui::Button::new(
-                                egui::RichText::new("Bắt đầu Clone OS -> SSD mới")
-                                    .strong()
-                                    .color(egui::Color32::WHITE),
-                            )
-                            .fill(p.red),
-                        )
-                        .clicked()
+                    if apple_button_enabled(
+                        ui,
+                        self.partition_pro.confirm_destructive,
+                        "Bắt đầu Clone OS -> SSD mới",
+                        p.red,
+                    )
+                    .clicked()
                     {
                         self.partition_pro.start_os_migration_async(false);
                     }
@@ -310,16 +288,13 @@ impl KhcBootApp {
                     if ui.button("Kiểm tra điều kiện (/validate)").clicked() {
                         self.partition_pro.convert_selected_mbr_to_gpt_async(true);
                     }
-                    if ui
-                        .add_enabled(
-                            self.partition_pro.confirm_destructive,
-                            egui::Button::new(
-                                egui::RichText::new("Chuyển MBR → GPT (0 mất dữ liệu)")
-                                    .color(egui::Color32::WHITE),
-                            )
-                            .fill(p.orange),
-                        )
-                        .clicked()
+                    if apple_button_enabled(
+                        ui,
+                        self.partition_pro.confirm_destructive,
+                        "Chuyển MBR → GPT (0 mất dữ liệu)",
+                        p.orange,
+                    )
+                    .clicked()
                     {
                         self.partition_pro.convert_selected_mbr_to_gpt_async(false);
                     }
@@ -461,16 +436,13 @@ impl KhcBootApp {
                     {
                         self.partition_pro.clean_convert_selected_disk_async(false);
                     }
-                    if ui
-                        .add_enabled(
-                            self.partition_pro.confirm_destructive,
-                            egui::Button::new(
-                                egui::RichText::new("Xóa phân vùng chọn")
-                                    .color(egui::Color32::WHITE),
-                            )
-                            .fill(p.red),
-                        )
-                        .clicked()
+                    if apple_button_enabled(
+                        ui,
+                        self.partition_pro.confirm_destructive,
+                        "Xóa phân vùng chọn",
+                        p.red,
+                    )
+                    .clicked()
                     {
                         self.partition_pro.delete_selected_partition_async();
                     }
@@ -484,31 +456,21 @@ impl KhcBootApp {
             ui.strong("4. Sao Lưu Phân Vùng Nén Thông Minh (Partclone + zstd + SHA-256 · Chỉ Chép Block Có Dữ Liệu)");
             ui.add_space(4.0);
             ui.horizontal_wrapped(|ui| {
-                ui.label("Thiết bị:");
-                ui.add_sized(
-                    [130.0, 24.0],
-                    egui::TextEdit::singleline(&mut self.partition_pro.partclone_src_dev),
+                labeled_input(
+                    ui,
+                    "Thiết bị:",
+                    &mut self.partition_pro.partclone_src_dev,
+                    130.0,
                 );
-                ui.label("FS:");
-                ui.add_sized(
-                    [62.0, 24.0],
-                    egui::TextEdit::singleline(&mut self.partition_pro.partclone_fs),
-                );
-                ui.label("Tệp đích:");
-                ui.add_sized(
-                    [210.0, 24.0],
-                    egui::TextEdit::singleline(&mut self.partition_pro.partclone_out_file),
+                labeled_input(ui, "FS:", &mut self.partition_pro.partclone_fs, 62.0);
+                labeled_input(
+                    ui,
+                    "Tệp đích:",
+                    &mut self.partition_pro.partclone_out_file,
+                    210.0,
                 );
                 if !self.partition_pro.is_busy()
-                    && ui
-                        .add(
-                            egui::Button::new(
-                                egui::RichText::new("Sao lưu Partclone + zstd")
-                                    .color(egui::Color32::WHITE),
-                            )
-                            .fill(p.blue),
-                        )
-                        .clicked()
+                    && apple_button(ui, "Sao lưu Partclone + zstd", p.blue).clicked()
                 {
                     self.partition_pro.start_smart_partclone_backup_async();
                 }

@@ -1,4 +1,7 @@
-use crate::ui::theme::{apple_card, apple_page_header, copyable_log, palette};
+use crate::ui::theme::{
+    apple_button, apple_button_enabled, apple_card, apple_page_header, copyable_log, labeled_input,
+    labeled_input_hint, palette,
+};
 use crate::KhcBootApp;
 use eframe::egui;
 
@@ -31,26 +34,14 @@ impl KhcBootApp {
                 {
                     self.offline_win.check_bitlocker_status_async();
                 }
-                ui.label("Ổ khóa:");
-                ui.add_sized(
-                    [36.0, 24.0],
-                    egui::TextEdit::singleline(&mut self.offline_win.bitlocker_drive),
-                );
+                labeled_input(ui, "Ổ khóa:", &mut self.offline_win.bitlocker_drive, 36.0);
                 ui.label("Recovery Key (48 số):");
                 ui.add_sized(
                     [260.0, 24.0],
                     egui::TextEdit::singleline(&mut self.offline_win.recovery_key).password(true),
                 );
                 if !self.offline_win.is_busy()
-                    && ui
-                        .add(
-                            egui::Button::new(
-                                egui::RichText::new("Mở khóa BitLocker")
-                                    .color(egui::Color32::WHITE),
-                            )
-                            .fill(p.blue),
-                        )
-                        .clicked()
+                    && apple_button(ui, "Mở khóa BitLocker", p.blue).clicked()
                 {
                     self.offline_win.unlock_bitlocker_async();
                 }
@@ -79,10 +70,11 @@ impl KhcBootApp {
                 {
                     self.offline_win.list_bcd_entries_async();
                 }
-                ui.label("Tệp sao lưu BCD:");
-                ui.add_sized(
-                    [180.0, 24.0],
-                    egui::TextEdit::singleline(&mut self.offline_win.bcd_backup_path),
+                labeled_input(
+                    ui,
+                    "Tệp sao lưu BCD:",
+                    &mut self.offline_win.bcd_backup_path,
+                    180.0,
                 );
                 if !self.offline_win.is_busy() {
                     if ui.button("Sao lưu BCD").clicked() {
@@ -101,59 +93,43 @@ impl KhcBootApp {
             });
             ui.add_space(4.0);
             ui.horizontal_wrapped(|ui| {
-                ui.label("Ổ Windows:");
-                ui.add_sized(
-                    [34.0, 24.0],
-                    egui::TextEdit::singleline(&mut self.offline_win.boot_repair_win_drive),
+                labeled_input(
+                    ui,
+                    "Ổ Windows:",
+                    &mut self.offline_win.boot_repair_win_drive,
+                    34.0,
                 );
-                ui.label("Ổ EFI/Boot (trống=tự động):");
-                ui.add_sized(
-                    [34.0, 24.0],
-                    egui::TextEdit::singleline(&mut self.offline_win.boot_repair_efi_drive),
+                labeled_input(
+                    ui,
+                    "Ổ EFI/Boot (trống=tự động):",
+                    &mut self.offline_win.boot_repair_efi_drive,
+                    34.0,
                 );
                 for m in ["ALL", "UEFI", "BIOS"] {
                     ui.radio_value(&mut self.offline_win.boot_repair_mode, m.to_string(), m);
                 }
                 if !self.offline_win.is_busy() {
-                    if ui
-                        .add_enabled(
-                            self.offline_win.confirm_dangerous_op,
-                            egui::Button::new(
-                                egui::RichText::new("Sửa Boot Windows (1 chạm)")
-                                    .color(egui::Color32::WHITE),
-                            )
-                            .fill(p.blue),
-                        )
-                        .clicked()
+                    let ok = self.offline_win.confirm_dangerous_op;
+                    if apple_button_enabled(ui, ok, "Sửa Boot Windows (1 chạm)", p.blue).clicked()
                     {
                         self.offline_win.repair_windows_boot_async();
                     }
-                    if ui
-                        .add_enabled(
-                            self.offline_win.confirm_dangerous_op,
-                            egui::Button::new(
-                                egui::RichText::new("Sửa Boot Pro (+ Bơm Driver VMD/NVMe)")
-                                    .color(egui::Color32::WHITE),
-                            )
-                            .fill(p.green),
-                        )
+                    if apple_button_enabled(ui, ok, "Sửa Boot Pro (+ Bơm Driver VMD/NVMe)", p.green)
                         .clicked()
                     {
                         self.offline_win.repair_boot_pro_with_drivers_async();
                     }
-                    ui.label("BootNext:");
-                    ui.add_sized(
-                        [52.0, 24.0],
-                        egui::TextEdit::singleline(&mut self.offline_win.uefi_bootnext_hex),
+                    labeled_input(
+                        ui,
+                        "BootNext:",
+                        &mut self.offline_win.uefi_bootnext_hex,
+                        52.0,
                     );
                     if ui.button("Đặt BootNext").clicked() {
                         self.offline_win.set_uefi_bootnext_async();
                     }
                     if ui
-                        .add_enabled(
-                            self.offline_win.confirm_dangerous_op,
-                            egui::Button::new("Vào BIOS/UEFI ngay"),
-                        )
+                        .add_enabled(ok, egui::Button::new("Vào BIOS/UEFI ngay"))
                         .clicked()
                     {
                         self.offline_win.reboot_to_firmware_async();
@@ -166,21 +142,9 @@ impl KhcBootApp {
             ui.add_space(4.0);
             ui.horizontal_wrapped(|ui| {
                 ui.strong("HDD Boot (Chạy WinPE không cần USB):");
-                ui.label("Ổ:");
-                ui.add_sized(
-                    [30.0, 24.0],
-                    egui::TextEdit::singleline(&mut self.offline_win.hdd_boot_drive),
-                );
-                ui.label("WIM:");
-                ui.add_sized(
-                    [150.0, 24.0],
-                    egui::TextEdit::singleline(&mut self.offline_win.hdd_boot_wim),
-                );
-                ui.label("SDI:");
-                ui.add_sized(
-                    [140.0, 24.0],
-                    egui::TextEdit::singleline(&mut self.offline_win.hdd_boot_sdi),
-                );
+                labeled_input(ui, "Ổ:", &mut self.offline_win.hdd_boot_drive, 30.0);
+                labeled_input(ui, "WIM:", &mut self.offline_win.hdd_boot_wim, 150.0);
+                labeled_input(ui, "SDI:", &mut self.offline_win.hdd_boot_sdi, 140.0);
                 if !self.offline_win.is_busy() {
                     if ui.button("Mô phỏng HDD Boot").clicked() {
                         self.offline_win.install_hdd_boot_async(true);
@@ -239,27 +203,15 @@ impl KhcBootApp {
             ui.strong("3. Cài Windows Trực Tiếp (.WIM/.ESD) & Sao Lưu Hệ Thống (Thay WinNTSetup · DISM++)");
             ui.add_space(4.0);
             ui.horizontal_wrapped(|ui| {
-                ui.label("Ổ nguồn:");
-                ui.add_sized(
-                    [34.0, 24.0],
-                    egui::TextEdit::singleline(&mut self.offline_win.wim_capture_drive),
-                );
-                ui.label("Tệp .WIM/.ESD:");
-                ui.add_sized(
-                    [230.0, 24.0],
-                    egui::TextEdit::singleline(&mut self.offline_win.wim_file_path),
-                );
+                labeled_input(ui, "Ổ nguồn:", &mut self.offline_win.wim_capture_drive, 34.0);
+                labeled_input(ui, "Tệp .WIM/.ESD:", &mut self.offline_win.wim_file_path, 230.0);
                 if !self.offline_win.is_busy() && ui.button("Đọc bản Win (Index)").clicked() {
                     self.offline_win.inspect_wim_editions_async();
                 }
                 if !self.offline_win.is_busy() && ui.button("Đọc OEM BIOS & Chọn bản Win").clicked() {
                     self.offline_win.detect_oem_edition_async();
                 }
-                ui.label("Ổ cài/bung:");
-                ui.add_sized(
-                    [34.0, 24.0],
-                    egui::TextEdit::singleline(&mut self.offline_win.wim_apply_drive),
-                );
+                labeled_input(ui, "Ổ cài/bung:", &mut self.offline_win.wim_apply_drive, 34.0);
             });
             let editions = self.offline_win.wim_editions();
             if !editions.is_empty() {
@@ -290,42 +242,16 @@ impl KhcBootApp {
                     "Xác nhận cho phép Cài Win / Sửa Boot / Khôi phục BCD / Xóa pass SAM",
                 );
                 if !self.offline_win.is_busy() {
-                    if ui
-                        .add_enabled(
-                            self.offline_win.confirm_dangerous_op,
-                            egui::Button::new(
-                                egui::RichText::new("Cài Windows (.WIM/.ESD) + Boot")
-                                    .color(egui::Color32::WHITE),
-                            )
-                            .fill(p.blue),
-                        )
+                    let ok = self.offline_win.confirm_dangerous_op;
+                    if apple_button_enabled(ui, ok, "Cài Windows (.WIM/.ESD) + Boot", p.blue)
                         .clicked()
                     {
                         self.offline_win.deploy_windows_wim_async();
                     }
-                    if ui
-                        .add(
-                            egui::Button::new(
-                                egui::RichText::new("Sao lưu phân vùng -> .WIM")
-                                    .color(egui::Color32::WHITE),
-                            )
-                            .fill(p.green),
-                        )
-                        .clicked()
-                    {
+                    if apple_button(ui, "Sao lưu phân vùng -> .WIM", p.green).clicked() {
                         self.offline_win.capture_wim_backup_async();
                     }
-                    if ui
-                        .add_enabled(
-                            self.offline_win.confirm_dangerous_op,
-                            egui::Button::new(
-                                egui::RichText::new("Bung .WIM (Index 1)")
-                                    .color(egui::Color32::WHITE),
-                            )
-                            .fill(p.red),
-                        )
-                        .clicked()
-                    {
+                    if apple_button_enabled(ui, ok, "Bung .WIM (Index 1)", p.red).clicked() {
                         self.offline_win.apply_wim_restore_async();
                     }
                 }
@@ -339,15 +265,17 @@ impl KhcBootApp {
             ui.strong("4. Trích Xuất Toàn Bộ Driver Chính Chủ Ra USB & Kiểm Tra Tài Khoản Cục Bộ");
             ui.add_space(4.0);
             ui.horizontal_wrapped(|ui| {
-                ui.label("Thư mục xuất Driver:");
-                ui.add_sized(
-                    [210.0, 24.0],
-                    egui::TextEdit::singleline(&mut self.offline_win.driver_export_dir),
+                labeled_input(
+                    ui,
+                    "Thư mục xuất Driver:",
+                    &mut self.offline_win.driver_export_dir,
+                    210.0,
                 );
-                ui.label("Ổ Win offline:");
-                ui.add_sized(
-                    [36.0, 24.0],
-                    egui::TextEdit::singleline(&mut self.offline_win.offline_win_drive),
+                labeled_input(
+                    ui,
+                    "Ổ Win offline:",
+                    &mut self.offline_win.offline_win_drive,
+                    36.0,
                 );
                 if !self.offline_win.is_busy() {
                     if ui.button("Xuất Driver máy đang chạy").clicked() {
@@ -394,58 +322,54 @@ impl KhcBootApp {
                 });
             }
             ui.horizontal_wrapped(|ui| {
-                ui.label("Mount Win:");
-                ui.add_sized([110.0, 24.0], egui::TextEdit::singleline(&mut self.offline_win.linux_win_mount));
-                ui.label("Tài khoản:");
-                ui.add_sized([120.0, 24.0], egui::TextEdit::singleline(&mut self.offline_win.sam_username));
+                labeled_input(ui, "Mount Win:", &mut self.offline_win.linux_win_mount, 110.0);
+                labeled_input(ui, "Tài khoản:", &mut self.offline_win.sam_username, 120.0);
                 if !self.offline_win.is_busy()
-                    && ui
-                        .add_enabled(
-                            self.offline_win.confirm_dangerous_op,
-                            egui::Button::new(
-                                egui::RichText::new("Xóa Pass & Mở Khóa SAM (chntpw)")
-                                    .color(egui::Color32::WHITE),
-                            )
-                            .fill(p.orange),
-                        )
-                        .clicked()
+                    && apple_button_enabled(
+                        ui,
+                        self.offline_win.confirm_dangerous_op,
+                        "Xóa Pass & Mở Khóa SAM (chntpw)",
+                        p.orange,
+                    )
+                    .clicked()
                 {
                     self.offline_win.start_chntpw_unlock_async();
                 }
             });
             ui.horizontal_wrapped(|ui| {
-                ui.label("Ổ BitLocker (/dev/...):");
-                ui.add_sized([130.0, 24.0], egui::TextEdit::singleline(&mut self.offline_win.linux_bl_dev));
+                labeled_input(
+                    ui,
+                    "Ổ BitLocker (/dev/...):",
+                    &mut self.offline_win.linux_bl_dev,
+                    130.0,
+                );
                 if !self.offline_win.is_busy()
-                    && ui
-                        .add(
-                            egui::Button::new(
-                                egui::RichText::new("Mở & Mount BitLocker (dislocker)")
-                                    .color(egui::Color32::WHITE),
-                            )
-                            .fill(p.blue),
-                        )
-                        .clicked()
+                    && apple_button(ui, "Mở & Mount BitLocker (dislocker)", p.blue).clicked()
                 {
                     self.offline_win.start_dislocker_mount_async();
                 }
             });
             ui.horizontal_wrapped(|ui| {
-                ui.label("ddrescue Nguồn:");
-                ui.add_sized([120.0, 24.0], egui::TextEdit::singleline(&mut self.offline_win.ddrescue_src));
-                ui.label("Đích (.img):");
-                ui.add_sized([190.0, 24.0], egui::TextEdit::singleline(&mut self.offline_win.ddrescue_dst));
+                labeled_input(
+                    ui,
+                    "ddrescue Nguồn:",
+                    &mut self.offline_win.ddrescue_src,
+                    120.0,
+                );
+                labeled_input(
+                    ui,
+                    "Đích (.img):",
+                    &mut self.offline_win.ddrescue_dst,
+                    190.0,
+                );
                 if !self.offline_win.is_busy()
-                    && ui
-                        .add_enabled(
-                            self.offline_win.confirm_dangerous_op,
-                            egui::Button::new(
-                                egui::RichText::new("Cứu Bad Sector (ddrescue)")
-                                    .color(egui::Color32::WHITE),
-                            )
-                            .fill(p.purple),
-                        )
-                        .clicked()
+                    && apple_button_enabled(
+                        ui,
+                        self.offline_win.confirm_dangerous_op,
+                        "Cứu Bad Sector (ddrescue)",
+                        p.purple,
+                    )
+                    .clicked()
                 {
                     self.offline_win.start_ddrescue_clone_async();
                 }
@@ -463,26 +387,17 @@ impl KhcBootApp {
                 .weak(),
             );
             ui.horizontal_wrapped(|ui| {
-                ui.label("Ổ Windows:");
-                ui.add_sized([40.0, 24.0], egui::TextEdit::singleline(&mut self.offline_win.offline_win_drive));
-                ui.label("Tên Service/Driver:");
-                ui.add_sized(
-                    [150.0, 24.0],
-                    egui::TextEdit::singleline(&mut self.offline_win.offline_reg_service)
-                        .hint_text("vd: nvlddmkm"),
+                labeled_input(ui, "Ổ Windows:", &mut self.offline_win.offline_win_drive, 40.0);
+                labeled_input_hint(
+                    ui,
+                    "Tên Service/Driver:",
+                    &mut self.offline_win.offline_reg_service,
+                    150.0,
+                    "vd: nvlddmkm",
                 );
                 if !self.offline_win.is_busy() {
-                    if ui
-                        .add(
-                            egui::Button::new(
-                                egui::RichText::new("Tự chẩn đoán lỗi Win")
-                                    .strong()
-                                    .color(egui::Color32::WHITE),
-                            )
-                            .fill(p.blue),
-                        )
-                        .clicked()
-                    {
+                    let ok = self.offline_win.confirm_dangerous_op;
+                    if apple_button(ui, "Tự chẩn đoán lỗi Win", p.blue).clicked() {
                         self.offline_win.auto_diagnose_windows_async();
                     }
                     if ui.button("Liệt kê Boot Drivers").clicked() {
@@ -498,24 +413,12 @@ impl KhcBootApp {
                         self.offline_win.restore_regback_async(true);
                     }
                     if ui
-                        .add_enabled(
-                            self.offline_win.confirm_dangerous_op,
-                            egui::Button::new("Khôi phục RegBack"),
-                        )
+                        .add_enabled(ok, egui::Button::new("Khôi phục RegBack"))
                         .clicked()
                     {
                         self.offline_win.restore_regback_async(false);
                     }
-                    if ui
-                        .add_enabled(
-                            self.offline_win.confirm_dangerous_op,
-                            egui::Button::new(
-                                egui::RichText::new("Tắt Service/Driver (Start=4)")
-                                    .color(egui::Color32::WHITE),
-                            )
-                            .fill(p.red),
-                        )
-                        .clicked()
+                    if apple_button_enabled(ui, ok, "Tắt Service/Driver (Start=4)", p.red).clicked()
                     {
                         self.offline_win.disable_offline_service_async();
                     }
@@ -523,114 +426,55 @@ impl KhcBootApp {
             });
             ui.add_space(4.0);
             ui.horizontal_wrapped(|ui| {
-                ui.label("Xóa Startup Offline:");
-                ui.add_sized(
-                    [140.0, 24.0],
-                    egui::TextEdit::singleline(&mut self.offline_win.offline_startup_name)
-                        .hint_text("Tên mục Run"),
+                labeled_input_hint(
+                    ui,
+                    "Xóa Startup Offline:",
+                    &mut self.offline_win.offline_startup_name,
+                    140.0,
+                    "Tên mục Run",
                 );
+                let ok = self.offline_win.confirm_dangerous_op;
                 if !self.offline_win.is_busy()
                     && ui
-                        .add_enabled(
-                            self.offline_win.confirm_dangerous_op,
-                            egui::Button::new("Xóa mục Startup"),
-                        )
+                        .add_enabled(ok, egui::Button::new("Xóa mục Startup"))
                         .clicked()
                 {
                     self.offline_win.delete_offline_startup_async();
                 }
-                ui.label("Tài khoản SAM (WinPE):");
-                ui.add_sized(
-                    [125.0, 24.0],
-                    egui::TextEdit::singleline(&mut self.offline_win.offline_sam_user),
+                labeled_input(
+                    ui,
+                    "Tài khoản SAM (WinPE):",
+                    &mut self.offline_win.offline_sam_user,
+                    125.0,
                 );
                 if !self.offline_win.is_busy() {
                     if ui.button("Quét User SAM").clicked() {
                         self.offline_win.list_offline_sam_users_async();
                     }
-                    if ui
-                        .add_enabled(
-                            self.offline_win.confirm_dangerous_op,
-                            egui::Button::new(
-                                egui::RichText::new("Mở khóa User SAM")
-                                    .color(egui::Color32::WHITE),
-                            )
-                            .fill(p.orange),
-                        )
-                        .clicked()
-                    {
+                    if apple_button_enabled(ui, ok, "Mở khóa User SAM", p.orange).clicked() {
                         self.offline_win.unlock_offline_sam_user_async();
                     }
-                    if ui
-                        .add_enabled(
-                            self.offline_win.confirm_dangerous_op,
-                            egui::Button::new(
-                                egui::RichText::new("Xóa Pass SAM (WinPE)")
-                                    .color(egui::Color32::WHITE),
-                            )
-                            .fill(p.red),
-                        )
-                        .clicked()
-                    {
+                    if apple_button_enabled(ui, ok, "Xóa Pass SAM (WinPE)", p.red).clicked() {
                         self.offline_win.blank_offline_sam_password_async();
                     }
-                    if ui
-                        .add_enabled(
-                            self.offline_win.confirm_dangerous_op,
-                            egui::Button::new(
-                                egui::RichText::new("Bật Admin Ẩn (MS Account)")
-                                    .color(egui::Color32::WHITE),
-                            )
-                            .fill(p.blue),
-                        )
-                        .clicked()
-                    {
+                    if apple_button_enabled(ui, ok, "Bật Admin Ẩn (MS Account)", p.blue).clicked() {
                         self.offline_win.enable_builtin_admin_sam_async();
                     }
-                    if ui
-                        .add_enabled(
-                            self.offline_win.confirm_dangerous_op,
-                            egui::Button::new(
-                                egui::RichText::new("Gỡ khóa PIN / Hello (Win 10/11)")
-                                    .color(egui::Color32::WHITE),
-                            )
-                            .fill(p.orange),
-                        )
+                    if apple_button_enabled(ui, ok, "Gỡ khóa PIN / Hello (Win 10/11)", p.orange)
                         .clicked()
                     {
                         self.offline_win.disable_hello_pin_offline_async();
                     }
-                    if ui
-                        .add_enabled(
-                            self.offline_win.confirm_dangerous_op,
-                            egui::Button::new(
-                                egui::RichText::new("Hoàn tác SAM & PIN")
-                                    .color(egui::Color32::WHITE),
-                            )
-                            .fill(p.green),
-                        )
-                        .clicked()
-                    {
+                    if apple_button_enabled(ui, ok, "Hoàn tác SAM & PIN", p.green).clicked() {
                         self.offline_win.restore_account_pin_backup_async();
                     }
-                    if ui
-                        .add_enabled(
-                            self.offline_win.confirm_dangerous_op,
-                            egui::Button::new(
-                                egui::RichText::new("Bật Server/Domain Shell (Win+U)")
-                                    .color(egui::Color32::WHITE),
-                            )
-                            .fill(p.purple),
-                        )
+                    if apple_button_enabled(ui, ok, "Bật Server/Domain Shell (Win+U)", p.purple)
                         .clicked()
                     {
                         self.offline_win.domain_rescue_shell_async(false);
                     }
                     if ui
-                        .add_enabled(
-                            self.offline_win.confirm_dangerous_op,
-                            egui::Button::new("Hoàn tác Server Shell"),
-                        )
+                        .add_enabled(ok, egui::Button::new("Hoàn tác Server Shell"))
                         .clicked()
                     {
                         self.offline_win.domain_rescue_shell_async(true);
@@ -639,11 +483,12 @@ impl KhcBootApp {
             });
             ui.add_space(4.0);
             ui.horizontal_wrapped(|ui| {
-                ui.label("Gắn ảnh ảo (.vhd/.vhdx/.iso):");
-                ui.add_sized(
-                    [260.0, 24.0],
-                    egui::TextEdit::singleline(&mut self.offline_win.virtual_image_path)
-                        .hint_text("vd: D:\\Backup\\WindowsImage.vhdx"),
+                labeled_input_hint(
+                    ui,
+                    "Gắn ảnh ảo (.vhd/.vhdx/.iso):",
+                    &mut self.offline_win.virtual_image_path,
+                    260.0,
+                    "vd: D:\\Backup\\WindowsImage.vhdx",
                 );
                 if !self.offline_win.is_busy() {
                     if ui.button("Gắn (Mount)").clicked() {
@@ -656,11 +501,12 @@ impl KhcBootApp {
             });
             ui.add_space(4.0);
             ui.horizontal_wrapped(|ui| {
-                ui.label("Gói Update lỗi (KB):");
-                ui.add_sized(
-                    [220.0, 24.0],
-                    egui::TextEdit::singleline(&mut self.offline_win.offline_update_pkg)
-                        .hint_text("Package_for_RollupFix~..."),
+                labeled_input_hint(
+                    ui,
+                    "Gói Update lỗi (KB):",
+                    &mut self.offline_win.offline_update_pkg,
+                    220.0,
+                    "Package_for_RollupFix~...",
                 );
                 if !self.offline_win.is_busy() {
                     if ui.button("Xem gói Update").clicked() {
@@ -730,10 +576,11 @@ impl KhcBootApp {
             });
             ui.add_space(4.0);
             ui.horizontal_wrapped(|ui| {
-                ui.label("UEFI .efi (cứu GRUB2/Dual-Boot):");
-                ui.add_sized(
-                    [210.0, 24.0],
-                    egui::TextEdit::singleline(&mut self.offline_win.uefi_efi_path),
+                labeled_input(
+                    ui,
+                    "UEFI .efi (cứu GRUB2/Dual-Boot):",
+                    &mut self.offline_win.uefi_efi_path,
+                    210.0,
                 );
                 if !self.offline_win.is_busy() {
                     if ui.button("Xem UEFI Entries").clicked() {
@@ -754,16 +601,13 @@ impl KhcBootApp {
                     egui::DragValue::new(&mut self.offline_win.prep_blank_disk_num).range(0..=32),
                 );
                 if !self.offline_win.is_busy()
-                    && ui
-                        .add_enabled(
-                            self.offline_win.confirm_dangerous_op,
-                            egui::Button::new(
-                                egui::RichText::new("Chia ổ trắng UEFI (S:+W:)")
-                                    .color(egui::Color32::WHITE),
-                            )
-                            .fill(p.orange),
-                        )
-                        .clicked()
+                    && apple_button_enabled(
+                        ui,
+                        self.offline_win.confirm_dangerous_op,
+                        "Chia ổ trắng UEFI (S:+W:)",
+                        p.orange,
+                    )
+                    .clicked()
                 {
                     self.offline_win.prep_uefi_blank_disk_async();
                 }

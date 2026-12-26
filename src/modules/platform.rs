@@ -289,6 +289,35 @@ pub fn pick_two_free_drive_letters() -> (char, char) {
     }
 }
 
+/// Escapes XML/HTML special characters (`&`, `<`, `>`, `"`).
+pub fn escape_xml_html(input: &str) -> String {
+    input
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+}
+
+/// Sanitizes a relative archive/filesystem path against directory traversal (`..`) and
+/// Windows-invalid filename characters, falling back to `fallback` if empty.
+pub fn sanitize_rel_path(rel: &str, fallback: &str) -> PathBuf {
+    let mut safe_rel = PathBuf::new();
+    for seg in rel.split(['/', '\\']) {
+        let clean: String = seg
+            .chars()
+            .filter(|c| !matches!(c, '<' | '>' | ':' | '"' | '|' | '?' | '*' | '\0'))
+            .collect();
+        if clean.is_empty() || clean == "." || clean == ".." {
+            continue;
+        }
+        safe_rel.push(clean);
+    }
+    if safe_rel.as_os_str().is_empty() {
+        safe_rel.push(fallback);
+    }
+    safe_rel
+}
+
 /// Zero-dependency UTC timestamp formatter (`YYYY-MM-DD HH:MM:SS` or compact `YYYYMMDD_HHMMSS`).
 pub fn now_timestamp(compact: bool) -> String {
     let secs = std::time::SystemTime::now()

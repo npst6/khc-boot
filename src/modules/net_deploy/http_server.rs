@@ -1,4 +1,4 @@
-use crate::modules::platform::lock_mut;
+use crate::modules::platform::{escape_xml_html as escape_html, lock_mut};
 use std::fs::{self, File};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::net::{TcpListener, TcpStream};
@@ -26,14 +26,6 @@ pub fn percent_decode(input: &str) -> String {
         i += 1;
     }
     String::from_utf8_lossy(&out).into_owned()
-}
-
-fn escape_html(input: &str) -> String {
-    input
-        .replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-        .replace('"', "&quot;")
 }
 
 pub fn parse_http_range(header_val: &str, total_len: u64) -> Result<(u64, u64), ()> {

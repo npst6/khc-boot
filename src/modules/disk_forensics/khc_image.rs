@@ -1002,113 +1002,12 @@ fn find_ntfs_partition_offset(reader: &mut KhcImageReader) -> Result<u64, String
     Err("Không tìm thấy phân vùng NTFS trong ảnh .khcimg (hỗ trợ ảnh phân vùng NTFS trực tiếp, GPT hoặc MBR).".to_string())
 }
 
-struct ParsedMftFile {
-    parent_ref: u64,
-    name: String,
-    size_bytes: u64,
-    is_deleted: bool,
-    resident_data: Option<Vec<u8>>,
-    data_runs: Vec<(i64, u64)>,
-}
-
-fn parse_mft_any_file_record(raw_rec: &[u8], sector_bytes: usize) -> Option<ParsedMftFile> {
-    if raw_rec.len() < 48 || &raw_rec[0..4] != b"FILE" {
-        return None;
-    }
-    let mut rec_owned = raw_rec.to_vec();
-    if !super::ntfs::apply_ntfs_usa_fixup_with_sector(&mut rec_owned, sector_bytes) {
-        return None;
-    }
-    let rec = rec_owned.as_slice();
-    let flags = u16::from_le_bytes([rec[22], rec[23]]);
-    if (flags & 0x0002) != 0 {
-        return None; // skip directories (handled separately for tree reconstruction)
-    }
-    let is_deleted = (flags & 0x0001) == 0;
-    let mut off = u16::from_le_bytes([rec[20], rec[21]]) as usize;
-    let mut best_name: Option<(u8, u64, String)> = None;
-    let mut size_bytes: u64 = 0;
-    let mut resident_data: Option<Vec<u8>> = None;
-    let mut data_runs: Vec<(i64, u64)> = Vec::new();
-
-    while off + 16 <= rec.len() {
-        let attr_type = u32::from_le_bytes(rec[off..off + 4].try_into().ok()?);
-        if attr_type == 0xFFFF_FFFF {
-            break;
-        }
-        let attr_len = u32::from_le_bytes(rec[off + 4..off + 8].try_into().ok()?) as usize;
-        if attr_len < 16 || off + attr_len > rec.len() {
-            break;
-        }
-        let non_resident = rec[off + 8];
-        let name_len = rec[off + 9];
-        if attr_type == 0x30 && non_resident == 0 && attr_len >= 22 {
-            let val_off = u16::from_le_bytes([rec[off + 20], rec[off + 21]]) as usize;
-            let body = off + val_off;
-            let fn_len = if body + 66 <= off + attr_len {
-                rec[body + 64] as usize
-            } else {
-                0
-            };
-            if fn_len > 0 && body + 66 + fn_len * 2 <= off + attr_len {
-                let parent_ref = u64::from_le_bytes([
-                    rec[body],
-                    rec[body + 1],
-                    rec[body + 2],
-                    rec[body + 3],
-                    rec[body + 4],
-                    rec[body + 5],
-                    0,
-                    0,
-                ]);
-                let ns = rec[body + 65];
-                let mut utf16 = Vec::with_capacity(fn_len);
-                for j in 0..fn_len {
-                    let p = body + 66 + j * 2;
-                    utf16.push(u16::from_le_bytes([rec[p], rec[p + 1]]));
-                }
-                let name = String::from_utf16_lossy(&utf16);
-                let prefer = !name.starts_with('$')
-                    && best_name
-                        .as_ref()
-                        .map(|(old_ns, _, _)| *old_ns == 2 && ns != 2)
-                        .unwrap_or(true);
-                if prefer {
-                    best_name = Some((ns, parent_ref, name));
-                }
-            }
-        } else if attr_type == 0x80 && name_len == 0 {
-            if non_resident == 0 && attr_len >= 22 {
-                let val_len = u32::from_le_bytes(rec[off + 16..off + 20].try_into().ok()?) as usize;
-                let val_off = u16::from_le_bytes([rec[off + 20], rec[off + 21]]) as usize;
-                if off + val_off + val_len <= off + attr_len {
-                    size_bytes = val_len as u64;
-                    resident_data = Some(rec[off + val_off..off + val_off + val_len].to_vec());
-                }
-            } else if non_resident != 0 && attr_len >= 56 {
-                let run_off = u16::from_le_bytes([rec[off + 32], rec[off + 33]]) as usize;
-                size_bytes = u64::from_le_bytes(rec[off + 48..off + 56].try_into().ok()?);
-                if off + run_off < off + attr_len {
-                    data_runs =
-                        super::ntfs::decode_ntfs_runlist(&rec[off + run_off..off + attr_len]);
-                }
-            }
-        }
-        off += attr_len;
-    }
-
-    let (_, parent_ref, name) = best_name?;
-    if name.starts_with('$') || (resident_data.is_none() && data_runs.is_empty()) {
-        return None;
-    }
-    Some(ParsedMftFile {
-        parent_ref,
-        name,
-        size_bytes,
-        is_deleted,
-        resident_data,
-        data_runs,
-    })
+fn parse_mft_any_file_record(
+    raw_rec: &[u8],
+    record_id: u64,
+    sector_bytes: usize,
+) -> Option<(super::ntfs::MftDeletedEntry, bool)> {
+    super::ntfs::parse_mft_file_record(raw_rec, record_id, sector_bytes, true)
 }
 
 /// Browses files (both active and deleted) inside a `.khcimg` backup archive without full restore.
@@ -1179,7 +1078,7 @@ pub fn browse_khc_image_files(
     let cap = max_records.clamp(16, 100_000);
 
     let mut dir_map = std::collections::HashMap::<u64, (u64, String)>::new();
-    let mut raw_files: Vec<(u64, ParsedMftFile)> = Vec::new();
+    let mut raw_files: Vec<(u64, super::ntfs::MftDeletedEntry, bool)> = Vec::new();
     let mut rec_buf = vec![0u8; rec_sz];
 
     for rec_id in 0..cap as u64 {
@@ -1202,13 +1101,13 @@ pub fn browse_khc_image_files(
             dir_map.insert(rec_id, (p_ref, d_name));
             continue;
         }
-        if let Some(parsed) = parse_mft_any_file_record(&rec_buf, sector_sz) {
-            raw_files.push((rec_id, parsed));
+        if let Some((parsed, is_deleted)) = parse_mft_any_file_record(&rec_buf, rec_id, sector_sz) {
+            raw_files.push((rec_id, parsed, is_deleted));
         }
     }
 
     let mut out = Vec::new();
-    for (rec_id, f) in raw_files {
+    for (rec_id, f, is_deleted) in raw_files {
         let rel_path = super::ntfs::resolve_mft_relative_path(f.parent_ref, &f.name, &dir_map);
         if !flt.is_empty() && !rel_path.to_ascii_lowercase().contains(&flt) {
             continue;
@@ -1217,7 +1116,7 @@ pub fn browse_khc_image_files(
             record_id: rec_id,
             rel_path,
             size_bytes: f.size_bytes,
-            is_deleted: f.is_deleted,
+            is_deleted,
             part_offset,
             cluster_size: boot.cluster_size,
             resident_data: f.resident_data,
@@ -1235,20 +1134,10 @@ pub fn extract_khc_image_file(
     entry: &KhcImageFileEntry,
     dest_dir: &Path,
 ) -> Result<PathBuf, String> {
-    let mut safe_rel = PathBuf::new();
-    for part in entry.rel_path.split(['/', '\\']) {
-        let clean: String = part
-            .chars()
-            .filter(|c| !matches!(c, '<' | '>' | ':' | '"' | '|' | '?' | '*' | '\0'))
-            .collect();
-        if clean.is_empty() || clean == "." || clean == ".." {
-            continue;
-        }
-        safe_rel.push(clean);
-    }
-    if safe_rel.as_os_str().is_empty() {
-        safe_rel.push(format!("file_{}.bin", entry.record_id));
-    }
+    let safe_rel = crate::modules::platform::sanitize_rel_path(
+        &entry.rel_path,
+        &format!("file_{}.bin", entry.record_id),
+    );
     let out_path = dest_dir.join(&safe_rel);
     if let Some(parent) = out_path.parent() {
         fs::create_dir_all(parent).map_err(fmt_err)?;

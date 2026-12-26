@@ -1,4 +1,6 @@
 use super::WifiNetwork;
+#[cfg(any(target_os = "windows", test))]
+use crate::modules::platform::escape_xml_html;
 use crate::modules::platform::{run_cmd_with_timeout, silent_cmd};
 #[cfg(target_os = "windows")]
 use std::fs;
@@ -8,14 +10,8 @@ use std::time::Duration;
 
 #[cfg(any(target_os = "windows", test))]
 pub fn generate_wifi_profile_xml(ssid: &str, password: &str) -> String {
-    let esc = |s: &str| {
-        s.replace('&', "&amp;")
-            .replace('<', "&lt;")
-            .replace('>', "&gt;")
-            .replace('"', "&quot;")
-    };
-    let s_esc = esc(ssid);
-    let p_esc = esc(password);
+    let s_esc = escape_xml_html(ssid);
+    let p_esc = escape_xml_html(password);
     if password.is_empty() {
         format!(
             r#"<?xml version="1.0"?>

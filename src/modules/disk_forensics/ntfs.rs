@@ -273,6 +273,19 @@ pub fn parse_mft_deleted_record_with_sector(
     record_id: u64,
     sector_bytes: usize,
 ) -> Option<MftDeletedEntry> {
+    parse_mft_file_record(raw_rec, record_id, sector_bytes, false).map(|(entry, _)| entry)
+}
+
+/// Unified NTFS `$MFT` file-record parser (handles USA fixup, `0x30` filename, and `0x80` resident
+/// or non-resident data runs). When `include_active` is true, returns both active and deleted files
+/// along with `is_deleted`.
+#[cfg_attr(coverage_nightly, coverage(off))]
+pub(super) fn parse_mft_file_record(
+    raw_rec: &[u8],
+    record_id: u64,
+    sector_bytes: usize,
+    include_active: bool,
+) -> Option<(MftDeletedEntry, bool)> {
     if raw_rec.len() < 48 || &raw_rec[0..4] != b"FILE" {
         return None;
     }
@@ -282,7 +295,11 @@ pub fn parse_mft_deleted_record_with_sector(
     }
     let rec = rec_owned.as_slice();
     let flags = u16::from_le_bytes([rec[22], rec[23]]);
-    if (flags & 0x0001) != 0 || (flags & 0x0002) != 0 {
+    if (flags & 0x0002) != 0 {
+        return None;
+    }
+    let is_deleted = (flags & 0x0001) == 0;
+    if !include_active && !is_deleted {
         return None;
     }
     let mut off = u16::from_le_bytes([rec[20], rec[21]]) as usize;
@@ -339,14 +356,14 @@ pub fn parse_mft_deleted_record_with_sector(
                 }
             }
         } else if attr_type == 0x80 && name_len == 0 {
-            if non_resident == 0 && off + 24 <= rec.len() {
+            if non_resident == 0 && attr_len >= 22 && off + 24 <= rec.len() {
                 let val_len = u32::from_le_bytes(rec[off + 16..off + 20].try_into().ok()?) as usize;
                 let val_off = u16::from_le_bytes([rec[off + 20], rec[off + 21]]) as usize;
                 if off + val_off + val_len <= off + attr_len {
                     size_bytes = val_len as u64;
                     resident_data = Some(rec[off + val_off..off + val_off + val_len].to_vec());
                 }
-            } else if non_resident == 1 && off + 56 <= rec.len() {
+            } else if non_resident != 0 && attr_len >= 56 && off + 56 <= rec.len() {
                 let run_off = u16::from_le_bytes([rec[off + 32], rec[off + 33]]) as usize;
                 size_bytes = u64::from_le_bytes(rec[off + 48..off + 56].try_into().ok()?);
                 if off + run_off < off + attr_len {
@@ -358,18 +375,21 @@ pub fn parse_mft_deleted_record_with_sector(
     }
 
     let (_, parent_ref, name) = best_name?;
-    if size_bytes == 0 || (resident_data.is_none() && data_runs.is_empty()) {
+    if (!include_active && size_bytes == 0) || (resident_data.is_none() && data_runs.is_empty()) {
         return None;
     }
-    Some(MftDeletedEntry {
-        record_id,
-        parent_ref,
-        name,
-        size_bytes,
-        resident_data,
-        data_runs,
-        saved_path: None,
-    })
+    Some((
+        MftDeletedEntry {
+            record_id,
+            parent_ref,
+            name,
+            size_bytes,
+            resident_data,
+            data_runs,
+            saved_path: None,
+        },
+        is_deleted,
+    ))
 }
 
 /// Formats up to the first 256 bytes of a recovered file as clean UTF-8 text (if mostly printable)

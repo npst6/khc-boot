@@ -6,7 +6,7 @@ use super::win_deploy::{
 use super::PhysicalDiskInfo;
 #[cfg(target_os = "windows")]
 use crate::modules::platform::{pick_two_free_drive_letters, run_cmd_with_timeout, silent_cmd};
-#[cfg(any(target_os = "windows", test))]
+#[cfg(target_os = "windows")]
 use std::path::Path;
 use std::path::PathBuf;
 #[cfg(target_os = "windows")]
@@ -212,7 +212,7 @@ pub fn select_best_windows_edition(
 }
 
 /// Scans a list of root directories (up to depth 2) for the highest-scoring Windows 10/11 installer.
-#[cfg(any(target_os = "windows", test))]
+#[cfg(target_os = "windows")]
 pub fn scan_dirs_for_windows_image(roots: &[PathBuf]) -> Option<(PathBuf, u32)> {
     let mut best: Option<(PathBuf, u32)> = None;
     for root in roots {
@@ -221,7 +221,7 @@ pub fn scan_dirs_for_windows_image(roots: &[PathBuf]) -> Option<(PathBuf, u32)> 
     best
 }
 
-#[cfg(any(target_os = "windows", test))]
+#[cfg(target_os = "windows")]
 fn scan_dir_rec(dir: &Path, depth: usize, max_depth: usize, best: &mut Option<(PathBuf, u32)>) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;

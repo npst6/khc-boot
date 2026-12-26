@@ -138,8 +138,21 @@ pub fn metric_tile(
 }
 
 /// Apple HIG filled action button with generous padding & crisp rounded corners.
+#[inline(never)]
 pub fn apple_button(ui: &mut egui::Ui, label: &str, fill: egui::Color32) -> egui::Response {
-    ui.add(
+    apple_button_enabled(ui, true, label, fill)
+}
+
+/// Apple HIG filled action button with explicit `enabled` state (reusable across all tabs).
+#[inline(never)]
+pub fn apple_button_enabled(
+    ui: &mut egui::Ui,
+    enabled: bool,
+    label: &str,
+    fill: egui::Color32,
+) -> egui::Response {
+    ui.add_enabled(
+        enabled,
         egui::Button::new(
             egui::RichText::new(label)
                 .size(13.0)
@@ -148,7 +161,35 @@ pub fn apple_button(ui: &mut egui::Ui, label: &str, fill: egui::Color32) -> egui
         )
         .fill(fill)
         .rounding(egui::Rounding::same(8.0))
-        .min_size(egui::vec2(0.0, 28.0)),
+        .min_size(egui::vec2(0.0, 26.0)),
+    )
+}
+
+/// Compact labeled single-line text input (reusable across all tabs).
+#[inline(never)]
+pub fn labeled_input(
+    ui: &mut egui::Ui,
+    label: &str,
+    value: &mut String,
+    width: f32,
+) -> egui::Response {
+    ui.label(label);
+    ui.add_sized([width, 24.0], egui::TextEdit::singleline(value))
+}
+
+/// Compact labeled single-line text input with placeholder hint text.
+#[inline(never)]
+pub fn labeled_input_hint(
+    ui: &mut egui::Ui,
+    label: &str,
+    value: &mut String,
+    width: f32,
+    hint: &str,
+) -> egui::Response {
+    ui.label(label);
+    ui.add_sized(
+        [width, 24.0],
+        egui::TextEdit::singleline(value).hint_text(hint),
     )
 }
 

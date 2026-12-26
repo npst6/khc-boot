@@ -1,6 +1,9 @@
 use crate::modules::downloader::DownloadKind;
 use crate::modules::usb_boot::UsbFlashMode;
-use crate::ui::theme::{apple_card, apple_page_header, copyable_log, palette, status_banner};
+use crate::ui::theme::{
+    apple_button_enabled, apple_card, apple_page_header, copyable_log, labeled_input,
+    labeled_input_hint, palette, status_banner,
+};
 use crate::KhcBootApp;
 use eframe::egui;
 
@@ -29,28 +32,27 @@ impl KhcBootApp {
         apple_card(self.dark_mode).show(ui, |ui| {
             ui.strong("★ Tải thẳng tệp ISO / ESD / WIM từ URL (Chạy ngay trong WinPE — Không cần trình duyệt, hỗ trợ Resume)");
             ui.horizontal(|ui| {
-                ui.label("URL trực tiếp:");
-                ui.add_sized(
-                    [340.0, 22.0],
-                    egui::TextEdit::singleline(&mut self.downloader.custom_url)
-                        .hint_text("https://.../Win11.iso hoặc http://192.168.1.x:8090/install.esd"),
+                labeled_input_hint(
+                    ui,
+                    "URL trực tiếp:",
+                    &mut self.downloader.custom_url,
+                    340.0,
+                    "https://.../Win11.iso hoặc http://192.168.1.x:8090/install.esd",
                 );
-                ui.label("Tên file:");
-                ui.add_sized(
-                    [130.0, 22.0],
-                    egui::TextEdit::singleline(&mut self.downloader.custom_filename)
-                        .hint_text("tự động từ URL"),
+                labeled_input_hint(
+                    ui,
+                    "Tên file:",
+                    &mut self.downloader.custom_filename,
+                    130.0,
+                    "tự động từ URL",
                 );
-                if ui
-                    .add_enabled(
-                        !self.downloader.is_running()
-                            && !self.downloader.custom_url.trim().is_empty(),
-                        egui::Button::new(
-                            egui::RichText::new("Tải ngay").color(egui::Color32::WHITE),
-                        )
-                        .fill(p.green),
-                    )
-                    .clicked()
+                if apple_button_enabled(
+                    ui,
+                    !self.downloader.is_running() && !self.downloader.custom_url.trim().is_empty(),
+                    "Tải ngay",
+                    p.green,
+                )
+                .clicked()
                 {
                     self.downloader.trigger_custom_url();
                 }
@@ -101,17 +103,14 @@ impl KhcBootApp {
                                             }
                                             DownloadKind::DirectUrl => ("Tải trực tiếp", p.blue),
                                         };
-                                        if ui
-                                            .add_enabled(
-                                                !self.downloader.is_running()
-                                                    || item.kind == DownloadKind::OpenBrowser,
-                                                egui::Button::new(
-                                                    egui::RichText::new(btn_lbl)
-                                                        .color(egui::Color32::WHITE),
-                                                )
-                                                .fill(btn_fill),
-                                            )
-                                            .clicked()
+                                        if apple_button_enabled(
+                                            ui,
+                                            !self.downloader.is_running()
+                                                || item.kind == DownloadKind::OpenBrowser,
+                                            btn_lbl,
+                                            btn_fill,
+                                        )
+                                        .clicked()
                                         {
                                             trigger_idx = Some(idx);
                                         }
@@ -201,40 +200,41 @@ impl KhcBootApp {
             }
             ui.add_space(4.0);
             ui.horizontal(|ui| {
-                ui.label("Link tải Rescue/WinPE ISO:");
-                ui.add_sized(
-                    [360.0, 24.0],
-                    egui::TextEdit::singleline(&mut self.usb_boot.creator_iso_url)
-                        .hint_text("https://... (mặc định KHC-Boot-Live.iso hoặc link WinPE riêng)"),
+                labeled_input_hint(
+                    ui,
+                    "Link tải Rescue/WinPE ISO:",
+                    &mut self.usb_boot.creator_iso_url,
+                    360.0,
+                    "https://... (mặc định KHC-Boot-Live.iso hoặc link WinPE riêng)",
                 );
-                if ui
-                    .add_enabled(
-                        !self.usb_boot.is_running(),
-                        egui::Button::new(
-                            egui::RichText::new("Tải ISO (1 chạm)").color(egui::Color32::WHITE),
-                        )
-                        .fill(p.blue),
-                    )
-                    .clicked()
+                if apple_button_enabled(
+                    ui,
+                    !self.usb_boot.is_running(),
+                    "Tải ISO (1 chạm)",
+                    p.blue,
+                )
+                .clicked()
                 {
                     self.usb_boot.download_rescue_iso_async();
                 }
             });
             ui.horizontal(|ui| {
-                ui.label("SHA-256 (tùy chọn):");
-                ui.add_sized(
-                    [360.0, 22.0],
-                    egui::TextEdit::singleline(&mut self.usb_boot.creator_expected_sha256)
-                        .hint_text("Để trống nếu bỏ qua, hoặc dán SHA-256 để xác thực tệp tải về"),
+                labeled_input_hint(
+                    ui,
+                    "SHA-256 (tùy chọn):",
+                    &mut self.usb_boot.creator_expected_sha256,
+                    360.0,
+                    "Để trống nếu bỏ qua, hoặc dán SHA-256 để xác thực tệp tải về",
                 );
             });
             ui.add_space(4.0);
             ui.horizontal(|ui| {
-                ui.label("Tệp ISO sẽ nạp:");
-                ui.add_sized(
-                    [360.0, 24.0],
-                    egui::TextEdit::singleline(&mut self.usb_boot.creator_iso_path)
-                        .hint_text("Đường dẫn tới KHC-Boot-Live.iso hoặc WinPE .iso"),
+                labeled_input_hint(
+                    ui,
+                    "Tệp ISO sẽ nạp:",
+                    &mut self.usb_boot.creator_iso_path,
+                    360.0,
+                    "Đường dẫn tới KHC-Boot-Live.iso hoặc WinPE .iso",
                 );
                 if ui.button("Chọn file...").clicked() {
                     self.usb_boot.pick_iso_file_async();
@@ -272,29 +272,18 @@ impl KhcBootApp {
                     && !self.usb_boot.physical_usbs.is_empty()
                     && self.usb_boot.creator_confirm_wipe
                     && !self.usb_boot.creator_iso_path.trim().is_empty();
-                if ui
-                    .add_enabled(
-                        can_create,
-                        egui::Button::new(
-                            egui::RichText::new("Tạo USB Boot ngay").color(egui::Color32::WHITE),
-                        )
-                        .fill(p.green),
-                    )
-                    .clicked()
-                {
+                if apple_button_enabled(ui, can_create, "Tạo USB Boot ngay", p.green).clicked() {
                     self.usb_boot.create_bootable_usb_async();
                 }
-                let has_phys = !self.usb_boot.is_running() && !self.usb_boot.physical_usbs.is_empty();
-                if ui
-                    .add_enabled(
-                        has_phys,
-                        egui::Button::new(
-                            egui::RichText::new("Khóa USB Chỉ-Đọc (Chống Virus)")
-                                .color(egui::Color32::WHITE),
-                        )
-                        .fill(p.orange),
-                    )
-                    .clicked()
+                let has_phys =
+                    !self.usb_boot.is_running() && !self.usb_boot.physical_usbs.is_empty();
+                if apple_button_enabled(
+                    ui,
+                    has_phys,
+                    "Khóa USB Chỉ-Đọc (Chống Virus)",
+                    p.orange,
+                )
+                .clicked()
                 {
                     self.usb_boot.set_selected_usb_readonly_async(true);
                 }
@@ -321,26 +310,29 @@ impl KhcBootApp {
             );
             ui.add_space(4.0);
             ui.horizontal(|ui| {
-                ui.label("Thư mục xuất Media:");
-                ui.add_sized(
-                    [340.0, 22.0],
-                    egui::TextEdit::singleline(&mut self.usb_boot.zero_adk.out_dir),
+                labeled_input(
+                    ui,
+                    "Thư mục xuất Media:",
+                    &mut self.usb_boot.zero_adk.out_dir,
+                    340.0,
                 );
             });
             ui.horizontal(|ui| {
-                ui.label("Winre.wim nguồn (tùy chọn):");
-                ui.add_sized(
-                    [300.0, 22.0],
-                    egui::TextEdit::singleline(&mut self.usb_boot.zero_adk.source_wim)
-                        .hint_text("Để trống = tự tìm Winre.wim qua Windows Recovery"),
+                labeled_input_hint(
+                    ui,
+                    "Winre.wim nguồn (tùy chọn):",
+                    &mut self.usb_boot.zero_adk.source_wim,
+                    300.0,
+                    "Để trống = tự tìm Winre.wim qua Windows Recovery",
                 );
             });
             ui.horizontal(|ui| {
-                ui.label("Thư mục Driver ngoài (tùy chọn):");
-                ui.add_sized(
-                    [280.0, 22.0],
-                    egui::TextEdit::singleline(&mut self.usb_boot.zero_adk.driver_dir)
-                        .hint_text("NVMe / VMD / Wi-Fi / Touchpad (.inf)"),
+                labeled_input_hint(
+                    ui,
+                    "Thư mục Driver ngoài (tùy chọn):",
+                    &mut self.usb_boot.zero_adk.driver_dir,
+                    280.0,
+                    "NVMe / VMD / Wi-Fi / Touchpad (.inf)",
                 );
             });
             ui.horizontal_wrapped(|ui| {
@@ -375,16 +367,7 @@ impl KhcBootApp {
                 } else {
                     "Dựng WinPE Zero-ADK ngay (0 MB ADK)"
                 };
-                if ui
-                    .add_enabled(
-                        can_build,
-                        egui::Button::new(
-                            egui::RichText::new(btn_text).color(egui::Color32::WHITE),
-                        )
-                        .fill(p.blue),
-                    )
-                    .clicked()
-                {
+                if apple_button_enabled(ui, can_build, btn_text, p.blue).clicked() {
                     self.usb_boot.build_zero_adk_winpe_async();
                 }
                 if self.usb_boot.zero_adk.flash_to_selected_usb
@@ -427,18 +410,13 @@ impl KhcBootApp {
                     let usb_root = crate::modules::usb_boot::usb_root_path(&sel_usb.letter);
                     ui.add_space(4.0);
                     ui.horizontal_wrapped(|ui| {
-                        if ui
-                            .add_enabled(
-                                !self.updater.is_busy(),
-                                egui::Button::new(
-                                    egui::RichText::new(
-                                        "Cập nhật USB 1 chạm (Tải KHC-Boot-Live.iso mới + SHA-256)",
-                                    )
-                                    .color(egui::Color32::WHITE),
-                                )
-                                .fill(p.blue),
-                            )
-                            .clicked()
+                        if apple_button_enabled(
+                            ui,
+                            !self.updater.is_busy(),
+                            "Cập nhật USB 1 chạm (Tải KHC-Boot-Live.iso mới + SHA-256)",
+                            p.blue,
+                        )
+                        .clicked()
                         {
                             self.updater.update_usb_live_iso_async(usb_root);
                         }

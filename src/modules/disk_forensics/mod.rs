@@ -40,6 +40,55 @@ use std::time::Instant;
 pub use fat_recovery::{FatDeletedEntry, FoundPartition};
 pub use ntfs::MftDeletedEntry;
 
+/// Shared read-only exact file reader & endian decoders for filesystem/RAID parsers.
+pub(super) fn read_exact_at(f: &mut File, offset: u64, buf: &mut [u8]) -> Result<(), String> {
+    f.seek(SeekFrom::Start(offset))
+        .map_err(crate::modules::platform::fmt_err)?;
+    f.read_exact(buf).map_err(crate::modules::platform::fmt_err)
+}
+#[inline]
+pub(super) fn le16(b: &[u8], o: usize) -> u16 {
+    u16::from_le_bytes([b[o], b[o + 1]])
+}
+#[inline]
+pub(super) fn le32(b: &[u8], o: usize) -> u32 {
+    u32::from_le_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]])
+}
+#[inline]
+pub(super) fn le64(b: &[u8], o: usize) -> u64 {
+    u64::from_le_bytes([
+        b[o],
+        b[o + 1],
+        b[o + 2],
+        b[o + 3],
+        b[o + 4],
+        b[o + 5],
+        b[o + 6],
+        b[o + 7],
+    ])
+}
+#[inline]
+pub(super) fn be16(b: &[u8], o: usize) -> u16 {
+    u16::from_be_bytes([b[o], b[o + 1]])
+}
+#[inline]
+pub(super) fn be32(b: &[u8], o: usize) -> u32 {
+    u32::from_be_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]])
+}
+#[inline]
+pub(super) fn be64(b: &[u8], o: usize) -> u64 {
+    u64::from_be_bytes([
+        b[o],
+        b[o + 1],
+        b[o + 2],
+        b[o + 3],
+        b[o + 4],
+        b[o + 5],
+        b[o + 6],
+        b[o + 7],
+    ])
+}
+
 /// Clinical read-latency classification for each scanned disk block (Victoria / HD Tune style).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BlockGrade {
@@ -1110,35 +1159,50 @@ impl DiskForensicsState {
         });
     }
 
-    /// 6b) Inspect Primary & Backup GPT Headers (CRC32 verification).
-    pub fn start_gpt_inspect(&self) {
-        let src = PathBuf::from(self.part_scan_source.trim());
-        if self.part_scan_source.trim().is_empty() {
-            return;
-        }
+    /// Shared non-blocking worker launcher for simple status-reporting forensics tasks.
+    fn spawn_status_task(
+        &self,
+        initial_pct: f32,
+        start_msg: String,
+        work: Box<dyn FnOnce() -> String + Send>,
+    ) {
         {
             let mut g = lock_mut(&self.shared);
             if g.busy {
                 return;
             }
             g.busy = true;
-            g.progress_pct = 20.0;
-            g.status = format!(
-                "Đang kiểm tra GPT Primary & Backup (CRC32) trên {}...",
-                src.display()
-            );
+            g.progress_pct = initial_pct;
+            g.status = start_msg;
         }
         let shared = Arc::clone(&self.shared);
         thread::spawn(move || {
-            let res = inspect_gpt_headers(&src);
+            let msg = work();
             let mut g = lock_mut(&shared);
             g.busy = false;
             g.progress_pct = 100.0;
-            g.status = match res {
+            g.status = msg;
+        });
+    }
+
+    /// 6b) Inspect Primary & Backup GPT Headers (CRC32 verification).
+    pub fn start_gpt_inspect(&self) {
+        let src = PathBuf::from(self.part_scan_source.trim());
+        if self.part_scan_source.trim().is_empty() {
+            return;
+        }
+        let msg = format!(
+            "Đang kiểm tra GPT Primary & Backup (CRC32) trên {}...",
+            src.display()
+        );
+        self.spawn_status_task(
+            20.0,
+            msg,
+            Box::new(move || match inspect_gpt_headers(&src) {
                 Ok(rep) => rep.summary,
                 Err(e) => format!("Lỗi kiểm tra GPT: {e}"),
-            };
-        });
+            }),
+        );
     }
 
     /// 6c) Recover damaged Primary GPT Header + Entries from verified Backup GPT.
@@ -1153,30 +1217,19 @@ impl DiskForensicsState {
         if self.part_scan_source.trim().is_empty() {
             return;
         }
-        {
-            let mut g = lock_mut(&self.shared);
-            if g.busy {
-                return;
-            }
-            g.busy = true;
-            g.progress_pct = 30.0;
-            g.status = format!(
-                "Đang {} khôi phục GPT từ Backup Header trên {}...",
-                if dry_run { "mô phỏng" } else { "ghi" },
-                src.display()
-            );
-        }
-        let shared = Arc::clone(&self.shared);
-        thread::spawn(move || {
-            let res = recover_gpt_from_backup(&src, dry_run);
-            let mut g = lock_mut(&shared);
-            g.busy = false;
-            g.progress_pct = 100.0;
-            g.status = match res {
+        let msg = format!(
+            "Đang {} khôi phục GPT từ Backup Header trên {}...",
+            if dry_run { "mô phỏng" } else { "ghi" },
+            src.display()
+        );
+        self.spawn_status_task(
+            30.0,
+            msg,
+            Box::new(move || match recover_gpt_from_backup(&src, dry_run) {
                 Ok(rep) => rep.summary,
                 Err(e) => format!("Lỗi khôi phục GPT: {e}"),
-            };
-        });
+            }),
+        );
     }
 
     /// 6d) Backup 512B MBR sector (LBA 0) with `.sha256` sidecar.
@@ -1186,26 +1239,15 @@ impl DiskForensicsState {
         if self.part_scan_source.trim().is_empty() || self.mbr_backup_path.trim().is_empty() {
             return;
         }
-        {
-            let mut g = lock_mut(&self.shared);
-            if g.busy {
-                return;
-            }
-            g.busy = true;
-            g.progress_pct = 30.0;
-            g.status = format!("Đang sao lưu MBR (512B) từ {}...", src.display());
-        }
-        let shared = Arc::clone(&self.shared);
-        thread::spawn(move || {
-            let res = backup_mbr_sector(&src, &out);
-            let mut g = lock_mut(&shared);
-            g.busy = false;
-            g.progress_pct = 100.0;
-            g.status = match res {
-                Ok(msg) => msg,
+        let msg = format!("Đang sao lưu MBR (512B) từ {}...", src.display());
+        self.spawn_status_task(
+            30.0,
+            msg,
+            Box::new(move || match backup_mbr_sector(&src, &out) {
+                Ok(m) => m,
                 Err(e) => format!("Lỗi sao lưu MBR: {e}"),
-            };
-        });
+            }),
+        );
     }
 
     /// 6e) Restore 512B MBR sector (LBA 0) with fail-closed `.sha256` verification.

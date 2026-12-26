@@ -1,6 +1,6 @@
 use crate::modules::disk_bench::DiskBenchResult;
 use crate::modules::peripherals::PeripheralSummary;
-use crate::modules::platform::{fmt_err, now_timestamp};
+use crate::modules::platform::{escape_xml_html as escape_html, fmt_err, now_timestamp};
 use crate::modules::pro_diag::{CpuRamBenchResult, GpuTelemetry};
 use crate::modules::sysinfo_probe::HardwareSnapshot;
 use crate::modules::updater::Sha256Hasher;
@@ -162,14 +162,6 @@ fn clean_report_block(raw: &str) -> &str {
     } else {
         trimmed
     }
-}
-
-fn escape_html(input: &str) -> String {
-    input
-        .replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-        .replace('"', "&quot;")
 }
 
 pub fn render_html_report(r: &InspectionReport) -> String {
