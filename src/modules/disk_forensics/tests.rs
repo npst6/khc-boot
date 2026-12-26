@@ -885,7 +885,7 @@ fn khc_image_rle_streaming_backup_verify_restore_and_fault_injection() {
     for _ in 0..20 {
         lz_sample.extend_from_slice(pattern); // >255 match ext-len + overlapping back-ref
     }
-    lz_sample.extend_from_slice(b"TAIL!");
+    lz_sample.extend_from_slice(b"SHORT_MATCH_123456_SHORT_MATCH_TAIL!");
     let lz_enc = lz4_compress(&lz_sample);
     assert!(lz_enc.len() < lz_sample.len() / 2);
     assert_eq!(lz4_decompress(&lz_enc, lz_sample.len()).unwrap(), lz_sample);
