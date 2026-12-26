@@ -12,7 +12,36 @@ if (-not (Test-Path $IsoPath)) { throw "Khong tim thay ISO tai: $IsoPath" }
 $sizeMb = [math]::Round((Get-Item $IsoPath).Length / 1MB, 1)
 Write-Host "=== Kiem tra cau truc ISO: $IsoPath ($sizeMb MB) ===" -ForegroundColor Cyan
 
-$img = Mount-DiskImage -ImagePath (Resolve-Path $IsoPath).Path -PassThru
+# Verify El Torito Boot Catalog directly in ISO9660 sector 17 (Legacy BIOS 0x00 + UEFI 0xEF)
+$resolvedIso = (Resolve-Path $IsoPath).Path
+$isoStream = [System.IO.File]::OpenRead($resolvedIso)
+try {
+  $sec = New-Object byte[] 2048
+  [void]$isoStream.Seek(17 * 2048, [System.IO.SeekOrigin]::Begin)
+  [void]$isoStream.Read($sec, 0, 2048)
+  $elTorito = [System.Text.Encoding]::ASCII.GetString($sec, 7, 23)
+  if ($elTorito -ne "EL TORITO SPECIFICATION") {
+    throw "ISO thieu ban ghi El Torito Boot Record (sector 17)!"
+  }
+  $catLba = [BitConverter]::ToUInt32($sec, 71)
+  [void]$isoStream.Seek([int64]$catLba * 2048, [System.IO.SeekOrigin]::Begin)
+  [void]$isoStream.Read($sec, 0, 2048)
+  $hasLegacy = ($sec[32] -eq 0x88 -and $sec[1] -eq 0x00)
+  $hasUefi = $false
+  for ($off = 32; $off -lt 256; $off += 32) {
+    if (($sec[$off] -eq 0x90 -or $sec[$off] -eq 0x91) -and $sec[$off + 1] -eq 0xEF) {
+      $hasUefi = $true; break
+    }
+  }
+  if (-not ($hasLegacy -and $hasUefi)) {
+    throw "El Torito Boot Catalog khong du ca Legacy BIOS ($hasLegacy) va UEFI ($hasUefi)!"
+  }
+  Write-Host "  [OK] El Torito Boot Catalog (LBA $catLba): Legacy BIOS (0x00) + UEFI x64 (0xEF)" -ForegroundColor Green
+} finally {
+  $isoStream.Dispose()
+}
+
+$img = Mount-DiskImage -ImagePath $resolvedIso -PassThru
 try {
   Start-Sleep -Seconds 1
   $vol = $img | Get-Volume

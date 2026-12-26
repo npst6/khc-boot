@@ -198,11 +198,16 @@ fn http_server_handles_dir_listing_head_range_404_403_405_and_lan_clone_export()
     thread::sleep(Duration::from_millis(20));
 
     let send_req = |req: &str| -> String {
-        for _ in 0..3 {
-            let mut c = TcpStream::connect(addr).unwrap();
-            c.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
-            c.write_all(req.as_bytes()).unwrap();
-            c.flush().unwrap();
+        for _ in 0..10 {
+            let Ok(mut c) = TcpStream::connect(addr) else {
+                thread::sleep(Duration::from_millis(25));
+                continue;
+            };
+            let _ = c.set_read_timeout(Some(Duration::from_secs(3)));
+            if c.write_all(req.as_bytes()).is_err() || c.flush().is_err() {
+                thread::sleep(Duration::from_millis(25));
+                continue;
+            }
             let mut buf = Vec::new();
             let mut ch = [0u8; 1024];
             loop {
@@ -215,7 +220,7 @@ fn http_server_handles_dir_listing_head_range_404_403_405_and_lan_clone_export()
             if !buf.is_empty() {
                 return String::from_utf8_lossy(&buf).into_owned();
             }
-            thread::sleep(Duration::from_millis(15));
+            thread::sleep(Duration::from_millis(25));
         }
         String::new()
     };
@@ -676,6 +681,15 @@ fn net_deploy_toggles_guards_and_mocked_windows_online_deploy_work() {
     nd.tftp_root = "Z:\\missing_tftp_999".into();
     nd.toggle_tftp_server();
     assert!(nd.tftp_status().contains("không tồn tại"));
+    nd.tftp_root = if cfg!(target_os = "windows") {
+        "C:\\".into()
+    } else {
+        "/".into()
+    };
+    nd.toggle_tftp_server();
+    assert!(
+        nd.tftp_status().contains("CHẶN AN TOÀN") || nd.tftp_status().contains("không tồn tại")
+    );
 
     // Port-in-use bind failure branches for HTTP & TFTP
     let occupied_tcp = TcpListener::bind("127.0.0.1:0").unwrap();

@@ -1,0 +1,533 @@
+mod ops;
+
+#[cfg(test)]
+#[cfg_attr(coverage_nightly, coverage(off))]
+mod tests;
+
+use crate::modules::platform::lock_mut;
+#[cfg(target_os = "linux")]
+use crate::modules::platform::{run_cmd_with_timeout, silent_cmd};
+use crate::modules::rescue::sanitize_drive_letter;
+use ops::{query_visual_disks, run_create_partition, run_os_migration, run_resize_partition};
+use std::sync::{Arc, Mutex};
+use std::thread;
+#[cfg(target_os = "linux")]
+use std::time::Duration;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PartRole {
+    Efi,
+    Os,
+    Data,
+    Recovery,
+    Unallocated,
+}
+
+#[derive(Debug, Clone)]
+pub struct VisualPartition {
+    pub disk_number: u32,
+    pub part_number: u32,
+    pub drive_letter: String,
+    pub label: String,
+    pub file_system: String,
+    pub part_type: String,
+    pub size_gb: f64,
+    pub free_gb: f64,
+    pub min_resize_gb: f64,
+    pub max_resize_gb: f64,
+    pub role: PartRole,
+}
+
+#[derive(Debug, Clone)]
+pub struct VisualDisk {
+    pub number: u32,
+    pub name: String,
+    pub style: String, // GPT / MBR / RAW
+    pub bus_type: String,
+    pub total_gb: f64,
+    pub is_boot_or_usb: bool,
+    pub partitions: Vec<VisualPartition>,
+}
+
+#[derive(Default)]
+struct SharedPart {
+    busy: bool,
+    status: String,
+    log: Vec<String>,
+    log_text: Arc<str>,
+    disks: Vec<VisualDisk>,
+}
+
+pub struct PartitionProState {
+    pub selected_disk_idx: usize,
+    pub selected_part_idx: usize,
+    pub resize_target_gb: f64,
+    pub new_drive_letter: String,
+    pub new_part_fs: String,
+    pub new_part_label: String,
+
+    // 1-Click OS Migration (Clone Windows -> New SSD)
+    pub migrate_src_drive: String,
+    pub migrate_dst_disk: u32,
+    pub partclone_src_dev: String,
+    pub partclone_fs: String,
+    pub partclone_out_file: String,
+    pub confirm_destructive: bool,
+
+    shared: Arc<Mutex<SharedPart>>,
+}
+
+impl Default for PartitionProState {
+    fn default() -> Self {
+        Self {
+            selected_disk_idx: 0,
+            selected_part_idx: 0,
+            resize_target_gb: 60.0,
+            new_drive_letter: "E".to_string(),
+            new_part_fs: "NTFS".to_string(),
+            new_part_label: "DATA".to_string(),
+            migrate_src_drive: "C".to_string(),
+            migrate_dst_disk: 1,
+            partclone_src_dev: "/dev/nvme0n1p3".to_string(),
+            partclone_fs: "NTFS".to_string(),
+            partclone_out_file: "/tmp/khc-boot-partition.pcl.zst".to_string(),
+            confirm_destructive: false,
+            shared: Arc::new(Mutex::new(SharedPart {
+                busy: false,
+                status: "Bấm 'Quét sơ đồ ổ đĩa' để xem thanh phân vùng trực quan, Resize 0 mất dữ liệu hoặc Clone Windows sang SSD mới.".to_string(),
+                log: Vec::new(),
+                log_text: Arc::default(),
+                disks: Vec::new(),
+            })),
+        }
+    }
+}
+
+#[cfg(any(target_os = "windows", test))]
+pub fn classify_partition_role(part_type: &str, drive_letter: &str, label: &str) -> PartRole {
+    let pt = part_type.to_ascii_lowercase();
+    let lb = label.to_ascii_lowercase();
+    if pt.contains("system") || pt.contains("efi") || lb == "efi" {
+        PartRole::Efi
+    } else if pt.contains("recovery") || lb.contains("recovery") {
+        PartRole::Recovery
+    } else if pt.contains("unallocated") {
+        PartRole::Unallocated
+    } else if drive_letter.eq_ignore_ascii_case("C") || lb.contains("windows") {
+        PartRole::Os
+    } else {
+        PartRole::Data
+    }
+}
+
+/// Detects Windows Fast Startup / Hibernate dirty NTFS volume (`hiberfil.sys`) so cloning or
+/// offline registry edits warn before risking filesystem corruption.
+pub fn is_windows_hibernated_dirty(mount_root: &std::path::Path) -> bool {
+    mount_root.join("hiberfil.sys").is_file() || mount_root.join("HIBERFIL.SYS").is_file()
+}
+
+/// Builds a safe, block-aware Partclone + zstd backup command for Linux Rescue OS
+/// (copies only used filesystem blocks — 3-5x faster & smaller than raw dd).
+pub fn build_smart_partclone_cmd(
+    fs_type: &str,
+    src_dev: &str,
+    out_file: &str,
+) -> Result<String, String> {
+    let dev = src_dev.trim();
+    if !dev.starts_with("/dev/")
+        || !dev
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '/' | '_' | '-' | '.'))
+    {
+        return Err(format!(
+            "Thiết bị nguồn không hợp lệ cho Partclone: '{dev}'"
+        ));
+    }
+    let tool = match fs_type.to_ascii_lowercase().as_str() {
+        "ntfs" => "partclone.ntfs",
+        "ext4" | "ext3" | "ext2" => "partclone.extfs",
+        "fat32" | "fat16" | "vfat" => "partclone.fat",
+        "exfat" => "partclone.exfat",
+        "btrfs" => "partclone.btrfs",
+        "xfs" => "partclone.xfs",
+        _ => "partclone.dd",
+    };
+    let safe_out = out_file.replace('\'', "'\\''");
+    Ok(format!(
+        "{tool} -c -s {dev} 2>/dev/null | zstd -T0 -3 -o '{safe_out}' && sha256sum '{safe_out}' > '{safe_out}.sha256'"
+    ))
+}
+
+pub fn validate_resize_bounds(target_gb: f64, min_gb: f64, max_gb: f64) -> Result<u64, String> {
+    if max_gb <= 0.0 {
+        return Err("Phân vùng này không hỗ trợ thay đổi kích thước trực tiếp.".to_string());
+    }
+    if target_gb < min_gb {
+        return Err(format!(
+            "Kích thước đích ({target_gb:.1} GB) nhỏ hơn mức tối thiểu an toàn ({min_gb:.1} GB)!"
+        ));
+    }
+    if target_gb > max_gb {
+        return Err(format!(
+            "Kích thước đích ({target_gb:.1} GB) vượt quá mức tối đa có thể mở rộng ({max_gb:.1} GB)!"
+        ));
+    }
+    Ok((target_gb * 1024.0 * 1024.0 * 1024.0).round() as u64)
+}
+
+pub fn validate_migration_target(
+    src_drive: char,
+    dst_disk: u32,
+    disks: &[VisualDisk],
+) -> Result<(), String> {
+    let Some(dst) = disks.iter().find(|d| d.number == dst_disk) else {
+        return Err(format!(
+            "Không tìm thấy Disk {dst_disk} trong danh sách ổ đĩa — hãy bấm 'Quét sơ đồ ổ đĩa' trước!"
+        ));
+    };
+    if dst.is_boot_or_usb {
+        return Err(format!(
+            "CHẶN AN TOÀN TUYỆT ĐỐI: Disk {dst_disk} ({}) là ổ USB hoặc đang Boot! Không cho phép xóa để Clone OS.",
+            dst.name
+        ));
+    }
+    let src_str = src_drive.to_string();
+    if dst
+        .partitions
+        .iter()
+        .any(|p| p.drive_letter.eq_ignore_ascii_case(&src_str))
+    {
+        return Err(format!(
+            "CHẶN AN TOÀN: Disk {dst_disk} đang chứa chính phân vùng nguồn {src_drive}:!"
+        ));
+    }
+    if dst.total_gb < 32.0 {
+        return Err(format!(
+            "Ổ SSD đích Disk {dst_disk} quá nhỏ ({:.1} GB < 32 GB tối thiểu cho Windows).",
+            dst.total_gb
+        ));
+    }
+    Ok(())
+}
+
+impl PartitionProState {
+    #[cfg(test)]
+    pub fn seed_test_ui_data(&self) {
+        {
+            let mut g = lock_mut(&self.shared);
+            g.disks = vec![VisualDisk {
+                number: 0,
+                name: "NVMe Test 512GB".into(),
+                style: "GPT".into(),
+                bus_type: "NVMe".into(),
+                total_gb: 500.0,
+                is_boot_or_usb: false,
+                partitions: vec![
+                    VisualPartition {
+                        disk_number: 0,
+                        part_number: 1,
+                        drive_letter: "".into(),
+                        label: "EFI".into(),
+                        file_system: "FAT32".into(),
+                        part_type: "System".into(),
+                        size_gb: 0.2,
+                        free_gb: 0.1,
+                        min_resize_gb: 0.0,
+                        max_resize_gb: 0.0,
+                        role: PartRole::Efi,
+                    },
+                    VisualPartition {
+                        disk_number: 0,
+                        part_number: 2,
+                        drive_letter: "C".into(),
+                        label: "Windows".into(),
+                        file_system: "NTFS".into(),
+                        part_type: "Basic".into(),
+                        size_gb: 300.0,
+                        free_gb: 120.0,
+                        min_resize_gb: 180.0,
+                        max_resize_gb: 300.0,
+                        role: PartRole::Os,
+                    },
+                    VisualPartition {
+                        disk_number: 0,
+                        part_number: 0,
+                        drive_letter: "".into(),
+                        label: "Unallocated".into(),
+                        file_system: "".into(),
+                        part_type: "Unallocated".into(),
+                        size_gb: 199.8,
+                        free_gb: 199.8,
+                        min_resize_gb: 0.0,
+                        max_resize_gb: 0.0,
+                        role: PartRole::Unallocated,
+                    },
+                ],
+            }];
+            g.log = vec!["Seeded visual disk".into()];
+            g.log_text = Arc::from("Seeded visual disk");
+        }
+    }
+
+    pub fn is_busy(&self) -> bool {
+        lock_mut(&self.shared).busy
+    }
+
+    pub fn status(&self) -> String {
+        self.shared
+            .lock()
+            .map(|g| g.status.clone())
+            .unwrap_or_default()
+    }
+
+    #[cfg(test)]
+    pub fn log(&self) -> Vec<String> {
+        self.shared
+            .lock()
+            .map(|g| g.log.clone())
+            .unwrap_or_default()
+    }
+
+    pub fn log_text(&self) -> Arc<str> {
+        self.shared
+            .lock()
+            .map(|g| Arc::clone(&g.log_text))
+            .unwrap_or_default()
+    }
+
+    pub fn disks(&self) -> Vec<VisualDisk> {
+        self.shared
+            .lock()
+            .map(|g| g.disks.clone())
+            .unwrap_or_default()
+    }
+
+    fn spawn_op<F>(&self, start_msg: String, op: F)
+    where
+        F: FnOnce() -> (String, Vec<String>) + Send + 'static,
+    {
+        {
+            let mut g = lock_mut(&self.shared);
+            if g.busy {
+                return;
+            }
+            g.busy = true;
+            g.status = start_msg;
+            g.log.clear();
+            g.log_text = Arc::default();
+        }
+        let shared = Arc::clone(&self.shared);
+        thread::spawn(move || {
+            let (status, log) = op();
+            let joined = Arc::from(log.join("\n"));
+            {
+                let mut g = lock_mut(&shared);
+                g.busy = false;
+                g.status = status;
+                g.log = log;
+                g.log_text = joined;
+            }
+        });
+    }
+
+    pub fn scan_disks_async(&self) {
+        {
+            let mut g = lock_mut(&self.shared);
+            if g.busy {
+                return;
+            }
+            g.busy = true;
+            g.status = "Đang quét sơ đồ ổ cứng & giới hạn Resize an toàn...".to_string();
+        }
+        let shared = Arc::clone(&self.shared);
+        thread::spawn(move || {
+            let disks = query_visual_disks();
+            {
+                let mut g = lock_mut(&shared);
+                g.busy = false;
+                let n = disks.len();
+                g.disks = disks;
+                g.status = format!(
+                    "Đã tải sơ đồ {n} ổ đĩa vật lý (nhấn vào từng khối phân vùng để thao tác)."
+                );
+            }
+        });
+    }
+
+    pub fn resize_selected_partition_async(&self) {
+        let disks = self.disks();
+        let Some(disk) = disks.get(self.selected_disk_idx) else {
+            return;
+        };
+        let Some(part) = disk.partitions.get(self.selected_part_idx) else {
+            return;
+        };
+        let target_bytes = match validate_resize_bounds(
+            self.resize_target_gb,
+            part.min_resize_gb,
+            part.max_resize_gb,
+        ) {
+            Ok(b) => b,
+            Err(e) => {
+                {
+                    let mut g = lock_mut(&self.shared);
+                    g.status = e;
+                }
+                return;
+            }
+        };
+        if !self.confirm_destructive {
+            {
+                let mut g = lock_mut(&self.shared);
+                g.status =
+                    "CHẶN AN TOÀN: hãy tick xác nhận trước khi thay đổi kích thước phân vùng."
+                        .to_string();
+            }
+            return;
+        }
+        let d_num = part.disk_number;
+        let p_num = part.part_number;
+        let target_gb = self.resize_target_gb;
+        self.spawn_op(
+            format!(
+                "Đang Resize Disk {d_num} Part {p_num} -> {target_gb:.1} GB (0 mất dữ liệu)..."
+            ),
+            move || run_resize_partition(d_num, p_num, target_bytes),
+        );
+    }
+
+    pub fn create_partition_in_free_space_async(&self) {
+        let disks = self.disks();
+        let Some(disk) = disks.get(self.selected_disk_idx) else {
+            return;
+        };
+        if !self.confirm_destructive {
+            {
+                let mut g = lock_mut(&self.shared);
+                g.status =
+                    "CHẶN AN TOÀN: hãy tick xác nhận trước khi tạo phân vùng mới.".to_string();
+            }
+            return;
+        }
+        let d_num = disk.number;
+        let fs_kind = match self.new_part_fs.to_uppercase().as_str() {
+            "EXFAT" => "exFAT",
+            "FAT32" => "FAT32",
+            _ => "NTFS",
+        }
+        .to_string();
+        let label: String = self
+            .new_part_label
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+            .take(16)
+            .collect();
+        let label = if label.is_empty() {
+            "DATA".to_string()
+        } else {
+            label
+        };
+        let letter = sanitize_drive_letter(&self.new_drive_letter);
+        self.spawn_op(
+            format!("Đang tạo phân vùng mới ({fs_kind} · {label}) từ vùng trống Disk {d_num}..."),
+            move || run_create_partition(d_num, &fs_kind, &label, letter),
+        );
+    }
+
+    pub fn start_smart_partclone_backup_async(&self) {
+        let cmd = match build_smart_partclone_cmd(
+            &self.partclone_fs,
+            &self.partclone_src_dev,
+            &self.partclone_out_file,
+        ) {
+            Ok(c) => c,
+            Err(e) => {
+                {
+                    let mut g = lock_mut(&self.shared);
+                    g.status = e;
+                }
+                return;
+            }
+        };
+        let out_file = self.partclone_out_file.clone();
+        self.spawn_op(
+            format!("Đang sao lưu nén thông minh (Partclone + zstd) -> {out_file}..."),
+            move || {
+                #[cfg(target_os = "linux")]
+                {
+                    let mut c = silent_cmd("sh");
+                    c.args(["-c", &cmd]);
+                    match run_cmd_with_timeout(c, Duration::from_secs(1800)) {
+                        Ok(o) if o.status.success() => (
+                            format!("HOÀN TẤT! Đã sao lưu nén thông minh kèm SHA-256 -> {out_file}"),
+                            vec![cmd, String::from_utf8_lossy(&o.stdout).trim().to_string()],
+                        ),
+                        Ok(o) => (
+                            format!(
+                                "Partclone báo lỗi (mã {:?}) — cần chạy bằng root/Rescue OS.",
+                                o.status.code()
+                            ),
+                            vec![cmd, String::from_utf8_lossy(&o.stderr).trim().to_string()],
+                        ),
+                        Err(e) => (format!("Không chạy được Partclone: {e}"), vec![cmd]),
+                    }
+                }
+                #[cfg(not(target_os = "linux"))]
+                {
+                    (
+                        "Sao lưu nén thông minh Partclone + zstd chạy trực tiếp trong KHC Boot Rescue OS (Linux). Trên Windows hãy dùng DISM .WIM ở tab Windows Offline.".to_string(),
+                        vec![format!("Lệnh Rescue OS sẵn sàng: {cmd}")],
+                    )
+                }
+            },
+        );
+    }
+
+    pub fn start_os_migration_async(&self, dry_run: bool) {
+        let Some(src_drv) = sanitize_drive_letter(&self.migrate_src_drive) else {
+            {
+                let mut g = lock_mut(&self.shared);
+                g.status =
+                    "Ký tự phân vùng Windows nguồn không hợp lệ (nhập 1 chữ cái A-Z).".to_string();
+            }
+            return;
+        };
+        if !dry_run && is_windows_hibernated_dirty(std::path::Path::new(&format!("{src_drv}:\\"))) {
+            {
+                let mut g = lock_mut(&self.shared);
+                g.status = format!(
+                    "CHẶN AN TOÀN: Ổ {src_drv}:\\ đang chứa hiberfil.sys (Windows Fast Startup / Hibernate)! Hãy tắt hẳn Windows (shutdown /s /t 0) trước khi Clone để tránh hỏng NTFS."
+                );
+            }
+            return;
+        }
+        let dst_disk = self.migrate_dst_disk;
+        let disks = self.disks();
+        if !dry_run {
+            if !self.confirm_destructive {
+                {
+                    let mut g = lock_mut(&self.shared);
+                    g.status =
+                        "CHẶN AN TOÀN: hãy tick xác nhận xóa sạch ổ SSD đích trước khi Clone OS."
+                            .to_string();
+                }
+                return;
+            }
+            if let Err(e) = validate_migration_target(src_drv, dst_disk, &disks) {
+                {
+                    let mut g = lock_mut(&self.shared);
+                    g.status = e;
+                }
+                return;
+            }
+        }
+        self.spawn_op(
+            if dry_run {
+                format!("Đang tạo kịch bản Dry-Run Clone Windows {src_drv}:\\ -> Disk {dst_disk}...")
+            } else {
+                format!("Đang Clone Windows ({src_drv}:\\) sang SSD mới Disk {dst_disk} + nạp Boot UEFI...")
+            },
+            move || run_os_migration(src_drv, dst_disk, dry_run),
+        );
+    }
+}

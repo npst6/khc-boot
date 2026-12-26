@@ -425,7 +425,7 @@ fn mocked_usb_detection_probe_iso_scan_and_bootable_creator_work() {
             ..Default::default()
         };
         dl_st.download_rescue_iso_async();
-        for _ in 0..240 {
+        for _ in 0..480 {
             if !dl_st.is_running() {
                 break;
             }

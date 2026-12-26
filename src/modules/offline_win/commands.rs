@@ -333,10 +333,13 @@ pub(super) fn run_win_deploy(
             &format!("/ApplyDir:{drive}:\\"),
         ]);
         log.push_str("=== [1/4] Giải nén Windows (.WIM/.ESD) ===\n");
-        log.push_str(&fmt_cmd_output(run_cmd_with_timeout(
-            cmd,
-            Duration::from_secs(1800),
-        )));
+        let apply_res = run_cmd_with_timeout(cmd, Duration::from_secs(1800));
+        let apply_ok = matches!(&apply_res, Ok(o) if o.status.success());
+        log.push_str(&fmt_cmd_output(apply_res));
+        if !apply_ok {
+            log.push_str("\n\nCHẶN AN TOÀN: DISM /Apply-Image thất bại — đã dừng trước khi sửa Registry/BCD!");
+            return log;
+        }
 
         if bypass_win11 {
             log.push_str(
@@ -349,18 +352,26 @@ pub(super) fn run_win_deploy(
 $ErrorActionPreference = 'Continue'
 if (Test-Path '{sys_hive}') {{
   & reg.exe load HKLM\KHC_SYS '{sys_hive}' | Out-Null
-  & reg.exe add "HKLM\KHC_SYS\Setup\LabConfig" /v BypassTPMCheck /t REG_DWORD /d 1 /f | Out-Null
-  & reg.exe add "HKLM\KHC_SYS\Setup\LabConfig" /v BypassSecureBootCheck /t REG_DWORD /d 1 /f | Out-Null
-  & reg.exe add "HKLM\KHC_SYS\Setup\LabConfig" /v BypassRAMCheck /t REG_DWORD /d 1 /f | Out-Null
-  & reg.exe add "HKLM\KHC_SYS\Setup\LabConfig" /v BypassCPUCheck /t REG_DWORD /d 1 /f | Out-Null
-  & reg.exe unload HKLM\KHC_SYS | Out-Null
-  Write-Output "Đã ghi LabConfig Bypass TPM/RAM/SecureBoot."
+  try {{
+    & reg.exe add "HKLM\KHC_SYS\Setup\LabConfig" /v BypassTPMCheck /t REG_DWORD /d 1 /f | Out-Null
+    & reg.exe add "HKLM\KHC_SYS\Setup\LabConfig" /v BypassSecureBootCheck /t REG_DWORD /d 1 /f | Out-Null
+    & reg.exe add "HKLM\KHC_SYS\Setup\LabConfig" /v BypassRAMCheck /t REG_DWORD /d 1 /f | Out-Null
+    & reg.exe add "HKLM\KHC_SYS\Setup\LabConfig" /v BypassCPUCheck /t REG_DWORD /d 1 /f | Out-Null
+    Write-Output "Đã ghi LabConfig Bypass TPM/RAM/SecureBoot."
+  }} finally {{
+    [gc]::Collect(); Start-Sleep -Milliseconds 150
+    & reg.exe unload HKLM\KHC_SYS | Out-Null
+  }}
 }}
 if (Test-Path '{soft_hive}') {{
   & reg.exe load HKLM\KHC_SOFT '{soft_hive}' | Out-Null
-  & reg.exe add "HKLM\KHC_SOFT\Microsoft\Windows\CurrentVersion\OOBE" /v BypassNRO /t REG_DWORD /d 1 /f | Out-Null
-  & reg.exe unload HKLM\KHC_SOFT | Out-Null
-  Write-Output "Đã ghi OOBE BypassNRO (bỏ qua đăng nhập tài khoản Microsoft)."
+  try {{
+    & reg.exe add "HKLM\KHC_SOFT\Microsoft\Windows\CurrentVersion\OOBE" /v BypassNRO /t REG_DWORD /d 1 /f | Out-Null
+    Write-Output "Đã ghi OOBE BypassNRO (bỏ qua đăng nhập tài khoản Microsoft)."
+  }} finally {{
+    [gc]::Collect(); Start-Sleep -Milliseconds 150
+    & reg.exe unload HKLM\KHC_SOFT | Out-Null
+  }}
 }}
 "#
             );

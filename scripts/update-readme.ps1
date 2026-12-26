@@ -29,31 +29,37 @@ $sizeStr = if (Test-Path $exePath) {
   "~2.0 MB"
 }
 
-# 4) Build module tree automatically from src/modules/*.rs
+# 4) Build module tree automatically from src/modules/*.rs and src/modules/*/mod.rs
 $descriptions = @{
-  'disk_bench.rs'     = 'Unbuffered Direct I/O SSD Bench (Sequential + Multi-Thread 4K QD8)'
-  'disk_forensics.rs' = 'Surface Bad-Block Heatmap, Deleted File Carver (6 formats) & SHA-256 Disk Imaging'
-  'downloader.rs'     = 'Official OS & Cross-Platform KHC Boot Downloader'
-  'gpu_shader.rs'     = 'GLSL 330 Hardware GPU Stress Engine (Raymarching + Incremental VRAM)'
-  'launcher.rs'       = 'Cross-Platform Tools/ Folder Scanner (.exe / .app / .sh / exec)'
-  'net_deploy.rs'     = 'Online OS Deploy (GPT/DISM/Unattend) + HTTP Range & PXE TFTP RFC 2348'
-  'offline_win.rs'    = 'BitLocker 48-Digit Unlock, BCD Backup/Restore, WIM Partition Backup & Driver Harvester'
-  'partition_pro.rs'  = 'Visual Disk Utility Map, Non-Destructive NTFS Resize & 1-Click Windows OS Migration'
-  'peripherals.rs'   = 'Screen 6-color, 104-key, Mouse Hz/Sensor Pad/Double-click, Audio'
-  'platform.rs'      = 'Cross-Platform OS Layer (ShellExecuteW, PlaySoundW, silent_cmd, power)'
-  'pro_diag.rs'      = 'MAIN/Driver Code 43, SMART, CPU/RAM Bench, Multi-GPU Telemetry, Net'
-  'report.rs'        = 'Hardware Inspection Report (HTML PDF + JSON) & Auto Pass/Fail'
-  'rescue.rs'        = 'Customer Data Backup, Locale-Safe Key/Wi-Fi, Offline DISM/SFC, MBR2GPT'
-  'stress.rs'        = 'Multi-thread CPU Stress + Physical-Locked (VirtualLock/mlock) RAM Test'
-  'sysinfo_probe.rs' = 'Cross-Platform Hardware Probe (Windows / Linux / macOS)'
-  'updater.rs'       = 'Pure Rust Self-Updater (GitHub Releases API + Pure-Rust SHA-256 Verify)'
-  'usb_boot.rs'      = 'Cross-Platform USB Boot Scanner (Win/Linux/macOS) & Fast ISO Copy'
-  'winpe_shell.rs'   = 'WinPE Desktop Shell, Multi-OS Wi-Fi GUI, Async File Manager & Recovery'
+  'disk_bench.rs'   = 'Unbuffered Direct I/O SSD Bench (Sequential + Multi-Thread 4K QD8)'
+  'disk_forensics/' = 'Surface Bad-Block Heatmap, Deleted File Carver (6 formats) & SHA-256 Disk Imaging'
+  'downloader.rs'   = 'Official OS & Cross-Platform KHC Boot Downloader'
+  'gpu_shader.rs'   = 'GLSL 330 Hardware GPU Stress Engine (Raymarching + Incremental VRAM)'
+  'launcher.rs'     = 'Cross-Platform Tools/ Folder Scanner (.exe / .app / .sh / exec)'
+  'net_deploy/'     = 'Online OS Deploy (GPT/DISM/Unattend) + HTTP Range & PXE TFTP RFC 2348'
+  'offline_win/'    = 'BitLocker 48-Digit Unlock, BCD Backup/Restore, WIM Partition Backup & Driver Harvester'
+  'partition_pro/'  = 'Visual Disk Utility Map, Non-Destructive NTFS Resize & 1-Click Windows OS Migration'
+  'peripherals.rs'  = 'Screen 6-color, 104-key, Mouse Hz/Sensor Pad/Double-click, Audio'
+  'platform.rs'     = 'Cross-Platform OS Layer (ShellExecuteW, PlaySoundW, silent_cmd, power)'
+  'pro_diag/'       = 'MAIN/Driver Code 43, SMART, CPU/RAM Bench, Multi-GPU Telemetry, Net'
+  'report.rs'       = 'Hardware Inspection Report (HTML PDF + JSON) & Auto Pass/Fail'
+  'rescue.rs'       = 'Customer Data Backup, Locale-Safe Key/Wi-Fi, Offline DISM/SFC, MBR2GPT'
+  'stress.rs'       = 'Multi-thread CPU Stress + Physical-Locked (VirtualLock/mlock) RAM Test'
+  'sysinfo_probe.rs'= 'Cross-Platform Hardware Probe (Windows / Linux / macOS)'
+  'updater.rs'      = 'Pure Rust Self-Updater (GitHub Releases API + Pure-Rust SHA-256 Verify)'
+  'usb_boot/'       = 'Cross-Platform USB Boot Scanner (Win/Linux/macOS) & Fast ISO Copy'
+  'winpe_shell/'    = 'WinPE Desktop Shell, Multi-OS Wi-Fi GUI, Async File Manager & Recovery'
 }
 
-$modFiles = Get-ChildItem (Join-Path $repoRoot 'src\modules') -Filter '*.rs' |
-  Where-Object { $_.Name -ne 'mod.rs' } |
-  Sort-Object Name
+$modRoot = Join-Path $repoRoot 'src\modules'
+$modNames = @()
+Get-ChildItem $modRoot -File -Filter '*.rs' | Where-Object { $_.Name -ne 'mod.rs' } | ForEach-Object {
+  $modNames += $_.Name
+}
+Get-ChildItem $modRoot -Directory | Where-Object { Test-Path (Join-Path $_.FullName 'mod.rs') } | ForEach-Object {
+  $modNames += "$($_.Name)/"
+}
+$modNames = $modNames | Sort-Object
 
 $treeLines = @(
   '```text',
@@ -63,9 +69,9 @@ $treeLines = @(
   '|   |-- ui/                      # Modular Apple UI (theme, tabs_core, tabs_diag, tabs_deploy)',
   '|   \-- modules/'
 )
-for ($i = 0; $i -lt $modFiles.Count; $i++) {
-  $name = $modFiles[$i].Name
-  $branch = if ($i -eq $modFiles.Count - 1) { '\--' } else { '|--' }
+for ($i = 0; $i -lt $modNames.Count; $i++) {
+  $name = $modNames[$i]
+  $branch = if ($i -eq $modNames.Count - 1) { '\--' } else { '|--' }
   $desc = if ($descriptions.ContainsKey($name)) { $descriptions[$name] } else { 'KHC Boot module' }
   $padded = $name.PadRight(20)
   $treeLines += "|       $branch $padded # $desc"
@@ -82,7 +88,7 @@ $treeBlock = $treeLines -join "`n"
 
 # Use [char]0x00B7 (middle dot) at runtime so PS 5.1 never mangles UTF-8 bytes!
 $dot = [string][char]0x00B7
-$metaBlock = "**Version:** ``v$version`` $dot **Binary:** ``$sizeStr`` $dot **Tests:** ``$testCount`` unit tests $dot **Modules:** ``$($modFiles.Count)`` Rust modules"
+$metaBlock = "**Version:** ``v$version`` $dot **Binary:** ``$sizeStr`` $dot **Tests:** ``$testCount`` unit tests $dot **Modules:** ``$($modNames.Count)`` Rust modules"
 
 # 5) Replace AUTO marker sections in README.md
 $readme = Get-Content $readmePath -Raw -Encoding UTF8
@@ -98,4 +104,4 @@ $readme = [regex]::Replace(
 )
 
 [System.IO.File]::WriteAllText($readmePath, $readme, (New-Object System.Text.UTF8Encoding $false))
-Write-Host "README.md synced -> v$version ($testCount tests, $($modFiles.Count) modules, $sizeStr)"
+Write-Host "README.md synced -> v$version ($testCount tests, $($modNames.Count) modules, $sizeStr)"

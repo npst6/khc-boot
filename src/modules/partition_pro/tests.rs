@@ -1,0 +1,348 @@
+use super::*;
+use std::time::Duration;
+
+#[test]
+fn smart_partclone_cmd_selects_fs_tool_and_blocks_injection() {
+    let cmd =
+        build_smart_partclone_cmd("NTFS", "/dev/nvme0n1p3", "/mnt/backup/win.pcl.zst").unwrap();
+    assert!(cmd.starts_with("partclone.ntfs -c -s /dev/nvme0n1p3"));
+    assert!(cmd.contains("zstd -T0 -3"));
+    assert!(cmd.contains("sha256sum"));
+    assert!(build_smart_partclone_cmd("ext4", "/dev/sda1;rm -rf /", "/tmp/a").is_err());
+    assert!(build_smart_partclone_cmd("ntfs", "C:\\Windows", "/tmp/a").is_err());
+}
+
+#[test]
+fn hibernation_guard_detects_hiberfil_sys() {
+    let tmp = std::env::temp_dir().join("khc_boot_hiber_guard_test");
+    let _ = std::fs::remove_dir_all(&tmp);
+    std::fs::create_dir_all(&tmp).unwrap();
+    assert!(!is_windows_hibernated_dirty(&tmp));
+    std::fs::write(tmp.join("hiberfil.sys"), b"hibr").unwrap();
+    assert!(is_windows_hibernated_dirty(&tmp));
+    let _ = std::fs::remove_dir_all(&tmp);
+}
+
+#[test]
+fn classify_partition_role_identifies_all_roles() {
+    assert_eq!(classify_partition_role("System", "", "EFI"), PartRole::Efi);
+    assert_eq!(
+        classify_partition_role("Recovery", "", "WinRE"),
+        PartRole::Recovery
+    );
+    assert_eq!(
+        classify_partition_role("Unallocated", "", ""),
+        PartRole::Unallocated
+    );
+    assert_eq!(classify_partition_role("Basic", "C", "OS"), PartRole::Os);
+    assert_eq!(
+        classify_partition_role("Basic", "D", "Data"),
+        PartRole::Data
+    );
+}
+
+#[test]
+fn resize_bounds_validator_blocks_unsafe_sizes() {
+    assert!(validate_resize_bounds(80.0, 40.0, 200.0).is_ok());
+    assert!(validate_resize_bounds(20.0, 40.0, 200.0).is_err());
+    assert!(validate_resize_bounds(250.0, 40.0, 200.0).is_err());
+    assert!(validate_resize_bounds(50.0, 0.0, 0.0).is_err());
+}
+
+#[test]
+fn migration_validator_blocks_boot_usb_and_same_disk() {
+    let disks = vec![
+        VisualDisk {
+            number: 0,
+            name: "NVMe Boot".into(),
+            style: "GPT".into(),
+            bus_type: "NVMe".into(),
+            total_gb: 500.0,
+            is_boot_or_usb: true,
+            partitions: vec![VisualPartition {
+                disk_number: 0,
+                part_number: 2,
+                drive_letter: "C".into(),
+                label: "Windows".into(),
+                file_system: "NTFS".into(),
+                part_type: "Basic".into(),
+                size_gb: 490.0,
+                free_gb: 200.0,
+                min_resize_gb: 150.0,
+                max_resize_gb: 490.0,
+                role: PartRole::Os,
+            }],
+        },
+        VisualDisk {
+            number: 1,
+            name: "New SSD 1TB".into(),
+            style: "GPT".into(),
+            bus_type: "NVMe".into(),
+            total_gb: 950.0,
+            is_boot_or_usb: false,
+            partitions: vec![],
+        },
+    ];
+    assert!(validate_migration_target('C', 0, &disks).is_err());
+    assert!(validate_migration_target('C', 1, &disks).is_ok());
+    assert!(validate_migration_target('C', 9, &disks).is_err());
+    let mut disks2 = disks.clone();
+    disks2[0].is_boot_or_usb = false;
+    assert!(validate_migration_target('C', 0, &disks2).is_err());
+    disks2[1].total_gb = 16.0;
+    assert!(validate_migration_target('C', 1, &disks2).is_err());
+}
+
+#[test]
+fn partition_pro_state_guards_and_partclone_cmd_cover_all_filesystems() {
+    let mut st = PartitionProState {
+        confirm_destructive: false,
+        ..Default::default()
+    };
+    assert!(!st.is_busy());
+    assert!(!st.status().is_empty());
+    assert!(st.disks().is_empty());
+
+    st.resize_selected_partition_async();
+    assert!(!st.status().is_empty());
+
+    st.confirm_destructive = true;
+    st.resize_selected_partition_async();
+    assert!(!st.status().is_empty());
+
+    for (fs, bin) in [
+        ("ntfs", "partclone.ntfs"),
+        ("ext4", "partclone.extfs"),
+        ("fat32", "partclone.fat"),
+        ("exfat", "partclone.exfat"),
+        ("btrfs", "partclone.btrfs"),
+        ("xfs", "partclone.xfs"),
+        ("unknown", "partclone.dd"),
+    ] {
+        let b = build_smart_partclone_cmd(fs, "/dev/sda1", "/mnt/b.pcl.zst").unwrap();
+        assert!(b.contains(bin));
+        assert!(b.contains("zstd"));
+    }
+    assert!(build_smart_partclone_cmd("ntfs", "/tmp/bad", "/mnt/b.zst").is_err());
+}
+
+#[test]
+fn mocked_partition_pro_scan_resize_create_and_os_migration_run_safely() {
+    let _mock_lock = crate::modules::platform::lock_test_cmd_mock();
+    use crate::modules::platform::{clear_test_cmd_mock, make_mock_output, set_test_cmd_mock};
+    set_test_cmd_mock(|prog, _| {
+        if prog.eq_ignore_ascii_case("powershell") {
+            let fake = "DISK|0|NVMe 512GB|GPT|NVMe|500.0|1\nPART|0|1|-|EFI|FAT32|System|0.1|0.05|0.1|0.1\nPART|0|2|C|Windows|NTFS|Basic|499.0|200.0|250.0|499.0\nDISK|1|New SSD 1TB|GPT|NVMe|950.0|0\n";
+            Ok(make_mock_output(true, fake, ""))
+        } else {
+            Ok(make_mock_output(true, &format!("OK:{prog}"), ""))
+        }
+    });
+    let disks = query_visual_disks();
+    #[cfg(target_os = "windows")]
+    assert_eq!(disks.len(), 2);
+    let _ = disks;
+
+    let (m1, _) = run_resize_partition(0, 2, 300 * 1024 * 1024 * 1024);
+    assert!(!m1.is_empty());
+    let (m2, _) = run_create_partition(1, "DATA", "NTFS", Some('E'));
+    assert!(!m2.is_empty());
+    let (m3, _) = run_os_migration('C', 1, true);
+    assert!(!m3.is_empty());
+    let (m4, _) = run_os_migration('C', 1, false);
+    assert!(!m4.is_empty());
+
+    // Also test error path
+    set_test_cmd_mock(|_, _| Err("mock err".into()));
+    let (me1, _) = run_resize_partition(0, 2, 100);
+    assert!(!me1.is_empty());
+    let (me2, _) = run_create_partition(1, "DATA", "exFAT", Some('E'));
+    assert!(!me2.is_empty());
+    let (me3, _) = run_os_migration('C', 1, false);
+    assert!(!me3.is_empty());
+
+    clear_test_cmd_mock();
+}
+
+#[test]
+fn partition_pro_async_dispatchers_run_cleanly_with_mocked_commands() {
+    let _mock_lock = crate::modules::platform::lock_test_cmd_mock();
+    use crate::modules::platform::{clear_test_cmd_mock, make_mock_output, set_test_cmd_mock};
+    set_test_cmd_mock(|prog, _| {
+        if prog.eq_ignore_ascii_case("powershell") {
+            Ok(make_mock_output(
+                true,
+                "DISK|0|NVMe|GPT|NVMe|500.0|1\nPART|0|2|C|Windows|NTFS|Basic|300.0|120.0|180.0|300.0\nDISK|1|SSD2|GPT|NVMe|500.0|0\n",
+                "",
+            ))
+        } else {
+            Ok(make_mock_output(true, "OK", ""))
+        }
+    });
+    let wait_idle = |s: &PartitionProState| {
+        for _ in 0..60 {
+            if !s.is_busy() {
+                break;
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
+    };
+    let st = PartitionProState {
+        confirm_destructive: true,
+        resize_target_gb: 220.0,
+        migrate_src_drive: "C".into(),
+        migrate_dst_disk: 1,
+        ..Default::default()
+    };
+    st.scan_disks_async();
+    wait_idle(&st);
+    st.seed_test_ui_data();
+    st.resize_selected_partition_async();
+    wait_idle(&st);
+    st.create_partition_in_free_space_async();
+    wait_idle(&st);
+    st.start_os_migration_async(true);
+    wait_idle(&st);
+    st.start_smart_partclone_backup_async();
+    wait_idle(&st);
+    assert!(!st.log().is_empty() || !st.status().is_empty());
+
+    // Exercise unconfirmed destructive guards + invalid drive/disk + real migration mocked
+    let mut st_guard = PartitionProState {
+        confirm_destructive: false,
+        ..Default::default()
+    };
+    st_guard.resize_selected_partition_async();
+    st_guard.create_partition_in_free_space_async();
+    st_guard.start_os_migration_async(false);
+    st_guard.seed_test_ui_data();
+    st_guard.selected_part_idx = 1; // valid resizable OS partition with confirm_destructive=false
+    st_guard.resize_target_gb = 220.0;
+    st_guard.resize_selected_partition_async();
+    st_guard.create_partition_in_free_space_async();
+    st_guard.confirm_destructive = true;
+    st_guard.new_part_fs = "exFAT".into();
+    st_guard.new_part_label = "!!!".into();
+    st_guard.create_partition_in_free_space_async();
+    wait_idle(&st_guard);
+    st_guard.new_part_fs = "FAT32".into();
+    st_guard.create_partition_in_free_space_async();
+    wait_idle(&st_guard);
+    st_guard.partclone_fs = "unknownfs".into();
+    st_guard.start_smart_partclone_backup_async();
+    st_guard.migrate_src_drive = "123".into();
+    st_guard.start_os_migration_async(false);
+    st_guard.migrate_src_drive = "C".into();
+    st_guard.migrate_dst_disk = 0; // boot disk -> blocked
+    st_guard.start_os_migration_async(false);
+    st_guard.selected_part_idx = 0; // EFI -> resize guard
+    st_guard.resize_selected_partition_async();
+    st_guard.migrate_src_drive = "C".into();
+    st_guard.migrate_dst_disk = 1;
+    st_guard.start_os_migration_async(false);
+    wait_idle(&st_guard);
+
+    // Exercise robocopy/bcdboot/diskpart failure branches in run_os_migration
+    #[cfg(target_os = "windows")]
+    {
+        set_test_cmd_mock(|prog, _| {
+            Ok(make_mock_output(
+                !prog.eq_ignore_ascii_case("diskpart"),
+                "",
+                "dp fail",
+            ))
+        });
+        assert!(run_os_migration('C', 1, false).0.contains("diskpart"));
+        set_test_cmd_mock(|prog, _| {
+            Ok(make_mock_output(
+                !prog.eq_ignore_ascii_case("bcdboot"),
+                "",
+                "bcd fail",
+            ))
+        });
+        assert!(run_os_migration('C', 1, false).0.contains("bcdboot"));
+        set_test_cmd_mock(|prog, _| {
+            if prog.eq_ignore_ascii_case("robocopy") {
+                use std::os::windows::process::ExitStatusExt;
+                Ok(std::process::Output {
+                    status: std::process::ExitStatus::from_raw(16),
+                    stdout: Vec::new(),
+                    stderr: b"rc fail".to_vec(),
+                })
+            } else {
+                Ok(make_mock_output(true, "OK", ""))
+            }
+        });
+        assert!(run_os_migration('C', 1, false).0.contains("robocopy"));
+        set_test_cmd_mock(|prog, _| {
+            if prog.eq_ignore_ascii_case("robocopy") {
+                Err("rc spawn err".into())
+            } else {
+                Ok(make_mock_output(true, "OK", ""))
+            }
+        });
+        assert!(run_os_migration('C', 1, false).0.contains("Lỗi robocopy"));
+        set_test_cmd_mock(|prog, _| {
+            if prog.eq_ignore_ascii_case("bcdboot") {
+                Err("bcd spawn err".into())
+            } else {
+                Ok(make_mock_output(true, "OK", ""))
+            }
+        });
+        assert!(run_os_migration('C', 1, false).0.contains("Lỗi bcdboot"));
+        set_test_cmd_mock(|_, _| Ok(make_mock_output(false, "", "ps fail")));
+        assert!(run_resize_partition(0, 2, 100).0.contains("thất bại"));
+        assert!(run_create_partition(1, "DATA", "NTFS", None)
+            .0
+            .contains("thất bại"));
+        set_test_cmd_mock(|_, _| Err("ps err".into()));
+        assert!(query_visual_disks().is_empty());
+        set_test_cmd_mock(|_, _| {
+            Ok(make_mock_output(
+                true,
+                "DISK|0|D|GPT|NVMe|500|0\nDISK|bad\nPART|99|1|X|Y|NTFS|Basic|10|5|5|10\nPART|bad\n",
+                "",
+            ))
+        });
+        assert_eq!(query_visual_disks().len(), 1);
+    }
+
+    // Cover resize out-of-bounds, migration confirm=false & validate Err & real spawn
+    set_test_cmd_mock(|_, _| Ok(make_mock_output(true, "OK", "")));
+    st_guard.seed_test_ui_data();
+    st_guard.selected_part_idx = 99;
+    st_guard.resize_selected_partition_async();
+    st_guard.selected_part_idx = 1;
+    st_guard.confirm_destructive = true;
+    st_guard.resize_target_gb = 220.0;
+    st_guard.resize_selected_partition_async();
+    wait_idle(&st_guard);
+    st_guard.partclone_src_dev = "/tmp/invalid".into();
+    st_guard.start_smart_partclone_backup_async();
+    st_guard.confirm_destructive = false;
+    st_guard.migrate_src_drive = "Z".into(); // non-hibernated drive passes hiberfil guard
+    st_guard.migrate_dst_disk = 1;
+    st_guard.start_os_migration_async(false);
+    st_guard.confirm_destructive = true;
+    st_guard.migrate_dst_disk = 99;
+    st_guard.start_os_migration_async(false);
+    lock_mut(&st_guard.shared).disks.push(VisualDisk {
+        number: 1,
+        name: "SSD Target".into(),
+        style: "GPT".into(),
+        bus_type: "NVMe".into(),
+        total_gb: 500.0,
+        is_boot_or_usb: false,
+        partitions: Vec::new(),
+    });
+    st_guard.migrate_dst_disk = 1;
+    st_guard.start_os_migration_async(false);
+    wait_idle(&st_guard);
+    lock_mut(&st_guard.shared).busy = true;
+    st_guard.scan_disks_async();
+    st_guard.resize_selected_partition_async();
+    st_guard.create_partition_in_free_space_async();
+    lock_mut(&st_guard.shared).busy = false;
+
+    clear_test_cmd_mock();
+}

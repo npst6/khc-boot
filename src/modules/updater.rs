@@ -554,6 +554,21 @@ fn resolve_update_dest_dir() -> PathBuf {
 
 #[cfg_attr(coverage_nightly, coverage(off))]
 fn finalize_rename_or_cleanup(tmp: &Path, dst: &Path, err_prefix: &str) -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    if dst.is_file()
+        && dst
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("exe"))
+    {
+        let old = dst.with_extension("exe.old");
+        let _ = fs::remove_file(&old);
+        if fs::rename(dst, &old).is_err() {
+            let _ = fs::remove_file(dst);
+        }
+    } else {
+        let _ = fs::remove_file(dst);
+    }
+    #[cfg(not(target_os = "windows"))]
     let _ = fs::remove_file(dst);
     if let Err(e) = fs::rename(tmp, dst) {
         let _ = fs::remove_file(tmp);

@@ -40,11 +40,15 @@ impl NtfsBootInfo {
         }
         let mft_lcn = u64::from_le_bytes(sector0[48..56].try_into().unwrap_or([0; 8]));
         let raw_rec = sector0[64] as i8;
-        let cluster_size = bytes_per_sector * sectors_per_cluster;
+        let cluster_size = bytes_per_sector.saturating_mul(sectors_per_cluster);
         let mft_record_size = if raw_rec < 0 {
-            1usize << ((-raw_rec) as u32)
+            let shift = raw_rec.unsigned_abs() as u32;
+            if shift >= 32 {
+                return Err(format!("Kích thước bản ghi $MFT bất thường (2^{shift})"));
+            }
+            1usize << shift
         } else {
-            (raw_rec as usize) * (cluster_size as usize)
+            (raw_rec as usize).saturating_mul(cluster_size as usize)
         };
         if !(512..=8192).contains(&mft_record_size) {
             return Err(format!(
@@ -183,7 +187,7 @@ pub fn parse_mft_deleted_record_with_sector(
         let non_resident = rec[off + 8];
         let name_len = rec[off + 9];
 
-        if attr_type == 0x30 && non_resident == 0 {
+        if attr_type == 0x30 && non_resident == 0 && attr_len >= 22 && off + 22 <= rec.len() {
             let val_off = u16::from_le_bytes([rec[off + 20], rec[off + 21]]) as usize;
             let body = off + val_off;
             if body + 66 <= off + attr_len {
@@ -309,6 +313,8 @@ pub(super) fn run_ntfs_mft_undelete(
             };
             if ok {
                 entry.saved_path = Some(out_path);
+                entry.resident_data = None;
+                entry.data_runs.clear();
                 recovered += 1;
                 {
                     let mut g = lock_mut(shared);

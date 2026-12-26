@@ -292,9 +292,19 @@ fn offline_win_safety_guards_and_mocked_commands_execute_cleanly() {
     st.export_drivers_async(false);
     st.linux_win_mount = "".into();
     st.auto_mount_windows_ntfs_async();
+    set_test_cmd_mock(|_, _| Ok(make_mock_output(true, "OK", "")));
+    let _ = run_win_deploy(
+        &tmp_w.to_string_lossy(),
+        1,
+        'W',
+        None,
+        false,
+        Some("Z:\\drv_999"),
+    );
     set_test_cmd_mock(|_, _| Ok(make_mock_output(false, "", "fail")));
     let _ = run_boot_repair('C', Some('S'), "ALL");
     let _ = run_boot_repair('C', None, "UEFI");
+    assert!(!run_win_deploy(&tmp_w.to_string_lossy(), 1, 'W', None, true, None).is_empty());
     set_test_cmd_mock(|_, _| Err("bootsect err".into()));
     let _ = run_boot_repair('C', None, "ALL");
     let _ = run_win_deploy(

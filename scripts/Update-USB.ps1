@@ -37,17 +37,20 @@ if (Get-Command gh -ErrorAction SilentlyContinue) {
   }
 }
 
-# Verify SHA-256 integrity if SHA256SUMS.txt is present in the release
+# Verify SHA-256 integrity (Fail-Closed: require SHA256SUMS.txt)
 $shaFile = Join-Path $tmpDir "SHA256SUMS.txt"
-if (Test-Path $shaFile) {
-  $actualHash = (Get-FileHash $tmpExe -Algorithm SHA256).Hash.ToUpper()
-  $expectedText = (Get-Content $shaFile -Raw).ToUpper()
-  if ($expectedText -notmatch $actualHash) {
-    throw "CANH BAO: Ma bam SHA-256 KHONG KHOP ($actualHash)! Huy cap nhat de bao ve USB."
-  }
-  $shortHash = $actualHash.Substring(0, 16)
-  Write-Host "  + Xac minh SHA-256 HOP LE ($shortHash)" -ForegroundColor Green
+if (-not (Test-Path $shaFile)) {
+  Remove-Item $tmpExe -Force -ErrorAction SilentlyContinue
+  throw "CANH BAO (Fail-Closed): Khong tai duoc SHA256SUMS.txt! Huy cap nhat de bao ve USB."
 }
+$actualHash = (Get-FileHash $tmpExe -Algorithm SHA256).Hash.ToUpper()
+$expectedText = (Get-Content $shaFile -Raw).ToUpper()
+if ($expectedText -notmatch $actualHash) {
+  Remove-Item $tmpExe -Force -ErrorAction SilentlyContinue
+  throw "CANH BAO: Ma bam SHA-256 KHONG KHOP ($actualHash)! Huy cap nhat de bao ve USB."
+}
+$shortHash = $actualHash.Substring(0, 16)
+Write-Host "  + Xac minh SHA-256 HOP LE ($shortHash)" -ForegroundColor Green
 
 $mb = [math]::Round((Get-Item $tmpExe).Length / 1MB, 2)
 Write-Host "[2/2] Tai xong ($mb MB). Dang cap nhat dong loat vao T5 & moi USB ky thuat..." -ForegroundColor Cyan

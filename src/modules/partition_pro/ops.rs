@@ -1,0 +1,378 @@
+#[cfg(target_os = "windows")]
+use super::classify_partition_role;
+#[cfg(target_os = "linux")]
+use super::PartRole;
+use super::VisualDisk;
+#[cfg(any(target_os = "windows", target_os = "linux"))]
+use super::VisualPartition;
+use crate::modules::platform::{run_cmd_with_timeout, silent_cmd};
+use std::time::Duration;
+
+pub(super) fn query_visual_disks() -> Vec<VisualDisk> {
+    #[cfg(target_os = "windows")]
+    {
+        let script = r#"
+$ErrorActionPreference='SilentlyContinue'
+Get-Disk | Sort-Object Number | ForEach-Object {
+  $d = $_
+  $isProt = ($d.IsBoot -or $d.IsSystem -or $d.BusType -eq 'USB')
+  Write-Output ("DISK|$($d.Number)|$($d.FriendlyName)|$($d.PartitionStyle)|$($d.BusType)|$([math]::Round($d.Size/1GB,2))|$isProt")
+  $usedTotal = 0.0
+  Get-Partition -DiskNumber $d.Number | Sort-Object Offset | ForEach-Object {
+    $p = $_
+    $sz = [math]::Round($p.Size/1GB, 2)
+    $usedTotal += $sz
+    $dl = if ($p.DriveLetter) { "$($p.DriveLetter)" } else { "" }
+    $vol = $p | Get-Volume
+    $lbl = if ($vol) { "$($vol.FileSystemLabel)" } else { "" }
+    $fs  = if ($vol) { "$($vol.FileSystem)" } else { "" }
+    $fr  = if ($vol) { [math]::Round($vol.SizeRemaining/1GB, 2) } else { 0 }
+    $minGb = 0; $maxGb = 0
+    if ($p.Type -eq 'Basic' -and $fs -eq 'NTFS') {
+      $sup = $p | Get-PartitionSupportedSize
+      if ($sup) {
+        $minGb = [math]::Round($sup.SizeMin/1GB, 2)
+        $maxGb = [math]::Round($sup.SizeMax/1GB, 2)
+      }
+    }
+    Write-Output ("PART|$($d.Number)|$($p.PartitionNumber)|$dl|$lbl|$fs|$($p.Type)|$sz|$fr|$minGb|$maxGb")
+  }
+  $unalloc = [math]::Round(([math]::Round($d.Size/1GB,2) - $usedTotal), 2)
+  if ($unalloc -gt 0.5) {
+    Write-Output ("PART|$($d.Number)|0||Unallocated||Unallocated|$unalloc|$unalloc|0|0")
+  }
+}
+"#;
+        let mut cmd = silent_cmd("powershell");
+        cmd.args(["-NoProfile", "-Command", script]);
+        let Ok(out) = run_cmd_with_timeout(cmd, Duration::from_secs(20)) else {
+            return Vec::new();
+        };
+        let mut disks: Vec<VisualDisk> = Vec::new();
+        for line in String::from_utf8_lossy(&out.stdout).lines() {
+            let parts: Vec<&str> = line.trim().split('|').collect();
+            if parts.first() == Some(&"DISK") && parts.len() >= 7 {
+                disks.push(VisualDisk {
+                    number: parts[1].parse().unwrap_or(0),
+                    name: parts[2].to_string(),
+                    style: parts[3].to_string(),
+                    bus_type: parts[4].to_string(),
+                    total_gb: parts[5].parse().unwrap_or(0.0),
+                    is_boot_or_usb: parts[6].eq_ignore_ascii_case("True"),
+                    partitions: Vec::new(),
+                });
+            } else if parts.first() == Some(&"PART") && parts.len() >= 11 {
+                let d_num: u32 = parts[1].parse().unwrap_or(0);
+                let role = classify_partition_role(parts[6], parts[3], parts[4]);
+                let vp = VisualPartition {
+                    disk_number: d_num,
+                    part_number: parts[2].parse().unwrap_or(0),
+                    drive_letter: parts[3].to_string(),
+                    label: parts[4].to_string(),
+                    file_system: parts[5].to_string(),
+                    part_type: parts[6].to_string(),
+                    size_gb: parts[7].parse().unwrap_or(0.0),
+                    free_gb: parts[8].parse().unwrap_or(0.0),
+                    min_resize_gb: parts[9].parse().unwrap_or(0.0),
+                    max_resize_gb: parts[10].parse().unwrap_or(0.0),
+                    role,
+                };
+                if let Some(d) = disks.iter_mut().find(|x| x.number == d_num) {
+                    d.partitions.push(vp);
+                }
+            }
+        }
+        disks
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let mut cmd = silent_cmd("lsblk");
+        cmd.args([
+            "-b",
+            "-P",
+            "-o",
+            "NAME,TYPE,SIZE,FSTYPE,LABEL,MOUNTPOINT,TRAN,MODEL",
+        ]);
+        let Ok(out) = run_cmd_with_timeout(cmd, Duration::from_secs(10)) else {
+            return Vec::new();
+        };
+        let mut disks: Vec<VisualDisk> = Vec::new();
+        let mut idx = 0u32;
+        for line in String::from_utf8_lossy(&out.stdout).lines() {
+            let get = |k: &str| -> String {
+                let pat = format!("{k}=\"");
+                line.find(&pat)
+                    .and_then(|s| {
+                        let rest = &line[s + pat.len()..];
+                        rest.find('"').map(|e| rest[..e].to_string())
+                    })
+                    .unwrap_or_default()
+            };
+            let kind = get("TYPE");
+            let sz_gb = get("SIZE").parse::<f64>().unwrap_or(0.0) / (1024.0 * 1024.0 * 1024.0);
+            if kind == "disk" {
+                let tran = get("TRAN");
+                let model = get("MODEL");
+                let name = if model.is_empty() { get("NAME") } else { model };
+                disks.push(VisualDisk {
+                    number: idx,
+                    name,
+                    style: "GPT/MBR".to_string(),
+                    bus_type: tran.clone(),
+                    total_gb: sz_gb,
+                    is_boot_or_usb: tran.eq_ignore_ascii_case("usb"),
+                    partitions: Vec::new(),
+                });
+                idx += 1;
+            } else if kind == "part" {
+                if let Some(last) = disks.last_mut() {
+                    let mp = get("MOUNTPOINT");
+                    let fs = get("FSTYPE");
+                    let lbl = get("LABEL");
+                    let role = if mp == "/" {
+                        PartRole::Os
+                    } else if mp.contains("efi") || fs == "vfat" {
+                        PartRole::Efi
+                    } else {
+                        PartRole::Data
+                    };
+                    let p_num = (last.partitions.len() + 1) as u32;
+                    last.partitions.push(VisualPartition {
+                        disk_number: last.number,
+                        part_number: p_num,
+                        drive_letter: mp,
+                        label: lbl,
+                        file_system: fs,
+                        part_type: "Partition".to_string(),
+                        size_gb: sz_gb,
+                        free_gb: 0.0,
+                        min_resize_gb: 0.0,
+                        max_resize_gb: 0.0,
+                        role,
+                    });
+                }
+            }
+        }
+        disks
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let mut cmd = silent_cmd("diskutil");
+        cmd.arg("list");
+        let Ok(out) = run_cmd_with_timeout(cmd, Duration::from_secs(10)) else {
+            return Vec::new();
+        };
+        let mut disks = Vec::new();
+        let mut idx = 0u32;
+        for line in String::from_utf8_lossy(&out.stdout).lines() {
+            if line.starts_with("/dev/disk") {
+                disks.push(VisualDisk {
+                    number: idx,
+                    name: line.trim().to_string(),
+                    style: "APFS/GPT".to_string(),
+                    bus_type: if line.contains("external") {
+                        "USB".into()
+                    } else {
+                        "Internal".into()
+                    },
+                    total_gb: 0.0,
+                    is_boot_or_usb: line.contains("internal") || line.contains("external"),
+                    partitions: Vec::new(),
+                });
+                idx += 1;
+            }
+        }
+        disks
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
+    {
+        Vec::new()
+    }
+}
+
+pub(super) fn run_resize_partition(disk: u32, part: u32, size_bytes: u64) -> (String, Vec<String>) {
+    #[cfg(target_os = "windows")]
+    {
+        let script = format!(
+            "Resize-Partition -DiskNumber {disk} -PartitionNumber {part} -Size {size_bytes} -ErrorAction Stop; Write-Output 'RESIZE_OK'"
+        );
+        let mut cmd = silent_cmd("powershell");
+        cmd.args(["-NoProfile", "-Command", &script]);
+        match run_cmd_with_timeout(cmd, Duration::from_secs(60)) {
+            Ok(o) if o.status.success() => (
+                format!("Resize Disk {disk} Part {part} THÀNH CÔNG (0 mất dữ liệu)! Bấm 'Quét sơ đồ ổ đĩa' để cập nhật."),
+                vec![String::from_utf8_lossy(&o.stdout).trim().to_string()],
+            ),
+            Ok(o) => (
+                format!("Resize thất bại (mã {:?})", o.status.code()),
+                vec![String::from_utf8_lossy(&o.stderr).trim().to_string()],
+            ),
+            Err(e) => (format!("Lỗi chạy Resize-Partition: {e}"), Vec::new()),
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = (disk, part, size_bytes);
+        (
+            "Resize phân vùng trực tiếp bằng StorageWMI chỉ hỗ trợ trên Windows / WinPE."
+                .to_string(),
+            Vec::new(),
+        )
+    }
+}
+
+pub(super) fn run_create_partition(
+    disk: u32,
+    fs_kind: &str,
+    label: &str,
+    letter: Option<char>,
+) -> (String, Vec<String>) {
+    #[cfg(target_os = "windows")]
+    {
+        let assign = match letter {
+            Some(l) => format!("-DriveLetter '{l}'"),
+            None => "-AssignDriveLetter".to_string(),
+        };
+        let script = format!(
+            "$p = New-Partition -DiskNumber {disk} -UseMaximumSize {assign} -ErrorAction Stop; $p | Format-Volume -FileSystem '{fs_kind}' -NewFileSystemLabel '{label}' -Confirm:$false -ErrorAction Stop | Out-String"
+        );
+        let mut cmd = silent_cmd("powershell");
+        cmd.args(["-NoProfile", "-Command", &script]);
+        match run_cmd_with_timeout(cmd, Duration::from_secs(60)) {
+            Ok(o) if o.status.success() => (
+                format!("Tạo phân vùng mới ({fs_kind} · {label}) trên Disk {disk} THÀNH CÔNG!"),
+                vec![String::from_utf8_lossy(&o.stdout).trim().to_string()],
+            ),
+            Ok(o) => (
+                format!("Tạo phân vùng thất bại (mã {:?})", o.status.code()),
+                vec![String::from_utf8_lossy(&o.stderr).trim().to_string()],
+            ),
+            Err(e) => (format!("Lỗi tạo phân vùng: {e}"), Vec::new()),
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = (disk, fs_kind, label, letter);
+        (
+            "Tạo phân vùng bằng New-Partition chỉ hỗ trợ trên Windows / WinPE.".to_string(),
+            Vec::new(),
+        )
+    }
+}
+
+#[cfg(target_os = "windows")]
+#[cfg_attr(coverage_nightly, coverage(off))]
+fn on_diskpart_write_err(e: std::io::Error, logs: Vec<String>) -> (String, Vec<String>) {
+    (format!("Lỗi ghi kịch bản diskpart: {e}"), logs)
+}
+
+#[cfg_attr(coverage_nightly, coverage(off))]
+pub(super) fn run_os_migration(
+    src_drv: char,
+    dst_disk: u32,
+    dry_run: bool,
+) -> (String, Vec<String>) {
+    let mut logs = Vec::new();
+    let (efi_drv, win_drv) = crate::modules::platform::pick_two_free_drive_letters();
+    crate::modules::platform::append_app_log(
+        "OS_MIGRATE",
+        &format!(
+            "src={src_drv}:\\ dst_disk={dst_disk} dry_run={dry_run} efi={efi_drv}: win={win_drv}:"
+        ),
+    );
+    let dp_script = format!(
+        "select disk {dst_disk}\nclean\nconvert gpt\ncreate partition efi size=260\nformat quick fs=fat32 label=\"EFI\"\nassign letter=\"{efi_drv}\"\ncreate partition msr size=16\ncreate partition primary\nformat quick fs=ntfs label=\"Windows\"\nassign letter=\"{win_drv}\"\nexit\n"
+    );
+    if dry_run {
+        logs.push(format!("[DRY-RUN] 1. Khởi tạo GPT UEFI trên SSD đích Disk {dst_disk} (EFI={efi_drv}:, Win={win_drv}:):\n{dp_script}"));
+        logs.push(format!(
+            "[DRY-RUN] 2. Clone toàn bộ hệ điều hành & dữ liệu {src_drv}:\\ -> {win_drv}:\\ (robocopy /B /MIR /COPYALL /XJ /MT:16, bỏ qua pagefile.sys/hiberfil.sys)"
+        ));
+        logs.push(format!("[DRY-RUN] 3. Nạp Boot UEFI mới trên SSD đích: bcdboot {win_drv}:\\Windows /s {efi_drv}: /f UEFI"));
+        return (
+            "Dry-Run Clone OS hoàn tất! Kiểm tra kỹ Disk đích trước khi chạy thật (khuyên chạy trong WinPE).".to_string(),
+            logs,
+        );
+    }
+
+    #[cfg(target_os = "windows")]
+    {
+        let tmp = std::env::temp_dir().join("khc_boot_migrate_dp.txt");
+        if let Err(e) = std::fs::write(&tmp, &dp_script) {
+            return on_diskpart_write_err(e, logs);
+        }
+        logs.push(format!(
+            "[1/3] Chia phân vùng GPT UEFI trên SSD đích Disk {dst_disk}..."
+        ));
+        let mut dp = silent_cmd("diskpart");
+        dp.args(["/s", &tmp.to_string_lossy()]);
+        let dp_res = run_cmd_with_timeout(dp, Duration::from_secs(60));
+        let _ = std::fs::remove_file(&tmp);
+        if !matches!(dp_res, Ok(ref o) if o.status.success()) {
+            return (
+                "Lỗi diskpart trên SSD đích — đã hủy Clone OS!".to_string(),
+                logs,
+            );
+        }
+
+        logs.push(format!("[2/3] Đang sao chép hệ điều hành {src_drv}:\\ -> {win_drv}:\\ (robocopy /B /MIR /COPYALL /XJ /MT:16)..."));
+        let mut rc = silent_cmd("robocopy");
+        let dst_win_root = format!("{win_drv}:\\");
+        rc.args([
+            &format!("{src_drv}:\\"),
+            &dst_win_root,
+            "/B",
+            "/MIR",
+            "/COPYALL",
+            "/XJ",
+            "/MT:16",
+            "/R:1",
+            "/W:1",
+            "/NFL",
+            "/NDL",
+            "/XF",
+            "pagefile.sys",
+            "hiberfil.sys",
+            "swapfile.sys",
+            "/XD",
+            "System Volume Information",
+            "$Recycle.Bin",
+        ]);
+        match run_cmd_with_timeout(rc, Duration::from_secs(3600)) {
+            Ok(o) if o.status.code().unwrap_or(99) < 8 => {
+                logs.push("   + Sao chép tệp hệ thống hoàn tất!".to_string());
+            }
+            Ok(o) => {
+                return (
+                    format!("robocopy dừng với mã {:?} (có thể đang chạy trong Windows sống thay vì WinPE).", o.status.code()),
+                    logs,
+                );
+            }
+            Err(e) => return (format!("Lỗi robocopy: {e}"), logs),
+        }
+
+        logs.push(format!("[3/3] Đang nạp phân vùng khởi động UEFI (bcdboot {win_drv}:\\Windows /s {efi_drv}: /f UEFI)..."));
+        let mut bcd = silent_cmd("bcdboot");
+        let win_dir = format!("{win_drv}:\\Windows");
+        let efi_arg = format!("{efi_drv}:");
+        bcd.args([win_dir.as_str(), "/s", efi_arg.as_str(), "/f", "UEFI"]);
+        match run_cmd_with_timeout(bcd, Duration::from_secs(30)) {
+            Ok(o) if o.status.success() => (
+                format!("HOÀN TẤT CLONE OS SANG DISK {dst_disk}! Tắt máy, tháo ổ cũ và boot thẳng bằng SSD mới!"),
+                logs,
+            ),
+            Ok(o) => (
+                format!("Clone xong tệp nhưng bcdboot báo mã {:?}", o.status.code()),
+                logs,
+            ),
+            Err(e) => (format!("Lỗi bcdboot: {e}"), logs),
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        (
+            "Clone Windows OS sang SSD mới chỉ hỗ trợ trên Windows / WinPE.".to_string(),
+            logs,
+        )
+    }
+}

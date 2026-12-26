@@ -1,4 +1,4 @@
-# KHC Boot 1-Line Installer for Windows (SHA-256 Verified · Zero Bloat)
+﻿# KHC Boot 1-Line Installer for Windows (SHA-256 Verified · Zero Bloat)
 # Usage: irm https://raw.githubusercontent.com/npst6/khc-boot/main/scripts/install-windows.ps1 | iex
 $ErrorActionPreference = "Stop"
 $Repo = "npst6/khc-boot"
@@ -19,17 +19,19 @@ $finalExe = Join-Path $InstallDir "khc-boot.exe"
 Write-Host "[1/3] Dang tai KHC Boot $tag..." -ForegroundColor Cyan
 Invoke-WebRequest -Uri $binAsset.browser_download_url -OutFile $tmpExe -UseBasicParsing
 
-if ($shaAsset) {
-    Write-Host "[2/3] Dang xac minh SHA-256 (Fail-Closed)..." -ForegroundColor Cyan
-    $manifest = (Invoke-WebRequest -Uri $shaAsset.browser_download_url -UseBasicParsing).Content
-    $expected = ($manifest -split "`n" | Where-Object { $_ -match "\s+\*?$([regex]::Escape($Asset))\s*$" } | Select-Object -First 1) -replace "\s+.*", ""
-    $actual = (Get-FileHash $tmpExe -Algorithm SHA256).Hash.ToLower()
-    if (-not $expected -or ($expected.Trim().ToLower() -ne $actual)) {
-        Remove-Item $tmpExe -Force -ErrorAction SilentlyContinue
-        throw "CANH BAO: SHA-256 khong khop! Da huy cai dat."
-    }
-    Write-Host "  [OK] SHA-256 khop chinh xac: $actual" -ForegroundColor Green
+if (-not $shaAsset) {
+    Remove-Item $tmpExe -Force -ErrorAction SilentlyContinue
+    throw "CANH BAO (Fail-Closed): Ban phat hanh $tag thieu SHA256SUMS.txt! Da huy cai dat."
 }
+Write-Host "[2/3] Dang xac minh SHA-256 (Fail-Closed)..." -ForegroundColor Cyan
+$manifest = (Invoke-WebRequest -Uri $shaAsset.browser_download_url -UseBasicParsing).Content
+$expected = ($manifest -replace "`r", "" -split "`n" | Where-Object { $_ -match "\s+\*?$([regex]::Escape($Asset))\s*$" } | Select-Object -First 1) -replace "\s+.*", ""
+$actual = (Get-FileHash $tmpExe -Algorithm SHA256).Hash.ToLower()
+if (-not $expected -or ($expected.Trim().ToLower() -ne $actual)) {
+    Remove-Item $tmpExe -Force -ErrorAction SilentlyContinue
+    throw "CANH BAO: SHA-256 khong khop! Da huy cai dat."
+}
+Write-Host "  [OK] SHA-256 khop chinh xac: $actual" -ForegroundColor Green
 
 Move-Item -Path $tmpExe -Destination $finalExe -Force
 

@@ -136,7 +136,13 @@ fn home_env_fallback() -> Option<std::ffi::OsString> {
 
 #[cfg_attr(coverage_nightly, coverage(off))]
 fn spawn_power_cmd(mut cmd: Command) -> Result<(), String> {
-    cmd.spawn().map(|_| ()).map_err(fmt_err)
+    use std::process::Stdio;
+    cmd.stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map(|_| ())
+        .map_err(fmt_err)
 }
 
 #[cfg(target_os = "windows")]
@@ -186,7 +192,9 @@ pub fn run_cmd_with_timeout(
         }
     }
     use std::process::Stdio;
-    cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
+    cmd.stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
     let mut child = cmd.spawn().map_err(fmt_err)?;
     let out_pipe = child.stdout.take();
     let err_pipe = child.stderr.take();

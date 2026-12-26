@@ -39,6 +39,7 @@ impl KhcBootApp {
             "Bộ công cụ Đa nền tảng",
             "Hệ điều hành Windows & Office",
             "Hệ điều hành Linux",
+            "Cứu hộ & Driver Chính chủ",
         ] {
             ui.label(egui::RichText::new(cat).strong().size(15.0));
             ui.add_space(4.0);

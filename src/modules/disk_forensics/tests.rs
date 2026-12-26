@@ -432,6 +432,17 @@ fn carver_extracts_all_formats_to_disk_and_mft_undeletes_synthetic_volume() {
     assert!(NtfsBootInfo::parse(&b_bad).is_ok());
     b_bad[64] = 10;
     assert!(NtfsBootInfo::parse(&b_bad).is_err());
+    // Overflow-safe negative i8::MIN (-128) & oversized shift guard
+    b_bad[64] = 0x80;
+    assert!(NtfsBootInfo::parse(&b_bad).is_err());
+    // Truncated 0x30 attribute (attr_len=16 < 22) must not panic
+    let mut trunc_attr = vec![0u8; 1024];
+    trunc_attr[0..4].copy_from_slice(b"FILE");
+    trunc_attr[20..22].copy_from_slice(&56u16.to_le_bytes());
+    trunc_attr[56..60].copy_from_slice(&0x30u32.to_le_bytes());
+    trunc_attr[60..64].copy_from_slice(&16u32.to_le_bytes());
+    trunc_attr[72..76].copy_from_slice(&0xFFFF_FFFFu32.to_le_bytes());
+    assert!(parse_mft_deleted_record(&trunc_attr, 99).is_none());
 
     assert_eq!(
         decode_ntfs_runlist(&[0x11, 0x01, 0x05, 0x01, 0x02, 0x11, 0x01, 0xFE, 0x00]),

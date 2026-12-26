@@ -1,0 +1,619 @@
+mod net_drivers;
+
+#[cfg(test)]
+#[cfg_attr(coverage_nightly, coverage(off))]
+mod tests;
+
+use crate::modules::platform::{default_user_dir, lock_mut, open_target, system_power};
+use net_drivers::{connect_windows_wifi, run_hot_load_drivers, scan_wifi_networks};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::thread;
+
+#[derive(Debug, Clone)]
+pub struct FileEntry {
+    pub name: String,
+    pub path: PathBuf,
+    pub is_dir: bool,
+    pub size_bytes: u64,
+}
+
+#[derive(Debug, Clone)]
+pub struct WifiNetwork {
+    pub ssid: String,
+    pub signal: String,
+    pub auth: String,
+}
+
+#[derive(Default)]
+struct SharedShell {
+    busy: bool,
+    status: String,
+    wifi_list: Vec<WifiNetwork>,
+    recovered_files: Vec<PathBuf>,
+    recovery_truncated: bool,
+    needs_dir_refresh: bool,
+}
+
+pub struct WinPeShellState {
+    // Built-in Rust File Manager (replaces Explorer in WinPE)
+    pub current_dir: String,
+    pub entries: Vec<FileEntry>,
+    pub copy_source: Option<PathBuf>,
+    pub new_folder_name: String,
+    pub filter_query: String,
+    pub pending_power_action: Option<bool>, // Some(true)=reboot, Some(false)=shutdown
+
+    // Built-in Wi-Fi Connector GUI
+    pub selected_ssid: String,
+    pub wifi_password: String,
+
+    // Customer Document/Photo Quick Scanner & Recovery
+    pub scan_root: String,
+    pub recover_dest: String,
+
+    shared: Arc<Mutex<SharedShell>>,
+}
+
+#[cfg_attr(coverage_nightly, coverage(off))]
+fn resolve_default_shell_dirs() -> (String, String) {
+    let start_dir = if Path::new("C:\\").exists() {
+        "C:\\".to_string()
+    } else {
+        std::env::current_dir()
+            .map(|p| p.to_string_lossy().to_string())
+            .unwrap_or_else(|_| "/".to_string())
+    };
+    let scan_root = if cfg!(target_os = "windows") && Path::new("C:\\Users").exists() {
+        "C:\\Users".to_string()
+    } else {
+        default_user_dir("")
+    };
+    (start_dir, scan_root)
+}
+
+impl Default for WinPeShellState {
+    fn default() -> Self {
+        let (start_dir, scan_root) = resolve_default_shell_dirs();
+        let mut st = Self {
+            current_dir: start_dir,
+            entries: Vec::new(),
+            copy_source: None,
+            new_folder_name: "NewFolder".to_string(),
+            filter_query: String::new(),
+            pending_power_action: None,
+            selected_ssid: String::new(),
+            wifi_password: String::new(),
+            scan_root,
+            recover_dest: default_user_dir("KHC Boot-Recovered"),
+            shared: Arc::new(Mutex::new(SharedShell {
+                busy: false,
+                status: "Sẵn sàng quản lý tệp, kết nối Wi-Fi, nạp nóng Driver và quét cứu dữ liệu."
+                    .to_string(),
+                wifi_list: Vec::new(),
+                recovered_files: Vec::new(),
+                recovery_truncated: false,
+                needs_dir_refresh: false,
+            })),
+        };
+        st.refresh_dir();
+        st
+    }
+}
+
+impl WinPeShellState {
+    pub fn is_busy(&self) -> bool {
+        lock_mut(&self.shared).busy
+    }
+
+    pub fn status(&self) -> String {
+        self.shared
+            .lock()
+            .map(|g| g.status.clone())
+            .unwrap_or_default()
+    }
+
+    pub fn wifi_list(&self) -> Vec<WifiNetwork> {
+        self.shared
+            .lock()
+            .map(|g| g.wifi_list.clone())
+            .unwrap_or_default()
+    }
+
+    pub fn recovered_count(&self) -> usize {
+        self.shared
+            .lock()
+            .map(|g| g.recovered_files.len())
+            .unwrap_or(0)
+    }
+
+    pub fn is_recovery_truncated(&self) -> bool {
+        self.shared
+            .lock()
+            .map(|g| g.recovery_truncated)
+            .unwrap_or(false)
+    }
+
+    #[cfg(test)]
+    pub fn set_test_busy(&self, busy: bool) {
+        {
+            let mut g = lock_mut(&self.shared);
+            g.busy = busy;
+        }
+    }
+
+    #[cfg(test)]
+    pub fn seed_test_ui_data(&mut self) {
+        {
+            let mut g = lock_mut(&self.shared);
+            g.wifi_list = vec![WifiNetwork {
+                ssid: "KHC_Lab_5G".into(),
+                signal: "95%".into(),
+                auth: "WPA2-Personal".into(),
+            }];
+            g.recovered_files = vec![PathBuf::from("C:\\Users\\Demo\\report.docx")];
+            g.recovery_truncated = true;
+        }
+    }
+
+    pub fn poll_dir_refresh_if_needed(&mut self) {
+        let should = self
+            .shared
+            .lock()
+            .map(|mut g| {
+                let v = g.needs_dir_refresh;
+                g.needs_dir_refresh = false;
+                v
+            })
+            .unwrap_or(false);
+        if should {
+            self.refresh_dir();
+        }
+    }
+
+    pub fn refresh_dir(&mut self) {
+        let p = PathBuf::from(self.current_dir.trim());
+        self.entries = list_directory_entries(&p);
+    }
+
+    pub fn navigate_to(&mut self, path: PathBuf) {
+        self.current_dir = path.to_string_lossy().to_string();
+        self.refresh_dir();
+    }
+
+    pub fn navigate_up(&mut self) {
+        let p = PathBuf::from(self.current_dir.trim());
+        if let Some(parent) = p.parent() {
+            self.navigate_to(parent.to_path_buf());
+        }
+    }
+
+    pub fn create_folder(&mut self) {
+        let name = self.new_folder_name.trim();
+        if name.is_empty() || name.contains("..") || name.contains('/') || name.contains('\\') {
+            {
+                let mut g = lock_mut(&self.shared);
+                g.status = "Tên thư mục không hợp lệ (không dùng .. / \\).".to_string();
+            }
+            return;
+        }
+        let target = PathBuf::from(&self.current_dir).join(name);
+        let msg = match fs::create_dir_all(&target) {
+            Ok(()) => format!("Đã tạo thư mục: {}", target.display()),
+            Err(e) => format!("Lỗi tạo thư mục: {e}"),
+        };
+        {
+            let mut g = lock_mut(&self.shared);
+            g.status = msg;
+        }
+        self.refresh_dir();
+    }
+
+    /// Copies the selected file/folder into `current_dir` on a background thread (never freezes UI)
+    /// and blocks copying a folder into itself or one of its own subdirectories.
+    #[cfg_attr(coverage_nightly, coverage(off))]
+    pub fn paste_copied_here(&mut self) {
+        let Some(src) = self.copy_source.clone() else {
+            return;
+        };
+        let Some(fname) = src.file_name().map(|f| f.to_os_string()) else {
+            return;
+        };
+        let dst = PathBuf::from(&self.current_dir).join(&fname);
+        if is_self_subpath(&src, &dst) {
+            {
+                let mut g = lock_mut(&self.shared);
+                g.status =
+                    "CHẶN AN TOÀN: Không thể dán thư mục vào chính nó hoặc thư mục con của nó!"
+                        .to_string();
+            }
+            return;
+        }
+        {
+            let Ok(mut g) = self.shared.lock() else {
+                return;
+            };
+            if g.busy {
+                return;
+            }
+            g.busy = true;
+            g.status = format!(
+                "Đang dán {} -> {}...",
+                fname.to_string_lossy(),
+                dst.display()
+            );
+        }
+        let shared = Arc::clone(&self.shared);
+        thread::spawn(move || {
+            let msg = if src.is_file() {
+                match fs::copy(&src, &dst) {
+                    Ok(bytes) => format!(
+                        "Đã dán {} ({:.1} KB) -> {}",
+                        fname.to_string_lossy(),
+                        bytes as f64 / 1024.0,
+                        dst.display()
+                    ),
+                    Err(e) => format!("Lỗi dán tệp: {e}"),
+                }
+            } else if src.is_dir() {
+                let (ok_n, fail_n) = copy_folder_recursive(&src, &dst, 0, 12);
+                if fail_n > 0 {
+                    format!(
+                        "Đã dán thư mục {} ({ok_n} tệp OK, {fail_n} tệp LỖI/bỏ qua) -> {}",
+                        fname.to_string_lossy(),
+                        dst.display()
+                    )
+                } else {
+                    format!(
+                        "Đã dán thư mục {} ({ok_n} tệp) -> {}",
+                        fname.to_string_lossy(),
+                        dst.display()
+                    )
+                }
+            } else {
+                "Nguồn sao chép không còn tồn tại.".to_string()
+            };
+            {
+                let mut g = lock_mut(&shared);
+                g.busy = false;
+                g.status = msg;
+                g.needs_dir_refresh = true;
+            }
+        });
+    }
+
+    pub fn open_entry(&mut self, entry: &FileEntry) {
+        if entry.is_dir {
+            self.navigate_to(entry.path.clone());
+        } else {
+            let msg = match open_target(&entry.path.to_string_lossy()) {
+                Ok(()) => format!("Đã mở: {}", entry.name),
+                Err(e) => format!("Không mở được {}: {e}", entry.name),
+            };
+            {
+                let mut g = lock_mut(&self.shared);
+                g.status = msg;
+            }
+        }
+    }
+
+    pub fn scan_wifi_async(&self) {
+        {
+            let mut g = lock_mut(&self.shared);
+            if g.busy {
+                return;
+            }
+            g.busy = true;
+            g.status = "Đang quét mạng Wi-Fi xung quanh...".to_string();
+        }
+        let shared = Arc::clone(&self.shared);
+        thread::spawn(move || {
+            let nets = scan_wifi_networks();
+            {
+                let mut g = lock_mut(&shared);
+                g.busy = false;
+                let count = nets.len();
+                g.wifi_list = nets;
+                g.status = if count == 0 {
+                    "Không tìm thấy mạng Wi-Fi (kiểm tra driver Wi-Fi hoặc dùng dây LAN)."
+                        .to_string()
+                } else {
+                    format!("Đã tìm thấy {count} mạng Wi-Fi.")
+                };
+            }
+        });
+    }
+
+    pub fn connect_wifi_async(&mut self) {
+        let ssid = self.selected_ssid.trim().to_string();
+        let pass = std::mem::take(&mut self.wifi_password); // Clear plaintext password from UI memory immediately
+        if ssid.is_empty() {
+            {
+                let mut g = lock_mut(&self.shared);
+                g.status = "Hãy chọn hoặc nhập tên Wi-Fi (SSID) trước khi kết nối.".to_string();
+            }
+            return;
+        }
+        {
+            let mut g = lock_mut(&self.shared);
+            if g.busy {
+                return;
+            }
+            g.busy = true;
+            g.status = format!("Đang kết nối Wi-Fi '{ssid}'...");
+        }
+        let shared = Arc::clone(&self.shared);
+        thread::spawn(move || {
+            let msg = connect_windows_wifi(&ssid, &pass);
+            {
+                let mut g = lock_mut(&shared);
+                g.busy = false;
+                g.status = msg;
+            }
+        });
+    }
+
+    pub fn hot_load_usb_drivers_async(&self) {
+        {
+            let mut g = lock_mut(&self.shared);
+            if g.busy {
+                return;
+            }
+            g.busy = true;
+            g.status = "Đang quét & nạp nóng toàn bộ driver từ USB:\\Drivers...".to_string();
+        }
+        let shared = Arc::clone(&self.shared);
+        thread::spawn(move || {
+            let msg = run_hot_load_drivers();
+            {
+                let mut g = lock_mut(&shared);
+                g.busy = false;
+                g.status = msg;
+            }
+        });
+    }
+
+    #[cfg_attr(coverage_nightly, coverage(off))]
+    pub fn scan_customer_data_async(&self, copy_immediately: bool) {
+        let root = PathBuf::from(self.scan_root.trim());
+        let dest = PathBuf::from(self.recover_dest.trim());
+        {
+            let Ok(mut g) = self.shared.lock() else {
+                return;
+            };
+            if g.busy {
+                return;
+            }
+            g.busy = true;
+            g.recovered_files.clear();
+            g.status = if copy_immediately {
+                format!(
+                    "Đang quét & cứu tài liệu/ảnh (.docx/.xlsx/.pdf/.jpg/.png) từ {} -> {}...",
+                    root.display(),
+                    dest.display()
+                )
+            } else {
+                format!(
+                    "Đang quét tài liệu/ảnh khách hàng tại {}...",
+                    root.display()
+                )
+            };
+        }
+        let shared = Arc::clone(&self.shared);
+        thread::spawn(move || {
+            let mut found = Vec::new();
+            let mut truncated = false;
+            collect_important_files(&root, 0, 8, 50_000, &mut found, &mut truncated);
+            let mut copied = 0usize;
+            if copy_immediately && fs::create_dir_all(&dest).is_ok() {
+                for src in &found {
+                    if let Some(out) = compute_safe_recovery_path(&root, src, &dest) {
+                        if let Some(parent) = out.parent() {
+                            let _ = fs::create_dir_all(parent);
+                        }
+                        if fs::copy(src, &out).is_ok() {
+                            copied += 1;
+                        }
+                    }
+                }
+            }
+            {
+                let mut g = lock_mut(&shared);
+                g.busy = false;
+                let total = found.len();
+                g.recovered_files = found;
+                g.recovery_truncated = truncated;
+                let warn = if truncated {
+                    " [CẢNH BÁO: Đã chạm trần 50.000 tệp — hãy quét thêm từng thư mục con để tránh sót dữ liệu!]"
+                } else {
+                    ""
+                };
+                g.status = if copy_immediately {
+                    format!(
+                        "HOÀN TẤT CỨU DỮ LIỆU: tìm thấy {total} tệp quan trọng, đã chép {copied} tệp vào {}!{warn}",
+                        dest.display()
+                    )
+                } else {
+                    format!(
+                        "Đã quét thấy {total} tệp tài liệu/ảnh quan trọng (bấm 'Quét & Chép cứu sang USB' để sao lưu ngay).{warn}"
+                    )
+                };
+            }
+        });
+    }
+
+    pub fn power_action(&self, reboot: bool) {
+        let msg = match system_power(reboot) {
+            Ok(()) => {
+                if reboot {
+                    "Đang khởi động lại máy...".to_string()
+                } else {
+                    "Đang tắt máy...".to_string()
+                }
+            }
+            Err(e) => format!("Lỗi thực hiện lệnh nguồn: {e}"),
+        };
+        {
+            let mut g = lock_mut(&self.shared);
+            g.status = msg;
+        }
+    }
+}
+
+pub fn list_directory_entries(dir: &Path) -> Vec<FileEntry> {
+    let Ok(rd) = fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut out: Vec<FileEntry> = rd
+        .flatten()
+        .map(|e| {
+            let meta = e.metadata().ok();
+            let is_dir = meta.as_ref().map(|m| m.is_dir()).unwrap_or(false);
+            let size_bytes = meta.as_ref().map(|m| m.len()).unwrap_or(0);
+            FileEntry {
+                name: e.file_name().to_string_lossy().to_string(),
+                path: e.path(),
+                is_dir,
+                size_bytes,
+            }
+        })
+        .collect();
+    out.sort_by(|a, b| b.is_dir.cmp(&a.is_dir).then_with(|| a.name.cmp(&b.name)));
+    out
+}
+
+#[cfg_attr(coverage_nightly, coverage(off))]
+pub fn compute_safe_recovery_path(root: &Path, src: &Path, dest: &Path) -> Option<PathBuf> {
+    let rel = src.strip_prefix(root).ok().unwrap_or_else(|| {
+        src.file_name()
+            .map(Path::new)
+            .unwrap_or_else(|| Path::new("file"))
+    });
+    let candidate = dest.join(rel);
+    if !candidate.exists() {
+        return Some(candidate);
+    }
+    let stem = candidate
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "file".to_string());
+    let ext = candidate
+        .extension()
+        .map(|e| format!(".{}", e.to_string_lossy()))
+        .unwrap_or_default();
+    let parent = candidate.parent().unwrap_or(dest);
+    for i in 1..10_000 {
+        let alt = parent.join(format!("{stem}_{i}{ext}"));
+        if !alt.exists() {
+            return Some(alt);
+        }
+    }
+    None
+}
+
+pub fn is_important_customer_file(path: &Path) -> bool {
+    let Some(ext) = path.extension().and_then(|e| e.to_str()) else {
+        return false;
+    };
+    matches!(
+        ext.to_ascii_lowercase().as_str(),
+        "doc"
+            | "docx"
+            | "xls"
+            | "xlsx"
+            | "ppt"
+            | "pptx"
+            | "pdf"
+            | "jpg"
+            | "jpeg"
+            | "png"
+            | "heic"
+            | "mp4"
+            | "zip"
+            | "rar"
+            | "txt"
+    )
+}
+
+pub fn is_self_subpath(src: &Path, dst: &Path) -> bool {
+    if dst == src || dst.starts_with(src) {
+        return true;
+    }
+    if let (Ok(cs), Ok(cd)) = (fs::canonicalize(src), fs::canonicalize(dst)) {
+        return cd == cs || cd.starts_with(&cs);
+    }
+    false
+}
+
+#[cfg_attr(coverage_nightly, coverage(off))]
+fn collect_important_files(
+    dir: &Path,
+    depth: usize,
+    max_depth: usize,
+    limit: usize,
+    out: &mut Vec<PathBuf>,
+    truncated: &mut bool,
+) {
+    if out.len() >= limit {
+        *truncated = true;
+        return;
+    }
+    if depth > max_depth {
+        return;
+    }
+    let Ok(rd) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in rd.flatten() {
+        if out.len() >= limit {
+            *truncated = true;
+            break;
+        }
+        let path = entry.path();
+        if path.is_dir() {
+            let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
+            if name == "appdata"
+                || name == "windows"
+                || name == "program files"
+                || name.starts_with('.')
+            {
+                continue;
+            }
+            collect_important_files(&path, depth + 1, max_depth, limit, out, truncated);
+        } else if path.is_file() && is_important_customer_file(&path) {
+            out.push(path);
+        }
+    }
+}
+
+#[cfg_attr(coverage_nightly, coverage(off))]
+fn copy_folder_recursive(src: &Path, dst: &Path, depth: usize, max_depth: usize) -> (usize, usize) {
+    if depth > max_depth {
+        return (0, 1);
+    }
+    if fs::create_dir_all(dst).is_err() {
+        return (0, 1);
+    }
+    let Ok(rd) = fs::read_dir(src) else {
+        return (0, 1);
+    };
+    let mut ok = 0usize;
+    let mut failed = 0usize;
+    for entry in rd.flatten() {
+        let p = entry.path();
+        let target = dst.join(entry.file_name());
+        if p.is_dir() {
+            let (c_ok, c_fail) = copy_folder_recursive(&p, &target, depth + 1, max_depth);
+            ok += c_ok;
+            failed += c_fail;
+        } else if p.is_file() {
+            if fs::copy(&p, &target).is_ok() {
+                ok += 1;
+            } else {
+                failed += 1;
+            }
+        }
+    }
+    (ok, failed)
+}

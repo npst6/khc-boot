@@ -20,11 +20,11 @@ echo "[1/3] Downloading KHC Boot $TAG ($ASSET)..."
 curl -fsSL -o "$TMP/$ASSET" "https://github.com/$REPO/releases/download/$TAG/$ASSET"
 curl -fsSL -o "$TMP/SHA256SUMS.txt" "https://github.com/$REPO/releases/download/$TAG/SHA256SUMS.txt"
 
-echo "[2/3] Verifying SHA-256..."
-EXPECTED="$(grep " $ASSET\$" "$TMP/SHA256SUMS.txt" | awk '{print $1}' | head -n1)"
+echo "[2/3] Verifying SHA-256 (Fail-Closed)..."
+EXPECTED="$(tr -d '\r' < "$TMP/SHA256SUMS.txt" | grep -E " [ *]?$ASSET\$" | awk '{print $1}' | head -n1)"
 ACTUAL="$(shasum -a 256 "$TMP/$ASSET" | awk '{print $1}')"
-if [ -n "$EXPECTED" ] && [ "$EXPECTED" != "$ACTUAL" ]; then
-  echo "ERROR: SHA-256 mismatch ($ACTUAL != $EXPECTED)!" >&2
+if [ -z "$EXPECTED" ] || [ "$EXPECTED" != "$ACTUAL" ]; then
+  echo "ERROR: SHA-256 verification failed (expected='$EXPECTED', actual='$ACTUAL')!" >&2
   exit 1
 fi
 echo "  [OK] SHA-256 verified: $ACTUAL"

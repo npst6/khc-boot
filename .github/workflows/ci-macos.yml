@@ -10,9 +10,13 @@ on:
       - 'Cargo.lock'
       - 'src/modules/platform.rs'
       - 'src/modules/disk_bench.rs'
-      - 'src/modules/pro_diag.rs'
-      - 'src/modules/usb_boot.rs'
-      - 'src/modules/winpe_shell.rs'
+      - 'src/modules/pro_diag/**'
+      - 'src/modules/usb_boot/**'
+      - 'src/modules/winpe_shell/**'
+      - 'src/modules/partition_pro/**'
+      - 'src/modules/net_deploy/**'
+      - 'src/modules/disk_forensics/**'
+      - 'src/modules/offline_win/**'
       - '.github/workflows/ci-macos.yml'
   workflow_dispatch:
 

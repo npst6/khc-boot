@@ -78,4 +78,8 @@ jobs:
             echo "::error::updater.rs must fail-closed on missing SHA256SUMS.txt (AUD-01)!"
             exit 1
           fi
+          if grep -rn 'if \[ -n "\$EXPECTED" \]' scripts/install-*.sh; then
+            echo "::error::install scripts must fail-closed when EXPECTED SHA-256 is empty!"
+            exit 1
+          fi
           echo "OK: Updater fail-closed, 4Kn pad & GitHub Actions versions clean"

@@ -58,6 +58,7 @@ pub struct NetDeployState {
     pub http_root: String,
     pub http_bind_ip: String,
     pub http_port: u16,
+    http_wake_ip: Arc<Mutex<String>>,
     http_running: Arc<AtomicBool>,
     http_hits: Arc<AtomicU64>,
     http_status: Arc<Mutex<String>>,
@@ -82,7 +83,8 @@ impl Drop for NetDeployState {
     #[cfg_attr(coverage_nightly, coverage(off))]
     fn drop(&mut self) {
         if self.http_running.swap(false, Ordering::SeqCst) {
-            let _ = TcpStream::connect(("127.0.0.1", self.http_port));
+            let wake_ip = lock_mut(&self.http_wake_ip).clone();
+            let _ = TcpStream::connect((wake_ip.as_str(), self.http_port));
         }
         self.tftp_running.store(false, Ordering::SeqCst);
     }
@@ -90,7 +92,9 @@ impl Drop for NetDeployState {
 
 #[cfg_attr(coverage_nightly, coverage(off))]
 fn default_winpe_drivers_dir() -> String {
-    if PathBuf::from("X:\\KHC Boot\\Drivers").exists() {
+    if PathBuf::from("X:\\KHC_Boot\\Drivers").exists() {
+        "X:\\KHC_Boot\\Drivers".to_string()
+    } else if PathBuf::from("X:\\KHC Boot\\Drivers").exists() {
         "X:\\KHC Boot\\Drivers".to_string()
     } else {
         String::new()
@@ -137,6 +141,7 @@ impl Default for NetDeployState {
             http_root: default_iso_dir,
             http_bind_ip: "0.0.0.0".to_string(),
             http_port: 8090,
+            http_wake_ip: Arc::new(Mutex::new("127.0.0.1".to_string())),
             http_running: Arc::new(AtomicBool::new(false)),
             http_hits: Arc::new(AtomicU64::new(0)),
             http_status: Arc::new(Mutex::new("Máy chủ HTTP LAN đang tắt.".to_string())),
@@ -493,7 +498,8 @@ impl NetDeployState {
     pub fn toggle_http_server(&mut self) {
         if self.http_running.load(Ordering::Relaxed) {
             self.http_running.store(false, Ordering::SeqCst);
-            let _ = TcpStream::connect(("127.0.0.1", self.http_port));
+            let wake_ip = lock_mut(&self.http_wake_ip).clone();
+            let _ = TcpStream::connect((wake_ip.as_str(), self.http_port));
             {
                 let mut s = lock_mut(&self.http_status);
                 *s = "Đang dừng máy chủ HTTP LAN...".to_string();
@@ -541,6 +547,12 @@ impl NetDeployState {
 
         match TcpListener::bind((bind_addr.as_str(), port)) {
             Ok(listener) => {
+                let wake = if bind_addr == "0.0.0.0" {
+                    "127.0.0.1".to_string()
+                } else {
+                    bind_addr.clone()
+                };
+                *lock_mut(&self.http_wake_ip) = wake;
                 running.store(true, Ordering::SeqCst);
                 {
                     let mut s = lock_mut(&status);
@@ -577,6 +589,16 @@ impl NetDeployState {
             {
                 let mut s = lock_mut(&self.tftp_status);
                 *s = format!("Thư mục PXE TFTP không tồn tại: {}", root.display());
+            }
+            return;
+        }
+        if is_dangerous_root_share(&root) {
+            {
+                let mut s = lock_mut(&self.tftp_status);
+                *s = format!(
+                    "CHẶN AN TOÀN: Không chia sẻ toàn bộ ổ gốc ({}) qua TFTP! Hãy chọn một thư mục PXE riêng.",
+                    root.display()
+                );
             }
             return;
         }
