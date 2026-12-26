@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
   KHC Boot-WinPE-Pro Builder: Builds a clean Win11PE amd64 ISO from Microsoft ADK
   with WMI/PowerShell/StorageWMI/Wi-Fi + Vietnamese Fonts + Drivers + khc-boot.exe.
@@ -13,7 +13,10 @@ param(
   [switch]$LiteMode,
   [switch]$ExportHostDrivers,
   [switch]$AllowUnsignedDrivers,
-  [string]$MesaSha256 = ""
+  [string]$MesaSha256 = "",
+  [string]$BaseWim = "",
+  [string]$SaveBaseWim = "",
+  [switch]$SkipMaxCompress
 )
 
 $ErrorActionPreference = 'Stop'
@@ -59,11 +62,18 @@ if ($LASTEXITCODE -ne 0) { throw "copype that bai (exit $LASTEXITCODE)" }
 
 $wim = Join-Path $WorkDir "media\sources\boot.wim"
 $mnt = Join-Path $WorkDir "mount"
-Write-Host "[2/6] Mount boot.wim bang ADK DISM..." -ForegroundColor Cyan
+$useFastBase = ($BaseWim -and (Test-Path $BaseWim))
+if ($useFastBase) {
+  Write-Host "[2/6] Che do FAST REPACK (~20s): dung Base WIM cache tu $BaseWim..." -ForegroundColor Green
+  Copy-Item $BaseWim $wim -Force
+} else {
+  Write-Host "[2/6] Mount boot.wim bang ADK DISM..." -ForegroundColor Cyan
+}
 & $adkDism /Mount-Image /ImageFile:"$wim" /Index:1 /MountDir:"$mnt"
 if ($LASTEXITCODE -ne 0) { throw "Mount-Image that bai (exit $LASTEXITCODE)" }
 
 try {
+  if (-not $useFastBase) {
   # 4) Add essential WinPE Optional Components (WMI, PowerShell, StorageWMI, BitLocker SecureStartup, WinRE/SRT, ArchiveTools, NetFX, RNDIS, Dot3Svc)
   Write-Host "[3/6] Nhung goi WMI / PowerShell / StorageWMI / BitLocker / WinRE / NetFX / Network vao WinPE..." -ForegroundColor Cyan
   $ocDir = Join-Path $winpeRoot "amd64\WinPE_OCs"
@@ -160,6 +170,7 @@ try {
   }
 
   # Use X:\KHC_Boot (no spaces) so startnet.cmd & pnputil paths match 100% cleanly!
+  } # end if (-not $useFastBase)
   $rkDir = Join-Path $mnt "KHC_Boot"
   New-Item -ItemType Directory -Force -Path $rkDir | Out-Null
   New-Item -ItemType Directory -Force -Path (Join-Path $rkDir "Tools") | Out-Null
@@ -230,18 +241,30 @@ goto MENU
 "@
   [System.IO.File]::WriteAllText($startnet, $startBody, (New-Object System.Text.UTF8Encoding $false))
 
-  Write-Host "[5/6] Luu & nen toi da boot.wim (DISM /Export-Image /Compress:max)..." -ForegroundColor Cyan
+  Write-Host "[5/6] Luu boot.wim..." -ForegroundColor Cyan
   & $adkDism /Unmount-Image /MountDir:"$mnt" /Commit
   if ($LASTEXITCODE -ne 0) { throw "Unmount-Image /Commit that bai (exit $LASTEXITCODE)" }
 
+  # Optionally cache the ready-to-repack Base WIM for future ~20s -FastRepack builds
+  if ($SaveBaseWim) {
+    $baseParent = Split-Path -Parent $SaveBaseWim
+    if ($baseParent) { New-Item -ItemType Directory -Force -Path $baseParent | Out-Null }
+    Copy-Item $wim $SaveBaseWim -Force
+    Write-Host "  + Da luu Base WIM cache tai: $SaveBaseWim (lan sau build chi ~20 giay!)" -ForegroundColor Green
+  }
+
   # Re-export boot.wim with maximum LZX compression to strip dead blocks & shrink ISO by 20-35%
-  $wimOpt = Join-Path $WorkDir "media\sources\boot_opt.wim"
-  & $adkDism /Export-Image /SourceImageFile:"$wim" /SourceIndex:1 /DestinationImageFile:"$wimOpt" /Compress:max /Bootable
-  if ($LASTEXITCODE -eq 0 -and (Test-Path $wimOpt)) {
-    Remove-Item $wim -Force
-    Rename-Item $wimOpt "boot.wim"
-    $wimMb = [math]::Round((Get-Item $wim).Length / 1MB, 1)
-    Write-Host "  + Da toi uu nen boot.wim -> $wimMb MB" -ForegroundColor Green
+  if (-not $SkipMaxCompress) {
+    $wimOpt = Join-Path $WorkDir "media\sources\boot_opt.wim"
+    & $adkDism /Export-Image /SourceImageFile:"$wim" /SourceIndex:1 /DestinationImageFile:"$wimOpt" /Compress:max /Bootable
+    if ($LASTEXITCODE -eq 0 -and (Test-Path $wimOpt)) {
+      Remove-Item $wim -Force
+      Rename-Item $wimOpt "boot.wim"
+      $wimMb = [math]::Round((Get-Item $wim).Length / 1MB, 1)
+      Write-Host "  + Da toi uu nen boot.wim -> $wimMb MB" -ForegroundColor Green
+    }
+  } else {
+    Write-Host "  + SkipMaxCompress: bo qua buoc nen LZX de xuat ISO nhanh" -ForegroundColor Yellow
   }
 } catch {
   Write-Host "Co loi xay ra, dang dismount bo thay doi de tranh hong mount..." -ForegroundColor Red

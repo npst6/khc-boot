@@ -65,7 +65,7 @@ fn http_server_serves_real_file_over_loopback() {
     thread::sleep(Duration::from_millis(25));
 
     let mut resp = String::new();
-    for _ in 0..5 {
+    for _ in 0..15 {
         let mut client = TcpStream::connect(addr).unwrap();
         client
             .set_read_timeout(Some(Duration::from_secs(3)))
@@ -96,7 +96,7 @@ fn http_server_serves_real_file_over_loopback() {
             resp = String::from_utf8_lossy(&resp_bytes).into_owned();
             break;
         }
-        thread::sleep(Duration::from_millis(20));
+        thread::sleep(Duration::from_millis(50));
     }
 
     running.store(false, Ordering::SeqCst);

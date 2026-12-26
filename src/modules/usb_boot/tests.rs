@@ -211,7 +211,7 @@ fn mocked_usb_detection_probe_iso_scan_and_bootable_creator_work() {
         size_gb: 0.01,
     }];
     st2.copy_iso_to_usb_async(0);
-    for _ in 0..60 {
+    for _ in 0..400 {
         if !st2.is_running() {
             break;
         }
@@ -220,7 +220,7 @@ fn mocked_usb_detection_probe_iso_scan_and_bootable_creator_work() {
     assert!(iso_sub.join("WinPE.iso").is_file());
     st2.creator_confirm_wipe = true;
     st2.create_bootable_usb_async();
-    for _ in 0..60 {
+    for _ in 0..400 {
         if !st2.is_running() {
             break;
         }

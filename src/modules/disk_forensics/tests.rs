@@ -1897,3 +1897,41 @@ fn mbr_backup_restore_and_ext4_superblock_inspector_work_end_to_end() {
 
     let _ = fs::remove_dir_all(&tmp);
 }
+
+#[test]
+fn fuzz_malformed_inputs_never_panic_across_forensics_parsers() {
+    use super::fat_recovery::{scan_exfat_deleted_entries, scan_fat32_deleted_entries};
+    use super::gpt_recovery::parse_gpt_header;
+    use super::hex_inspector::identify_image_container_bytes;
+    use super::khc_image::{lz4_decompress, rle_decode};
+    use super::ntfs::{
+        parse_mft_deleted_record, parse_mft_dir_record_with_sector, preview_bytes_text_or_hex,
+    };
+
+    // Deterministic LCG PRNG feeding 128 hostile/truncated/random buffers into every binary parser
+    let mut seed: u64 = 0x5EED_CAFE_1234_5678;
+    let mut next_byte = || -> u8 {
+        seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+        (seed >> 33) as u8
+    };
+
+    for i in 0..128usize {
+        let len = (i * 17) % 1025;
+        let mut buf: Vec<u8> = (0..len).map(|_| next_byte()).collect();
+        if i % 4 == 0 && buf.len() >= 4 {
+            buf[0..4].copy_from_slice(b"FILE");
+        }
+        let _ = lz4_decompress(&buf, 4096);
+        let _ = rle_decode(&buf, 4096);
+        let _ = parse_mft_deleted_record(&buf, i as u64);
+        let _ = parse_mft_dir_record_with_sector(&buf, 512);
+        let _ = identify_image_container_bytes(&buf);
+        let _ = scan_fat32_deleted_entries(&buf);
+        let _ = scan_exfat_deleted_entries(&buf);
+        let _ = preview_bytes_text_or_hex(&buf);
+        if buf.len() >= 512 {
+            let sec: [u8; 512] = buf[..512].try_into().unwrap();
+            let _ = parse_gpt_header(&sec);
+        }
+    }
+}
