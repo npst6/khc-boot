@@ -531,14 +531,7 @@ fn exec_diskpart_temp_file(
     script: String,
     ok_msg: &str,
 ) -> (String, Vec<String>) {
-    if let Err(e) = std::fs::write(dp_path, &script) {
-        return on_diskpart_write_err(e, vec![script]);
-    }
-    let mut cmd = silent_cmd("diskpart");
-    cmd.args(["/s", &dp_path.to_string_lossy()]);
-    let res = run_cmd_with_timeout(cmd, Duration::from_secs(30));
-    let _ = std::fs::remove_file(dp_path);
-    match res {
+    match crate::modules::platform::run_diskpart_file(dp_path, &script, Duration::from_secs(30)) {
         Ok(o) if o.status.success() => (
             ok_msg.to_string(),
             vec![

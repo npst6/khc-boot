@@ -1201,14 +1201,11 @@ pub(super) fn run_restore_regback(win_drv: char, dry_run: bool) -> String {
 #[cfg(target_os = "windows")]
 #[cfg_attr(coverage_nightly, coverage(off))]
 fn run_diskpart_script_text(path: &std::path::Path, body: &str) -> String {
-    if let Err(e) = std::fs::write(path, body) {
-        return format!("Không tạo được script diskpart tạm: {e}");
-    }
-    let mut cmd = silent_cmd("diskpart");
-    cmd.args(["/s", &path.to_string_lossy()]);
-    let out = fmt_cmd_output(run_cmd_with_timeout(cmd, Duration::from_secs(30)));
-    let _ = std::fs::remove_file(path);
-    out
+    fmt_cmd_output(crate::modules::platform::run_diskpart_file(
+        path,
+        body,
+        Duration::from_secs(30),
+    ))
 }
 
 /// Validates a DISM Windows Update package identity (e.g. `Package_for_RollupFix~31bf3856ad364e35~amd64~~22621.1.1.1`).

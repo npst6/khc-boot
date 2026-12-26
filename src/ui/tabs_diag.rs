@@ -1,4 +1,6 @@
-use crate::ui::theme::{apple_card, copyable_log, palette, status_pill};
+use crate::ui::theme::{
+    apple_button, apple_card, copyable_log, labeled_input, labeled_input_hint, palette, status_pill,
+};
 use crate::KhcBootApp;
 use eframe::{egui, egui_glow};
 use std::sync::Arc;
@@ -16,16 +18,7 @@ impl KhcBootApp {
             ui.strong("1. Thanh tác vụ nhanh WinPE (Thay thế Start Menu & Taskbar)");
             ui.horizontal_wrapped(|ui| {
                 if !self.winpe_shell.is_busy()
-                    && ui
-                        .add(
-                            egui::Button::new(
-                                egui::RichText::new("Nạp nóng Driver từ USB")
-                                    .strong()
-                                    .color(egui::Color32::WHITE),
-                            )
-                            .fill(p.blue),
-                        )
-                        .clicked()
+                    && apple_button(ui, "Nạp nóng Driver từ USB", p.blue).clicked()
                 {
                     self.winpe_shell.hot_load_usb_drivers_async();
                 }
@@ -34,15 +27,7 @@ impl KhcBootApp {
                     self.winpe_shell.enable_usb_tethering_async();
                 }
                 if !self.winpe_shell.is_busy()
-                    && ui
-                        .add(
-                            egui::Button::new(
-                                egui::RichText::new("Hỗ trợ từ xa (RustDesk 1 chạm)")
-                                    .color(egui::Color32::WHITE),
-                            )
-                            .fill(p.teal),
-                        )
-                        .clicked()
+                    && apple_button(ui, "Hỗ trợ từ xa (RustDesk 1 chạm)", p.teal).clicked()
                 {
                     self.winpe_shell.launch_or_download_remote_support_async();
                 }
@@ -63,15 +48,7 @@ impl KhcBootApp {
                     } else {
                         "Xác nhận TẮT MÁY"
                     };
-                    if ui
-                        .add(
-                            egui::Button::new(
-                                egui::RichText::new(confirm_lbl).color(egui::Color32::WHITE),
-                            )
-                            .fill(p.red),
-                        )
-                        .clicked()
-                    {
+                    if apple_button(ui, confirm_lbl, p.red).clicked() {
                         self.winpe_shell.pending_power_action = None;
                         self.winpe_shell.power_action(is_reboot);
                     }
@@ -99,11 +76,7 @@ impl KhcBootApp {
                 } else if ui.button("Quét Wi-Fi").clicked() {
                     self.winpe_shell.scan_wifi_async();
                 }
-                ui.label("SSID:");
-                ui.add_sized(
-                    [160.0, 24.0],
-                    egui::TextEdit::singleline(&mut self.winpe_shell.selected_ssid),
-                );
+                labeled_input(ui, "SSID:", &mut self.winpe_shell.selected_ssid, 160.0);
                 ui.label("Mật khẩu:");
                 ui.add_sized(
                     [150.0, 24.0],
@@ -115,23 +88,20 @@ impl KhcBootApp {
             });
             ui.add_space(4.0);
             ui.horizontal_wrapped(|ui| {
-                ui.label("Gắn ổ mạng NAS (SMB):");
-                ui.add_sized(
-                    [28.0, 22.0],
-                    egui::TextEdit::singleline(&mut self.winpe_shell.smb_drive_letter),
+                labeled_input(
+                    ui,
+                    "Gắn ổ mạng NAS (SMB):",
+                    &mut self.winpe_shell.smb_drive_letter,
+                    28.0,
                 );
                 ui.add_sized(
-                    [165.0, 22.0],
+                    [165.0, 24.0],
                     egui::TextEdit::singleline(&mut self.winpe_shell.smb_unc_path),
                 );
-                ui.label("User:");
-                ui.add_sized(
-                    [80.0, 22.0],
-                    egui::TextEdit::singleline(&mut self.winpe_shell.smb_user),
-                );
+                labeled_input(ui, "User:", &mut self.winpe_shell.smb_user, 80.0);
                 ui.label("Pass:");
                 ui.add_sized(
-                    [80.0, 22.0],
+                    [80.0, 24.0],
                     egui::TextEdit::singleline(&mut self.winpe_shell.smb_pass).password(true),
                 );
                 if !self.winpe_shell.is_busy() && ui.button("Gắn ổ SMB").clicked() {
@@ -139,26 +109,15 @@ impl KhcBootApp {
                 }
             });
             ui.horizontal_wrapped(|ui| {
-                ui.label("IP Tĩnh / DHCP · Card:");
-                ui.add_sized(
-                    [85.0, 22.0],
-                    egui::TextEdit::singleline(&mut self.winpe_shell.net_iface_name),
+                labeled_input(
+                    ui,
+                    "IP Tĩnh / DHCP · Card:",
+                    &mut self.winpe_shell.net_iface_name,
+                    85.0,
                 );
-                ui.label("IP:");
-                ui.add_sized(
-                    [100.0, 22.0],
-                    egui::TextEdit::singleline(&mut self.winpe_shell.static_ip),
-                );
-                ui.label("Mask:");
-                ui.add_sized(
-                    [100.0, 22.0],
-                    egui::TextEdit::singleline(&mut self.winpe_shell.static_mask),
-                );
-                ui.label("GW:");
-                ui.add_sized(
-                    [100.0, 22.0],
-                    egui::TextEdit::singleline(&mut self.winpe_shell.static_gw),
-                );
+                labeled_input(ui, "IP:", &mut self.winpe_shell.static_ip, 100.0);
+                labeled_input(ui, "Mask:", &mut self.winpe_shell.static_mask, 100.0);
+                labeled_input(ui, "GW:", &mut self.winpe_shell.static_gw, 100.0);
                 if !self.winpe_shell.is_busy() {
                     if ui.button("Đặt IP tĩnh").clicked() {
                         self.winpe_shell.configure_ip_async(false);
@@ -186,30 +145,18 @@ impl KhcBootApp {
         apple_card(self.dark_mode).show(ui, |ui| {
             ui.strong("3. Quét & Cứu nhanh Tài liệu / Ảnh khách hàng (.docx · .xlsx · .pdf · .jpg · .mp4)");
             ui.horizontal(|ui| {
-                ui.label("Quét từ:");
-                ui.add_sized(
-                    [180.0, 24.0],
-                    egui::TextEdit::singleline(&mut self.winpe_shell.scan_root),
-                );
-                ui.label("Chép cứu sang:");
-                ui.add_sized(
-                    [180.0, 24.0],
-                    egui::TextEdit::singleline(&mut self.winpe_shell.recover_dest),
+                labeled_input(ui, "Quét từ:", &mut self.winpe_shell.scan_root, 180.0);
+                labeled_input(
+                    ui,
+                    "Chép cứu sang:",
+                    &mut self.winpe_shell.recover_dest,
+                    180.0,
                 );
                 if !self.winpe_shell.is_busy() {
                     if ui.button("Quét thử").clicked() {
                         self.winpe_shell.scan_customer_data_async(false);
                     }
-                    if ui
-                        .add(
-                            egui::Button::new(
-                                egui::RichText::new("Quét & Chép cứu")
-                                    .color(egui::Color32::WHITE),
-                            )
-                            .fill(p.green),
-                        )
-                        .clicked()
-                    {
+                    if apple_button(ui, "Quét & Chép cứu", p.green).clicked() {
                         self.winpe_shell.scan_customer_data_async(true);
                     }
                 }
@@ -283,24 +230,22 @@ impl KhcBootApp {
                 }
             });
             ui.horizontal(|ui| {
-                ui.label("Tạo thư mục mới:");
-                ui.add_sized(
-                    [150.0, 24.0],
-                    egui::TextEdit::singleline(&mut self.winpe_shell.new_folder_name),
+                labeled_input(
+                    ui,
+                    "Tạo thư mục mới:",
+                    &mut self.winpe_shell.new_folder_name,
+                    150.0,
                 );
                 if ui.button("Tạo").clicked() {
                     self.winpe_shell.create_folder();
                 }
-                ui.label("Lọc tên:");
-                ui.add_sized(
-                    [130.0, 24.0],
-                    egui::TextEdit::singleline(&mut self.winpe_shell.filter_query),
-                );
-                ui.label("Tên mới:");
-                ui.add_sized(
-                    [130.0, 24.0],
-                    egui::TextEdit::singleline(&mut self.winpe_shell.rename_target_name)
-                        .hint_text("ten_moi.bak"),
+                labeled_input(ui, "Lọc tên:", &mut self.winpe_shell.filter_query, 130.0);
+                labeled_input_hint(
+                    ui,
+                    "Tên mới:",
+                    &mut self.winpe_shell.rename_target_name,
+                    130.0,
+                    "ten_moi.bak",
                 );
                 ui.checkbox(&mut self.winpe_shell.confirm_delete, "Cho phép Xóa");
             });

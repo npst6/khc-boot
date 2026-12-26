@@ -609,15 +609,11 @@ impl UsbBootState {
                         std::process::id(),
                         disk.disk_number
                     ));
-                    let _ = std::fs::write(&tmp, &script);
-                    let mut cmd = crate::modules::platform::silent_cmd("diskpart");
-                    cmd.args(["/s", &tmp.to_string_lossy()]);
-                    let res = crate::modules::platform::run_cmd_with_timeout(
-                        cmd,
-                        std::time::Duration::from_secs(30),
-                    );
-                    let _ = std::fs::remove_file(&tmp);
-                    match res {
+                    match crate::modules::platform::run_diskpart_file(
+                        &tmp,
+                        &script,
+                        Duration::from_secs(30),
+                    ) {
                         Ok(o) if o.status.success() => {
                             if readonly {
                                 format!(

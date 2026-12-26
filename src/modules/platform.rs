@@ -289,6 +289,22 @@ pub fn pick_two_free_drive_letters() -> (char, char) {
     }
 }
 
+/// Writes `script` to `path`, runs `diskpart /s <path>` with `timeout`, and deletes the temp file.
+#[cfg(target_os = "windows")]
+#[cfg_attr(coverage_nightly, coverage(off))]
+pub fn run_diskpart_file(
+    path: &Path,
+    script: &str,
+    timeout: std::time::Duration,
+) -> Result<std::process::Output, String> {
+    std::fs::write(path, script).map_err(|e| format!("Không tạo được script diskpart tạm: {e}"))?;
+    let mut cmd = silent_cmd("diskpart");
+    cmd.args(["/s", &path.to_string_lossy()]);
+    let res = run_cmd_with_timeout(cmd, timeout);
+    let _ = std::fs::remove_file(path);
+    res
+}
+
 /// Escapes XML/HTML special characters (`&`, `<`, `>`, `"`).
 pub fn escape_xml_html(input: &str) -> String {
     input

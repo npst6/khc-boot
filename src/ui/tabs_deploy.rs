@@ -1,7 +1,7 @@
 use crate::modules::downloader::DownloadKind;
 use crate::modules::usb_boot::UsbFlashMode;
 use crate::ui::theme::{
-    apple_button_enabled, apple_card, apple_page_header, copyable_log, labeled_input,
+    apple_button, apple_button_enabled, apple_card, apple_page_header, copyable_log, labeled_input,
     labeled_input_hint, palette, status_banner,
 };
 use crate::KhcBootApp;
@@ -445,16 +445,7 @@ impl KhcBootApp {
                     ui.horizontal(|ui| {
                         ui.label(format!("• {} ({:.2} GB)", iso.name, iso.size_gb));
                         if self.usb_boot.pending_delete_idx == Some(i) {
-                            if ui
-                                .add(
-                                    egui::Button::new(
-                                        egui::RichText::new("Xác nhận XÓA")
-                                            .color(egui::Color32::WHITE),
-                                    )
-                                    .fill(p.red),
-                                )
-                                .clicked()
-                            {
+                            if apple_button(ui, "Xác nhận XÓA", p.red).clicked() {
                                 confirm_del_idx = Some(i);
                             }
                             if ui.button("Hủy").clicked() {
@@ -525,10 +516,11 @@ impl KhcBootApp {
         apple_card(self.dark_mode).show(ui, |ui| {
             ui.strong("1. Sao lưu dữ liệu khách & Lấy Key OEM Mainboard + Mật khẩu Wi-Fi đã lưu");
             ui.horizontal(|ui| {
-                ui.label("Thư mục đích (USB/ổ ngoài):");
-                ui.add_sized(
-                    [260.0, 24.0],
-                    egui::TextEdit::singleline(&mut self.rescue.backup_dest),
+                labeled_input(
+                    ui,
+                    "Thư mục đích (USB/ổ ngoài):",
+                    &mut self.rescue.backup_dest,
+                    260.0,
                 );
                 if self.rescue.is_running() {
                     ui.spinner();
@@ -554,15 +546,12 @@ impl KhcBootApp {
                 "2. Sửa lỗi không vào được Win (Boot Repair UEFI/Legacy · DISM · SFC Online/WinPE)",
             );
             ui.horizontal(|ui| {
-                ui.label("Ổ Windows:");
-                ui.add_sized(
-                    [36.0, 24.0],
-                    egui::TextEdit::singleline(&mut self.rescue.boot_win_drive),
-                );
-                ui.label("Ổ EFI (trống nếu tự tìm):");
-                ui.add_sized(
-                    [36.0, 24.0],
-                    egui::TextEdit::singleline(&mut self.rescue.boot_efi_drive),
+                labeled_input(ui, "Ổ Windows:", &mut self.rescue.boot_win_drive, 36.0);
+                labeled_input(
+                    ui,
+                    "Ổ EFI (trống nếu tự tìm):",
+                    &mut self.rescue.boot_efi_drive,
+                    36.0,
                 );
                 if !self.rescue.is_running() {
                     if ui.button("Sửa Boot Windows (bcdboot)").clicked() {
@@ -602,15 +591,17 @@ impl KhcBootApp {
                 }
             });
             ui.horizontal(|ui| {
-                ui.label("Format ổ (trừ C:):");
-                ui.add_sized(
-                    [36.0, 24.0],
-                    egui::TextEdit::singleline(&mut self.rescue.format_drive),
+                labeled_input(
+                    ui,
+                    "Format ổ (trừ C:):",
+                    &mut self.rescue.format_drive,
+                    36.0,
                 );
-                ui.label("Chuẩn (NTFS/exFAT/FAT32):");
-                ui.add_sized(
-                    [72.0, 24.0],
-                    egui::TextEdit::singleline(&mut self.rescue.format_fs),
+                labeled_input(
+                    ui,
+                    "Chuẩn (NTFS/exFAT/FAT32):",
+                    &mut self.rescue.format_fs,
+                    72.0,
                 );
                 if !self.rescue.is_running()
                     && ui
@@ -635,16 +626,7 @@ impl KhcBootApp {
             ui.strong("4. Tối ưu 1 chạm sau cài Win & Lối tắt quản trị");
             ui.horizontal_wrapped(|ui| {
                 if !self.rescue.is_running()
-                    && ui
-                        .add(
-                            egui::Button::new(
-                                egui::RichText::new("Tối ưu Windows sau cài (1 chạm)")
-                                    .strong()
-                                    .color(egui::Color32::WHITE),
-                            )
-                            .fill(p.green),
-                        )
-                        .clicked()
+                    && apple_button(ui, "Tối ưu Windows sau cài (1 chạm)", p.green).clicked()
                 {
                     self.rescue.start_post_install_optimize_async();
                 }
@@ -701,10 +683,11 @@ impl KhcBootApp {
             );
             ui.add_space(6.0);
             ui.horizontal_wrapped(|ui| {
-                ui.label("Tên tài khoản Windows:");
-                ui.add_sized(
-                    [110.0, 24.0],
-                    egui::TextEdit::singleline(&mut self.net_deploy.magic_username),
+                labeled_input(
+                    ui,
+                    "Tên tài khoản Windows:",
+                    &mut self.net_deploy.magic_username,
+                    110.0,
                 );
                 ui.checkbox(
                     &mut self.net_deploy.magic_auto_reboot,
@@ -724,16 +707,13 @@ impl KhcBootApp {
                     if ui.button("Quét & Kiểm tra sẵn sàng (An toàn)").clicked() {
                         self.net_deploy.start_one_click_magic_install(true);
                     }
-                    let magic_btn = egui::Button::new(
-                        egui::RichText::new("⚡ CÀI WINDOWS TỰ ĐỘNG (1 NÚT BẤM)")
-                            .strong()
-                            .size(14.0)
-                            .color(egui::Color32::WHITE),
+                    if apple_button_enabled(
+                        ui,
+                        self.net_deploy.magic_confirm,
+                        "⚡ CÀI WINDOWS TỰ ĐỘNG (1 NÚT BẤM)",
+                        p.green,
                     )
-                    .fill(p.green);
-                    if ui
-                        .add_enabled(self.net_deploy.magic_confirm, magic_btn)
-                        .clicked()
+                    .clicked()
                     {
                         self.net_deploy.start_one_click_magic_install(false);
                     }
@@ -752,16 +732,13 @@ impl KhcBootApp {
             ui.strong("1. Máy chủ LAN (Phát ISO/WinPE cho máy khác tải hoặc boot qua dây mạng)");
             ui.add_space(6.0);
             ui.horizontal(|ui| {
-                ui.label("Thư mục chia sẻ HTTP:");
-                ui.add_sized(
-                    [220.0, 24.0],
-                    egui::TextEdit::singleline(&mut self.net_deploy.http_root),
+                labeled_input(
+                    ui,
+                    "Thư mục chia sẻ HTTP:",
+                    &mut self.net_deploy.http_root,
+                    220.0,
                 );
-                ui.label("IP nghe:");
-                ui.add_sized(
-                    [105.0, 24.0],
-                    egui::TextEdit::singleline(&mut self.net_deploy.http_bind_ip),
-                );
+                labeled_input(ui, "IP nghe:", &mut self.net_deploy.http_bind_ip, 105.0);
                 ui.label("Cổng:");
                 ui.add(egui::DragValue::new(&mut self.net_deploy.http_port).range(1024..=65535));
                 let lbl = if self.net_deploy.is_http_running() {
@@ -781,10 +758,11 @@ impl KhcBootApp {
 
             ui.add_space(6.0);
             ui.horizontal(|ui| {
-                ui.label("Thư mục PXE TFTP:");
-                ui.add_sized(
-                    [280.0, 24.0],
-                    egui::TextEdit::singleline(&mut self.net_deploy.tftp_root),
+                labeled_input(
+                    ui,
+                    "Thư mục PXE TFTP:",
+                    &mut self.net_deploy.tftp_root,
+                    280.0,
                 );
                 ui.label("UDP:");
                 ui.add(egui::DragValue::new(&mut self.net_deploy.tftp_port).range(69..=65535));
@@ -806,30 +784,23 @@ impl KhcBootApp {
             ui.separator();
             ui.strong("Clone hàng loạt qua mạng LAN (Multi-PC Streaming Partclone + zstd — Không tốn ổ tạm):");
             ui.horizontal_wrapped(|ui| {
-                ui.label("Tệp ảnh:");
-                ui.add_sized(
-                    [165.0, 24.0],
-                    egui::TextEdit::singleline(&mut self.net_deploy.lan_clone_image),
+                labeled_input(
+                    ui,
+                    "Tệp ảnh:",
+                    &mut self.net_deploy.lan_clone_image,
+                    165.0,
                 );
                 ui.label("FS:");
                 for fs in ["ntfs", "ext4", "fat32", "dd"] {
                     ui.radio_value(&mut self.net_deploy.lan_clone_fs, fs.to_string(), fs);
                 }
-                ui.label("Đích máy trạm:");
-                ui.add_sized(
-                    [125.0, 24.0],
-                    egui::TextEdit::singleline(&mut self.net_deploy.lan_clone_target_dev),
+                labeled_input(
+                    ui,
+                    "Đích máy trạm:",
+                    &mut self.net_deploy.lan_clone_target_dev,
+                    125.0,
                 );
-                if ui
-                    .add(
-                        egui::Button::new(
-                            egui::RichText::new("Tạo Script Clone LAN")
-                                .color(egui::Color32::WHITE),
-                        )
-                        .fill(p.blue),
-                    )
-                    .clicked()
-                {
+                if apple_button(ui, "Tạo Script Clone LAN", p.blue).clicked() {
                     self.net_deploy.export_lan_clone_scripts();
                 }
             });
@@ -848,10 +819,11 @@ impl KhcBootApp {
             ui.strong("2. Cài Windows Online trực tiếp lên ổ cứng (Chạy trong WinPE Pro)");
             ui.add_space(6.0);
             ui.horizontal(|ui| {
-                ui.label("Nguồn ảnh (URL HTTP/HTTPS hoặc kéo-thả .iso/.esd/.wim):");
-                ui.add_sized(
-                    [360.0, 24.0],
-                    egui::TextEdit::singleline(&mut self.net_deploy.image_source),
+                labeled_input(
+                    ui,
+                    "Nguồn ảnh (URL HTTP/HTTPS hoặc kéo-thả .iso/.esd/.wim):",
+                    &mut self.net_deploy.image_source,
+                    360.0,
                 );
                 if !self.net_deploy.is_deploy_running()
                     && ui.button("Đọc danh sách bản Win").clicked()
@@ -864,28 +836,24 @@ impl KhcBootApp {
                 ui.add(egui::DragValue::new(&mut self.net_deploy.target_disk).range(0..=32));
                 ui.label("Edition Index:");
                 ui.add(egui::DragValue::new(&mut self.net_deploy.edition_index).range(1..=12));
-                ui.label("Tên máy:");
-                ui.add_sized(
-                    [120.0, 24.0],
-                    egui::TextEdit::singleline(&mut self.net_deploy.computer_name),
-                );
+                labeled_input(ui, "Tên máy:", &mut self.net_deploy.computer_name, 120.0);
                 if ui.button("Quét ổ đĩa").clicked() {
                     self.net_deploy.scan_disks_async();
                 }
             });
             ui.horizontal(|ui| {
-                ui.label("Thư mục Driver offline (tùy chọn, VD X:\\KHC_Boot\\Drivers):");
-                ui.add_sized(
-                    [260.0, 24.0],
-                    egui::TextEdit::singleline(&mut self.net_deploy.driver_dir),
+                labeled_input(
+                    ui,
+                    "Thư mục Driver offline (tùy chọn, VD X:\\KHC_Boot\\Drivers):",
+                    &mut self.net_deploy.driver_dir,
+                    260.0,
                 );
-                ui.label("Gom Driver Win cũ từ ổ:");
-                ui.add_sized(
-                    [44.0, 24.0],
-                    egui::TextEdit::singleline(
-                        &mut self.net_deploy.pro_opts.harvest_old_drivers_drive,
-                    )
-                    .hint_text("VD: C"),
+                labeled_input_hint(
+                    ui,
+                    "Gom Driver Win cũ từ ổ:",
+                    &mut self.net_deploy.pro_opts.harvest_old_drivers_drive,
+                    44.0,
+                    "VD: C",
                 );
             });
             ui.checkbox(
@@ -965,26 +933,19 @@ impl KhcBootApp {
             ui.separator();
             ui.horizontal_wrapped(|ui| {
                 ui.strong("★ Xuất gói tùy biến ISO gốc Microsoft:");
-                ui.label("User:");
-                ui.add_sized(
-                    [80.0, 22.0],
-                    egui::TextEdit::singleline(&mut self.net_deploy.pro_opts.local_username),
+                labeled_input(
+                    ui,
+                    "User:",
+                    &mut self.net_deploy.pro_opts.local_username,
+                    80.0,
                 );
-                ui.label("Xuất ra (hoặc gốc USB cài Win):");
-                ui.add_sized(
-                    [200.0, 22.0],
-                    egui::TextEdit::singleline(&mut self.net_deploy.unattend_export_dir),
+                labeled_input(
+                    ui,
+                    "Xuất ra (hoặc gốc USB cài Win):",
+                    &mut self.net_deploy.unattend_export_dir,
+                    200.0,
                 );
-                if ui
-                    .add(
-                        egui::Button::new(
-                            egui::RichText::new("Xuất autounattend.xml + Debloat")
-                                .color(egui::Color32::WHITE),
-                        )
-                        .fill(p.teal),
-                    )
-                    .clicked()
-                {
+                if apple_button(ui, "Xuất autounattend.xml + Debloat", p.teal).clicked() {
                     self.net_deploy.export_custom_unattend_pack();
                 }
             });
@@ -1025,13 +986,14 @@ impl KhcBootApp {
                     if ui.button("Chạy thử kịch bản (Dry-Run an toàn)").clicked() {
                         self.net_deploy.start_online_deploy(true);
                     }
-                    let deploy_btn = egui::Button::new(
-                        egui::RichText::new("Bắt đầu Cài Windows Online")
-                            .strong()
-                            .color(egui::Color32::WHITE),
+                    if apple_button_enabled(
+                        ui,
+                        self.net_deploy.confirm_wipe,
+                        "Bắt đầu Cài Windows Online",
+                        p.red,
                     )
-                    .fill(p.red);
-                    if ui.add_enabled(self.net_deploy.confirm_wipe, deploy_btn).clicked() {
+                    .clicked()
+                    {
                         self.net_deploy.start_online_deploy(false);
                     }
                 }
