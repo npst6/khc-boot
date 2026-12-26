@@ -1,10 +1,14 @@
-use crate::modules::platform::{default_user_dir, lock_mut, run_cmd_with_timeout, silent_cmd};
+#[cfg(target_os = "windows")]
+use crate::modules::platform::run_cmd_with_timeout;
+use crate::modules::platform::{default_user_dir, lock_mut, silent_cmd};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::thread;
+#[cfg(any(target_os = "windows", test))]
 use std::time::Duration;
 
+#[cfg(target_os = "windows")]
 fn run_out(prog: &str, args: &[&str], timeout_secs: u64) -> Result<std::process::Output, String> {
     let mut c = silent_cmd(prog);
     c.args(args);

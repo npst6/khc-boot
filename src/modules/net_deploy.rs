@@ -1,4 +1,6 @@
-use crate::modules::platform::{default_user_dir, lock_mut, run_cmd_with_timeout, silent_cmd};
+#[cfg(target_os = "windows")]
+use crate::modules::platform::run_cmd_with_timeout;
+use crate::modules::platform::{default_user_dir, lock_mut, silent_cmd};
 use std::fs::{self, File};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::net::{TcpListener, TcpStream, UdpSocket};

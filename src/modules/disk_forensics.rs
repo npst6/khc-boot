@@ -574,7 +574,8 @@ impl DiskForensicsState {
                         let count = files.len();
                         let saved = files.iter().filter(|f| f.saved_path.is_some()).count();
                         g.carved = files;
-                        g.status = format_carve_status(extract_files, count, saved, cancelled, &dest);
+                        g.status =
+                            format_carve_status(extract_files, count, saved, cancelled, &dest);
                     }
                     Err(e) => g.status = format!("Lỗi quét Carving: {e}"),
                 }

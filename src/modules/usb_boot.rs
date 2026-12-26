@@ -914,6 +914,7 @@ fn send_disk_ioctl(file: &fs::File, ioctl_code: u32) {
 }
 
 /// Core 4Kn-safe (4096-byte aligned) ISO-to-raw-device streaming engine (testable via mock HAL).
+#[cfg(any(target_os = "windows", test))]
 fn stream_iso_io(
     src: &mut dyn std::io::Read,
     dst: &mut dyn std::io::Write,

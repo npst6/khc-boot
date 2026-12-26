@@ -758,6 +758,7 @@ fn run_create_partition(
     }
 }
 
+#[cfg(target_os = "windows")]
 #[cfg_attr(coverage_nightly, coverage(off))]
 fn on_diskpart_write_err(e: std::io::Error, logs: Vec<String>) -> (String, Vec<String>) {
     (format!("Lỗi ghi kịch bản diskpart: {e}"), logs)

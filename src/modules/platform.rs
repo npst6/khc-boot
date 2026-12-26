@@ -106,6 +106,7 @@ fn spawn_power_cmd(mut cmd: Command) -> Result<(), String> {
     cmd.spawn().map(|_| ()).map_err(fmt_err)
 }
 
+#[cfg(target_os = "windows")]
 #[cfg_attr(coverage_nightly, coverage(off))]
 fn robocopy_spawn_err(e: std::io::Error) -> String {
     format!("Lỗi chạy robocopy: {e}")
@@ -488,7 +489,7 @@ pub fn system_power(reboot: bool) -> Result<(), String> {
         c
     };
     #[cfg(target_os = "macos")]
-    let mut cmd = {
+    let cmd = {
         let mut c = silent_cmd("osascript");
         c.args([
             "-e",
@@ -501,7 +502,7 @@ pub fn system_power(reboot: bool) -> Result<(), String> {
         c
     };
     #[cfg(target_os = "linux")]
-    let mut cmd = {
+    let cmd = {
         let mut c = silent_cmd("systemctl");
         c.arg(if reboot { "reboot" } else { "poweroff" });
         c

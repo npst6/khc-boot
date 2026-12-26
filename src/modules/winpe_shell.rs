@@ -1,10 +1,11 @@
-use crate::modules::platform::{
-    default_user_dir, lock_mut, open_target, run_cmd_with_timeout, silent_cmd, system_power,
-};
+#[cfg(target_os = "windows")]
+use crate::modules::platform::run_cmd_with_timeout;
+use crate::modules::platform::{default_user_dir, lock_mut, open_target, silent_cmd, system_power};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::thread;
+#[cfg(target_os = "windows")]
 use std::time::Duration;
 
 #[derive(Debug, Clone)]
