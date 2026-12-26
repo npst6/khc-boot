@@ -21,6 +21,7 @@ impl ToolLauncher {
             .ok()
             .and_then(|p| p.parent().map(|d| d.to_path_buf()))
             .unwrap_or_else(default_dot_dir);
+        #[cfg_attr(not(target_os = "windows"), allow(unused_mut))]
         let mut roots = vec![exe_dir.join("Tools"), exe_dir.join("Apps")];
         #[cfg(target_os = "windows")]
         {
