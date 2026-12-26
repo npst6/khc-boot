@@ -854,6 +854,32 @@ Boot0003*
     st_img.run_offline_defender_scan_async();
     wait_idle(&st_img);
 
+    // 1-Click Offline C: space reclaim (Dry-Run + Clean + guards)
+    let c_tmp = tmp_dir.join("c_reclaim");
+    let c_win_temp = c_tmp.join("Windows").join("Temp");
+    let _ = std::fs::create_dir_all(c_win_temp.join("sub_junk"));
+    std::fs::write(c_tmp.join("hiberfil.sys"), vec![0u8; 4096]).unwrap();
+    std::fs::write(c_win_temp.join("a.tmp"), b"temp").unwrap();
+    let dry_res = super::commands::reclaim_offline_c_space(&c_tmp, true);
+    assert!(dry_res.contains("MÔ PHỎNG") && dry_res.contains("hiberfil.sys"));
+    assert!(c_tmp.join("hiberfil.sys").is_file());
+    let real_res = super::commands::reclaim_offline_c_space(&c_tmp, false);
+    assert!(real_res.contains("ĐÃ GIẢI PHÓNG"));
+    assert!(!c_tmp.join("hiberfil.sys").exists());
+    assert!(!c_win_temp.join("sub_junk").exists());
+
+    st_img.confirm_dangerous_op = false;
+    st_img.reclaim_offline_c_space_async(false);
+    assert!(st_img.output().contains("CHẶN AN TOÀN"));
+    st_img.offline_win_drive = "123".into();
+    st_img.reclaim_offline_c_space_async(true);
+    st_img.offline_win_drive = "Z".into();
+    st_img.reclaim_offline_c_space_async(true);
+    wait_idle(&st_img);
+    st_img.confirm_dangerous_op = true;
+    st_img.reclaim_offline_c_space_async(false);
+    wait_idle(&st_img);
+
     let _ = std::fs::remove_dir_all(&tmp_dir);
     clear_test_cmd_mock();
 }

@@ -20,6 +20,9 @@ jobs:
           - os: windows-latest
             artifact: khc-boot.exe
             bin: target/release/khc-boot.exe
+          - os: windows-11-arm
+            artifact: khc-boot-windows-arm64.exe
+            bin: target/release/khc-boot.exe
           - os: ubuntu-latest
             artifact: khc-boot-linux-x86_64
             bin: target/release/khc-boot

@@ -124,6 +124,61 @@ impl KhcBootApp {
                     self.winpe_shell.connect_wifi_async();
                 }
             });
+            ui.add_space(4.0);
+            ui.horizontal_wrapped(|ui| {
+                ui.label("Gắn ổ mạng NAS (SMB):");
+                ui.add_sized(
+                    [28.0, 22.0],
+                    egui::TextEdit::singleline(&mut self.winpe_shell.smb_drive_letter),
+                );
+                ui.add_sized(
+                    [165.0, 22.0],
+                    egui::TextEdit::singleline(&mut self.winpe_shell.smb_unc_path),
+                );
+                ui.label("User:");
+                ui.add_sized(
+                    [80.0, 22.0],
+                    egui::TextEdit::singleline(&mut self.winpe_shell.smb_user),
+                );
+                ui.label("Pass:");
+                ui.add_sized(
+                    [80.0, 22.0],
+                    egui::TextEdit::singleline(&mut self.winpe_shell.smb_pass).password(true),
+                );
+                if !self.winpe_shell.is_busy() && ui.button("Gắn ổ SMB").clicked() {
+                    self.winpe_shell.mount_smb_share_async();
+                }
+            });
+            ui.horizontal_wrapped(|ui| {
+                ui.label("IP Tĩnh / DHCP · Card:");
+                ui.add_sized(
+                    [85.0, 22.0],
+                    egui::TextEdit::singleline(&mut self.winpe_shell.net_iface_name),
+                );
+                ui.label("IP:");
+                ui.add_sized(
+                    [100.0, 22.0],
+                    egui::TextEdit::singleline(&mut self.winpe_shell.static_ip),
+                );
+                ui.label("Mask:");
+                ui.add_sized(
+                    [100.0, 22.0],
+                    egui::TextEdit::singleline(&mut self.winpe_shell.static_mask),
+                );
+                ui.label("GW:");
+                ui.add_sized(
+                    [100.0, 22.0],
+                    egui::TextEdit::singleline(&mut self.winpe_shell.static_gw),
+                );
+                if !self.winpe_shell.is_busy() {
+                    if ui.button("Đặt IP tĩnh").clicked() {
+                        self.winpe_shell.configure_ip_async(false);
+                    }
+                    if ui.button("DHCP").clicked() {
+                        self.winpe_shell.configure_ip_async(true);
+                    }
+                }
+            });
             let wifis = self.winpe_shell.wifi_list();
             if !wifis.is_empty() {
                 ui.horizontal_wrapped(|ui| {
@@ -249,9 +304,16 @@ impl KhcBootApp {
                 }
                 ui.label("Lọc tên:");
                 ui.add_sized(
-                    [150.0, 24.0],
+                    [130.0, 24.0],
                     egui::TextEdit::singleline(&mut self.winpe_shell.filter_query),
                 );
+                ui.label("Tên mới:");
+                ui.add_sized(
+                    [130.0, 24.0],
+                    egui::TextEdit::singleline(&mut self.winpe_shell.rename_target_name)
+                        .hint_text("ten_moi.bak"),
+                );
+                ui.checkbox(&mut self.winpe_shell.confirm_delete, "Cho phép Xóa");
             });
             ui.separator();
             let q = self.winpe_shell.filter_query.trim().to_ascii_lowercase();
@@ -289,6 +351,16 @@ impl KhcBootApp {
                             }
                             if ui.small_button("Chép").clicked() {
                                 self.winpe_shell.copy_source = Some(ent.path.clone());
+                            }
+                            if ui.small_button("Đổi tên").clicked() {
+                                self.winpe_shell.rename_entry(&ent.path);
+                            }
+                            if self.winpe_shell.confirm_delete
+                                && ui
+                                    .small_button(egui::RichText::new("Xóa").color(p.red))
+                                    .clicked()
+                            {
+                                self.winpe_shell.delete_entry(&ent.path);
                             }
                         });
                     }

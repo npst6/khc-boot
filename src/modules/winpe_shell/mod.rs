@@ -54,6 +54,16 @@ pub struct WinPeShellState {
     // Customer Document/Photo Quick Scanner & Recovery
     pub scan_root: String,
     pub recover_dest: String,
+    pub rename_target_name: String,
+    pub confirm_delete: bool,
+    pub smb_drive_letter: String,
+    pub smb_unc_path: String,
+    pub smb_user: String,
+    pub smb_pass: String,
+    pub net_iface_name: String,
+    pub static_ip: String,
+    pub static_mask: String,
+    pub static_gw: String,
 
     shared: Arc<Mutex<SharedShell>>,
 }
@@ -89,6 +99,16 @@ impl Default for WinPeShellState {
             wifi_password: String::new(),
             scan_root,
             recover_dest: default_user_dir("KHC Boot-Recovered"),
+            rename_target_name: String::new(),
+            confirm_delete: false,
+            smb_drive_letter: "Z".to_string(),
+            smb_unc_path: "\\\\192.168.1.10\\ISO".to_string(),
+            smb_user: String::new(),
+            smb_pass: String::new(),
+            net_iface_name: "Ethernet".to_string(),
+            static_ip: "192.168.1.200".to_string(),
+            static_mask: "255.255.255.0".to_string(),
+            static_gw: "192.168.1.1".to_string(),
             shared: Arc::new(Mutex::new(SharedShell {
                 busy: false,
                 status: "Sẵn sàng quản lý tệp, kết nối Wi-Fi, nạp nóng Driver và quét cứu dữ liệu."
@@ -210,6 +230,240 @@ impl WinPeShellState {
             g.status = msg;
         }
         self.refresh_dir();
+    }
+
+    /// Safely rename a file or folder in the current directory (blocks path traversal).
+    pub fn rename_entry(&mut self, old_path: &Path) {
+        let new_name = self.rename_target_name.trim();
+        if new_name.is_empty()
+            || new_name.contains("..")
+            || new_name.contains('/')
+            || new_name.contains('\\')
+        {
+            lock_mut(&self.shared).status =
+                "Tên mới không hợp lệ (nhập tên tệp/thư mục, không dùng .. / \\).".to_string();
+            return;
+        }
+        let Some(parent) = old_path.parent() else {
+            lock_mut(&self.shared).status = "CHẶN AN TOÀN: Không thể đổi tên thư mục gốc.".into();
+            return;
+        };
+        let dst = parent.join(new_name);
+        let msg = match fs::rename(old_path, &dst) {
+            Ok(()) => format!("Đã đổi tên -> {}", dst.display()),
+            Err(e) => format!("Lỗi đổi tên: {e}"),
+        };
+        lock_mut(&self.shared).status = msg;
+        self.refresh_dir();
+    }
+
+    /// Safely delete a file or folder (requires `confirm_delete` and blocks deleting drive roots).
+    pub fn delete_entry(&mut self, target: &Path) {
+        if !self.confirm_delete {
+            lock_mut(&self.shared).status =
+                "CHẶN AN TOÀN: hãy tick 'Cho phép Xóa tệp/thư mục' trước khi xóa.".to_string();
+            return;
+        }
+        if target.parent().is_none() {
+            lock_mut(&self.shared).status = "CHẶN AN TOÀN: Không thể xóa ổ đĩa gốc!".to_string();
+            return;
+        }
+        let res = if target.is_dir() {
+            fs::remove_dir_all(target)
+        } else {
+            fs::remove_file(target)
+        };
+        let msg = match res {
+            Ok(()) => format!("Đã xóa: {}", target.display()),
+            Err(e) => format!("Lỗi xóa {}: {e}", target.display()),
+        };
+        lock_mut(&self.shared).status = msg;
+        self.refresh_dir();
+    }
+
+    /// Validate a Windows SMB UNC path (e.g. `\\192.168.1.10\ISO`).
+    pub fn is_valid_smb_unc(raw: &str) -> bool {
+        let s = raw.trim();
+        if !s.starts_with("\\\\") || s.len() < 5 || s.len() > 200 {
+            return false;
+        }
+        let rest = &s[2..];
+        let mut parts = rest.split('\\');
+        let host = parts.next().unwrap_or("");
+        let share = parts.next().unwrap_or("");
+        !host.is_empty()
+            && !share.is_empty()
+            && !s.contains("..")
+            && s.chars()
+                .all(|c| !c.is_control() && !matches!(c, ';' | '|' | '&' | '"' | '\''))
+    }
+
+    /// Validate a standard IPv4 address string.
+    pub fn is_valid_ipv4(raw: &str) -> bool {
+        raw.trim().parse::<std::net::Ipv4Addr>().is_ok()
+    }
+
+    /// Mount a LAN/NAS SMB network share (`net use Z: \\server\share`) in WinPE / Windows.
+    pub fn mount_smb_share_async(&self) {
+        let drv = self
+            .smb_drive_letter
+            .trim()
+            .chars()
+            .next()
+            .filter(|c| c.is_ascii_alphabetic())
+            .map(|c| c.to_ascii_uppercase());
+        let Some(drv) = drv else {
+            lock_mut(&self.shared).status = "Ký tự ổ mạng không hợp lệ (nhập A-Z, vd: Z).".into();
+            return;
+        };
+        let unc = self.smb_unc_path.trim().to_string();
+        if !Self::is_valid_smb_unc(&unc) {
+            lock_mut(&self.shared).status =
+                "Đường dẫn SMB không hợp lệ (vd: \\\\192.168.1.10\\ISO).".to_string();
+            return;
+        }
+        let user = self.smb_user.trim().to_string();
+        let pass = self.smb_pass.clone();
+        {
+            let mut g = lock_mut(&self.shared);
+            if g.busy {
+                return;
+            }
+            g.busy = true;
+            g.status = format!("Đang gắn ổ mạng SMB {drv}: -> {unc}...");
+        }
+        let shared = Arc::clone(&self.shared);
+        thread::spawn(move || {
+            let msg = {
+                #[cfg(target_os = "windows")]
+                {
+                    let mut cmd = crate::modules::platform::silent_cmd("net");
+                    let drv_arg = format!("{drv}:");
+                    let mut args = vec!["use".to_string(), drv_arg, unc.clone()];
+                    if !user.is_empty() {
+                        args.push(pass);
+                        args.push(format!("/user:{user}"));
+                    }
+                    args.push("/persistent:no".to_string());
+                    cmd.args(&args);
+                    match crate::modules::platform::run_cmd_with_timeout(
+                        cmd,
+                        std::time::Duration::from_secs(20),
+                    ) {
+                        Ok(o) if o.status.success() => {
+                            format!("ĐÃ GẮN Ổ MẠNG {drv}:\\ -> {unc} thành công!")
+                        }
+                        Ok(o) => format!(
+                            "Gắn ổ mạng thất bại (mã {:?}): {}",
+                            o.status.code(),
+                            String::from_utf8_lossy(&o.stderr).trim()
+                        ),
+                        Err(e) => format!("Lỗi chạy net use: {e}"),
+                    }
+                }
+                #[cfg(not(target_os = "windows"))]
+                {
+                    let _ = (user, pass);
+                    format!("Gắn ổ mạng SMB ({drv}: -> {unc}) bằng net use chỉ hỗ trợ trên Windows / WinPE.")
+                }
+            };
+            let mut g = lock_mut(&shared);
+            g.busy = false;
+            g.status = msg;
+            g.needs_dir_refresh = true;
+        });
+    }
+
+    /// Configure static IPv4 or restore DHCP on a network adapter (`netsh interface ip set address`).
+    pub fn configure_ip_async(&self, use_dhcp: bool) {
+        let iface = self.net_iface_name.trim().to_string();
+        if iface.is_empty()
+            || iface.len() > 64
+            || !iface
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, ' ' | '-' | '_'))
+        {
+            lock_mut(&self.shared).status =
+                "Tên card mạng không hợp lệ (vd: Ethernet hoặc Wi-Fi).".to_string();
+            return;
+        }
+        let (ip, mask, gw) = (
+            self.static_ip.trim().to_string(),
+            self.static_mask.trim().to_string(),
+            self.static_gw.trim().to_string(),
+        );
+        if !use_dhcp
+            && (!Self::is_valid_ipv4(&ip)
+                || !Self::is_valid_ipv4(&mask)
+                || !Self::is_valid_ipv4(&gw))
+        {
+            lock_mut(&self.shared).status =
+                "Địa chỉ IP / Subnet Mask / Gateway không đúng chuẩn IPv4!".to_string();
+            return;
+        }
+        {
+            let mut g = lock_mut(&self.shared);
+            if g.busy {
+                return;
+            }
+            g.busy = true;
+            g.status = if use_dhcp {
+                format!("Đang đặt DHCP tự động cho '{iface}'...")
+            } else {
+                format!("Đang đặt IP tĩnh {ip}/{mask} (GW {gw}) cho '{iface}'...")
+            };
+        }
+        let shared = Arc::clone(&self.shared);
+        thread::spawn(move || {
+            let msg = {
+                #[cfg(target_os = "windows")]
+                {
+                    let mut cmd = crate::modules::platform::silent_cmd("netsh");
+                    let name_arg = format!("name={iface}");
+                    if use_dhcp {
+                        cmd.args(["interface", "ip", "set", "address", &name_arg, "dhcp"]);
+                    } else {
+                        cmd.args([
+                            "interface",
+                            "ip",
+                            "set",
+                            "address",
+                            &name_arg,
+                            "static",
+                            &ip,
+                            &mask,
+                            &gw,
+                        ]);
+                    }
+                    match crate::modules::platform::run_cmd_with_timeout(
+                        cmd,
+                        std::time::Duration::from_secs(15),
+                    ) {
+                        Ok(o) if o.status.success() => {
+                            if use_dhcp {
+                                format!("Đã đặt DHCP tự động cho '{iface}'!")
+                            } else {
+                                format!("Đã đặt IP tĩnh {ip} (GW {gw}) cho '{iface}'!")
+                            }
+                        }
+                        Ok(o) => format!(
+                            "netsh báo lỗi mã {:?}: {}",
+                            o.status.code(),
+                            String::from_utf8_lossy(&o.stderr).trim()
+                        ),
+                        Err(e) => format!("Lỗi chạy netsh: {e}"),
+                    }
+                }
+                #[cfg(not(target_os = "windows"))]
+                {
+                    let _ = (use_dhcp, ip, mask, gw);
+                    format!("Đặt IP tĩnh/DHCP cho '{iface}' bằng netsh chỉ hỗ trợ trên Windows / WinPE.")
+                }
+            };
+            let mut g = lock_mut(&shared);
+            g.busy = false;
+            g.status = msg;
+        });
     }
 
     /// Copies the selected file/folder into `current_dir` on a background thread (never freezes UI)

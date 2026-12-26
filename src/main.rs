@@ -84,6 +84,7 @@ fn save_settings(s: &AppSettings) {
 pub struct KhcBootApp {
     pub active_tab: Tab,
     pub dark_mode: bool,
+    pub ui_zoom: f32,
     pub is_admin: bool,
     winpe_maximize_pending: bool,
     pub cmd_palette_open: bool,
@@ -160,6 +161,7 @@ impl KhcBootApp {
         Self {
             active_tab: Tab::Launcher,
             dark_mode,
+            ui_zoom: 1.0,
             is_admin: is_elevated(),
             winpe_maximize_pending: cfg!(target_os = "windows")
                 && std::path::Path::new("X:\\Windows\\System32").exists(),
@@ -426,6 +428,9 @@ impl eframe::App for KhcBootApp {
         if ctx.style().visuals.dark_mode != self.dark_mode {
             apply_app_style(ctx, self.dark_mode);
         }
+        if (ctx.pixels_per_point() - self.ui_zoom).abs() > 0.01 {
+            ctx.set_pixels_per_point(self.ui_zoom);
+        }
         self.render_app_frame(ctx);
     }
 }
@@ -623,6 +628,25 @@ impl KhcBootApp {
                     });
 
                 ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT), |ui| {
+                    ui.add_space(4.0);
+                    ui.horizontal(|ui| {
+                        ui.label(egui::RichText::new("Zoom:").size(11.5).weak());
+                        if ui.small_button("−").clicked() {
+                            self.ui_zoom = (self.ui_zoom - 0.125).clamp(0.75, 1.75);
+                            ctx.set_pixels_per_point(self.ui_zoom);
+                        }
+                        if ui
+                            .small_button(format!("{}%", (self.ui_zoom * 100.0).round() as u32))
+                            .clicked()
+                        {
+                            self.ui_zoom = 1.0;
+                            ctx.set_pixels_per_point(1.0);
+                        }
+                        if ui.small_button("+").clicked() {
+                            self.ui_zoom = (self.ui_zoom + 0.125).clamp(0.75, 1.75);
+                            ctx.set_pixels_per_point(self.ui_zoom);
+                        }
+                    });
                     ui.add_space(4.0);
                     ui.columns(2, |cols| {
                         let light_sel = !self.dark_mode;

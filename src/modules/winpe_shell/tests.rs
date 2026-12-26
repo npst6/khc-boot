@@ -365,6 +365,97 @@ fn winpe_shell_file_manager_navigates_creates_folder_and_scans_customer_data() {
     let p_outside = Path::new("Z:\\other\\file.txt");
     let _ = compute_safe_recovery_path(p_outside, &tmp, &coll);
     let _ = copy_folder_recursive(Path::new("Z:\\missing_src_999"), &tmp.join("x"), 0, 2);
+
+    // File Manager Rename + Safe Delete + SMB NAS Mount + Static IP / DHCP
+    let ren_src = tmp.join("before.txt");
+    fs::write(&ren_src, b"data").unwrap();
+    st.navigate_to(tmp.clone());
+    st.rename_target_name = "../bad".into();
+    st.rename_entry(&ren_src);
+    assert!(st.status().contains("không hợp lệ"));
+    st.rename_target_name = "after.txt".into();
+    st.rename_entry(Path::new("/"));
+    assert!(st.status().contains("CHẶN AN TOÀN"));
+    st.rename_entry(&ren_src);
+    assert!(tmp.join("after.txt").is_file());
+    st.rename_entry(&tmp.join("missing_ren.txt"));
+    assert!(st.status().contains("Lỗi đổi tên"));
+
+    st.confirm_delete = false;
+    st.delete_entry(&tmp.join("after.txt"));
+    assert!(st.status().contains("CHẶN AN TOÀN"));
+    st.confirm_delete = true;
+    st.delete_entry(Path::new("/"));
+    assert!(st.status().contains("CHẶN AN TOÀN"));
+    st.delete_entry(&tmp.join("after.txt"));
+    assert!(!tmp.join("after.txt").exists());
+    let del_dir = tmp.join("del_dir");
+    let _ = fs::create_dir_all(&del_dir);
+    st.delete_entry(&del_dir);
+    assert!(!del_dir.exists());
+    st.delete_entry(&tmp.join("missing_del.txt"));
+    assert!(st.status().contains("Lỗi xóa"));
+
+    assert!(WinPeShellState::is_valid_smb_unc("\\\\192.168.1.10\\ISO"));
+    assert!(!WinPeShellState::is_valid_smb_unc("192.168.1.10\\ISO"));
+    assert!(!WinPeShellState::is_valid_smb_unc("\\\\192.168.1.10\\"));
+    assert!(!WinPeShellState::is_valid_smb_unc("\\\\host\\share;evil"));
+    assert!(WinPeShellState::is_valid_ipv4("192.168.1.100"));
+    assert!(!WinPeShellState::is_valid_ipv4("999.1.1.1"));
+
+    let wait_shell = |s: &WinPeShellState| {
+        for _ in 0..80 {
+            if !s.is_busy() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    };
+    st.smb_drive_letter = "9".into();
+    st.mount_smb_share_async();
+    st.smb_drive_letter = "Z".into();
+    st.smb_unc_path = "bad".into();
+    st.mount_smb_share_async();
+    st.smb_unc_path = "\\\\192.168.1.10\\ISO".into();
+    st.smb_user = "admin".into();
+    st.smb_pass = "pw".into();
+    set_test_cmd_mock(|_, _| Ok(make_mock_output(true, "OK", "")));
+    st.mount_smb_share_async();
+    wait_shell(&st);
+    st.smb_user.clear();
+    st.mount_smb_share_async();
+    wait_shell(&st);
+    set_test_cmd_mock(|_, _| Ok(make_mock_output(false, "", "net err")));
+    st.mount_smb_share_async();
+    wait_shell(&st);
+    set_test_cmd_mock(|_, _| Err("spawn err".into()));
+    st.mount_smb_share_async();
+    wait_shell(&st);
+    st.set_test_busy(true);
+    st.mount_smb_share_async();
+    st.set_test_busy(false);
+
+    st.net_iface_name = "bad;iface".into();
+    st.configure_ip_async(false);
+    st.net_iface_name = "Ethernet".into();
+    st.static_ip = "bad_ip".into();
+    st.configure_ip_async(false);
+    st.static_ip = "192.168.1.200".into();
+    set_test_cmd_mock(|_, _| Ok(make_mock_output(true, "OK", "")));
+    st.configure_ip_async(false);
+    wait_shell(&st);
+    st.configure_ip_async(true);
+    wait_shell(&st);
+    set_test_cmd_mock(|_, _| Ok(make_mock_output(false, "", "netsh err")));
+    st.configure_ip_async(false);
+    wait_shell(&st);
+    set_test_cmd_mock(|_, _| Err("spawn err".into()));
+    st.configure_ip_async(true);
+    wait_shell(&st);
+    st.set_test_busy(true);
+    st.configure_ip_async(true);
+    st.set_test_busy(false);
+
     clear_test_cmd_mock();
 
     let _ = fs::remove_dir_all(&tmp);

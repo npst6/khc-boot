@@ -21,9 +21,10 @@ use commands::{
     run_list_offline_sam_users, run_list_offline_startup, run_list_offline_updates,
     run_list_uefi_firmware_entries, run_mount_virtual_image, run_offline_chkdsk,
     run_offline_defender_scan, run_offline_sfc_dism, run_prep_uefi_blank_disk,
-    run_reboot_to_firmware, run_remove_offline_update, run_repair_winlogon_shell,
-    run_rescue_shell_cmd, run_restore_regback, run_set_uefi_boot_path, run_set_uefi_bootnext,
-    run_unlock_offline_sam_user, run_wim_apply, run_wim_capture, run_wim_info, run_win_deploy,
+    run_reboot_to_firmware, run_reclaim_offline_c_space, run_remove_offline_update,
+    run_repair_winlogon_shell, run_rescue_shell_cmd, run_restore_regback, run_set_uefi_boot_path,
+    run_set_uefi_bootnext, run_unlock_offline_sam_user, run_wim_apply, run_wim_capture,
+    run_wim_info, run_win_deploy,
 };
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -1225,6 +1226,30 @@ impl OfflineWinState {
         self.spawn_task(
             format!("Đang quét virus Offline (Windows Defender) trên ổ {drv}:\\..."),
             move || run_offline_defender_scan(drv),
+        );
+    }
+
+    /// 1-Click Offline `C:\` space reclaim (`dry_run=true` previews MB/GB; `dry_run=false` cleans system temp/pagefile/hiberfil).
+    pub fn reclaim_offline_c_space_async(&self, dry_run: bool) {
+        if !dry_run && !self.confirm_dangerous_op {
+            lock_mut(&self.shared).output = Arc::from(
+                "CHẶN AN TOÀN: hãy tick xác nhận trước khi xóa rác hệ thống (pagefile/hiberfil/Temp) giải phóng ổ C.",
+            );
+            return;
+        }
+        let Some(drv) = sanitize_drive_letter(&self.offline_win_drive) else {
+            return;
+        };
+        self.spawn_task(
+            format!(
+                "Đang {} giải phóng dung lượng ổ {drv}:\\ Offline...",
+                if dry_run {
+                    "tính thử"
+                } else {
+                    "dọn sạch"
+                }
+            ),
+            move || run_reclaim_offline_c_space(drv, dry_run),
         );
     }
 }

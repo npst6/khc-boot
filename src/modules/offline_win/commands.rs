@@ -1406,3 +1406,76 @@ pub(super) fn run_offline_defender_scan(win_drv: char) -> String {
             .to_string()
     }
 }
+
+/// 1-Click Offline `C:\` Space Reclaim (rescues Windows stuck on 0 MB free):
+/// safely scans/removes `pagefile.sys`, `hiberfil.sys`, `swapfile.sys`, `Windows\Temp\*`,
+/// and `Windows\SoftwareDistribution\Download\*` without touching any user data.
+pub(super) fn reclaim_offline_c_space(root: &std::path::Path, dry_run: bool) -> String {
+    let mut total_bytes: u64 = 0;
+    let mut item_count: usize = 0;
+    let mut details = Vec::new();
+
+    for sys_file in ["pagefile.sys", "hiberfil.sys", "swapfile.sys"] {
+        let p = root.join(sys_file);
+        if p.is_file() {
+            let sz = std::fs::metadata(&p).map(|m| m.len()).unwrap_or(0);
+            total_bytes = total_bytes.saturating_add(sz);
+            item_count += 1;
+            details.push(format!(
+                "  • {} ({:.1} MB)",
+                sys_file,
+                sz as f64 / (1024.0 * 1024.0)
+            ));
+            if !dry_run {
+                let _ = std::fs::remove_file(&p);
+            }
+        }
+    }
+
+    for rel_dir in [
+        std::path::Path::new("Windows").join("Temp"),
+        std::path::Path::new("Windows")
+            .join("SoftwareDistribution")
+            .join("Download"),
+    ] {
+        let dir = root.join(&rel_dir);
+        if let Ok(rd) = std::fs::read_dir(&dir) {
+            for ent in rd.flatten() {
+                let p = ent.path();
+                let sz = ent.metadata().map(|m| m.len()).unwrap_or(0);
+                total_bytes = total_bytes.saturating_add(sz);
+                item_count += 1;
+                if !dry_run {
+                    if p.is_dir() {
+                        let _ = std::fs::remove_dir_all(&p);
+                    } else {
+                        let _ = std::fs::remove_file(&p);
+                    }
+                }
+            }
+        }
+    }
+
+    let mb = total_bytes as f64 / (1024.0 * 1024.0);
+    let mode = if dry_run {
+        "MÔ PHỎNG GIẢI PHÓNG Ổ C OFFLINE (chưa xóa)"
+    } else {
+        "ĐÃ GIẢI PHÓNG Ổ C OFFLINE (0 đụng dữ liệu khách)"
+    };
+    let mut out = format!(
+        "{mode} tại {}: {item_count} mục · Tổng {:.1} MB ({:.2} GB).",
+        root.display(),
+        mb,
+        mb / 1024.0
+    );
+    if !details.is_empty() {
+        out.push('\n');
+        out.push_str(&details.join("\n"));
+    }
+    out
+}
+
+pub(super) fn run_reclaim_offline_c_space(win_drv: char, dry_run: bool) -> String {
+    let root = std::path::PathBuf::from(format!("{win_drv}:\\"));
+    reclaim_offline_c_space(&root, dry_run)
+}

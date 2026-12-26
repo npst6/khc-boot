@@ -666,6 +666,18 @@ impl KhcBootApp {
                     if ui.button("Quét Virus Offline (Defender)").clicked() {
                         self.offline_win.run_offline_defender_scan_async();
                     }
+                    if ui.button("Tính rác ổ C (Dry-Run)").clicked() {
+                        self.offline_win.reclaim_offline_c_space_async(true);
+                    }
+                    if ui
+                        .add_enabled(
+                            self.offline_win.confirm_dangerous_op,
+                            egui::Button::new("Giải phóng ổ C Offline"),
+                        )
+                        .clicked()
+                    {
+                        self.offline_win.reclaim_offline_c_space_async(false);
+                    }
                 }
             });
             ui.add_space(4.0);
