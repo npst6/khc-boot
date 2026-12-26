@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
   KHC Boot-WinPE-Pro Builder: Builds a clean Win11PE amd64 ISO from Microsoft ADK
   with WMI/PowerShell/StorageWMI/Wi-Fi + Vietnamese Fonts + Drivers + khc-boot.exe.

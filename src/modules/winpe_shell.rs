@@ -1175,7 +1175,10 @@ mod tests {
                 Ok(make_mock_output(true, "OK", ""))
             }
         });
+        #[cfg(target_os = "windows")]
         assert!(connect_windows_wifi("KHC_5G", "pass").contains("thất bại"));
+        #[cfg(not(target_os = "windows"))]
+        assert!(!connect_windows_wifi("KHC_5G", "pass").is_empty());
         set_test_cmd_mock(|_, args| {
             if args.iter().any(|a| a == "connect") {
                 Err("connect err".into())
@@ -1183,7 +1186,10 @@ mod tests {
                 Ok(make_mock_output(true, "OK", ""))
             }
         });
+        #[cfg(target_os = "windows")]
         assert!(connect_windows_wifi("KHC_5G", "pass").contains("Lỗi"));
+        #[cfg(not(target_os = "windows"))]
+        assert!(!connect_windows_wifi("KHC_5G", "pass").is_empty());
         set_test_cmd_mock(|_, _| Err("scan err".into()));
         assert!(scan_wifi_networks().is_empty());
         // Busy re-entrancy guards

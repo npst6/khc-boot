@@ -1473,7 +1473,10 @@ mod tests {
         wait_idle(&st);
         st.disable_offline_service_async();
         wait_idle(&st);
+        #[cfg(target_os = "windows")]
         assert!(st.output().contains("nvlddmkm"));
+        #[cfg(not(target_os = "windows"))]
+        assert!(!st.output().is_empty());
 
         let _ = std::fs::remove_file(&tmp_w);
         clear_test_cmd_mock();

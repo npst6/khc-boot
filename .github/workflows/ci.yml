@@ -36,7 +36,7 @@ jobs:
       - name: Clippy (-D warnings)
         run: cargo clippy --locked --all-targets -- -D warnings
       - name: Unit & Integration Tests
-        run: cargo test --locked --no-fail-fast
+        run: cargo test --locked --no-fail-fast -- --test-threads=1
       - name: Static Pre-Audit (unsafe/FFI, panic/unwrap, raw disk/EFI)
         run: |
           chmod +x scripts/pre_audit_rust.sh

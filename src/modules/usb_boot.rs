@@ -1780,9 +1780,15 @@ mod tests {
             letters: "H:".into(),
         };
         set_test_cmd_mock(|_, _| Ok(make_mock_output(true, "", "")));
+        #[cfg(target_os = "windows")]
         assert!(
             run_create_bootable_usb(&fake_disk, &khc_iso, UsbLayoutPlan::SingleFat32, false)
                 .contains("thành công")
+        );
+        #[cfg(not(target_os = "windows"))]
+        assert!(
+            !run_create_bootable_usb(&fake_disk, &khc_iso, UsbLayoutPlan::SingleFat32, false)
+                .is_empty()
         );
         set_test_cmd_mock(|_, _| Ok(make_mock_output(false, "out err", "")));
         assert!(

@@ -1242,7 +1242,14 @@ done
         let mut cmd = silent_cmd("sh");
         cmd.args(["-c", script]);
         match run_cmd_with_timeout(cmd, Duration::from_secs(10)) {
-            Ok(out) => String::from_utf8_lossy(&out.stdout).trim().to_string(),
+            Ok(out) => {
+                let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
+                if s.is_empty() {
+                    "Không đọc được thông tin Pin.".to_string()
+                } else {
+                    s
+                }
+            }
             Err(e) => format!("Lỗi đọc Pin Linux: {e}"),
         }
     }
@@ -1251,7 +1258,14 @@ done
         let mut cmd = silent_cmd("pmset");
         cmd.args(["-g", "batt"]);
         match run_cmd_with_timeout(cmd, Duration::from_secs(10)) {
-            Ok(out) => String::from_utf8_lossy(&out.stdout).trim().to_string(),
+            Ok(out) => {
+                let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
+                if s.is_empty() {
+                    "Không đọc được thông tin Pin.".to_string()
+                } else {
+                    s
+                }
+            }
             Err(e) => format!("Lỗi đọc Pin macOS: {e}"),
         }
     }
