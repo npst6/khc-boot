@@ -90,7 +90,9 @@ impl HardwareProbe {
                 return;
             }
             g.running = true;
-            g.report = "Đang quét sâu WMI (Mainboard · Serial · GPU · RAM · Pin · BitLocker · Mạng)...".to_string();
+            g.report =
+                "Đang quét sâu WMI (Mainboard · Serial · GPU · RAM · Pin · BitLocker · Mạng)..."
+                    .to_string();
         }
         let shared = Arc::clone(&self.wmi_shared);
         thread::spawn(move || {
@@ -216,7 +218,11 @@ fi
     #[cfg(target_os = "macos")]
     {
         let mut cmd = silent_cmd("system_profiler");
-        cmd.args(["SPHardwareDataType", "SPDisplaysDataType", "SPPowerDataType"]);
+        cmd.args([
+            "SPHardwareDataType",
+            "SPDisplaysDataType",
+            "SPPowerDataType",
+        ]);
         match run_cmd_with_timeout(cmd, Duration::from_secs(15)) {
             Ok(out) => String::from_utf8_lossy(&out.stdout)
                 .lines()
@@ -270,7 +276,9 @@ mod tests {
         probe.last_disk_refresh = Instant::now() - Duration::from_secs(15);
         probe.refresh_fast();
         set_test_cmd_mock(|_, _| Err("mock wmi err".into()));
-        assert!(query_windows_wmi_summary().contains("Lỗi") || !query_windows_wmi_summary().is_empty());
+        assert!(
+            query_windows_wmi_summary().contains("Lỗi") || !query_windows_wmi_summary().is_empty()
+        );
         // Exercise re-entrancy guard & empty System snapshot fallback + serde round-trip
         lock_mut(&probe.wmi_shared).running = true;
         probe.start_deep_wmi_async();

@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
   KHC Boot-WinPE-Pro Builder: Builds a clean Win11PE amd64 ISO from Microsoft ADK
   with WMI/PowerShell/StorageWMI/Wi-Fi + Vietnamese Fonts + Drivers + khc-boot.exe.
@@ -12,7 +12,8 @@ param(
   [string]$UsbLetter   = "",
   [switch]$LiteMode,
   [switch]$ExportHostDrivers,
-  [switch]$AllowUnsignedDrivers
+  [switch]$AllowUnsignedDrivers,
+  [string]$MesaSha256 = ""
 )
 
 $ErrorActionPreference = 'Stop'
@@ -131,6 +132,12 @@ try {
       Write-Host "  + Dang tai Mesa3D LLVMpipe (open-source software OpenGL) cho WinPE..."
       & curl.exe -fsSL -o $mesaArc $mesaUrl
       if ($LASTEXITCODE -ne 0) { throw "Tai Mesa3D that bai (exit $LASTEXITCODE)" }
+      $mesaActualHash = (Get-FileHash -Algorithm SHA256 -Path $mesaArc).Hash.ToLowerInvariant()
+      Write-Host "  + Mesa3D SHA-256: $mesaActualHash"
+      if ($MesaSha256 -and ($mesaActualHash -ne $MesaSha256.Trim().ToLowerInvariant())) {
+        Remove-Item $mesaArc -Force -ErrorAction SilentlyContinue
+        throw "CHẶN AN TOÀN: SHA-256 Mesa3D khong khop ($mesaActualHash != $MesaSha256)!"
+      }
       & $sevenZip e $mesaArc "x64\opengl32.dll" "x64\libgallium_wgl.dll" "x64\libglapi.dll" -o"$MesaDir" -y | Out-Null
     } else {
       Write-Host "  ! Khong co 7z.exe de giai nen Mesa3D; hay cai 7-Zip hoac truyen -MesaDir chua opengl32.dll" -ForegroundColor Yellow

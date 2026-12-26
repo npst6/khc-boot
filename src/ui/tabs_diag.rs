@@ -479,7 +479,9 @@ impl KhcBootApp {
 
         ui.columns(2, |cols| {
             apple_card(self.dark_mode).show(&mut cols[0], |ui| {
-                ui.strong("5. Sức khỏe SMART SSD/HDD Pro (HD Sentinel Style: % Sức khỏe · Nhiệt · Mòn)");
+                ui.strong(
+                    "5. Sức khỏe SMART SSD/HDD Pro (HD Sentinel Style: % Sức khỏe · Nhiệt · Mòn)",
+                );
                 if self.pro_diag.is_scanning_smart() {
                     ui.spinner();
                 } else if ui.button("Quét SMART SSD/HDD").clicked() {
@@ -497,7 +499,13 @@ impl KhcBootApp {
                     ui.horizontal_wrapped(|ui| {
                         ui.strong(&card.name);
                         if let Some(t) = card.temp_c {
-                            let t_col = if t >= 60 { p.red } else if t >= 50 { p.orange } else { p.blue };
+                            let t_col = if t >= 60 {
+                                p.red
+                            } else if t >= 50 {
+                                p.orange
+                            } else {
+                                p.blue
+                            };
                             ui.label(egui::RichText::new(format!("{t}°C")).strong().color(t_col));
                         }
                         if let Some(h) = card.power_on_hours {

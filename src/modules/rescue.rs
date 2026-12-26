@@ -115,7 +115,10 @@ impl RescueState {
         }
         let drv_dest = PathBuf::from(&dest).join("Drivers");
         self.spawn_job(
-            format!("Đang trích xuất kho Driver máy này vào {}...", drv_dest.display()),
+            format!(
+                "Đang trích xuất kho Driver máy này vào {}...",
+                drv_dest.display()
+            ),
             move || run_harvest_host_drivers(&drv_dest),
         );
     }
@@ -161,7 +164,9 @@ impl RescueState {
         let label = if convert {
             format!("Đang chuyển Disk {disk} từ MBR -> GPT (không mất dữ liệu)...")
         } else {
-            format!("Đang kiểm tra điều kiện chuyển MBR -> GPT cho Disk {disk} (Validate an toàn)...")
+            format!(
+                "Đang kiểm tra điều kiện chuyển MBR -> GPT cho Disk {disk} (Validate an toàn)..."
+            )
         };
         self.spawn_job(label, move || run_mbr2gpt(disk, convert));
     }
@@ -402,7 +407,10 @@ fn run_boot_repair(win_drive: char, efi_drive: Option<char>) -> String {
                 .trim()
                 .to_string();
                 if o.status.success() {
-                    format!("Sửa khởi động (bcdboot {}) THÀNH CÔNG!\n{body}", args.join(" "))
+                    format!(
+                        "Sửa khởi động (bcdboot {}) THÀNH CÔNG!\n{body}",
+                        args.join(" ")
+                    )
                 } else {
                     format!("bcdboot báo lỗi ({}): {body}", o.status)
                 }
@@ -431,7 +439,11 @@ fn run_sfc_and_dism(win_drive: char) -> String {
             let s = run_out("sfc", &["/scannow", &off_boot, &off_win], 600);
             (d, s)
         } else {
-            let d = run_out("dism", &["/Online", "/Cleanup-Image", "/RestoreHealth"], 600);
+            let d = run_out(
+                "dism",
+                &["/Online", "/Cleanup-Image", "/RestoreHealth"],
+                600,
+            );
             let s = run_out("sfc", &["/scannow"], 600);
             (d, s)
         };
@@ -446,7 +458,15 @@ fn run_sfc_and_dism(win_drive: char) -> String {
                     .replace('\0', "")
                     .trim()
                     .to_string();
-                    let tail: String = body.lines().rev().take(4).collect::<Vec<_>>().into_iter().rev().collect::<Vec<_>>().join(" | ");
+                    let tail: String = body
+                        .lines()
+                        .rev()
+                        .take(4)
+                        .collect::<Vec<_>>()
+                        .into_iter()
+                        .rev()
+                        .collect::<Vec<_>>()
+                        .join(" | ");
                     format!("exit={:?} ({tail})", o.status.code())
                 }
                 Err(e) => format!("lỗi: {e}"),
@@ -524,7 +544,10 @@ fn run_mbr2gpt(disk: u32, convert: bool) -> String {
                 if o.status.success() {
                     format!("MBR2GPT ({mode} Disk {disk}) THÀNH CÔNG!\n{txt}")
                 } else {
-                    format!("MBR2GPT ({mode} Disk {disk}) không đạt ({}):\n{txt}", o.status)
+                    format!(
+                        "MBR2GPT ({mode} Disk {disk}) không đạt ({}):\n{txt}",
+                        o.status
+                    )
                 }
             }
             Err(e) => format!("Lỗi chạy mbr2gpt: {e}"),
@@ -652,7 +675,10 @@ mod tests {
 
         // Success path for all 9 workers
         set_test_cmd_mock(|prog, _| Ok(make_mock_output(true, &format!("OK-{prog}"), "")));
-        assert!(run_windows_profile_backup(&tmp_s).contains("OK") || run_windows_profile_backup(&tmp_s).contains("HOÀN TẤT"));
+        assert!(
+            run_windows_profile_backup(&tmp_s).contains("OK")
+                || run_windows_profile_backup(&tmp_s).contains("HOÀN TẤT")
+        );
         assert!(!run_harvest_host_drivers(&tmp).is_empty());
         assert!(!run_export_oem_key_and_wifi(&tmp_s).is_empty());
         assert!(!run_boot_repair('C', Some('S')).is_empty());
@@ -705,22 +731,34 @@ mod tests {
             format_drive: "Z".into(),
             ..Default::default()
         };
-        r.start_backup_async(); wait_idle(&r);
-        r.start_export_key_wifi_async(); wait_idle(&r);
-        r.start_harvest_drivers_async(); wait_idle(&r);
-        r.start_boot_repair_async(); wait_idle(&r);
-        r.start_sfc_dism_async(); wait_idle(&r);
-        r.start_list_partitions_async(); wait_idle(&r);
-        r.start_mbr2gpt_async(false); wait_idle(&r);
-        r.start_mbr2gpt_async(true); wait_idle(&r);
-        r.start_quick_format_async(); wait_idle(&r);
+        r.start_backup_async();
+        wait_idle(&r);
+        r.start_export_key_wifi_async();
+        wait_idle(&r);
+        r.start_harvest_drivers_async();
+        wait_idle(&r);
+        r.start_boot_repair_async();
+        wait_idle(&r);
+        r.start_sfc_dism_async();
+        wait_idle(&r);
+        r.start_list_partitions_async();
+        wait_idle(&r);
+        r.start_mbr2gpt_async(false);
+        wait_idle(&r);
+        r.start_mbr2gpt_async(true);
+        wait_idle(&r);
+        r.start_quick_format_async();
+        wait_idle(&r);
         r.format_fs = "EXFAT".into();
-        r.start_quick_format_async(); wait_idle(&r);
+        r.start_quick_format_async();
+        wait_idle(&r);
         r.format_fs = "FAT32".into();
-        r.start_quick_format_async(); wait_idle(&r);
+        r.start_quick_format_async();
+        wait_idle(&r);
         r.format_drive = "123".into();
         r.start_quick_format_async();
-        r.start_post_install_optimize_async(); wait_idle(&r);
+        r.start_post_install_optimize_async();
+        wait_idle(&r);
         r.open_tool("khc_nonexistent_tool_9999", &[]);
         lock_mut(&r.shared).running = true;
         r.start_list_partitions_async();
@@ -729,9 +767,21 @@ mod tests {
         assert!(is_protected_format_drive('C'));
         assert!(is_protected_format_drive_with('W', None, |_| true));
         assert!(!is_protected_format_drive_with('Z', None, |_| false));
-        assert!(!is_protected_format_drive_with('Z', Some(PathBuf::new()), |_| false));
-        assert!(is_protected_format_drive_with('E', Some(PathBuf::from("E:\\khc.exe")), |_| false));
-        assert!(!is_protected_format_drive_with('Z', Some(PathBuf::from("E:\\khc.exe")), |_| false));
+        assert!(!is_protected_format_drive_with(
+            'Z',
+            Some(PathBuf::new()),
+            |_| false
+        ));
+        assert!(is_protected_format_drive_with(
+            'E',
+            Some(PathBuf::from("E:\\khc.exe")),
+            |_| false
+        ));
+        assert!(!is_protected_format_drive_with(
+            'Z',
+            Some(PathBuf::from("E:\\khc.exe")),
+            |_| false
+        ));
         let _ = run_export_oem_key_and_wifi("");
         // Cover fs::write failure when Key-WiFi.txt is an existing directory
         let blocked_dir = tmp.join("blocked_wifi");

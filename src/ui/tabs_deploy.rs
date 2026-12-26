@@ -1,8 +1,6 @@
 use crate::modules::downloader::DownloadKind;
 use crate::modules::usb_boot::UsbFlashMode;
-use crate::ui::theme::{
-    apple_card, apple_page_header, copyable_log, palette, status_banner,
-};
+use crate::ui::theme::{apple_card, apple_page_header, copyable_log, palette, status_banner};
 use crate::KhcBootApp;
 use eframe::egui;
 
@@ -118,7 +116,8 @@ impl KhcBootApp {
             }
         });
         let st = self.usb_boot.status();
-        let st_col = if st.contains("HOÀN TẤT") || st.contains("thành công") || st.contains("xong") {
+        let st_col = if st.contains("HOÀN TẤT") || st.contains("thành công") || st.contains("xong")
+        {
             p.green
         } else if st.contains("thất bại") || st.contains("Lỗi") || st.contains("CHẶN") {
             p.red
@@ -274,7 +273,8 @@ impl KhcBootApp {
                 if changed {
                     self.usb_boot.refresh_usb_isos();
                 }
-                if let Some(sel_usb) = self.usb_boot.usb_drives.get(self.usb_boot.selected_usb_idx) {
+                if let Some(sel_usb) = self.usb_boot.usb_drives.get(self.usb_boot.selected_usb_idx)
+                {
                     let usb_root = crate::modules::usb_boot::usb_root_path(&sel_usb.letter);
                     ui.add_space(4.0);
                     ui.horizontal_wrapped(|ui| {
@@ -423,7 +423,9 @@ impl KhcBootApp {
         ui.add_space(8.0);
 
         apple_card(self.dark_mode).show(ui, |ui| {
-            ui.strong("2. Sửa lỗi không vào được Win (Boot Repair UEFI/Legacy · DISM · SFC Online/WinPE)");
+            ui.strong(
+                "2. Sửa lỗi không vào được Win (Boot Repair UEFI/Legacy · DISM · SFC Online/WinPE)",
+            );
             ui.horizontal(|ui| {
                 ui.label("Ổ Windows:");
                 ui.add_sized(
@@ -451,7 +453,8 @@ impl KhcBootApp {
         apple_card(self.dark_mode).show(ui, |ui| {
             ui.strong("3. Quản lý Phân vùng · Chuyển MBR → GPT (0 mất dữ liệu) · Format nhanh");
             ui.horizontal(|ui| {
-                if !self.rescue.is_running() && ui.button("Quét Ổ đĩa & Phân vùng").clicked() {
+                if !self.rescue.is_running() && ui.button("Quét Ổ đĩa & Phân vùng").clicked()
+                {
                     self.rescue.start_list_partitions_async();
                 }
                 ui.label("Disk #:");
@@ -520,13 +523,16 @@ impl KhcBootApp {
                 }
                 if cfg!(target_os = "windows") {
                     if ui.button("Device Manager").clicked() {
-                        self.rescue.open_tool("cmd", &["/c", "start", "devmgmt.msc"]);
+                        self.rescue
+                            .open_tool("cmd", &["/c", "start", "devmgmt.msc"]);
                     }
                     if ui.button("Disk Management").clicked() {
-                        self.rescue.open_tool("cmd", &["/c", "start", "diskmgmt.msc"]);
+                        self.rescue
+                            .open_tool("cmd", &["/c", "start", "diskmgmt.msc"]);
                     }
                     if ui.button("Event Viewer").clicked() {
-                        self.rescue.open_tool("cmd", &["/c", "start", "eventvwr.msc"]);
+                        self.rescue
+                            .open_tool("cmd", &["/c", "start", "eventvwr.msc"]);
                     }
                     if ui.button("Task Manager").clicked() {
                         self.rescue.open_tool("taskmgr", &[]);

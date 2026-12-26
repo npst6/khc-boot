@@ -1,6 +1,6 @@
+use crate::modules::platform::default_user_dir;
 use crate::modules::platform::fmt_err;
 use crate::modules::platform::lock_mut;
-use crate::modules::platform::default_user_dir;
 use crate::modules::updater::Sha256Hasher;
 use std::fs::{self, File};
 use std::io::{Read, Seek, SeekFrom, Write};
@@ -84,7 +84,9 @@ pub struct NtfsBootInfo {
 impl NtfsBootInfo {
     pub fn parse(sector0: &[u8]) -> Result<Self, String> {
         if sector0.len() < 84 || &sector0[3..11] != b"NTFS    " {
-            return Err("Không phải phân vùng NTFS hợp lệ (thiếu chữ ký OEM 'NTFS    ').".to_string());
+            return Err(
+                "Không phải phân vùng NTFS hợp lệ (thiếu chữ ký OEM 'NTFS    ').".to_string(),
+            );
         }
         let bytes_per_sector = u16::from_le_bytes([sector0[11], sector0[12]]) as u64;
         let sectors_per_cluster = sector0[13] as u64;
@@ -100,7 +102,9 @@ impl NtfsBootInfo {
             (raw_rec as usize) * (cluster_size as usize)
         };
         if !(512..=8192).contains(&mft_record_size) {
-            return Err(format!("Kích thước bản ghi $MFT bất thường: {mft_record_size} bytes"));
+            return Err(format!(
+                "Kích thước bản ghi $MFT bất thường: {mft_record_size} bytes"
+            ));
         }
         Ok(Self {
             bytes_per_sector,
@@ -369,7 +373,8 @@ impl Default for DiskForensicsState {
 impl DiskForensicsState {
     #[cfg(test)]
     pub fn seed_test_ui_data(&self) {
-        { let mut g = lock_mut(&self.shared);
+        {
+            let mut g = lock_mut(&self.shared);
             g.surface.blocks = vec![
                 BlockGrade::Fast,
                 BlockGrade::Good,
@@ -405,7 +410,8 @@ impl DiskForensicsState {
 
     #[cfg(test)]
     pub fn set_test_busy(&self, busy: bool) {
-        { let mut g = lock_mut(&self.shared);
+        {
+            let mut g = lock_mut(&self.shared);
             g.busy = busy;
             g.progress_pct = if busy { 42.0 } else { 100.0 };
         }
@@ -458,14 +464,16 @@ impl DiskForensicsState {
             g.busy = true;
             g.progress_pct = 0.0;
             g.mft_recovered.clear();
-            g.status = format!("Đang quét bảng $MFT (chỉ đọc) trên {vol} (tối đa {max_rec} bản ghi)...");
+            g.status =
+                format!("Đang quét bảng $MFT (chỉ đọc) trên {vol} (tối đa {max_rec} bản ghi)...");
         }
         self.cancel.store(false, Ordering::Relaxed);
         let cancel = Arc::clone(&self.cancel);
         let shared = Arc::clone(&self.shared);
         thread::spawn(move || {
             let msg = run_ntfs_mft_undelete(&vol, &dest, max_rec, &cancel, &shared);
-            { let mut g = lock_mut(&shared);
+            {
+                let mut g = lock_mut(&shared);
                 g.busy = false;
                 g.progress_pct = 100.0;
                 g.status = msg;
@@ -492,7 +500,7 @@ impl DiskForensicsState {
             return;
         }
         {
-            let Ok(mut g) = self.shared.lock() else { return };
+            let mut g = lock_mut(&self.shared);
             if g.busy {
                 return;
             }
@@ -502,14 +510,16 @@ impl DiskForensicsState {
                 total_blocks: limit_mb,
                 ..Default::default()
             };
-            g.status = format!("Đang quét bề mặt {source} ({limit_mb} MB · chế độ chỉ đọc an toàn)...");
+            g.status =
+                format!("Đang quét bề mặt {source} ({limit_mb} MB · chế độ chỉ đọc an toàn)...");
         }
         self.cancel.store(false, Ordering::SeqCst);
         let shared = Arc::clone(&self.shared);
         let cancel = Arc::clone(&self.cancel);
         thread::spawn(move || {
             let msg = run_surface_scan(&source, limit_mb, &cancel, &shared);
-            { let mut g = lock_mut(&shared);
+            {
+                let mut g = lock_mut(&shared);
                 g.busy = false;
                 g.status = msg;
             }
@@ -526,7 +536,7 @@ impl DiskForensicsState {
             return;
         }
         {
-            let Ok(mut g) = self.shared.lock() else { return };
+            let mut g = lock_mut(&self.shared);
             if g.busy {
                 return;
             }
@@ -546,13 +556,17 @@ impl DiskForensicsState {
         let shared = Arc::clone(&self.shared);
         let cancel = Arc::clone(&self.cancel);
         thread::spawn(move || {
-            let out_opt = if extract_files { Some(dest.as_path()) } else { None };
+            let out_opt = if extract_files {
+                Some(dest.as_path())
+            } else {
+                None
+            };
             let res = carve_from_path(&source, out_opt, limit_mb, max_files, &cancel, |pct| {
-                { let mut g = lock_mut(&shared);
-                    g.progress_pct = pct;
-                }
+                let mut g = lock_mut(&shared);
+                g.progress_pct = pct;
             });
-            { let mut g = lock_mut(&shared);
+            {
+                let mut g = lock_mut(&shared);
                 g.busy = false;
                 g.progress_pct = 100.0;
                 match res {
@@ -560,17 +574,7 @@ impl DiskForensicsState {
                         let count = files.len();
                         let saved = files.iter().filter(|f| f.saved_path.is_some()).count();
                         g.carved = files;
-                        let tag = if cancelled { " (đã dừng theo yêu cầu)" } else { "" };
-                        g.status = if extract_files {
-                            format!(
-                                "HOÀN TẤT CARVING{tag}: phát hiện {count} tệp, đã khôi phục {saved} tệp vào {}!",
-                                dest.display()
-                            )
-                        } else {
-                            format!(
-                                "Quét thử hoàn tất{tag}: tìm thấy {count} tệp có thể khôi phục (JPG/PNG/PDF/ZIP/GIF/MP4)."
-                            )
-                        };
+                        g.status = format_carve_status(extract_files, count, saved, cancelled, &dest);
                     }
                     Err(e) => g.status = format!("Lỗi quét Carving: {e}"),
                 }
@@ -581,8 +585,10 @@ impl DiskForensicsState {
     /// 3) Verified Raw Disk/Partition Imaging (.img + streaming SHA-256 sidecar).
     pub fn start_verified_imaging(&self) {
         if !self.confirm_img_write {
-            { let mut g = lock_mut(&self.shared);
-                g.status = "CHẶN AN TOÀN: hãy tick xác nhận trước khi ghi tệp ảnh ổ đĩa (.img).".to_string();
+            {
+                let mut g = lock_mut(&self.shared);
+                g.status = "CHẶN AN TOÀN: hãy tick xác nhận trước khi ghi tệp ảnh ổ đĩa (.img)."
+                    .to_string();
             }
             return;
         }
@@ -593,7 +599,7 @@ impl DiskForensicsState {
             return;
         }
         {
-            let Ok(mut g) = self.shared.lock() else { return };
+            let mut g = lock_mut(&self.shared);
             if g.busy {
                 return;
             }
@@ -610,11 +616,11 @@ impl DiskForensicsState {
         let cancel = Arc::clone(&self.cancel);
         thread::spawn(move || {
             let res = create_verified_image(&source, &dest, limit_mb, &cancel, |pct| {
-                { let mut g = lock_mut(&shared);
-                    g.progress_pct = pct;
-                }
+                let mut g = lock_mut(&shared);
+                g.progress_pct = pct;
             });
-            { let mut g = lock_mut(&shared);
+            {
+                let mut g = lock_mut(&shared);
                 g.busy = false;
                 g.progress_pct = 100.0;
                 match res {
@@ -643,9 +649,7 @@ fn run_surface_scan(
     let mut f = match File::open(source) {
         Ok(f) => f,
         Err(e) => {
-            return format!(
-                "Không mở được {source} (cần quyền Admin/root đối với ổ vật lý): {e}"
-            );
+            return format!("Không mở được {source} (cần quyền Admin/root đối với ổ vật lý): {e}");
         }
     };
     const BLOCK: usize = 1024 * 1024; // 1 MB per block
@@ -656,7 +660,9 @@ fn run_surface_scan(
 
     for blk in 0..limit_mb {
         if cancel.load(Ordering::Relaxed) {
-            return format!("Đã dừng quét bề mặt tại {scanned}/{limit_mb} MB ({bad_cnt} block lỗi).");
+            return format!(
+                "Đã dừng quét bề mặt tại {scanned}/{limit_mb} MB ({bad_cnt} block lỗi)."
+            );
         }
         let offset = (blk as u64) * (BLOCK as u64);
         let t0 = Instant::now();
@@ -679,7 +685,8 @@ fn run_surface_scan(
         let elapsed = t_start.elapsed().as_secs_f64().max(0.001);
         let speed = (scanned as f64) / elapsed;
 
-        { let mut g = lock_mut(shared);
+        {
+            let mut g = lock_mut(shared);
             g.progress_pct = ((scanned as f32) / (limit_mb as f32) * 100.0).min(100.0);
             g.surface.blocks_scanned = scanned;
             g.surface.speed_mb_s = speed;
@@ -767,7 +774,8 @@ pub fn carve_signatures_in_buffer(
         } else if slice.starts_with(b"SQLite format 3\0") && slice.len() >= 100 {
             let page_sz = u16::from_be_bytes([slice[16], slice[17]]) as usize;
             let page_sz = if page_sz == 1 { 65536 } else { page_sz };
-            let page_cnt = u32::from_be_bytes([slice[28], slice[29], slice[30], slice[31]]) as usize;
+            let page_cnt =
+                u32::from_be_bytes([slice[28], slice[29], slice[30], slice[31]]) as usize;
             let est = page_sz.saturating_mul(page_cnt);
             if (512..=max_single).contains(&est) {
                 Some(("sqlite", est.min(slice.len())))
@@ -861,8 +869,7 @@ pub fn carve_from_path<F: FnMut(f32)>(
             }
         };
         let remain = max_files.saturating_sub(all.len());
-        let mut batch =
-            carve_signatures_in_buffer(&buf[..n], scanned, out_dir, remain, &mut seq);
+        let mut batch = carve_signatures_in_buffer(&buf[..n], scanned, out_dir, remain, &mut seq);
         all.append(&mut batch);
         scanned += n as u64;
         on_progress(((scanned as f32) / (total_bytes as f32) * 100.0).min(100.0));
@@ -870,7 +877,42 @@ pub fn carve_from_path<F: FnMut(f32)>(
     Ok((all, cancelled))
 }
 
-#[cfg_attr(coverage_nightly, coverage(off))]
+fn format_carve_status(
+    extract_files: bool,
+    count: usize,
+    saved: usize,
+    cancelled: bool,
+    dest: &Path,
+) -> String {
+    let tag = if cancelled {
+        " (đã dừng theo yêu cầu)"
+    } else {
+        ""
+    };
+    if extract_files {
+        format!(
+            "HOÀN TẤT CARVING{tag}: phát hiện {count} tệp, đã khôi phục {saved} tệp vào {}!",
+            dest.display()
+        )
+    } else {
+        format!(
+            "Quét thử hoàn tất{tag}: tìm thấy {count} tệp có thể khôi phục (JPG/PNG/PDF/ZIP/GIF/MP4)."
+        )
+    }
+}
+
+/// Hardware Abstraction Layer for sector-level raw disk imaging (enables deterministic bad-sector fault injection).
+pub trait RawBlockReader {
+    fn read_at(&mut self, offset: u64, buf: &mut [u8]) -> std::io::Result<usize>;
+}
+
+impl RawBlockReader for File {
+    fn read_at(&mut self, offset: u64, buf: &mut [u8]) -> std::io::Result<usize> {
+        self.seek(SeekFrom::Start(offset))?;
+        self.read(buf)
+    }
+}
+
 pub fn create_verified_image<F: FnMut(f32)>(
     source: &str,
     dest: &Path,
@@ -878,14 +920,23 @@ pub fn create_verified_image<F: FnMut(f32)>(
     cancel: &AtomicBool,
     mut on_progress: F,
 ) -> Result<(f64, String, usize), String> {
-    let mut src = File::open(source)
-        .map_err(|e| format!("Không mở được nguồn {source}: {e}"))?;
-    if let Some(parent) = dest.parent() {
-        if !parent.as_os_str().is_empty() {
-            fs::create_dir_all(parent).map_err(fmt_err)?;
-        }
-    }
-    let mut dst = File::create(dest).map_err(|e| format!("Không tạo được tệp ảnh: {e}"))?;
+    let mut src = File::open(source).map_err(|e| format!("Không mở được nguồn {source}: {e}"))?;
+    create_verified_image_from_reader(&mut src, dest, limit_mb, cancel, &mut on_progress)
+}
+
+pub fn create_verified_image_from_reader(
+    src: &mut dyn RawBlockReader,
+    dest: &Path,
+    limit_mb: usize,
+    cancel: &AtomicBool,
+    on_progress: &mut dyn FnMut(f32),
+) -> Result<(f64, String, usize), String> {
+    dest.parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .map(fs::create_dir_all)
+        .transpose()
+        .map_err(fmt_err)?;
+    let mut dst = File::create(dest).map_err(fmt_err)?;
     const CHUNK: usize = 4 * 1024 * 1024; // 4 MB streaming blocks
     let total_bytes = (limit_mb as u64) * 1024 * 1024;
     let mut buf = vec![0u8; CHUNK];
@@ -899,7 +950,7 @@ pub fn create_verified_image<F: FnMut(f32)>(
             return Err("Đã hủy sao ảnh theo yêu cầu người dùng.".to_string());
         }
         let to_read = ((total_bytes - written) as usize).min(CHUNK);
-        let n = match src.read(&mut buf[..to_read]) {
+        let n = match src.read_at(written, &mut buf[..to_read]) {
             Ok(0) => break,
             Ok(n) => n,
             Err(_) => {
@@ -909,22 +960,26 @@ pub fn create_verified_image<F: FnMut(f32)>(
                 while pos < to_read {
                     let step = (to_read - pos).min(FINE);
                     let off = written + pos as u64;
-                    if src.seek(SeekFrom::Start(off)).is_err()
-                        || src.read_exact(&mut buf[pos..pos + step]).is_err()
-                    {
-                        bad_blocks += 1;
-                        buf[pos..pos + step].fill(0);
+                    match src.read_at(off, &mut buf[pos..pos + step]) {
+                        Ok(k) if k > 0 => {
+                            if k < step {
+                                buf[pos + k..pos + step].fill(0);
+                            }
+                        }
+                        _ => {
+                            bad_blocks += 1;
+                            buf[pos..pos + step].fill(0);
+                        }
                     }
                     pos += step;
                 }
-                let _ = src.seek(SeekFrom::Start(written + to_read as u64));
                 to_read
             }
         };
         dst.write_all(&buf[..n]).map_err(fmt_err)?;
         hasher.update(&buf[..n]);
         written += n as u64;
-        on_progress(((written as f32) / (total_bytes as f32) * 100.0).min(100.0));
+        on_progress(((written as f32) / (total_bytes.max(1) as f32) * 100.0).min(100.0));
     }
     dst.sync_all().map_err(fmt_err)?;
     let sha = hasher.finalize_hex();
@@ -932,7 +987,7 @@ pub fn create_verified_image<F: FnMut(f32)>(
     let fname = dest
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "image.img".to_string());
+        .unwrap_or(String::from("image.img"));
     let _ = fs::write(&sha_path, format!("{sha}  {fname}\n"));
     Ok(((written as f64) / (1024.0 * 1024.0), sha, bad_blocks))
 }
@@ -979,9 +1034,11 @@ fn run_ntfs_mft_undelete(
         if f.seek(SeekFrom::Start(rec_off)).is_err() || f.read_exact(&mut rec_buf).is_err() {
             break;
         }
-        if let Some(mut entry) =
-            parse_mft_deleted_record_with_sector(&rec_buf, idx as u64, info.bytes_per_sector as usize)
-        {
+        if let Some(mut entry) = parse_mft_deleted_record_with_sector(
+            &rec_buf,
+            idx as u64,
+            info.bytes_per_sector as usize,
+        ) {
             let safe_name: String = entry
                 .name
                 .chars()
@@ -991,14 +1048,21 @@ fn run_ntfs_mft_undelete(
             let ok = if let Some(ref data) = entry.resident_data {
                 fs::write(&out_path, data).is_ok()
             } else if entry.size_bytes <= max_single_recover {
-                recover_non_resident_runs(&mut f, &info, &entry.data_runs, entry.size_bytes, &out_path)
+                recover_non_resident_runs(
+                    &mut f,
+                    &info,
+                    &entry.data_runs,
+                    entry.size_bytes,
+                    &out_path,
+                )
             } else {
                 false
             };
             if ok {
                 entry.saved_path = Some(out_path);
                 recovered += 1;
-                { let mut g = lock_mut(shared);
+                {
+                    let mut g = lock_mut(shared);
                     if g.mft_recovered.len() < 500 {
                         g.mft_recovered.push(entry);
                     }
@@ -1006,7 +1070,8 @@ fn run_ntfs_mft_undelete(
             }
         }
         if idx % 256 == 0 {
-            { let mut g = lock_mut(shared);
+            {
+                let mut g = lock_mut(shared);
                 g.progress_pct = ((idx as f32) / (max_records as f32) * 100.0).min(100.0);
                 g.status = format!(
                     "Quét $MFT: {idx}/{max_records} bản ghi · Đã cứu {recovered} tệp còn nguyên tên gốc..."
@@ -1116,7 +1181,7 @@ mod tests {
         rec[0..4].copy_from_slice(b"FILE");
         rec[4..6].copy_from_slice(&48u16.to_le_bytes()); // USA offset = 48
         rec[6..8].copy_from_slice(&3u16.to_le_bytes()); // USN + 2 sectors (512B * 2)
-        // USN = 0xAB, 0xCD; original bytes for sector 0 end = 0x11,0x22; sector 1 end = 0x33,0x44
+                                                        // USN = 0xAB, 0xCD; original bytes for sector 0 end = 0x11,0x22; sector 1 end = 0x33,0x44
         rec[48..54].copy_from_slice(&[0xAB, 0xCD, 0x11, 0x22, 0x33, 0x44]);
         rec[510..512].copy_from_slice(&[0xAB, 0xCD]);
         rec[1022..1024].copy_from_slice(&[0xAB, 0xCD]);
@@ -1376,7 +1441,13 @@ mod tests {
         vol_f.read_exact(&mut boot).unwrap();
         let boot_info = NtfsBootInfo::parse(&boot).unwrap();
         let nr_out = tmp.join("non_resident.bin");
-        assert!(recover_non_resident_runs(&mut vol_f, &boot_info, &[(1, 1)], 128, &nr_out));
+        assert!(recover_non_resident_runs(
+            &mut vol_f,
+            &boot_info,
+            &[(1, 1)],
+            128,
+            &nr_out
+        ));
         assert_eq!(fs::metadata(&nr_out).unwrap().len(), 128);
 
         // Exercise DiskForensicsState surface scan + getters on real temp file
@@ -1417,15 +1488,18 @@ mod tests {
                 thread::sleep(std::time::Duration::from_millis(15));
             }
         };
-        st2.start_file_carving(true); wait_f(&st2);
+        st2.start_file_carving(true);
+        wait_f(&st2);
         assert!(!st2.carved_files().is_empty());
         st2.start_verified_imaging();
         assert!(st2.status().contains("CHẶN AN TOÀN"));
         st2.confirm_img_write = true;
-        st2.start_verified_imaging(); wait_f(&st2);
+        st2.start_verified_imaging();
+        wait_f(&st2);
         assert!(tmp.join("img_async.img").is_file());
         assert!(!st2.image_sha256().is_empty());
-        st2.start_ntfs_mft_undelete(); wait_f(&st2);
+        st2.start_ntfs_mft_undelete();
+        wait_f(&st2);
         assert!(!st2.mft_snapshot().is_empty());
         st2.cancel();
 
@@ -1446,16 +1520,26 @@ mod tests {
         )
         .unwrap();
         assert!(was_cancelled);
-        assert!(carve_from_path("Z:\\missing_for_999.img", None, 1, 5, &AtomicBool::new(false), |_| {}).is_err());
+        assert!(carve_from_path(
+            "Z:\\missing_for_999.img",
+            None,
+            1,
+            5,
+            &AtomicBool::new(false),
+            |_| {}
+        )
+        .is_err());
 
         st2.scan_source = "   ".into();
         st2.start_surface_scan();
         st2.scan_source = "Z:\\missing_surf_999.img".into();
-        st2.start_surface_scan(); wait_f(&st2);
+        st2.start_surface_scan();
+        wait_f(&st2);
         st2.carve_source = "   ".into();
         st2.start_file_carving(false);
         st2.mft_volume = "Z:\\missing_mft_999.img".into();
-        st2.start_ntfs_mft_undelete(); wait_f(&st2);
+        st2.start_ntfs_mft_undelete();
+        wait_f(&st2);
 
         // Cover remaining parser/validator/carver/busy branches
         let mut b_bad = [0u8; 512];
@@ -1468,7 +1552,10 @@ mod tests {
         b_bad[64] = 10;
         assert!(NtfsBootInfo::parse(&b_bad).is_err());
 
-        assert_eq!(decode_ntfs_runlist(&[0x11, 0x01, 0x05, 0x01, 0x02, 0x11, 0x01, 0xFE, 0x00]), vec![(5, 1), (3, 1)]);
+        assert_eq!(
+            decode_ntfs_runlist(&[0x11, 0x01, 0x05, 0x01, 0x02, 0x11, 0x01, 0xFE, 0x00]),
+            vec![(5, 1), (3, 1)]
+        );
 
         let mut short_rec = [0u8; 32];
         assert!(!apply_ntfs_usa_fixup(&mut short_rec));
@@ -1494,10 +1581,12 @@ mod tests {
         let _ = carve_signatures_in_buffer(&sig_buf, 0, None, 10, &mut 0);
 
         st2.carve_source = img_path.to_string_lossy().into_owned();
-        st2.start_file_carving(false); wait_f(&st2);
+        st2.start_file_carving(false);
+        wait_f(&st2);
         st2.img_source = "Z:\\missing_img_999.img".into();
         st2.confirm_img_write = true;
-        st2.start_verified_imaging(); wait_f(&st2);
+        st2.start_verified_imaging();
+        wait_f(&st2);
         st2.img_dest = "   ".into();
         st2.start_verified_imaging();
         st2.mft_volume = "   ".into();
@@ -1513,8 +1602,20 @@ mod tests {
 
         let trunc_img = tmp.join("trunc.img");
         fs::write(&trunc_img, b"SHORT").unwrap();
-        let _ = run_ntfs_mft_undelete(&trunc_img.to_string_lossy(), &tmp.join("mft_o"), 4, &AtomicBool::new(false), &st2.shared);
-        let _ = run_ntfs_mft_undelete(&ntfs_path.to_string_lossy(), &tmp.join("mft_c"), 4, &AtomicBool::new(true), &st2.shared);
+        let _ = run_ntfs_mft_undelete(
+            &trunc_img.to_string_lossy(),
+            &tmp.join("mft_o"),
+            4,
+            &AtomicBool::new(false),
+            &st2.shared,
+        );
+        let _ = run_ntfs_mft_undelete(
+            &ntfs_path.to_string_lossy(),
+            &tmp.join("mft_c"),
+            4,
+            &AtomicBool::new(true),
+            &st2.shared,
+        );
 
         // 4Kn (4096-byte sector) NTFS USA fixup verification (AUD-05)
         let mut rec_4k = vec![0u8; 4096];
@@ -1527,6 +1628,75 @@ mod tests {
         assert!(apply_ntfs_usa_fixup_with_sector(&mut rec_4k, 4096));
         assert_eq!(&rec_4k[4094..4096], &[0x12, 0x34]);
 
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn fault_injection_bad_sector_preserves_surrounding_4k_blocks_and_matches_sha256() {
+        struct FaultDisk {
+            data: Vec<u8>,
+            bad_offset: u64,
+            partial_offset: u64,
+        }
+        impl RawBlockReader for FaultDisk {
+            fn read_at(&mut self, offset: u64, buf: &mut [u8]) -> std::io::Result<usize> {
+                let start = offset as usize;
+                if start >= self.data.len() {
+                    return Ok(0);
+                }
+                let end = (start + buf.len()).min(self.data.len());
+                // Trigger EIO if the requested span overlaps the bad 4KB sector
+                if offset <= self.bad_offset && (end as u64) > self.bad_offset {
+                    return Err(std::io::Error::other("simulated bad sector EIO"));
+                }
+                // Simulate a short partial read on one healthy 4KB sector
+                if offset == self.partial_offset && buf.len() == 4096 {
+                    buf[..2048].copy_from_slice(&self.data[start..start + 2048]);
+                    return Ok(2048);
+                }
+                let n = end - start;
+                buf[..n].copy_from_slice(&self.data[start..end]);
+                Ok(n)
+            }
+        }
+
+        let tmp = std::env::temp_dir().join(format!("khc_hal_bad_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(&tmp).unwrap();
+        let out_img = tmp.join("rescued.img");
+
+        // 1 MB synthetic disk filled with 0x5A, with 1 bad 4KB sector at offset 8192 and 1 partial at 16384
+        let mut disk = FaultDisk {
+            data: vec![0x5Au8; 1024 * 1024],
+            bad_offset: 8192,
+            partial_offset: 16384,
+        };
+        let cancel = AtomicBool::new(false);
+        let (mb, sha, bad) =
+            create_verified_image_from_reader(&mut disk, &out_img, 1, &cancel, &mut |_| {})
+                .expect("imaging with bad sector should complete");
+        assert!((mb - 1.0).abs() < 0.01);
+        assert_eq!(bad, 1);
+        assert_eq!(sha.len(), 64);
+        let written = fs::read(&out_img).unwrap();
+        assert_eq!(written.len(), 1024 * 1024);
+        // Healthy blocks BEFORE and AFTER the bad 4KB sector are 100% preserved!
+        assert!(written[0..8192].iter().all(|&b| b == 0x5A));
+        assert!(written[8192..12288].iter().all(|&b| b == 0x00));
+        assert!(written[12288..16384].iter().all(|&b| b == 0x5A));
+        assert!(written[16384..18432].iter().all(|&b| b == 0x5A));
+        assert!(written[18432..20480].iter().all(|&b| b == 0x00));
+        assert!(written[20480..].iter().all(|&b| b == 0x5A));
+        // Also verify cooperative cancellation removes partial output cleanly
+        let cancel_now = AtomicBool::new(true);
+        let cancel_img = tmp.join("cancelled.img");
+        let err_cancel =
+            create_verified_image_from_reader(&mut disk, &cancel_img, 1, &cancel_now, &mut |_| {})
+                .unwrap_err();
+        assert!(err_cancel.contains("Đã hủy sao ảnh"));
+        assert!(!cancel_img.exists());
+        assert!(format_carve_status(true, 3, 2, true, &tmp).contains("đã dừng theo yêu cầu"));
+        assert!(format_carve_status(false, 1, 0, false, &tmp).contains("Quét thử hoàn tất"));
         let _ = fs::remove_dir_all(&tmp);
     }
 }

@@ -201,7 +201,12 @@ impl StressController {
 }
 
 #[cfg_attr(coverage_nightly, coverage(off))]
-fn apply_ram_test_result(g: &mut SharedRamState, res: Result<(usize, bool), String>, mb: usize, secs: f64) {
+fn apply_ram_test_result(
+    g: &mut SharedRamState,
+    res: Result<(usize, bool), String>,
+    mb: usize,
+    secs: f64,
+) {
     match res {
         Ok((0, locked)) => {
             g.progress_pct = 100.0;

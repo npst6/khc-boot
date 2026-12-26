@@ -78,7 +78,8 @@ impl Default for DownloaderState {
             DownloadItem {
                 name: "Ubuntu 24.04 LTS Desktop (Trang tải chính chủ)",
                 category: "Hệ điều hành Linux",
-                desc: "Mở trang tải bản cài đặt Ubuntu 24.04 LTS 64-bit mới nhất (không bị lỗi 404)",
+                desc:
+                    "Mở trang tải bản cài đặt Ubuntu 24.04 LTS 64-bit mới nhất (không bị lỗi 404)",
                 kind: DownloadKind::OpenBrowser,
                 url: "https://ubuntu.com/download/desktop",
                 out_filename: "",
@@ -167,7 +168,9 @@ impl DownloaderState {
                     c,
                     std::time::Duration::from_secs(310),
                 ) {
-                    Ok(o) if o.status.success() => format!("Tải thành công: {}", out_file.display()),
+                    Ok(o) if o.status.success() => {
+                        format!("Tải thành công: {}", out_file.display())
+                    }
                     Ok(o) => {
                         let _ = std::fs::remove_file(&out_file);
                         format!("Tải thất bại (HTTP/curl lỗi {}): {}", o.status, item.name)
@@ -197,7 +200,11 @@ mod tests {
         };
         assert!(d.items.len() >= 5);
         // Find a DirectCurl item and exercise success + fail + error via mock
-        if let Some(idx) = d.items.iter().position(|i| i.kind == DownloadKind::DirectUrl) {
+        if let Some(idx) = d
+            .items
+            .iter()
+            .position(|i| i.kind == DownloadKind::DirectUrl)
+        {
             set_test_cmd_mock(|_, _| Ok(make_mock_output(true, "", "")));
             d.trigger_item(idx);
             for _ in 0..50 {
@@ -251,7 +258,11 @@ mod tests {
         }
         // Exercise out-of-bounds index + OpenBrowser item (both Ok and Err via mock)
         d.trigger_item(999);
-        if let Some(b_idx) = d.items.iter().position(|i| i.kind == DownloadKind::OpenBrowser) {
+        if let Some(b_idx) = d
+            .items
+            .iter()
+            .position(|i| i.kind == DownloadKind::OpenBrowser)
+        {
             set_test_cmd_mock(|_, _| Ok(make_mock_output(true, "", "")));
             d.trigger_item(b_idx);
             assert!(d.status().contains("Đã mở trang tải"));

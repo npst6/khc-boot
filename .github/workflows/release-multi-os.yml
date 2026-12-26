@@ -175,14 +175,17 @@ jobs:
         run: |
           chmod +x khc-boot-linux-x64 scripts/build-rescue-iso.sh
           ./scripts/build-rescue-iso.sh ./khc-boot-linux-x64 KHC-Boot-Live.iso
-      - name: Parallel Automated QEMU Boot Smoke Tests (UEFI OVMF + Legacy BIOS)
+      - name: Parallel Automated QEMU Boot Smoke Tests (UEFI OVMF + 4Kn NVMe + 1.5GB Low-RAM + Legacy BIOS)
         run: |
           OVMF_FW="/usr/share/OVMF/OVMF_CODE.fd"
           [ -f "$OVMF_FW" ] || OVMF_FW="/usr/share/OVMF/OVMF_CODE_4M.fd"
+          qemu-img create -f raw disk4k.img 64M
 
-          # Launch BOTH UEFI OVMF and Legacy BIOS VMs concurrently (cuts boot-test time in half!)
+          # Launch BOTH UEFI OVMF (with virtual 4Kn NVMe disk & 1536MB low-RAM budget) and Legacy BIOS VMs concurrently
           timeout 120s qemu-system-x86_64 \
             -bios "$OVMF_FW" -m 1536 -smp 2 -cdrom KHC-Boot-Live.iso -boot d \
+            -drive file=disk4k.img,format=raw,if=none,id=nvme0 \
+            -device nvme,drive=nvme0,serial=KHC4KN01,logical_block_size=4096,physical_block_size=4096 \
             -nographic -serial stdio -monitor none > qemu-uefi.log 2>&1 &
           PID_UEFI=$!
 

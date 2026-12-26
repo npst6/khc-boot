@@ -18,14 +18,14 @@ pub struct ApplePalette {
 pub fn palette(dark: bool) -> ApplePalette {
     if dark {
         ApplePalette {
-            blue: egui::Color32::from_rgb(10, 132, 255),    // #0A84FF
-            teal: egui::Color32::from_rgb(50, 173, 230),    // #32ADE6
-            green: egui::Color32::from_rgb(48, 209, 88),    // #30D158
-            yellow: egui::Color32::from_rgb(255, 214, 10),  // #FFD60A
-            orange: egui::Color32::from_rgb(255, 159, 10),  // #FF9F0A
-            red: egui::Color32::from_rgb(255, 69, 58),      // #FF453A
-            purple: egui::Color32::from_rgb(191, 90, 242),  // #BF5AF2
-            card_bg: egui::Color32::from_rgb(38, 38, 41),   // macOS Elevated Dark
+            blue: egui::Color32::from_rgb(10, 132, 255),   // #0A84FF
+            teal: egui::Color32::from_rgb(50, 173, 230),   // #32ADE6
+            green: egui::Color32::from_rgb(48, 209, 88),   // #30D158
+            yellow: egui::Color32::from_rgb(255, 214, 10), // #FFD60A
+            orange: egui::Color32::from_rgb(255, 159, 10), // #FF9F0A
+            red: egui::Color32::from_rgb(255, 69, 58),     // #FF453A
+            purple: egui::Color32::from_rgb(191, 90, 242), // #BF5AF2
+            card_bg: egui::Color32::from_rgb(38, 38, 41),  // macOS Elevated Dark
             card_stroke: egui::Stroke::new(
                 1.0_f32,
                 egui::Color32::from_rgba_unmultiplied(255, 255, 255, 24),
@@ -36,13 +36,13 @@ pub fn palette(dark: bool) -> ApplePalette {
         }
     } else {
         ApplePalette {
-            blue: egui::Color32::from_rgb(0, 122, 255),     // #007AFF
-            teal: egui::Color32::from_rgb(48, 176, 199),    // #30B0C7
-            green: egui::Color32::from_rgb(40, 205, 65),    // #28CD41
-            yellow: egui::Color32::from_rgb(230, 176, 0),   // readable light yellow
-            orange: egui::Color32::from_rgb(255, 149, 0),   // #FF9500
-            red: egui::Color32::from_rgb(255, 59, 48),      // #FF3B30
-            purple: egui::Color32::from_rgb(175, 82, 222),  // #AF52DE
+            blue: egui::Color32::from_rgb(0, 122, 255),    // #007AFF
+            teal: egui::Color32::from_rgb(48, 176, 199),   // #30B0C7
+            green: egui::Color32::from_rgb(40, 205, 65),   // #28CD41
+            yellow: egui::Color32::from_rgb(230, 176, 0),  // readable light yellow
+            orange: egui::Color32::from_rgb(255, 149, 0),  // #FF9500
+            red: egui::Color32::from_rgb(255, 59, 48),     // #FF3B30
+            purple: egui::Color32::from_rgb(175, 82, 222), // #AF52DE
             card_bg: egui::Color32::WHITE,
             card_stroke: egui::Stroke::new(
                 1.0_f32,
@@ -177,10 +177,7 @@ pub fn copyable_log(ui: &mut egui::Ui, id_salt: &str, text: &str) {
     }
     let id = ui.make_persistent_id(id_salt);
     let now = ui.ctx().input(|i| i.time);
-    let copied_until: f64 = ui
-        .ctx()
-        .data(|d| d.get_temp::<f64>(id))
-        .unwrap_or(0.0);
+    let copied_until: f64 = ui.ctx().data(|d| d.get_temp::<f64>(id)).unwrap_or(0.0);
     let just_copied = now < copied_until;
     ui.horizontal(|ui| {
         let lbl = if just_copied {
@@ -315,9 +312,8 @@ pub fn build_app_window_icon() -> egui::IconData {
             let fy = y as f32 - 15.5;
             let qx = fx.abs() - 9.5;
             let qy = fy.abs() - 9.5;
-            let dist = (qx.max(0.0).powi(2) + qy.max(0.0).powi(2)).sqrt()
-                + qx.max(qy).min(0.0)
-                - 5.5;
+            let dist =
+                (qx.max(0.0).powi(2) + qy.max(0.0).powi(2)).sqrt() + qx.max(qy).min(0.0) - 5.5;
             if dist <= 0.0 {
                 let idx = (y * size + x) * 4;
                 let t = y as f32 / size as f32;

@@ -205,7 +205,10 @@ pub fn redact_sensitive_log(input: &str) -> String {
         } else if is_win_key {
             out.push_str("[REDACTED-PRODUCT-KEY]");
             out.push_str(ws);
-        } else if lower.starts_with("password=") || lower.starts_with("pass=") || lower.starts_with("-p") && trimmed.len() > 20 {
+        } else if lower.starts_with("password=")
+            || lower.starts_with("pass=")
+            || lower.starts_with("-p") && trimmed.len() > 20
+        {
             out.push_str("[REDACTED-SECRET]");
             out.push_str(ws);
         } else {
@@ -217,7 +220,11 @@ pub fn redact_sensitive_log(input: &str) -> String {
 
 /// Appends a timestamped, secret-redacted diagnostic entry to `~/.khc-boot/khc-boot.log` (capped at 1 MB).
 pub fn append_app_log(category: &str, message: &str) {
-    append_app_log_in(&PathBuf::from(default_user_dir(".khc-boot")), category, message);
+    append_app_log_in(
+        &PathBuf::from(default_user_dir(".khc-boot")),
+        category,
+        message,
+    );
 }
 
 /// Picks two currently unmounted Windows drive letters (descending Z..=E) so diskpart scripts

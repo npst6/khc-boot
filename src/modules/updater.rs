@@ -1,4 +1,6 @@
-use crate::modules::platform::{fmt_err, lock_mut, make_executable, run_cmd_with_timeout, silent_cmd};
+use crate::modules::platform::{
+    fmt_err, lock_mut, make_executable, run_cmd_with_timeout, silent_cmd,
+};
 use serde::Deserialize;
 use std::fs::{self, File};
 use std::io::Read;
@@ -65,7 +67,7 @@ impl SelfUpdater {
 
     pub fn check_and_download_async(&self) {
         {
-            let Ok(mut g) = self.shared.lock() else { return };
+            let mut g = lock_mut(&self.shared);
             if g.busy {
                 return;
             }
@@ -75,7 +77,8 @@ impl SelfUpdater {
         let shared = Arc::clone(&self.shared);
         thread::spawn(move || {
             let msg = run_self_update();
-            { let mut g = lock_mut(&shared);
+            {
+                let mut g = lock_mut(&shared);
                 g.busy = false;
                 g.status = msg;
             }
@@ -86,7 +89,7 @@ impl SelfUpdater {
     /// and updates the selected USB drive's `\ISO\KHC-Boot-Live.iso` (or root) + `khc-boot.exe`.
     pub fn update_usb_live_iso_async(&self, usb_root: std::path::PathBuf) {
         {
-            let Ok(mut g) = self.shared.lock() else { return };
+            let mut g = lock_mut(&self.shared);
             if g.busy {
                 return;
             }
@@ -99,7 +102,8 @@ impl SelfUpdater {
         let shared = Arc::clone(&self.shared);
         thread::spawn(move || {
             let msg = run_usb_iso_update(&usb_root);
-            { let mut g = lock_mut(&shared);
+            {
+                let mut g = lock_mut(&shared);
                 g.busy = false;
                 g.status = msg;
             }
@@ -280,7 +284,11 @@ pub fn sha256_file_hex(path: &Path) -> Result<String, String> {
     Ok(hasher.finalize_hex())
 }
 
-pub fn verify_sha256_manifest(manifest: &str, filename: &str, actual_hex: &str) -> Result<(), String> {
+pub fn verify_sha256_manifest(
+    manifest: &str,
+    filename: &str,
+    actual_hex: &str,
+) -> Result<(), String> {
     let actual_lower = actual_hex.trim().to_ascii_lowercase();
     for line in manifest.lines() {
         let mut parts = line.split_whitespace();
@@ -297,7 +305,9 @@ pub fn verify_sha256_manifest(manifest: &str, filename: &str, actual_hex: &str) 
             }
         }
     }
-    Err(format!("Không tìm thấy mã băm của {filename} trong SHA256SUMS.txt."))
+    Err(format!(
+        "Không tìm thấy mã băm của {filename} trong SHA256SUMS.txt."
+    ))
 }
 
 fn run_usb_iso_update(usb_root: &Path) -> String {
@@ -386,7 +396,9 @@ fn run_usb_iso_update(usb_root: &Path) -> String {
                 let _ = fs::remove_file(&tmp_iso);
                 return e;
             }
-            if let Err(msg) = finalize_rename_or_cleanup(&tmp_iso, &final_iso, "Không lưu được ISO vào USB") {
+            if let Err(msg) =
+                finalize_rename_or_cleanup(&tmp_iso, &final_iso, "Không lưu được ISO vào USB")
+            {
                 return msg;
             }
             copy_self_to_usb(usb_root);
@@ -423,10 +435,7 @@ fn run_self_update() -> String {
     ) {
         Ok(o) if o.status.success() => o.stdout,
         Ok(o) => {
-            return format!(
-                "Không kết nối được GitHub ({}): kiểm tra mạng.",
-                o.status
-            );
+            return format!("Không kết nối được GitHub ({}): kiểm tra mạng.", o.status);
         }
         Err(e) => return format!("Lỗi chạy curl: {e}"),
     };
@@ -442,11 +451,9 @@ fn run_self_update() -> String {
     }
 
     let suffix = select_asset_suffix();
-    let Some(asset) = rel
-        .assets
-        .iter()
-        .find(|a| a.name.ends_with(suffix) || (cfg!(target_os = "windows") && a.name.ends_with(".exe")))
-    else {
+    let Some(asset) = rel.assets.iter().find(|a| {
+        a.name.ends_with(suffix) || (cfg!(target_os = "windows") && a.name.ends_with(".exe"))
+    }) else {
         return format!("Bản {} chưa có tệp cài cho hệ điều hành này.", rel.tag_name);
     };
 
@@ -507,7 +514,9 @@ fn run_self_update() -> String {
                 let _ = fs::remove_file(&tmp_path);
                 return e;
             }
-            if let Err(msg) = finalize_rename_or_cleanup(&tmp_path, &out_path, "Không thể lưu tệp cập nhật") {
+            if let Err(msg) =
+                finalize_rename_or_cleanup(&tmp_path, &out_path, "Không thể lưu tệp cập nhật")
+            {
                 return msg;
             }
             make_executable(&out_path);
@@ -627,7 +636,8 @@ mod tests {
         let rel_json = format!(
             r#"{{"tag_name":"v99.0.0","assets":[{{"name":"{asset_name}","browser_download_url":"https://example.com/{asset_name}"}},{{"name":"KHC-Boot-Live.iso","browser_download_url":"https://example.com/KHC-Boot-Live.iso"}},{{"name":"SHA256SUMS.txt","browser_download_url":"https://example.com/SHA256SUMS.txt"}}]}}"#
         );
-        let sha_manifest = format!("{payload_sha}  {asset_name}\n{payload_sha}  KHC-Boot-Live.iso\n");
+        let sha_manifest =
+            format!("{payload_sha}  {asset_name}\n{payload_sha}  KHC-Boot-Live.iso\n");
 
         // USB ISO update success with SHA-256 verification
         let rj = rel_json.clone();
@@ -650,7 +660,10 @@ mod tests {
 
         // Self-update success path with SHA-256 verification (clean up generated update binary)
         let ok_self = run_self_update();
-        assert!(ok_self.contains("Đã tải & xác minh SHA-256"), "got: {ok_self}");
+        assert!(
+            ok_self.contains("Đã tải & xác minh SHA-256"),
+            "got: {ok_self}"
+        );
         if let Ok(exe) = std::env::current_exe() {
             if let Some(dir) = exe.parent() {
                 let _ = fs::remove_file(dir.join("khc-boot-v99.0.0.exe"));
@@ -709,7 +722,13 @@ mod tests {
         assert!(!run_self_update().is_empty());
         assert!(!run_usb_iso_update(&tmp_usb).is_empty());
 
-        set_test_cmd_mock(|_, _| Ok(make_mock_output(true, r#"{"tag_name":"v99.0.0","assets":[]}"#, "")));
+        set_test_cmd_mock(|_, _| {
+            Ok(make_mock_output(
+                true,
+                r#"{"tag_name":"v99.0.0","assets":[]}"#,
+                "",
+            ))
+        });
         assert!(!run_self_update().is_empty());
         assert!(!run_usb_iso_update(&tmp_usb).is_empty());
 
@@ -805,7 +824,12 @@ mod tests {
         // Cover rename failure on valid matching SHA-256 (finalize_rename_or_cleanup Err branch)
         let valid_hash = sha256_hex(payload);
         let good_manifest = format!("{valid_hash}  KHC-Boot-Live.iso\n{valid_hash}  {upd_asset}\n");
-        let _ = fs::create_dir_all(tmp_usb.join("ISO").join("KHC-Boot-Live.iso").join("nonempty"));
+        let _ = fs::create_dir_all(
+            tmp_usb
+                .join("ISO")
+                .join("KHC-Boot-Live.iso")
+                .join("nonempty"),
+        );
         let j4 = json_with_sha;
         set_test_cmd_mock(move |_, args| {
             if let Some(pos) = args.iter().position(|a| a == "-o") {

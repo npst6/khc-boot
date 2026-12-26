@@ -59,12 +59,20 @@ pub fn compute_battery_health_pct(design_mwh: u64, full_mwh: u64) -> Option<u8> 
 
 pub fn parse_smart_cards(report: &str) -> Vec<SmartDiskCard> {
     let mut cards = Vec::new();
-    let lines: Vec<&str> = report.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+    let lines: Vec<&str> = report
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .collect();
     let mut i = 0;
     while i < lines.len() {
         let line = lines[i];
         // Windows Get-PhysicalDisk format: "Model [512 GB · SSD · NVMe]" followed by "Suc khoe: ..."
-        if line.contains('[') && line.contains(']') && i + 1 < lines.len() && lines[i + 1].starts_with("Suc khoe:") {
+        if line.contains('[')
+            && line.contains(']')
+            && i + 1 < lines.len()
+            && lines[i + 1].starts_with("Suc khoe:")
+        {
             let detail = lines[i + 1];
             let mut status_label = "Tốt".to_string();
             let mut health_pct: u8 = 100;
@@ -82,14 +90,24 @@ pub fn parse_smart_cards(report: &str) -> Vec<SmartDiskCard> {
                         health_pct = 55;
                     }
                 } else if let Some(v) = part.strip_prefix("Nhiet do:") {
-                    temp_c = v.split_whitespace().next().and_then(|n| n.parse::<u32>().ok());
+                    temp_c = v
+                        .split_whitespace()
+                        .next()
+                        .and_then(|n| n.parse::<u32>().ok());
                 } else if let Some(v) = part.strip_prefix("Do mon:") {
-                    if let Some(w) = v.split('%').next().and_then(|n| n.trim().parse::<u8>().ok()) {
+                    if let Some(w) = v
+                        .split('%')
+                        .next()
+                        .and_then(|n| n.trim().parse::<u8>().ok())
+                    {
                         wear_pct = Some(w);
                         health_pct = health_pct.min(100u8.saturating_sub(w));
                     }
                 } else if let Some(v) = part.strip_prefix("Gio chay:") {
-                    power_on_hours = v.split_whitespace().next().and_then(|n| n.parse::<u64>().ok());
+                    power_on_hours = v
+                        .split_whitespace()
+                        .next()
+                        .and_then(|n| n.parse::<u64>().ok());
                 } else if let Some(v) = part.strip_prefix("Loi:") {
                     error_note = v.trim().to_string();
                 }
@@ -234,7 +252,8 @@ impl Default for ProDiagState {
 impl ProDiagState {
     #[cfg(test)]
     pub fn seed_test_ui_data(&self) {
-        { let mut g = lock_mut(&self.shared);
+        {
+            let mut g = lock_mut(&self.shared);
             g.smart_cards = vec![
                 SmartDiskCard {
                     name: "Samsung 980 PRO [1000 GB]".into(),
@@ -273,7 +292,10 @@ impl ProDiagState {
 
     pub fn tick_gpu_frame(&mut self) {
         let now = Instant::now();
-        let dt = now.duration_since(self.last_frame).as_secs_f32().max(0.0001);
+        let dt = now
+            .duration_since(self.last_frame)
+            .as_secs_f32()
+            .max(0.0001);
         self.last_frame = now;
         let inst_fps = 1.0 / dt;
         self.gpu_fps = if self.gpu_fps == 0.0 {
@@ -296,9 +318,7 @@ impl ProDiagState {
     }
 
     pub fn gpu_elapsed_secs(&self) -> u64 {
-        self.gpu_start
-            .map(|t| t.elapsed().as_secs())
-            .unwrap_or(0)
+        self.gpu_start.map(|t| t.elapsed().as_secs()).unwrap_or(0)
     }
 
     pub fn psu_elapsed_secs(&self) -> u64 {
@@ -325,21 +345,30 @@ impl ProDiagState {
         thread::spawn(move || {
             let reading = read_system_temp_celsius();
             let gpu = query_nvidia_smi();
-            { let mut g = lock_mut(&shared);
+            {
+                let mut g = lock_mut(&shared);
                 if let Some(c) = reading {
                     g.thermal.current_c = Some(c);
                     if c > g.thermal.peak_c {
                         g.thermal.peak_c = c;
                     }
                     g.thermal.note = if c >= 90.0 {
-                        format!("CẢNH BÁO NÓNG: {:.1}°C (Đỉnh {:.1}°C) – kiểm tra tản nhiệt / keo!", c, g.thermal.peak_c)
+                        format!(
+                            "CẢNH BÁO NÓNG: {:.1}°C (Đỉnh {:.1}°C) – kiểm tra tản nhiệt / keo!",
+                            c, g.thermal.peak_c
+                        )
                     } else if c >= 80.0 {
-                        format!("Nhiệt độ cao: {:.1}°C (Đỉnh {:.1}°C) – theo dõi thêm", c, g.thermal.peak_c)
+                        format!(
+                            "Nhiệt độ cao: {:.1}°C (Đỉnh {:.1}°C) – theo dõi thêm",
+                            c, g.thermal.peak_c
+                        )
                     } else {
                         format!("Ổn định: {:.1}°C (Đỉnh {:.1}°C)", c, g.thermal.peak_c)
                     };
                 } else {
-                    g.thermal.note = "Cảm biến ACPI CPU không trả số liệu (bình thường trên mainboard desktop).".to_string();
+                    g.thermal.note =
+                        "Cảm biến ACPI CPU không trả số liệu (bình thường trên mainboard desktop)."
+                            .to_string();
                 }
                 if let Some(mut gt) = gpu {
                     let prev_peak = g.gpu_telem.peak_temp_c;
@@ -405,17 +434,19 @@ impl ProDiagState {
 
     pub fn start_battery_scan(&self) {
         {
-            let Ok(mut g) = self.shared.lock() else { return };
+            let mut g = lock_mut(&self.shared);
             if g.scanning_battery {
                 return;
             }
             g.scanning_battery = true;
-            g.battery_report = "Đang đọc thông số Pin Laptop (Design vs Full Charge & Cycle Count)...".to_string();
+            g.battery_report =
+                "Đang đọc thông số Pin Laptop (Design vs Full Charge & Cycle Count)...".to_string();
         }
         let shared = Arc::clone(&self.shared);
         thread::spawn(move || {
             let report = query_battery_health();
-            { let mut g = lock_mut(&shared);
+            {
+                let mut g = lock_mut(&shared);
                 g.scanning_battery = false;
                 g.battery_report = report;
             }
@@ -445,10 +476,7 @@ impl ProDiagState {
             .unwrap_or_default()
     }
     pub fn bench_result(&self) -> Option<CpuRamBenchResult> {
-        self.shared
-            .lock()
-            .ok()
-            .and_then(|g| g.bench_result.clone())
+        self.shared.lock().ok().and_then(|g| g.bench_result.clone())
     }
 
     pub fn is_installing_drivers(&self) -> bool {
@@ -466,17 +494,20 @@ impl ProDiagState {
 
     pub fn start_auto_install_drivers(&self) {
         {
-            let Ok(mut g) = self.shared.lock() else { return };
+            let mut g = lock_mut(&self.shared);
             if g.installing_drivers {
                 return;
             }
             g.installing_drivers = true;
-            g.driver_install_status = "Đang quét PnP & tải toàn bộ driver thiếu từ Microsoft Update Catalog...".to_string();
+            g.driver_install_status =
+                "Đang quét PnP & tải toàn bộ driver thiếu từ Microsoft Update Catalog..."
+                    .to_string();
         }
         let shared = Arc::clone(&self.shared);
         thread::spawn(move || {
             let msg = run_auto_install_missing_drivers();
-            { let mut g = lock_mut(&shared);
+            {
+                let mut g = lock_mut(&shared);
                 g.installing_drivers = false;
                 g.driver_install_status = msg;
             }
@@ -485,7 +516,7 @@ impl ProDiagState {
 
     pub fn start_main_driver_scan(&self) {
         {
-            let Ok(mut g) = self.shared.lock() else { return };
+            let mut g = lock_mut(&self.shared);
             if g.scanning_main {
                 return;
             }
@@ -495,7 +526,8 @@ impl ProDiagState {
         let shared = Arc::clone(&self.shared);
         thread::spawn(move || {
             let txt = query_main_and_drivers();
-            { let mut g = lock_mut(&shared);
+            {
+                let mut g = lock_mut(&shared);
                 g.scanning_main = false;
                 g.main_report = txt;
             }
@@ -504,18 +536,21 @@ impl ProDiagState {
 
     pub fn start_smart_scan(&self) {
         {
-            let Ok(mut g) = self.shared.lock() else { return };
+            let mut g = lock_mut(&self.shared);
             if g.scanning_smart {
                 return;
             }
             g.scanning_smart = true;
-            g.smart_report = "Đang đọc bộ đếm SMART (Nhiệt độ · % Độ mòn · Giờ chạy · Lỗi đọc/ghi)...".to_string();
+            g.smart_report =
+                "Đang đọc bộ đếm SMART (Nhiệt độ · % Độ mòn · Giờ chạy · Lỗi đọc/ghi)..."
+                    .to_string();
         }
         let shared = Arc::clone(&self.shared);
         thread::spawn(move || {
             let txt = query_ssd_smart();
             let cards = parse_smart_cards(&txt);
-            { let mut g = lock_mut(&shared);
+            {
+                let mut g = lock_mut(&shared);
                 g.scanning_smart = false;
                 g.smart_cards = cards;
                 g.smart_report = txt;
@@ -525,17 +560,20 @@ impl ProDiagState {
 
     pub fn start_network_test(&self) {
         {
-            let Ok(mut g) = self.shared.lock() else { return };
+            let mut g = lock_mut(&self.shared);
             if g.scanning_net {
                 return;
             }
             g.scanning_net = true;
-            g.net_report = "Đang kiểm tra Card mạng (LAN/Wi-Fi Link Speed) & Ping 5 gói tới 1.1.1.1...".to_string();
+            g.net_report =
+                "Đang kiểm tra Card mạng (LAN/Wi-Fi Link Speed) & Ping 5 gói tới 1.1.1.1..."
+                    .to_string();
         }
         let shared = Arc::clone(&self.shared);
         thread::spawn(move || {
             let txt = query_network_diag();
-            { let mut g = lock_mut(&shared);
+            {
+                let mut g = lock_mut(&shared);
                 g.scanning_net = false;
                 g.net_report = txt;
             }
@@ -544,18 +582,20 @@ impl ProDiagState {
 
     pub fn start_cpu_ram_bench(&self, threads: usize) {
         {
-            let Ok(mut g) = self.shared.lock() else { return };
+            let mut g = lock_mut(&self.shared);
             if g.benching_cpu_ram {
                 return;
             }
             g.benching_cpu_ram = true;
-            g.bench_status = "Đang chấm điểm CPU (Đơn nhân + Đa nhân) & đo băng thông RAM...".to_string();
+            g.bench_status =
+                "Đang chấm điểm CPU (Đơn nhân + Đa nhân) & đo băng thông RAM...".to_string();
         }
         let shared = Arc::clone(&self.shared);
         let n_threads = threads.max(1);
         thread::spawn(move || {
             let res = run_cpu_ram_benchmark(n_threads);
-            { let mut g = lock_mut(&shared);
+            {
+                let mut g = lock_mut(&shared);
                 g.benching_cpu_ram = false;
                 g.bench_status = format!(
                     "HOÀN TẤT — CPU Đơn nhân: {} · Đa nhân ({} luồng): {} · Băng thông RAM: {:.1} GB/s · Độ trễ RAM: {:.1} ns",
@@ -911,7 +951,8 @@ pnputil /scan-devices | Out-Null
             Ok(out) => {
                 let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
                 if s.is_empty() {
-                    "Đã quét lại PnP (cần kết nối Internet để tải driver từ Windows Update).".to_string()
+                    "Đã quét lại PnP (cần kết nối Internet để tải driver từ Windows Update)."
+                        .to_string()
                 } else {
                     s
                 }
@@ -1313,7 +1354,11 @@ mod tests {
         // Mock thermal + nvidia-smi probes
         set_test_cmd_mock(|prog, _| {
             if prog.contains("nvidia-smi") {
-                Ok(make_mock_output(true, "RTX 4080, 62, 95, 250.0, 320.0, 55, 6000, 16384, 2550\n", ""))
+                Ok(make_mock_output(
+                    true,
+                    "RTX 4080, 62, 95, 250.0, 320.0, 55, 6000, 16384, 2550\n",
+                    "",
+                ))
             } else {
                 Ok(make_mock_output(true, "48.5\n", ""))
             }
@@ -1368,7 +1413,11 @@ mod tests {
             set_test_cmd_mock(move |prog, _| {
                 if prog.contains("nvidia-smi") {
                     if gpu_ok {
-                        Ok(make_mock_output(true, "RTX, 72, 99, 200, 250, 60, 4000, 8000, 2100\n", ""))
+                        Ok(make_mock_output(
+                            true,
+                            "RTX, 72, 99, 200, 250, 60, 4000, 8000, 2100\n",
+                            "",
+                        ))
                     } else {
                         Ok(make_mock_output(false, "", "no gpu"))
                     }

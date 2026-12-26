@@ -1,9 +1,11 @@
-use crate::modules::platform::{lock_mut, default_user_dir, open_target, run_cmd_with_timeout, silent_cmd, system_power};
-use std::time::Duration;
+use crate::modules::platform::{
+    default_user_dir, lock_mut, open_target, run_cmd_with_timeout, silent_cmd, system_power,
+};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::thread;
+use std::time::Duration;
 
 #[derive(Debug, Clone)]
 pub struct FileEntry {
@@ -131,14 +133,16 @@ impl WinPeShellState {
 
     #[cfg(test)]
     pub fn set_test_busy(&self, busy: bool) {
-        { let mut g = lock_mut(&self.shared);
+        {
+            let mut g = lock_mut(&self.shared);
             g.busy = busy;
         }
     }
 
     #[cfg(test)]
     pub fn seed_test_ui_data(&mut self) {
-        { let mut g = lock_mut(&self.shared);
+        {
+            let mut g = lock_mut(&self.shared);
             g.wifi_list = vec![WifiNetwork {
                 ssid: "KHC_Lab_5G".into(),
                 signal: "95%".into(),
@@ -183,12 +187,9 @@ impl WinPeShellState {
 
     pub fn create_folder(&mut self) {
         let name = self.new_folder_name.trim();
-        if name.is_empty()
-            || name.contains("..")
-            || name.contains('/')
-            || name.contains('\\')
-        {
-            { let mut g = lock_mut(&self.shared);
+        if name.is_empty() || name.contains("..") || name.contains('/') || name.contains('\\') {
+            {
+                let mut g = lock_mut(&self.shared);
                 g.status = "Tên thư mục không hợp lệ (không dùng .. / \\).".to_string();
             }
             return;
@@ -198,7 +199,8 @@ impl WinPeShellState {
             Ok(()) => format!("Đã tạo thư mục: {}", target.display()),
             Err(e) => format!("Lỗi tạo thư mục: {e}"),
         };
-        { let mut g = lock_mut(&self.shared);
+        {
+            let mut g = lock_mut(&self.shared);
             g.status = msg;
         }
         self.refresh_dir();
@@ -216,18 +218,27 @@ impl WinPeShellState {
         };
         let dst = PathBuf::from(&self.current_dir).join(&fname);
         if is_self_subpath(&src, &dst) {
-            { let mut g = lock_mut(&self.shared);
-                g.status = "CHẶN AN TOÀN: Không thể dán thư mục vào chính nó hoặc thư mục con của nó!".to_string();
+            {
+                let mut g = lock_mut(&self.shared);
+                g.status =
+                    "CHẶN AN TOÀN: Không thể dán thư mục vào chính nó hoặc thư mục con của nó!"
+                        .to_string();
             }
             return;
         }
         {
-            let Ok(mut g) = self.shared.lock() else { return };
+            let Ok(mut g) = self.shared.lock() else {
+                return;
+            };
             if g.busy {
                 return;
             }
             g.busy = true;
-            g.status = format!("Đang dán {} -> {}...", fname.to_string_lossy(), dst.display());
+            g.status = format!(
+                "Đang dán {} -> {}...",
+                fname.to_string_lossy(),
+                dst.display()
+            );
         }
         let shared = Arc::clone(&self.shared);
         thread::spawn(move || {
@@ -259,7 +270,8 @@ impl WinPeShellState {
             } else {
                 "Nguồn sao chép không còn tồn tại.".to_string()
             };
-            { let mut g = lock_mut(&shared);
+            {
+                let mut g = lock_mut(&shared);
                 g.busy = false;
                 g.status = msg;
                 g.needs_dir_refresh = true;
@@ -275,7 +287,8 @@ impl WinPeShellState {
                 Ok(()) => format!("Đã mở: {}", entry.name),
                 Err(e) => format!("Không mở được {}: {e}", entry.name),
             };
-            { let mut g = lock_mut(&self.shared);
+            {
+                let mut g = lock_mut(&self.shared);
                 g.status = msg;
             }
         }
@@ -283,7 +296,7 @@ impl WinPeShellState {
 
     pub fn scan_wifi_async(&self) {
         {
-            let Ok(mut g) = self.shared.lock() else { return };
+            let mut g = lock_mut(&self.shared);
             if g.busy {
                 return;
             }
@@ -293,7 +306,8 @@ impl WinPeShellState {
         let shared = Arc::clone(&self.shared);
         thread::spawn(move || {
             let nets = scan_wifi_networks();
-            { let mut g = lock_mut(&shared);
+            {
+                let mut g = lock_mut(&shared);
                 g.busy = false;
                 let count = nets.len();
                 g.wifi_list = nets;
@@ -311,13 +325,14 @@ impl WinPeShellState {
         let ssid = self.selected_ssid.trim().to_string();
         let pass = std::mem::take(&mut self.wifi_password); // Clear plaintext password from UI memory immediately
         if ssid.is_empty() {
-            { let mut g = lock_mut(&self.shared);
+            {
+                let mut g = lock_mut(&self.shared);
                 g.status = "Hãy chọn hoặc nhập tên Wi-Fi (SSID) trước khi kết nối.".to_string();
             }
             return;
         }
         {
-            let Ok(mut g) = self.shared.lock() else { return };
+            let mut g = lock_mut(&self.shared);
             if g.busy {
                 return;
             }
@@ -327,7 +342,8 @@ impl WinPeShellState {
         let shared = Arc::clone(&self.shared);
         thread::spawn(move || {
             let msg = connect_windows_wifi(&ssid, &pass);
-            { let mut g = lock_mut(&shared);
+            {
+                let mut g = lock_mut(&shared);
                 g.busy = false;
                 g.status = msg;
             }
@@ -336,18 +352,18 @@ impl WinPeShellState {
 
     pub fn hot_load_usb_drivers_async(&self) {
         {
-            let Ok(mut g) = self.shared.lock() else { return };
+            let mut g = lock_mut(&self.shared);
             if g.busy {
                 return;
             }
             g.busy = true;
-            g.status = "Đang quét & nạp nóng toàn bộ driver từ USB:\\Drivers..."
-                .to_string();
+            g.status = "Đang quét & nạp nóng toàn bộ driver từ USB:\\Drivers...".to_string();
         }
         let shared = Arc::clone(&self.shared);
         thread::spawn(move || {
             let msg = run_hot_load_drivers();
-            { let mut g = lock_mut(&shared);
+            {
+                let mut g = lock_mut(&shared);
                 g.busy = false;
                 g.status = msg;
             }
@@ -359,7 +375,9 @@ impl WinPeShellState {
         let root = PathBuf::from(self.scan_root.trim());
         let dest = PathBuf::from(self.recover_dest.trim());
         {
-            let Ok(mut g) = self.shared.lock() else { return };
+            let Ok(mut g) = self.shared.lock() else {
+                return;
+            };
             if g.busy {
                 return;
             }
@@ -372,7 +390,10 @@ impl WinPeShellState {
                     dest.display()
                 )
             } else {
-                format!("Đang quét tài liệu/ảnh khách hàng tại {}...", root.display())
+                format!(
+                    "Đang quét tài liệu/ảnh khách hàng tại {}...",
+                    root.display()
+                )
             };
         }
         let shared = Arc::clone(&self.shared);
@@ -393,7 +414,8 @@ impl WinPeShellState {
                     }
                 }
             }
-            { let mut g = lock_mut(&shared);
+            {
+                let mut g = lock_mut(&shared);
                 g.busy = false;
                 let total = found.len();
                 g.recovered_files = found;
@@ -428,7 +450,8 @@ impl WinPeShellState {
             }
             Err(e) => format!("Lỗi thực hiện lệnh nguồn: {e}"),
         };
-        { let mut g = lock_mut(&self.shared);
+        {
+            let mut g = lock_mut(&self.shared);
             g.status = msg;
         }
     }
@@ -581,7 +604,11 @@ fn collect_important_files(
         let path = entry.path();
         if path.is_dir() {
             let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
-            if name == "appdata" || name == "windows" || name == "program files" || name.starts_with('.') {
+            if name == "appdata"
+                || name == "windows"
+                || name == "program files"
+                || name.starts_with('.')
+            {
                 continue;
             }
             collect_important_files(&path, depth + 1, max_depth, limit, out, truncated);
@@ -636,11 +663,23 @@ fn scan_wifi_networks() -> Vec<WifiNetwork> {
             for line in text.lines() {
                 let t = line.trim();
                 if t.starts_with("SSID ") && t.contains(':') {
-                    cur_ssid = t.split_once(':').map(|x| x.1.trim()).unwrap_or("").to_string();
+                    cur_ssid = t
+                        .split_once(':')
+                        .map(|x| x.1.trim())
+                        .unwrap_or("")
+                        .to_string();
                 } else if t.starts_with("Authentication") && t.contains(':') {
-                    cur_auth = t.split_once(':').map(|x| x.1.trim()).unwrap_or("").to_string();
+                    cur_auth = t
+                        .split_once(':')
+                        .map(|x| x.1.trim())
+                        .unwrap_or("")
+                        .to_string();
                 } else if t.starts_with("Signal") && t.contains(':') && !cur_ssid.is_empty() {
-                    let sig = t.split_once(':').map(|x| x.1.trim()).unwrap_or("").to_string();
+                    let sig = t
+                        .split_once(':')
+                        .map(|x| x.1.trim())
+                        .unwrap_or("")
+                        .to_string();
                     if !list.iter().any(|w: &WifiNetwork| w.ssid == cur_ssid) {
                         list.push(WifiNetwork {
                             ssid: cur_ssid.clone(),
@@ -718,7 +757,8 @@ fn connect_windows_wifi(ssid: &str, password: &str) -> String {
     #[cfg(target_os = "windows")]
     {
         let xml = generate_wifi_profile_xml(ssid, password);
-        let xml_path = std::env::temp_dir().join(format!("khc_boot_wifi_{}.xml", std::process::id()));
+        let xml_path =
+            std::env::temp_dir().join(format!("khc_boot_wifi_{}.xml", std::process::id()));
         if let Err(e) = fs::write(&xml_path, xml) {
             return format!("Lỗi ghi hồ sơ Wi-Fi: {e}");
         }
@@ -851,7 +891,10 @@ mod tests {
 
     #[test]
     fn self_subpath_blocks_recursive_folder_copy() {
-        assert!(is_self_subpath(Path::new("/tmp/a"), Path::new("/tmp/a/sub")));
+        assert!(is_self_subpath(
+            Path::new("/tmp/a"),
+            Path::new("/tmp/a/sub")
+        ));
         assert!(!is_self_subpath(Path::new("/tmp/a"), Path::new("/tmp/b")));
     }
 
@@ -1032,7 +1075,10 @@ mod tests {
         }
         // Failed netsh wlan add profile & connect branches
         set_test_cmd_mock(|_, _| Ok(make_mock_output(false, "WLAN off", "err")));
-        assert!(connect_windows_wifi("KHC_5G", "pass").contains("Không nạp được") || cfg!(not(target_os = "windows")));
+        assert!(
+            connect_windows_wifi("KHC_5G", "pass").contains("Không nạp được")
+                || cfg!(not(target_os = "windows"))
+        );
         // Exercise collect_important_files truncation & depth cap + copy_folder_recursive depth cap + open_entry on missing file
         let mut found = Vec::new();
         let mut trunc = false;
@@ -1041,7 +1087,10 @@ mod tests {
         collect_important_files(&tmp, 0, 2, 1, &mut found, &mut trunc);
         assert!(trunc);
         collect_important_files(&tmp, 3, 2, 10, &mut found, &mut trunc);
-        assert_eq!(copy_folder_recursive(&tmp, &tmp.join("over_depth"), 5, 2), (0, 1));
+        assert_eq!(
+            copy_folder_recursive(&tmp, &tmp.join("over_depth"), 5, 2),
+            (0, 1)
+        );
         st.open_entry(&FileEntry {
             name: "missing_999.xyz".into(),
             path: PathBuf::from("Z:\\missing_999.xyz"),
@@ -1071,7 +1120,11 @@ mod tests {
             }
             std::thread::sleep(Duration::from_millis(15));
         }
-        assert!(nested_dst.join("NestedSrc").join("Inner").join("doc.txt").is_file());
+        assert!(nested_dst
+            .join("NestedSrc")
+            .join("Inner")
+            .join("doc.txt")
+            .is_file());
         // Missing copy source
         st.copy_source = Some(tmp.join("does_not_exist_999"));
         st.paste_copied_here();

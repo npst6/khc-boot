@@ -4,7 +4,7 @@ use crate::modules::report::{export_report, InspectionReport, ProDiagReportSumma
 use crate::ui::theme::{
     apple_button, apple_card, apple_page_header, copyable_log, metric_tile, palette,
 };
-use crate::{Tab, KhcBootApp};
+use crate::{KhcBootApp, Tab};
 use chrono::Local;
 use eframe::egui;
 
@@ -31,12 +31,17 @@ impl KhcBootApp {
         // 4 Apple Glass Metric Tiles with top accent bars
         let snap = self.probe.snapshot.clone();
         ui.columns(4, |cols| {
-            let cpu_col = if snap.cpu_usage_pct > 85.0 { p.red } else { p.blue };
-            let ram_col = if snap.ram_total_gb > 0.0 && (snap.ram_used_gb / snap.ram_total_gb) > 0.85 {
-                p.orange
+            let cpu_col = if snap.cpu_usage_pct > 85.0 {
+                p.red
             } else {
-                p.green
+                p.blue
             };
+            let ram_col =
+                if snap.ram_total_gb > 0.0 && (snap.ram_used_gb / snap.ram_total_gb) > 0.85 {
+                    p.orange
+                } else {
+                    p.green
+                };
             metric_tile(
                 &mut cols[0],
                 self.dark_mode,
@@ -81,25 +86,71 @@ impl KhcBootApp {
         ui.add_space(6.0);
         let mut quick_nav: Option<Tab> = None;
         let quick_actions = [
-            (Tab::UsbBoot, "⚡", p.green, "Tạo USB Boot 1 Chạm", "UEFI + Legacy BIOS · Dual-Partition"),
-            (Tab::Rescue, "🛡", p.blue, "Cứu Boot & Sửa Win", "bcdboot · DISM · SFC · Key OEM"),
-            (Tab::Partition, "◔", p.purple, "Phân Vùng & Clone OS", "Resize NTFS 0 mất dữ liệu · Clone SSD"),
-            (Tab::Forensics, "🔍", p.orange, "Cứu File & Bad Sector", "Surface Heatmap · Carver · .img SHA-256"),
-            (Tab::OfflineWin, "🔐", p.teal, "BitLocker & WIM Backup", "Mở khóa 48 số · Trích Driver · BCD"),
-            (Tab::NetDeploy, "🌐", p.red, "Cài Win Online & LAN", "HTTP Range · PXE TFTP · Auto-Driver"),
+            (
+                Tab::UsbBoot,
+                "⚡",
+                p.green,
+                "Tạo USB Boot 1 Chạm",
+                "UEFI + Legacy BIOS · Dual-Partition",
+            ),
+            (
+                Tab::Rescue,
+                "🛡",
+                p.blue,
+                "Cứu Boot & Sửa Win",
+                "bcdboot · DISM · SFC · Key OEM",
+            ),
+            (
+                Tab::Partition,
+                "◔",
+                p.purple,
+                "Phân Vùng & Clone OS",
+                "Resize NTFS 0 mất dữ liệu · Clone SSD",
+            ),
+            (
+                Tab::Forensics,
+                "🔍",
+                p.orange,
+                "Cứu File & Bad Sector",
+                "Surface Heatmap · Carver · .img SHA-256",
+            ),
+            (
+                Tab::OfflineWin,
+                "🔐",
+                p.teal,
+                "BitLocker & WIM Backup",
+                "Mở khóa 48 số · Trích Driver · BCD",
+            ),
+            (
+                Tab::NetDeploy,
+                "🌐",
+                p.red,
+                "Cài Win Online & LAN",
+                "HTTP Range · PXE TFTP · Auto-Driver",
+            ),
         ];
         ui.columns(3, |cols| {
             for (idx, (tab, icon, accent, title, sub)) in quick_actions.iter().enumerate() {
                 let col = &mut cols[idx % 3];
                 apple_card(self.dark_mode).show(col, |ui| {
                     ui.horizontal(|ui| {
-                        let bg = egui::Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 38);
+                        let bg = egui::Color32::from_rgba_unmultiplied(
+                            accent.r(),
+                            accent.g(),
+                            accent.b(),
+                            38,
+                        );
                         egui::Frame::none()
                             .fill(bg)
                             .rounding(egui::Rounding::same(8.0))
                             .inner_margin(egui::Margin::symmetric(8.0, 5.0))
                             .show(ui, |ui| {
-                                ui.label(egui::RichText::new(*icon).size(16.0).strong().color(*accent));
+                                ui.label(
+                                    egui::RichText::new(*icon)
+                                        .size(16.0)
+                                        .strong()
+                                        .color(*accent),
+                                );
                             });
                         ui.vertical(|ui| {
                             ui.spacing_mut().item_spacing.y = 1.0;
@@ -239,7 +290,11 @@ impl KhcBootApp {
         ui.separator();
         ui.add_space(6.0);
         ui.strong("Công cụ mở rộng (tự quét từ thư mục Tools):");
-        ui.label(egui::RichText::new(&self.launcher.last_status).small().weak());
+        ui.label(
+            egui::RichText::new(&self.launcher.last_status)
+                .small()
+                .weak(),
+        );
 
         let mut clicked_idx: Option<usize> = None;
         if !self.launcher.tools.is_empty() {
@@ -497,9 +552,7 @@ impl KhcBootApp {
             ctx.input(|i| {
                 for ev in &i.events {
                     if let egui::Event::Key {
-                        key,
-                        pressed: true,
-                        ..
+                        key, pressed: true, ..
                     } = ev
                     {
                         self.peripherals.record_key(format!("{key:?}"));
@@ -533,34 +586,98 @@ impl KhcBootApp {
             ui.add_space(4.0);
             let rows: [&[(&str, &str)]; 6] = [
                 &[
-                    ("Esc", "Escape"), ("F1", "F1"), ("F2", "F2"), ("F3", "F3"), ("F4", "F4"),
-                    ("F5", "F5"), ("F6", "F6"), ("F7", "F7"), ("F8", "F8"), ("F9", "F9"),
-                    ("F10", "F10"), ("F11", "F11"), ("F12", "F12"), ("Ins", "Insert"), ("Del", "Delete"),
+                    ("Esc", "Escape"),
+                    ("F1", "F1"),
+                    ("F2", "F2"),
+                    ("F3", "F3"),
+                    ("F4", "F4"),
+                    ("F5", "F5"),
+                    ("F6", "F6"),
+                    ("F7", "F7"),
+                    ("F8", "F8"),
+                    ("F9", "F9"),
+                    ("F10", "F10"),
+                    ("F11", "F11"),
+                    ("F12", "F12"),
+                    ("Ins", "Insert"),
+                    ("Del", "Delete"),
                 ],
                 &[
-                    ("`", "Backtick"), ("1", "Num1"), ("2", "Num2"), ("3", "Num3"), ("4", "Num4"),
-                    ("5", "Num5"), ("6", "Num6"), ("7", "Num7"), ("8", "Num8"), ("9", "Num9"),
-                    ("0", "Num0"), ("-", "Minus"), ("=", "Equals"), ("Bksp", "Backspace"), ("Home", "Home"),
+                    ("`", "Backtick"),
+                    ("1", "Num1"),
+                    ("2", "Num2"),
+                    ("3", "Num3"),
+                    ("4", "Num4"),
+                    ("5", "Num5"),
+                    ("6", "Num6"),
+                    ("7", "Num7"),
+                    ("8", "Num8"),
+                    ("9", "Num9"),
+                    ("0", "Num0"),
+                    ("-", "Minus"),
+                    ("=", "Equals"),
+                    ("Bksp", "Backspace"),
+                    ("Home", "Home"),
                 ],
                 &[
-                    ("Tab", "Tab"), ("Q", "Q"), ("W", "W"), ("E", "E"), ("R", "R"),
-                    ("T", "T"), ("Y", "Y"), ("U", "U"), ("I", "I"), ("O", "O"),
-                    ("P", "P"), ("[", "OpenBracket"), ("]", "CloseBracket"), ("\\", "Backslash"), ("End", "End"),
+                    ("Tab", "Tab"),
+                    ("Q", "Q"),
+                    ("W", "W"),
+                    ("E", "E"),
+                    ("R", "R"),
+                    ("T", "T"),
+                    ("Y", "Y"),
+                    ("U", "U"),
+                    ("I", "I"),
+                    ("O", "O"),
+                    ("P", "P"),
+                    ("[", "OpenBracket"),
+                    ("]", "CloseBracket"),
+                    ("\\", "Backslash"),
+                    ("End", "End"),
                 ],
                 &[
-                    ("A", "A"), ("S", "S"), ("D", "D"), ("F", "F"), ("G", "G"),
-                    ("H", "H"), ("J", "J"), ("K", "K"), ("L", "L"), (";", "Semicolon"),
-                    ("'", "Quote"), ("Enter", "Enter"), ("PgUp", "PageUp"), ("PgDn", "PageDown"),
+                    ("A", "A"),
+                    ("S", "S"),
+                    ("D", "D"),
+                    ("F", "F"),
+                    ("G", "G"),
+                    ("H", "H"),
+                    ("J", "J"),
+                    ("K", "K"),
+                    ("L", "L"),
+                    (";", "Semicolon"),
+                    ("'", "Quote"),
+                    ("Enter", "Enter"),
+                    ("PgUp", "PageUp"),
+                    ("PgDn", "PageDown"),
                 ],
                 &[
-                    ("Shift", "Shift"), ("Z", "Z"), ("X", "X"), ("C", "C"), ("V", "V"),
-                    ("B", "B"), ("N", "N"), ("M", "M"), (",", "Comma"), (".", "Period"),
-                    ("/", "Slash"), ("↑", "ArrowUp"),
+                    ("Shift", "Shift"),
+                    ("Z", "Z"),
+                    ("X", "X"),
+                    ("C", "C"),
+                    ("V", "V"),
+                    ("B", "B"),
+                    ("N", "N"),
+                    ("M", "M"),
+                    (",", "Comma"),
+                    (".", "Period"),
+                    ("/", "Slash"),
+                    ("↑", "ArrowUp"),
                 ],
                 &[
-                    ("Ctrl", "Ctrl"), ("Alt", "Alt"), ("Space", "Space"), ("Cmd", "Cmd"),
-                    ("+", "Plus"), ("←", "ArrowLeft"), ("↓", "ArrowDown"), ("→", "ArrowRight"),
-                    ("F13", "F13"), ("F14", "F14"), ("F15", "F15"),
+                    ("Ctrl", "Ctrl"),
+                    ("Alt", "Alt"),
+                    ("Space", "Space"),
+                    ("Cmd", "Cmd"),
+                    ("+", "Plus"),
+                    ("←", "ArrowLeft"),
+                    ("↓", "ArrowDown"),
+                    ("→", "ArrowRight"),
+                    ("F13", "F13"),
+                    ("F14", "F14"),
+                    ("F15", "F15"),
                 ],
             ];
             let idle_text = if self.dark_mode {
@@ -574,7 +691,11 @@ impl KhcBootApp {
                     for &(label, key_id) in row {
                         let tested = self.peripherals.pressed_keys.contains(key_id);
                         let fill = if tested { p.green } else { p.key_idle };
-                        let text_col = if tested { egui::Color32::WHITE } else { idle_text };
+                        let text_col = if tested {
+                            egui::Color32::WHITE
+                        } else {
+                            idle_text
+                        };
                         let w = if label.len() > 2 { 52.0 } else { 32.0 };
                         let (r, _) =
                             ui.allocate_exact_size(egui::vec2(w, 24.0), egui::Sense::hover());

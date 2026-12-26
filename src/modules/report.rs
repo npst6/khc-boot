@@ -38,16 +38,22 @@ pub struct InspectionReport {
 }
 
 pub fn compute_verdict(r: &InspectionReport) -> (&'static str, &'static str) {
-    let has_driver_err = r.pro_diag.driver_error_count > 0
-        || r.pro_diag.main_driver_report.contains("[LOI Code");
-    let overheat = r.pro_diag.peak_cpu_temp_c >= 90.0 || r.pro_diag.gpu_telemetry.peak_temp_c >= 90.0;
+    let has_driver_err =
+        r.pro_diag.driver_error_count > 0 || r.pro_diag.main_driver_report.contains("[LOI Code");
+    let overheat =
+        r.pro_diag.peak_cpu_temp_c >= 90.0 || r.pro_diag.gpu_telemetry.peak_temp_c >= 90.0;
     let smart_lower = r.pro_diag.smart_report.to_ascii_lowercase();
     let smart_unhealthy = smart_lower.contains("unhealthy")
         || smart_lower.contains("failed")
         || smart_lower.contains("failing");
     let ram_failed = r.ram_test_result.contains("LỖI") || r.ram_test_result.contains("LOI");
     let ram_oom = r.ram_test_result.contains("KHÔNG ĐỦ RAM");
-    if ram_failed || r.peripherals.double_click_faults > 0 || has_driver_err || overheat || smart_unhealthy {
+    if ram_failed
+        || r.peripherals.double_click_faults > 0
+        || has_driver_err
+        || overheat
+        || smart_unhealthy
+    {
         ("CẦN XỬ LÝ / CÓ LỖI", "#dc2626")
     } else if r.pro_diag.bitlocker_active
         || r.hardware.deep_wmi_report.contains("CANH BAO")
@@ -69,7 +75,10 @@ pub fn compute_grade_score(r: &InspectionReport) -> (u8, &'static str, &'static 
     } else if r.ram_test_result.contains("KHÔNG ĐỦ RAM") {
         score -= 10;
     }
-    if smart_lower.contains("unhealthy") || smart_lower.contains("failed") || smart_lower.contains("failing") {
+    if smart_lower.contains("unhealthy")
+        || smart_lower.contains("failed")
+        || smart_lower.contains("failing")
+    {
         score -= 40;
     } else if smart_lower.contains("warning") {
         score -= 15;
@@ -118,7 +127,17 @@ fn render_verification_svg(hex: &str) -> String {
             // Finder border corners + deterministic payload bits from SHA-256 hex
             let is_corner = (row < 3 && col < 3) || (row < 3 && col >= 6) || (row >= 6 && col < 3);
             let bit = if is_corner {
-                row == 0 || row == 2 || row == 6 || row == 8 || col == 0 || col == 2 || col == 6 || col == 8 || (row == 1 && col == 1) || (row == 1 && col == 7) || (row == 7 && col == 1)
+                row == 0
+                    || row == 2
+                    || row == 6
+                    || row == 8
+                    || col == 0
+                    || col == 2
+                    || col == 6
+                    || col == 8
+                    || (row == 1 && col == 1)
+                    || (row == 1 && col == 7)
+                    || (row == 7 && col == 1)
             } else {
                 let idx = (row * 9 + col) % bytes.len().max(1);
                 ((bytes[idx] as usize) + row + col).is_multiple_of(2)

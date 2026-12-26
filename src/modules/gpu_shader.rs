@@ -102,9 +102,15 @@ impl GpuShaderRenderer {
         Self::new_with_sources(gl, VERT_SRC_330, FRAG_SRC_330)
     }
 
-    fn new_with_sources(gl: &glow::Context, vert_src: &str, frag_src: &str) -> Result<Self, String> {
+    fn new_with_sources(
+        gl: &glow::Context,
+        vert_src: &str,
+        frag_src: &str,
+    ) -> Result<Self, String> {
         unsafe {
-            let program = gl.create_program().map_err(crate::modules::platform::fmt_err)?;
+            let program = gl
+                .create_program()
+                .map_err(crate::modules::platform::fmt_err)?;
             let vs = compile_shader(gl, glow::VERTEX_SHADER, vert_src)?;
             let fs = compile_shader(gl, glow::FRAGMENT_SHADER, frag_src)?;
             gl.attach_shader(program, vs);
@@ -217,7 +223,13 @@ impl GpuShaderRenderer {
         self.vram_oom_capped = true;
     }
 
-    pub fn paint(&mut self, gl: &glow::Context, time_secs: f32, extreme: bool, vram_target_mb: usize) {
+    pub fn paint(
+        &mut self,
+        gl: &glow::Context,
+        time_secs: f32,
+        extreme: bool,
+        vram_target_mb: usize,
+    ) {
         self.sync_vram_pressure(gl, if extreme { vram_target_mb } else { 0 });
         unsafe {
             gl.use_program(Some(self.program));
@@ -338,11 +350,8 @@ mod tests {
     #[link(name = "gdi32")]
     extern "system" {
         fn ChoosePixelFormat(hdc: *mut c_void, pfd: *const PixelFormatDescriptor) -> c_int;
-        fn SetPixelFormat(
-            hdc: *mut c_void,
-            fmt: c_int,
-            pfd: *const PixelFormatDescriptor,
-        ) -> c_int;
+        fn SetPixelFormat(hdc: *mut c_void, fmt: c_int, pfd: *const PixelFormatDescriptor)
+            -> c_int;
     }
 
     #[link(name = "opengl32")]

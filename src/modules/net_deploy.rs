@@ -1,4 +1,4 @@
-use crate::modules::platform::{lock_mut, default_user_dir, run_cmd_with_timeout, silent_cmd};
+use crate::modules::platform::{default_user_dir, lock_mut, run_cmd_with_timeout, silent_cmd};
 use std::fs::{self, File};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::net::{TcpListener, TcpStream, UdpSocket};
@@ -91,7 +91,8 @@ impl Default for NetDeployState {
         // Non-blocking background enumeration of all LAN + Wi-Fi IPv4s (0ms startup delay)
         thread::spawn(move || {
             let all = detect_local_ipv4s();
-            { let mut g = lock_mut(&ips_bg);
+            {
+                let mut g = lock_mut(&ips_bg);
                 *g = all;
             }
         });
@@ -109,8 +110,9 @@ impl Default for NetDeployState {
             confirm_wipe: false,
             deploy_shared: Arc::new(Mutex::new(SharedDeploy {
                 running: false,
-                status: "Sẵn sàng quét ổ đĩa hoặc cài Windows Online (khuyên chạy trong WinPE Pro)."
-                    .to_string(),
+                status:
+                    "Sẵn sàng quét ổ đĩa hoặc cài Windows Online (khuyên chạy trong WinPE Pro)."
+                        .to_string(),
                 log: Vec::new(),
                 disks: Vec::new(),
             })),
@@ -238,12 +240,14 @@ impl NetDeployState {
 
     pub fn scan_disks_async(&self) {
         let shared = Arc::clone(&self.deploy_shared);
-        { let mut g = lock_mut(&shared);
+        {
+            let mut g = lock_mut(&shared);
             g.status = "Đang quét danh sách ổ cứng vật lý...".to_string();
         }
         thread::spawn(move || {
             let disks = query_physical_disks();
-            { let mut g = lock_mut(&shared);
+            {
+                let mut g = lock_mut(&shared);
                 let count = disks.len();
                 g.disks = disks;
                 g.status = format!("Đã quét thấy {count} ổ cứng vật lý.");
@@ -256,7 +260,8 @@ impl NetDeployState {
     pub fn inspect_editions_async(&self) {
         let source = self.image_source.trim().to_string();
         let shared = Arc::clone(&self.deploy_shared);
-        { let mut g = lock_mut(&shared);
+        {
+            let mut g = lock_mut(&shared);
             if g.running {
                 return;
             }
@@ -266,9 +271,11 @@ impl NetDeployState {
         }
         thread::spawn(move || {
             let msg = inspect_wim_editions(&source);
-            { let mut g = lock_mut(&shared);
+            {
+                let mut g = lock_mut(&shared);
                 g.running = false;
-                g.status = "Đã đọc xong danh sách phiên bản Windows (xem nhật ký bên dưới).".to_string();
+                g.status =
+                    "Đã đọc xong danh sách phiên bản Windows (xem nhật ký bên dưới).".to_string();
                 for line in msg.lines() {
                     g.log.push(line.to_string());
                 }
@@ -279,7 +286,8 @@ impl NetDeployState {
     #[cfg_attr(coverage_nightly, coverage(off))]
     pub fn start_online_deploy(&self, dry_run: bool) {
         if !dry_run && !self.confirm_wipe {
-            { let mut g = lock_mut(&self.deploy_shared);
+            {
+                let mut g = lock_mut(&self.deploy_shared);
                 g.status = "CHẶN AN TOÀN: hãy tick xác nhận xóa sạch ổ đích trước khi cài thật."
                     .to_string();
             }
@@ -289,7 +297,8 @@ impl NetDeployState {
         if !dry_run {
             let disks = self.physical_disks();
             if is_disk_protected(self.target_disk, &disks) {
-                { let mut g = lock_mut(&self.deploy_shared);
+                {
+                    let mut g = lock_mut(&self.deploy_shared);
                     g.status = format!(
                         "CHẶN AN TOÀN TUYỆT ĐỐI: Disk {} là ổ USB hoặc đang Boot Windows! Không cho phép xóa.",
                         self.target_disk
@@ -326,15 +335,15 @@ impl NetDeployState {
 
         thread::spawn(move || {
             let push_log = |msg: String| {
-                { let mut g = lock_mut(&shared);
-                    g.log.push(msg);
-                }
+                let mut g = lock_mut(&shared);
+                g.log.push(msg);
             };
 
             let dp_script = match build_diskpart_uefi_script(disk) {
                 Ok(s) => s,
                 Err(e) => {
-                    { let mut g = lock_mut(&shared);
+                    {
+                        let mut g = lock_mut(&shared);
                         g.running = false;
                         g.status = format!("Lỗi cấu hình ổ đĩa: {e}");
                     }
@@ -356,7 +365,9 @@ impl NetDeployState {
                 push_log(format!(
                     "[DRY-RUN] Lệnh bung hệ điều hành: dism /Apply-Image /ImageFile:<image> /Index:{idx} /ApplyDir:W:\\"
                 ));
-                push_log("[DRY-RUN] Lệnh nạp Boot UEFI: bcdboot W:\\Windows /s S: /f UEFI".to_string());
+                push_log(
+                    "[DRY-RUN] Lệnh nạp Boot UEFI: bcdboot W:\\Windows /s S: /f UEFI".to_string(),
+                );
                 if unattend_xml.is_some() {
                     push_log(format!(
                         "[DRY-RUN] Ghi Unattend.xml (bỏ qua MS Account, múi giờ VN, tên máy '{pc_name}') vào W:\\Windows\\Panther\\Unattend.xml"
@@ -370,11 +381,11 @@ impl NetDeployState {
                 if auto_driver {
                     push_log("[DRY-RUN] Ghi W:\\Windows\\Setup\\Scripts\\SetupComplete.cmd + KHC Boot-AutoDriver.ps1 (tự cài 100% driver chính chủ từ Microsoft Update khi vào Win lần đầu).".to_string());
                 }
-                { let mut g = lock_mut(&shared);
+                {
+                    let mut g = lock_mut(&shared);
                     g.running = false;
-                    g.status =
-                        "Dry-Run hoàn tất! Xem nhật ký bên dưới trước khi chạy cài thật."
-                            .to_string();
+                    g.status = "Dry-Run hoàn tất! Xem nhật ký bên dưới trước khi chạy cài thật."
+                        .to_string();
                 }
                 return;
             }
@@ -382,8 +393,12 @@ impl NetDeployState {
             #[cfg(not(target_os = "windows"))]
             {
                 let _ = unattend_xml;
-                push_log("Cài Windows trực tiếp (DISM/diskpart) chỉ chạy trên Windows / WinPE Pro.".to_string());
-                { let mut g = lock_mut(&shared);
+                push_log(
+                    "Cài Windows trực tiếp (DISM/diskpart) chỉ chạy trên Windows / WinPE Pro."
+                        .to_string(),
+                );
+                {
+                    let mut g = lock_mut(&shared);
                     g.running = false;
                     g.status = "Hãy boot máy khách vào WinPE Pro để cài thật.".to_string();
                 }
@@ -394,14 +409,16 @@ impl NetDeployState {
                 // Always verify live physical disks right before touching diskpart (blocks stale/empty cache bypass)
                 let live_disks = query_physical_disks();
                 if live_disks.is_empty() {
-                    { let mut g = lock_mut(&shared);
+                    {
+                        let mut g = lock_mut(&shared);
                         g.running = false;
                         g.status = "CHẶN AN TOÀN: Không đọc được danh sách ổ cứng vật lý — hủy cài để bảo vệ dữ liệu!".to_string();
                     }
                     return;
                 }
                 if is_disk_protected(disk, &live_disks) {
-                    { let mut g = lock_mut(&shared);
+                    {
+                        let mut g = lock_mut(&shared);
                         g.running = false;
                         g.disks = live_disks;
                         g.status = format!(
@@ -419,7 +436,8 @@ impl NetDeployState {
                     auto_driver,
                     &push_log,
                 );
-                { let mut g = lock_mut(&shared);
+                {
+                    let mut g = lock_mut(&shared);
                     g.running = false;
                     match res {
                         Ok(()) => {
@@ -441,7 +459,8 @@ impl NetDeployState {
         if self.http_running.load(Ordering::Relaxed) {
             self.http_running.store(false, Ordering::SeqCst);
             let _ = TcpStream::connect(("127.0.0.1", self.http_port));
-            { let mut s = lock_mut(&self.http_status);
+            {
+                let mut s = lock_mut(&self.http_status);
                 *s = "Đang dừng máy chủ HTTP LAN...".to_string();
             }
             return;
@@ -449,13 +468,15 @@ impl NetDeployState {
 
         let root = PathBuf::from(self.http_root.trim());
         if !root.is_dir() {
-            { let mut s = lock_mut(&self.http_status);
+            {
+                let mut s = lock_mut(&self.http_status);
                 *s = format!("Thư mục chia sẻ không tồn tại: {}", root.display());
             }
             return;
         }
         if is_dangerous_root_share(&root) {
-            { let mut s = lock_mut(&self.http_status);
+            {
+                let mut s = lock_mut(&self.http_status);
                 *s = format!(
                     "CHẶN AN TOÀN: Không chia sẻ toàn bộ ổ gốc ({}) qua HTTP! Hãy chọn một thư mục ISO riêng.",
                     root.display()
@@ -486,7 +507,8 @@ impl NetDeployState {
         match TcpListener::bind((bind_addr.as_str(), port)) {
             Ok(listener) => {
                 running.store(true, Ordering::SeqCst);
-                { let mut s = lock_mut(&status);
+                {
+                    let mut s = lock_mut(&status);
                     *s = format!(
                         "ĐANG CHẠY: http://{}:{}/  (chia sẻ {})",
                         ip_hint,
@@ -499,9 +521,8 @@ impl NetDeployState {
                 });
             }
             Err(e) => {
-                { let mut s = lock_mut(&status);
-                    *s = format!("Không mở được cổng HTTP {port}: {e}");
-                }
+                let mut s = lock_mut(&status);
+                *s = format!("Không mở được cổng HTTP {port}: {e}");
             }
         }
     }
@@ -509,7 +530,8 @@ impl NetDeployState {
     pub fn toggle_tftp_server(&mut self) {
         if self.tftp_running.load(Ordering::Relaxed) {
             self.tftp_running.store(false, Ordering::SeqCst);
-            { let mut s = lock_mut(&self.tftp_status);
+            {
+                let mut s = lock_mut(&self.tftp_status);
                 *s = "Đang dừng máy chủ PXE TFTP...".to_string();
             }
             return;
@@ -517,7 +539,8 @@ impl NetDeployState {
 
         let root = PathBuf::from(self.tftp_root.trim());
         if !root.is_dir() {
-            { let mut s = lock_mut(&self.tftp_status);
+            {
+                let mut s = lock_mut(&self.tftp_status);
                 *s = format!("Thư mục PXE TFTP không tồn tại: {}", root.display());
             }
             return;
@@ -532,20 +555,17 @@ impl NetDeployState {
             Ok(socket) => {
                 let _ = socket.set_read_timeout(Some(Duration::from_millis(300)));
                 running.store(true, Ordering::SeqCst);
-                { let mut s = lock_mut(&status);
-                    *s = format!(
-                        "ĐANG CHẠY PXE TFTP (UDP {port}) — gốc: {}",
-                        root.display()
-                    );
+                {
+                    let mut s = lock_mut(&status);
+                    *s = format!("ĐANG CHẠY PXE TFTP (UDP {port}) — gốc: {}", root.display());
                 }
                 thread::spawn(move || {
                     run_tftp_loop(socket, root, running, hits, status);
                 });
             }
             Err(e) => {
-                { let mut s = lock_mut(&status);
-                    *s = format!("Không mở được cổng UDP {port} (cần quyền Admin): {e}");
-                }
+                let mut s = lock_mut(&status);
+                *s = format!("Không mở được cổng UDP {port} (cần quyền Admin): {e}");
             }
         }
     }
@@ -701,7 +721,8 @@ fn inspect_wim_editions(source: &str) -> String {
     #[cfg(target_os = "windows")]
     {
         if source.starts_with("http://") || source.starts_with("https://") {
-            return "Đọc danh sách Edition chỉ áp dụng cho tệp cục bộ (.iso / .wim / .esd).".to_string();
+            return "Đọc danh sách Edition chỉ áp dụng cho tệp cục bộ (.iso / .wim / .esd)."
+                .to_string();
         }
         if !Path::new(source).is_file() {
             return format!("Không tìm thấy tệp ảnh: {source}");
@@ -747,7 +768,9 @@ fn execute_windows_online_deploy(
     let is_http = source.starts_with("http://") || source.starts_with("https://");
     let mut _iso_guard: Option<IsoMountGuard> = None;
     let verified_local_image: Option<PathBuf> = if is_http {
-        log(format!("[0/4] Kiểm tra kết nối nguồn ảnh HTTP trước khi xóa ổ: {source}"));
+        log(format!(
+            "[0/4] Kiểm tra kết nối nguồn ảnh HTTP trước khi xóa ổ: {source}"
+        ));
         let mut hc = silent_cmd("curl.exe");
         hc.args([
             "-fsSI",
@@ -799,7 +822,10 @@ fn execute_windows_online_deploy(
 
     let image_path = if is_http {
         let dl_path = PathBuf::from("W:\\khc_boot_install_image.esd");
-        log(format!("[2/4] Đang tải ảnh Windows từ {source} về {}...", dl_path.display()));
+        log(format!(
+            "[2/4] Đang tải ảnh Windows từ {source} về {}...",
+            dl_path.display()
+        ));
         let mut cc = silent_cmd("curl.exe");
         cc.args([
             "-fsSL",
@@ -818,7 +844,10 @@ fn execute_windows_online_deploy(
         dl_path
     } else {
         let p = verified_local_image.unwrap_or_else(|| PathBuf::from(source));
-        log(format!("[2/4] Dùng ảnh Windows đã xác minh: {}", p.display()));
+        log(format!(
+            "[2/4] Dùng ảnh Windows đã xác minh: {}",
+            p.display()
+        ));
         p
     };
 
@@ -839,7 +868,9 @@ fn execute_windows_online_deploy(
         let _ = fs::remove_file(&image_path);
     }
     if !dism_status.success() {
-        return Err(format!("DISM Apply-Image thất bại (mã thoát {dism_status})"));
+        return Err(format!(
+            "DISM Apply-Image thất bại (mã thoát {dism_status})"
+        ));
     }
 
     log("[4/4] Đang nạp phân vùng khởi động UEFI (bcdboot)...".to_string());
@@ -1139,7 +1170,8 @@ fn run_http_loop(
         }
     }
     running.store(false, Ordering::SeqCst);
-    { let mut s = lock_mut(&status);
+    {
+        let mut s = lock_mut(&status);
         *s = "Máy chủ HTTP LAN đã dừng.".to_string();
     }
 }
@@ -1207,7 +1239,8 @@ fn handle_http_client(mut stream: TcpStream, root: &Path) -> std::io::Result<()>
     let method = parts.next().unwrap_or("");
     let raw_path = parts.next().unwrap_or("/");
     if method != "GET" && method != "HEAD" {
-        let resp = "HTTP/1.1 405 Method Not Allowed\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+        let resp =
+            "HTTP/1.1 405 Method Not Allowed\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
         return write_short_http_response(&mut stream, resp);
     }
 
@@ -1421,7 +1454,8 @@ fn run_tftp_loop(
         }
     }
     running.store(false, Ordering::SeqCst);
-    { let mut s = lock_mut(&status);
+    {
+        let mut s = lock_mut(&status);
         *s = "Máy chủ PXE TFTP đã dừng.".to_string();
     }
 }
@@ -1464,7 +1498,12 @@ fn serve_tftp_file(
         for _ in 0..4 {
             sock.send_to(&oack, peer)?;
             if let Ok((an, _)) = sock.recv_from(&mut ack_buf) {
-                if an >= 4 && ack_buf[0] == 0 && ack_buf[1] == 4 && ack_buf[2] == 0 && ack_buf[3] == 0 {
+                if an >= 4
+                    && ack_buf[0] == 0
+                    && ack_buf[1] == 4
+                    && ack_buf[2] == 0
+                    && ack_buf[3] == 0
+                {
                     oack_ok = true;
                     break;
                 }
@@ -1518,12 +1557,16 @@ pub fn generate_lan_partclone_sh(
     let dev = target_dev.trim();
     if img.is_empty()
         || img.contains("..")
-        || img.chars().any(|c| c.is_whitespace() || ";|&$`\"'<>\\".contains(c))
+        || img
+            .chars()
+            .any(|c| c.is_whitespace() || ";|&$`\"'<>\\".contains(c))
     {
         return Err("Tên tệp ảnh Partclone (.pcl.zst) không hợp lệ!".to_string());
     }
     if !dev.starts_with("/dev/")
-        || dev.chars().any(|c| c.is_whitespace() || ";|&$`\"'<>".contains(c))
+        || dev
+            .chars()
+            .any(|c| c.is_whitespace() || ";|&$`\"'<>".contains(c))
     {
         return Err("Thiết bị đích phải có dạng /dev/nvme0n1p3 hoặc /dev/sda2!".to_string());
     }
@@ -1697,8 +1740,18 @@ mod tests {
         .unwrap();
         assert!(sh.contains("http://192.168.1.10:8090/win11-master.pcl.zst"));
         assert!(sh.contains("zstd -d -T0 | partclone.ntfs -r -s - -o '/dev/nvme0n1p3'"));
-        assert!(generate_lan_partclone_sh("192.168.1.10", 8090, "../evil.zst", "ntfs", "/dev/sda1").is_err());
-        assert!(generate_lan_partclone_sh("192.168.1.10", 8090, "ok.zst", "ntfs", "/tmp/notdev").is_err());
+        assert!(generate_lan_partclone_sh(
+            "192.168.1.10",
+            8090,
+            "../evil.zst",
+            "ntfs",
+            "/dev/sda1"
+        )
+        .is_err());
+        assert!(
+            generate_lan_partclone_sh("192.168.1.10", 8090, "ok.zst", "ntfs", "/tmp/notdev")
+                .is_err()
+        );
     }
 
     #[test]
@@ -1714,7 +1767,12 @@ mod tests {
         let hits = Arc::new(AtomicU64::new(0));
         let status = Arc::new(Mutex::new(String::new()));
         let handle = thread::spawn({
-            let (d, r, h, s) = (dir.clone(), Arc::clone(&running), Arc::clone(&hits), Arc::clone(&status));
+            let (d, r, h, s) = (
+                dir.clone(),
+                Arc::clone(&running),
+                Arc::clone(&hits),
+                Arc::clone(&status),
+            );
             move || run_http_loop(listener, d, r, h, s)
         });
         thread::sleep(Duration::from_millis(20));
@@ -1746,10 +1804,12 @@ mod tests {
         let r_dir = send_req("GET / HTTP/1.1\r\nHost: localhost\r\n\r\n");
         assert!(r_dir.contains("200 OK") && r_dir.contains("data.bin"));
         // 2) HTTP Range 206 Partial Content
-        let r_206 = send_req("GET /data.bin HTTP/1.1\r\nHost: localhost\r\nRange: bytes=2-5\r\n\r\n");
+        let r_206 =
+            send_req("GET /data.bin HTTP/1.1\r\nHost: localhost\r\nRange: bytes=2-5\r\n\r\n");
         assert!(r_206.contains("206 Partial Content") && r_206.contains("2345"));
         // 3) HTTP Range 416 Invalid
-        let r_416 = send_req("GET /data.bin HTTP/1.1\r\nHost: localhost\r\nRange: bytes=99-120\r\n\r\n");
+        let r_416 =
+            send_req("GET /data.bin HTTP/1.1\r\nHost: localhost\r\nRange: bytes=99-120\r\n\r\n");
         assert!(r_416.contains("416 Range Not Satisfiable"));
         // 4) HEAD request
         let r_head = send_req("HEAD /data.bin HTTP/1.1\r\nHost: localhost\r\n\r\n");
@@ -1800,7 +1860,8 @@ mod tests {
 
         // Exercise send_tftp_error + run_tftp_loop graceful shutdown
         let sock = UdpSocket::bind("127.0.0.1:0").unwrap();
-        sock.set_read_timeout(Some(Duration::from_millis(50))).unwrap();
+        sock.set_read_timeout(Some(Duration::from_millis(50)))
+            .unwrap();
         let addr = sock.local_addr().unwrap();
         let err_rx = UdpSocket::bind("127.0.0.1:0").unwrap();
         send_tftp_error(&sock, err_rx.local_addr().unwrap(), 1, "File not found");
@@ -1809,7 +1870,12 @@ mod tests {
         let hits = Arc::new(AtomicU64::new(0));
         let status = Arc::new(Mutex::new(String::new()));
         let handle = thread::spawn({
-            let (d, r, h, s) = (dir.clone(), Arc::clone(&running), Arc::clone(&hits), Arc::clone(&status));
+            let (d, r, h, s) = (
+                dir.clone(),
+                Arc::clone(&running),
+                Arc::clone(&hits),
+                Arc::clone(&status),
+            );
             move || run_tftp_loop(sock, d, r, h, s)
         });
         thread::sleep(Duration::from_millis(15));
@@ -1832,7 +1898,9 @@ mod tests {
 
         // Exercise serve_tftp_file directly over 127.0.0.1 loopback (RFC 2347 OACK + DATA + ACK)
         let client = UdpSocket::bind("127.0.0.1:0").unwrap();
-        client.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+        client
+            .set_read_timeout(Some(Duration::from_secs(2)))
+            .unwrap();
         let client_addr = client.local_addr().unwrap();
         let file_path = dir.join("boot.efi");
         let srv_handle = thread::spawn(move || serve_tftp_file(file_path, client_addr, 1024, true));
@@ -1874,9 +1942,18 @@ mod tests {
         nd.toggle_http_server();
         assert!(!nd.is_http_running());
         for fs_t in ["ext4", "exfat", "fat32", "raw", "badfs"] {
-            let _ = generate_lan_partclone_sh("192.168.1.10", 8080, "img.pcl.zst", fs_t, "/dev/nvme0n1p3");
+            let _ = generate_lan_partclone_sh(
+                "192.168.1.10",
+                8080,
+                "img.pcl.zst",
+                fs_t,
+                "/dev/nvme0n1p3",
+            );
         }
-        assert!(generate_lan_partclone_sh("192.168.1.10", 8080, "img.pcl.zst", "ntfs", "bad_dev").is_err());
+        assert!(
+            generate_lan_partclone_sh("192.168.1.10", 8080, "img.pcl.zst", "ntfs", "bad_dev")
+                .is_err()
+        );
 
         nd.tftp_root = dir.to_string_lossy().into_owned();
         nd.tftp_port = 0;
@@ -1888,7 +1965,9 @@ mod tests {
         // Dry-run deploy & unconfirmed real-deploy block
         nd.confirm_wipe = false;
         nd.start_online_deploy(false);
-        assert!(nd.deploy_status().contains("tick xác nhận") || nd.deploy_status().contains("xác nhận"));
+        assert!(
+            nd.deploy_status().contains("tick xác nhận") || nd.deploy_status().contains("xác nhận")
+        );
         nd.start_online_deploy(true);
         for _ in 0..40 {
             if !nd.is_deploy_running() {
@@ -1911,7 +1990,10 @@ mod tests {
         assert_eq!(pd.len(), 1);
         let _ = pd;
 
-        assert!(inspect_wim_editions("https://example.com/a.esd").contains("cục bộ") || !inspect_wim_editions("https://example.com/a.esd").is_empty());
+        assert!(
+            inspect_wim_editions("https://example.com/a.esd").contains("cục bộ")
+                || !inspect_wim_editions("https://example.com/a.esd").is_empty()
+        );
         assert!(!inspect_wim_editions("Z:\\missing_999.wim").is_empty());
         assert!(!inspect_wim_editions(&wim.to_string_lossy()).is_empty());
 
@@ -1989,9 +2071,22 @@ mod tests {
 
             // Failure branches: diskpart fail, curl download fail, dism fail, bcdboot fail
             set_test_cmd_mock(|prog, _| {
-                Ok(make_mock_output(!prog.eq_ignore_ascii_case("diskpart"), "", "dp err"))
+                Ok(make_mock_output(
+                    !prog.eq_ignore_ascii_case("diskpart"),
+                    "",
+                    "dp err",
+                ))
             });
-            assert!(execute_windows_online_deploy(&wim.to_string_lossy(), "", &dp, 1, None, false, &log_fn).is_err());
+            assert!(execute_windows_online_deploy(
+                &wim.to_string_lossy(),
+                "",
+                &dp,
+                1,
+                None,
+                false,
+                &log_fn
+            )
+            .is_err());
 
             set_test_cmd_mock(|prog, args| {
                 if prog.eq_ignore_ascii_case("curl.exe") && !args.iter().any(|a| a == "-fsSI") {
@@ -2000,17 +2095,52 @@ mod tests {
                     Ok(make_mock_output(true, "OK", ""))
                 }
             });
-            assert!(execute_windows_online_deploy("https://example.com/a.esd", "", &dp, 1, None, false, &log_fn).is_err());
+            assert!(execute_windows_online_deploy(
+                "https://example.com/a.esd",
+                "",
+                &dp,
+                1,
+                None,
+                false,
+                &log_fn
+            )
+            .is_err());
 
             set_test_cmd_mock(|prog, _| {
-                Ok(make_mock_output(!prog.eq_ignore_ascii_case("dism"), "", "dism err"))
+                Ok(make_mock_output(
+                    !prog.eq_ignore_ascii_case("dism"),
+                    "",
+                    "dism err",
+                ))
             });
-            assert!(execute_windows_online_deploy(&wim.to_string_lossy(), "", &dp, 1, None, false, &log_fn).is_err());
+            assert!(execute_windows_online_deploy(
+                &wim.to_string_lossy(),
+                "",
+                &dp,
+                1,
+                None,
+                false,
+                &log_fn
+            )
+            .is_err());
 
             set_test_cmd_mock(|prog, _| {
-                Ok(make_mock_output(!prog.eq_ignore_ascii_case("bcdboot"), "", "bcd err"))
+                Ok(make_mock_output(
+                    !prog.eq_ignore_ascii_case("bcdboot"),
+                    "",
+                    "bcd err",
+                ))
             });
-            assert!(execute_windows_online_deploy(&wim.to_string_lossy(), "", &dp, 1, None, false, &log_fn).is_err());
+            assert!(execute_windows_online_deploy(
+                &wim.to_string_lossy(),
+                "",
+                &dp,
+                1,
+                None,
+                false,
+                &log_fn
+            )
+            .is_err());
 
             // mount_windows_iso empty drive letter & missing sources\install.wim
             set_test_cmd_mock(|_, _| Ok(make_mock_output(true, "", "")));
@@ -2025,9 +2155,17 @@ mod tests {
             if prog.eq_ignore_ascii_case("powershell") && joined.contains("Get-NetIPAddress") {
                 Ok(make_mock_output(true, "192.168.1.50\n10.0.0.5\n", ""))
             } else if prog.eq_ignore_ascii_case("powershell") {
-                Ok(make_mock_output(true, "0|OS NVMe|512.0|NVMe|True\n1|Target SSD|256.0|SATA|False\n", ""))
+                Ok(make_mock_output(
+                    true,
+                    "0|OS NVMe|512.0|NVMe|True\n1|Target SSD|256.0|SATA|False\n",
+                    "",
+                ))
             } else {
-                Ok(make_mock_output(true, "Index : 1\nName : Windows 11 Pro\n", ""))
+                Ok(make_mock_output(
+                    true,
+                    "Index : 1\nName : Windows 11 Pro\n",
+                    "",
+                ))
             }
         });
         let ips = detect_local_ipv4s();
@@ -2098,7 +2236,9 @@ mod tests {
         assert!(nd.http_status().contains("không tồn tại"));
         nd.http_root = "/".into();
         nd.toggle_http_server();
-        assert!(nd.http_status().contains("CHẶN AN TOÀN") || nd.http_status().contains("không tồn tại"));
+        assert!(
+            nd.http_status().contains("CHẶN AN TOÀN") || nd.http_status().contains("không tồn tại")
+        );
         nd.tftp_root = "Z:\\missing_tftp_999".into();
         nd.toggle_tftp_server();
         assert!(nd.tftp_status().contains("không tồn tại"));
@@ -2134,7 +2274,15 @@ mod tests {
 
         // Cover remaining parser/generator/guard branches in net_deploy.rs
         assert!(generate_unattend_xml("   ").contains("TECH-PC"));
-        assert!(generate_lan_partclone_sh("192.168.1.10", 8080, "img.pcl.zst", "btrfs", "/dev/sda1").unwrap().contains("partclone.btrfs"));
+        assert!(generate_lan_partclone_sh(
+            "192.168.1.10",
+            8080,
+            "img.pcl.zst",
+            "btrfs",
+            "/dev/sda1"
+        )
+        .unwrap()
+        .contains("partclone.btrfs"));
         assert_eq!(encode_uri_segment("a b+c"), "a%20b%2Bc");
         assert!(safe_join_rel(&dir, "./install.wim").is_some());
         #[cfg(target_os = "windows")]
@@ -2142,7 +2290,9 @@ mod tests {
         assert!(safe_join_rel(&dir, "/etc/passwd").is_some());
         assert_eq!(percent_decode("a%2"), "a%2");
         assert_eq!(percent_decode("a%aé"), "a%aé");
-        assert!(parse_tftp_rrq_full(b"\x00\x01boot.efi\0octet\0blksize\0bad\0tsize\x000\0").is_some());
+        assert!(
+            parse_tftp_rrq_full(b"\x00\x01boot.efi\0octet\0blksize\0bad\0tsize\x000\0").is_some()
+        );
         set_test_cmd_mock(|_, _| Ok(make_mock_output(true, "BAD_DISK_LINE\n", "")));
         assert!(query_physical_disks().is_empty());
         set_test_cmd_mock(|_, _| Err("mock err".into()));

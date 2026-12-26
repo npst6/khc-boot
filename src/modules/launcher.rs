@@ -47,10 +47,7 @@ impl ToolLauncher {
             )
         };
 
-        Self {
-            tools,
-            last_status,
-        }
+        Self { tools, last_status }
     }
 
     pub fn launch(&mut self, index: usize) {

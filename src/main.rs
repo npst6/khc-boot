@@ -15,7 +15,6 @@ use modules::offline_win::OfflineWinState;
 use modules::partition_pro::PartitionProState;
 use modules::peripherals::{PeripheralTester, SCREEN_COLORS};
 use modules::platform::{default_user_dir, is_elevated};
-use serde::{Deserialize, Serialize};
 use modules::pro_diag::ProDiagState;
 use modules::rescue::RescueState;
 use modules::stress::StressController;
@@ -23,6 +22,7 @@ use modules::sysinfo_probe::HardwareProbe;
 use modules::updater::SelfUpdater;
 use modules::usb_boot::UsbBootState;
 use modules::winpe_shell::WinPeShellState;
+use serde::{Deserialize, Serialize};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use ui::theme::{apply_app_style, build_app_window_icon, load_vietnamese_fonts, palette};
@@ -250,7 +250,10 @@ impl KhcBootApp {
                         for (r_i, col) in rows.into_iter().enumerate() {
                             let y0 = rect.top() + r_i as f32 * band_h;
                             painter.rect_filled(
-                                egui::Rect::from_min_max(egui::pos2(x0, y0), egui::pos2(x1 + 1.0, y0 + band_h)),
+                                egui::Rect::from_min_max(
+                                    egui::pos2(x0, y0),
+                                    egui::pos2(x1 + 1.0, y0 + band_h),
+                                ),
                                 0.0,
                                 col,
                             );
@@ -268,16 +271,16 @@ impl KhcBootApp {
                         let frac = (t * spd).fract();
                         let x = rect.left() + frac * (rect.width() - 90.0);
                         let y = rect.top() + r_i as f32 * row_h + row_h * 0.28;
-                        let bar = egui::Rect::from_min_size(egui::pos2(x, y), egui::vec2(88.0, row_h * 0.44));
+                        let bar = egui::Rect::from_min_size(
+                            egui::pos2(x, y),
+                            egui::vec2(88.0, row_h * 0.44),
+                        );
                         painter.rect_filled(bar, 8.0, egui::Color32::from_rgb(10, 132, 255));
                         painter.rect_filled(bar.shrink(14.0), 4.0, egui::Color32::WHITE);
                     }
                 }
                 ui.put(
-                    egui::Rect::from_min_size(
-                        egui::pos2(24.0, 24.0),
-                        egui::vec2(580.0, 36.0),
-                    ),
+                    egui::Rect::from_min_size(egui::pos2(24.0, 24.0), egui::vec2(580.0, 36.0)),
                     egui::Label::new(
                         egui::RichText::new(format!(
                             "{}  |  Click / Space: đổi chế độ  |  ESC: thoát",
@@ -412,8 +415,10 @@ impl KhcBootApp {
 
         if self.last_refresh.elapsed() >= Duration::from_secs(1) {
             self.probe.refresh_fast();
-            self.stress.push_cpu_sample(self.probe.snapshot.cpu_usage_pct);
-            self.stress.push_freq_sample(self.probe.snapshot.cpu_freq_mhz);
+            self.stress
+                .push_cpu_sample(self.probe.snapshot.cpu_usage_pct);
+            self.stress
+                .push_freq_sample(self.probe.snapshot.cpu_freq_mhz);
             self.stress.tick_auto_stop();
             self.tick_quick_pass();
             if self.pro_diag.psu_combo_active || self.active_tab == Tab::ProDiag {
@@ -454,16 +459,13 @@ impl KhcBootApp {
             )
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
-                    ui.label(
-                        egui::RichText::new("KHC Boot")
-                            .strong()
-                            .size(19.0)
-                            .color(if self.dark_mode {
-                                egui::Color32::WHITE
-                            } else {
-                                egui::Color32::from_rgb(28, 28, 30)
-                            }),
-                    );
+                    ui.label(egui::RichText::new("KHC Boot").strong().size(19.0).color(
+                        if self.dark_mode {
+                            egui::Color32::WHITE
+                        } else {
+                            egui::Color32::from_rgb(28, 28, 30)
+                        },
+                    ));
                     let (badge, col) = if self.is_admin {
                         ("ADMIN", p.green)
                     } else {
@@ -552,23 +554,16 @@ impl KhcBootApp {
                             if g_idx > 0 {
                                 ui.add_space(8.0);
                             }
-                            ui.label(
-                                egui::RichText::new(*group_title)
-                                    .size(10.5)
-                                    .strong()
-                                    .weak(),
-                            );
+                            ui.label(egui::RichText::new(*group_title).size(10.5).strong().weak());
                             ui.add_space(2.0);
                             for &(tab, label) in *items {
                                 let selected = self.active_tab == tab;
                                 let btn = egui::Button::new(
-                                    egui::RichText::new(label)
-                                        .size(13.0)
-                                        .color(if selected {
-                                            egui::Color32::WHITE
-                                        } else {
-                                            ui.visuals().text_color()
-                                        }),
+                                    egui::RichText::new(label).size(13.0).color(if selected {
+                                        egui::Color32::WHITE
+                                    } else {
+                                        ui.visuals().text_color()
+                                    }),
                                 )
                                 .rounding(egui::Rounding::same(8.0))
                                 .stroke(egui::Stroke::NONE)
@@ -592,13 +587,13 @@ impl KhcBootApp {
                         if cols[0]
                             .add_sized(
                                 [98.0, 26.0],
-                                egui::Button::new(
-                                    egui::RichText::new("Sáng").size(12.0).color(if light_sel {
+                                egui::Button::new(egui::RichText::new("Sáng").size(12.0).color(
+                                    if light_sel {
                                         egui::Color32::WHITE
                                     } else {
                                         cols[0].visuals().text_color()
-                                    }),
-                                )
+                                    },
+                                ))
                                 .fill(if light_sel {
                                     p.blue
                                 } else {
@@ -614,13 +609,13 @@ impl KhcBootApp {
                         if cols[1]
                             .add_sized(
                                 [98.0, 26.0],
-                                egui::Button::new(
-                                    egui::RichText::new("Tối").size(12.0).color(if dark_sel {
+                                egui::Button::new(egui::RichText::new("Tối").size(12.0).color(
+                                    if dark_sel {
                                         egui::Color32::WHITE
                                     } else {
                                         cols[1].visuals().text_color()
-                                    }),
-                                )
+                                    },
+                                ))
                                 .fill(if dark_sel {
                                     p.blue
                                 } else {
@@ -725,8 +720,7 @@ fn run_headless_self_test() -> Result<(), String> {
     }
     // 2) RAM 3-pass verification (4 MB fast automated check)
     let cancel = std::sync::atomic::AtomicBool::new(false);
-    let (ram_errs, _) =
-        modules::stress::verify_ram_3pass_cancellable(4, &cancel, |_| {})?;
+    let (ram_errs, _) = modules::stress::verify_ram_3pass_cancellable(4, &cancel, |_| {})?;
     if ram_errs != 0 {
         return Err(format!("RAM 3-pass check failed with {ram_errs} errors"));
     }
@@ -775,6 +769,10 @@ fn show_windows_error_box(title: &str, msg: &str) {
 
 #[cfg_attr(coverage_nightly, coverage(off))]
 fn main() -> eframe::Result<()> {
+    // AUD-08: Always persist redacted crash info to ~/.khc-boot/khc-boot.log before panic = "abort"
+    std::panic::set_hook(Box::new(|info| {
+        modules::platform::append_app_log("PANIC", &format!("{info}"));
+    }));
     let args: Vec<String> = std::env::args().collect();
     if args.iter().any(|a| a == "--version" || a == "-V") {
         println!("KHC Boot v{}", env!("CARGO_PKG_VERSION"));
@@ -866,31 +864,37 @@ mod tests {
             }),
             None,
         );
-        app.usb_boot.physical_usbs.push(modules::usb_boot::PhysicalUsbDisk {
-            disk_number: 2,
-            name: "KHC Test USB 32GB".into(),
-            size_gb: 32.0,
-            style: "MBR".into(),
-            letters: "E:".into(),
-        });
-        app.usb_boot.usb_drives.push(modules::usb_boot::UsbDriveInfo {
-            letter: "E:".into(),
-            label: "KHC-BOOT-DATA".into(),
-            fs: "NTFS".into(),
-            free_gb: 24.5,
-            total_gb: 30.0,
-            is_boot_usb: true,
-        });
+        app.usb_boot
+            .physical_usbs
+            .push(modules::usb_boot::PhysicalUsbDisk {
+                disk_number: 2,
+                name: "KHC Test USB 32GB".into(),
+                size_gb: 32.0,
+                style: "MBR".into(),
+                letters: "E:".into(),
+            });
+        app.usb_boot
+            .usb_drives
+            .push(modules::usb_boot::UsbDriveInfo {
+                letter: "E:".into(),
+                label: "KHC-BOOT-DATA".into(),
+                fs: "NTFS".into(),
+                free_gb: 24.5,
+                total_gb: 30.0,
+                is_boot_usb: true,
+            });
         app.usb_boot.usb_isos.push(modules::usb_boot::IsoFileEntry {
             name: "KHC-Boot-Live.iso".into(),
             full_path: PathBuf::from("E:\\ISO\\KHC-Boot-Live.iso"),
             size_gb: 0.74,
         });
-        app.usb_boot.repo_isos.push(modules::usb_boot::IsoFileEntry {
-            name: "Win11_24H2.iso".into(),
-            full_path: PathBuf::from("Win11_24H2.iso"),
-            size_gb: 5.4,
-        });
+        app.usb_boot
+            .repo_isos
+            .push(modules::usb_boot::IsoFileEntry {
+                name: "Win11_24H2.iso".into(),
+                full_path: PathBuf::from("Win11_24H2.iso"),
+                size_gb: 5.4,
+            });
         app.offline_win.detected_linux_parts = vec!["/dev/nvme0n1p3 200G ntfs Windows".into()];
         app.offline_win.seed_test_ui_data();
         app.pro_diag.seed_test_ui_data();
@@ -977,7 +981,11 @@ mod tests {
             app.usb_boot.seed_test_ui_data(
                 dark,
                 if dark { Some(0.55) } else { None },
-                if dark { "HOÀN TẤT 100%" } else { "CHẶN AN TOÀN" },
+                if dark {
+                    "HOÀN TẤT 100%"
+                } else {
+                    "CHẶN AN TOÀN"
+                },
             );
             app.forensics.set_test_busy(dark);
             app.winpe_shell.set_test_busy(dark);
@@ -1049,9 +1057,15 @@ mod tests {
         assert!(app.peripherals.pressed_keys.contains("Ctrl"));
 
         // Hover & scroll over the mouse sensor pad in Peripherals tab
-        for (y, dy) in [(420.0_f32, 1.0_f32), (480.0, -1.0), (540.0, 1.0), (600.0, -1.0)] {
+        for (y, dy) in [
+            (420.0_f32, 1.0_f32),
+            (480.0, -1.0),
+            (540.0, 1.0),
+            (600.0, -1.0),
+        ] {
             let mut mv = raw_input.clone();
-            mv.events.push(egui::Event::PointerMoved(egui::pos2(500.0, y)));
+            mv.events
+                .push(egui::Event::PointerMoved(egui::pos2(500.0, y)));
             mv.events.push(egui::Event::MouseWheel {
                 unit: egui::MouseWheelUnit::Line,
                 delta: egui::vec2(0.0, dy),
@@ -1066,7 +1080,8 @@ mod tests {
         modules::platform::set_test_cmd_mock(|_, _| {
             Ok(modules::platform::make_mock_output(true, "", ""))
         });
-        let drop_empty_dir = std::env::temp_dir().join(format!("khc_drop_dir_{}", std::process::id()));
+        let drop_empty_dir =
+            std::env::temp_dir().join(format!("khc_drop_dir_{}", std::process::id()));
         let _ = std::fs::create_dir_all(&drop_empty_dir);
         for key in [
             egui::Key::Num1,
@@ -1272,11 +1287,7 @@ mod tests {
             path: PathBuf::from("Z:\\khc_ui_click_none.exe"),
         });
 
-        fn collect_shape_centers(
-            shape: &egui::Shape,
-            min_x: f32,
-            out: &mut Vec<egui::Pos2>,
-        ) {
+        fn collect_shape_centers(shape: &egui::Shape, min_x: f32, out: &mut Vec<egui::Pos2>) {
             match shape {
                 egui::Shape::Vec(v) => {
                     for s in v {
@@ -1400,7 +1411,10 @@ mod tests {
                 app.render_screen_overlay(ctx);
             });
         }
-        assert!(total_clicked >= 40, "expected >=40 clickable widgets, got {total_clicked}");
+        assert!(
+            total_clicked >= 40,
+            "expected >=40 clickable widgets, got {total_clicked}"
+        );
         modules::platform::clear_test_cmd_mock();
     }
 }

@@ -6,7 +6,10 @@ fn main() {
             res.set_icon("assets/app-icon.ico");
         }
         res.set("ProductName", "KHC Boot");
-        res.set("FileDescription", "KHC Boot - Hardware Diagnostics, OS Deploy & Rescue");
+        res.set(
+            "FileDescription",
+            "KHC Boot - Hardware Diagnostics, OS Deploy & Rescue",
+        );
         res.set("CompanyName", "KHC Boot");
         res.set("LegalCopyright", "Copyright (c) 2026 KHC Boot");
         res.set("OriginalFilename", "khc-boot.exe");

@@ -54,7 +54,9 @@ impl KhcBootApp {
 
         // 1) Surface Bad-Block Scanner + Live Heatmap
         apple_card(self.dark_mode).show(ui, |ui| {
-            ui.strong("1. Quét Bề Mặt Ổ Đĩa & Bản Đồ Bad Sector (Chỉ đọc · An toàn cho HDD/SSD yếu)");
+            ui.strong(
+                "1. Quét Bề Mặt Ổ Đĩa & Bản Đồ Bad Sector (Chỉ đọc · An toàn cho HDD/SSD yếu)",
+            );
             ui.add_space(4.0);
             ui.horizontal_wrapped(|ui| {
                 ui.label("Ổ / Tệp ảnh:");
@@ -63,7 +65,11 @@ impl KhcBootApp {
                     egui::TextEdit::singleline(&mut self.forensics.scan_source),
                 );
                 let presets: &[&str] = if cfg!(target_os = "windows") {
-                    &["\\\\.\\PhysicalDrive0", "\\\\.\\PhysicalDrive1", "\\\\.\\C:"]
+                    &[
+                        "\\\\.\\PhysicalDrive0",
+                        "\\\\.\\PhysicalDrive1",
+                        "\\\\.\\C:",
+                    ]
                 } else if cfg!(target_os = "macos") {
                     &["/dev/rdisk0", "/dev/rdisk1"]
                 } else {
@@ -396,7 +402,9 @@ impl KhcBootApp {
             ui.strong("2. Sửa Boot Windows 1 Chạm & Quản Lý UEFI/BCD (Thay BootICE · EasyUEFI)");
             ui.add_space(4.0);
             ui.horizontal_wrapped(|ui| {
-                if !self.offline_win.is_busy() && ui.button("Xem danh sách Boot (BCD/UEFI)").clicked() {
+                if !self.offline_win.is_busy()
+                    && ui.button("Xem danh sách Boot (BCD/UEFI)").clicked()
+                {
                     self.offline_win.list_bcd_entries_async();
                 }
                 ui.label("Tệp sao lưu BCD:");

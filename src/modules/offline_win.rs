@@ -1,4 +1,4 @@
-use crate::modules::platform::{lock_mut, default_user_dir, run_cmd_with_timeout, silent_cmd};
+use crate::modules::platform::{default_user_dir, lock_mut, run_cmd_with_timeout, silent_cmd};
 use crate::modules::rescue::sanitize_drive_letter;
 #[cfg(target_os = "windows")]
 use std::path::PathBuf;
@@ -28,7 +28,10 @@ pub fn parse_wim_editions(raw: &str) -> Vec<WimEdition> {
                 .or_else(|| t.strip_prefix("Name:"))
                 .map(|s| s.trim().to_string());
             if let Some(n) = name.filter(|s| !s.is_empty()) {
-                out.push(WimEdition { index: idx, name: n });
+                out.push(WimEdition {
+                    index: idx,
+                    name: n,
+                });
                 cur_idx = None;
             }
         }
@@ -136,7 +139,10 @@ pub fn is_valid_bitlocker_key(raw: &str) -> bool {
 
 fn is_safe_shell_path(p: &str) -> bool {
     let s = p.trim();
-    !s.is_empty() && !s.chars().any(|c| c.is_whitespace() || ";|&$`\"'<>".contains(c))
+    !s.is_empty()
+        && !s
+            .chars()
+            .any(|c| c.is_whitespace() || ";|&$`\"'<>".contains(c))
 }
 
 pub fn build_chntpw_unlock_cmd(win_mount: &str, username: &str) -> Result<String, String> {
@@ -181,8 +187,15 @@ pub fn scan_linux_block_partitions() -> Vec<String> {
     }
 }
 
-pub fn build_dislocker_mount_cmd(dev: &str, recovery_key: &str, mount_dir: &str) -> Result<String, String> {
-    if !dev.trim().starts_with("/dev/") || !is_safe_shell_path(dev) || !is_safe_shell_path(mount_dir) {
+pub fn build_dislocker_mount_cmd(
+    dev: &str,
+    recovery_key: &str,
+    mount_dir: &str,
+) -> Result<String, String> {
+    if !dev.trim().starts_with("/dev/")
+        || !is_safe_shell_path(dev)
+        || !is_safe_shell_path(mount_dir)
+    {
         return Err("Thiết bị /dev/... hoặc thư mục đích không hợp lệ!".to_string());
     }
     if !is_valid_bitlocker_key(recovery_key) {
@@ -199,16 +212,28 @@ pub fn build_ddrescue_cmd(src: &str, dst: &str) -> Result<String, String> {
     if !is_safe_shell_path(src) || !is_safe_shell_path(dst) {
         return Err("Đường dẫn nguồn hoặc đích ddrescue không hợp lệ!".to_string());
     }
-    Ok(format!("ddrescue -f -n '{}' '{}' '{}.mapfile'", src.trim(), dst.trim(), dst.trim()))
+    Ok(format!(
+        "ddrescue -f -n '{}' '{}' '{}.mapfile'",
+        src.trim(),
+        dst.trim(),
+        dst.trim()
+    ))
 }
 
 impl OfflineWinState {
     #[cfg(test)]
     pub fn seed_test_ui_data(&self) {
-        { let mut g = lock_mut(&self.shared);
+        {
+            let mut g = lock_mut(&self.shared);
             g.wim_editions = vec![
-                WimEdition { index: 1, name: "Windows 11 Home".into() },
-                WimEdition { index: 6, name: "Windows 11 Pro".into() },
+                WimEdition {
+                    index: 1,
+                    name: "Windows 11 Home".into(),
+                },
+                WimEdition {
+                    index: 6,
+                    name: "Windows 11 Pro".into(),
+                },
             ];
         }
     }
@@ -237,7 +262,7 @@ impl OfflineWinState {
             return;
         }
         {
-            let Ok(mut g) = self.shared.lock() else { return };
+            let mut g = lock_mut(&self.shared);
             if g.busy {
                 return;
             }
@@ -248,7 +273,8 @@ impl OfflineWinState {
         thread::spawn(move || {
             let raw = run_wim_info(&wim);
             let editions = parse_wim_editions(&raw);
-            { let mut g = lock_mut(&shared);
+            {
+                let mut g = lock_mut(&shared);
                 g.busy = false;
                 g.wim_editions = editions;
                 g.output = raw;
@@ -258,8 +284,10 @@ impl OfflineWinState {
 
     pub fn repair_windows_boot_async(&self) {
         if !self.confirm_dangerous_op {
-            { let mut g = lock_mut(&self.shared);
-                g.output = "CHẶN AN TOÀN: hãy tick xác nhận trước khi sửa Boot Windows (bcdboot).".to_string();
+            {
+                let mut g = lock_mut(&self.shared);
+                g.output = "CHẶN AN TOÀN: hãy tick xác nhận trước khi sửa Boot Windows (bcdboot)."
+                    .to_string();
             }
             return;
         }
@@ -287,7 +315,8 @@ impl OfflineWinState {
             .take(4)
             .collect();
         if hex.len() != 4 {
-            { let mut g = lock_mut(&self.shared);
+            {
+                let mut g = lock_mut(&self.shared);
                 g.output = "Mã BootNext UEFI phải gồm đúng 4 ký tự hex (ví dụ: 0001).".to_string();
             }
             return;
@@ -300,8 +329,10 @@ impl OfflineWinState {
 
     pub fn reboot_to_firmware_async(&self) {
         if !self.confirm_dangerous_op {
-            { let mut g = lock_mut(&self.shared);
-                g.output = "CHẶN AN TOÀN: hãy tick xác nhận trước khi khởi động lại vào BIOS/UEFI.".to_string();
+            {
+                let mut g = lock_mut(&self.shared);
+                g.output = "CHẶN AN TOÀN: hãy tick xác nhận trước khi khởi động lại vào BIOS/UEFI."
+                    .to_string();
             }
             return;
         }
@@ -313,8 +344,10 @@ impl OfflineWinState {
 
     pub fn deploy_windows_wim_async(&self) {
         if !self.confirm_dangerous_op {
-            { let mut g = lock_mut(&self.shared);
-                g.output = "CHẶN AN TOÀN: hãy tick xác nhận trước khi cài Windows (.WIM/.ESD).".to_string();
+            {
+                let mut g = lock_mut(&self.shared);
+                g.output = "CHẶN AN TOÀN: hãy tick xác nhận trước khi cài Windows (.WIM/.ESD)."
+                    .to_string();
             }
             return;
         }
@@ -334,7 +367,9 @@ impl OfflineWinState {
             None
         };
         self.spawn_task(
-            format!("Đang cài Windows từ {wim} (Index {index}) -> {drv}:\\ (Bypass Win11={bypass})..."),
+            format!(
+                "Đang cài Windows từ {wim} (Index {index}) -> {drv}:\\ (Bypass Win11={bypass})..."
+            ),
             move || run_win_deploy(&wim, index, drv, efi_drv, bypass, inject_dir.as_deref()),
         );
     }
@@ -344,7 +379,7 @@ impl OfflineWinState {
         F: FnOnce() -> String + Send + 'static,
     {
         {
-            let Ok(mut g) = self.shared.lock() else { return };
+            let mut g = lock_mut(&self.shared);
             if g.busy {
                 return;
             }
@@ -354,7 +389,8 @@ impl OfflineWinState {
         let shared = Arc::clone(&self.shared);
         thread::spawn(move || {
             let out = task();
-            { let mut g = lock_mut(&shared);
+            {
+                let mut g = lock_mut(&shared);
                 g.busy = false;
                 g.output = out;
             }
@@ -401,14 +437,17 @@ impl OfflineWinState {
 
     pub fn start_chntpw_unlock_async(&self) {
         if !self.confirm_dangerous_op {
-            { let mut g = lock_mut(&self.shared);
-                g.output = "CHẶN AN TOÀN: hãy tick xác nhận trước khi sửa tệp SAM (chntpw).".to_string();
+            {
+                let mut g = lock_mut(&self.shared);
+                g.output =
+                    "CHẶN AN TOÀN: hãy tick xác nhận trước khi sửa tệp SAM (chntpw).".to_string();
             }
             return;
         }
         let mnt = self.linux_win_mount.trim().to_string();
         if crate::modules::partition_pro::is_windows_hibernated_dirty(std::path::Path::new(&mnt)) {
-            { let mut g = lock_mut(&self.shared);
+            {
+                let mut g = lock_mut(&self.shared);
                 g.output = format!(
                     "CHẶN AN TOÀN: Phát hiện hiberfil.sys tại {mnt}! Không sửa SAM khi Windows đang Hibernate để tránh hỏng NTFS."
                 );
@@ -418,14 +457,18 @@ impl OfflineWinState {
         let cmd = match build_chntpw_unlock_cmd(&mnt, &self.sam_username) {
             Ok(c) => c,
             Err(e) => {
-                { let mut g = lock_mut(&self.shared);
+                {
+                    let mut g = lock_mut(&self.shared);
                     g.output = e;
                 }
                 return;
             }
         };
         self.spawn_task(
-            format!("Đang xóa mật khẩu & mở khóa tài khoản '{}' (chntpw)...", self.sam_username),
+            format!(
+                "Đang xóa mật khẩu & mở khóa tài khoản '{}' (chntpw)...",
+                self.sam_username
+            ),
             move || run_rescue_shell_cmd("chntpw (Xóa pass Windows Offline)", &cmd),
         );
     }
@@ -435,50 +478,62 @@ impl OfflineWinState {
         let cmd = match build_dislocker_mount_cmd(&self.linux_bl_dev, &key, "/mnt/khc-bitlocker") {
             Ok(c) => c,
             Err(e) => {
-                { let mut g = lock_mut(&self.shared);
+                {
+                    let mut g = lock_mut(&self.shared);
                     g.output = e;
                 }
                 return;
             }
         };
         self.spawn_task(
-            format!("Đang mở khóa & mount BitLocker {} -> /mnt/khc-bitlocker (Read-Only)...", self.linux_bl_dev),
+            format!(
+                "Đang mở khóa & mount BitLocker {} -> /mnt/khc-bitlocker (Read-Only)...",
+                self.linux_bl_dev
+            ),
             move || run_rescue_shell_cmd("dislocker (Mở BitLocker Linux)", &cmd),
         );
     }
 
     pub fn start_ddrescue_clone_async(&self) {
         if !self.confirm_dangerous_op {
-            { let mut g = lock_mut(&self.shared);
-                g.output = "CHẶN AN TOÀN: hãy tick xác nhận trước khi chạy ddrescue ghi tệp đích.".to_string();
+            {
+                let mut g = lock_mut(&self.shared);
+                g.output = "CHẶN AN TOÀN: hãy tick xác nhận trước khi chạy ddrescue ghi tệp đích."
+                    .to_string();
             }
             return;
         }
         let cmd = match build_ddrescue_cmd(&self.ddrescue_src, &self.ddrescue_dst) {
             Ok(c) => c,
             Err(e) => {
-                { let mut g = lock_mut(&self.shared);
+                {
+                    let mut g = lock_mut(&self.shared);
                     g.output = e;
                 }
                 return;
             }
         };
         self.spawn_task(
-            format!("Đang cứu ổ bad sector (ddrescue + .mapfile) {} -> {}...", self.ddrescue_src, self.ddrescue_dst),
+            format!(
+                "Đang cứu ổ bad sector (ddrescue + .mapfile) {} -> {}...",
+                self.ddrescue_src, self.ddrescue_dst
+            ),
             move || run_rescue_shell_cmd("ddrescue (Cứu ổ Bad Sector có Resume)", &cmd),
         );
     }
 
     pub fn unlock_bitlocker_async(&mut self) {
         let Some(drv) = sanitize_drive_letter(&self.bitlocker_drive) else {
-            { let mut g = lock_mut(&self.shared);
+            {
+                let mut g = lock_mut(&self.shared);
                 g.output = "Ký tự ổ BitLocker không hợp lệ (nhập 1 chữ cái A-Z).".to_string();
             }
             return;
         };
         let key = std::mem::take(&mut self.recovery_key);
         if !is_valid_bitlocker_key(&key) {
-            { let mut g = lock_mut(&self.shared);
+            {
+                let mut g = lock_mut(&self.shared);
                 g.output = "Mã khôi phục BitLocker phải gồm đúng 48 chữ số dạng 123456-123456-... (8 nhóm 6 số).".to_string();
             }
             return;
@@ -501,14 +556,16 @@ impl OfflineWinState {
         if dst.is_empty() {
             return;
         }
-        self.spawn_task(format!("Đang sao lưu bảng khởi động BCD -> {dst}..."), move || {
-            run_bcd_export(&dst)
-        });
+        self.spawn_task(
+            format!("Đang sao lưu bảng khởi động BCD -> {dst}..."),
+            move || run_bcd_export(&dst),
+        );
     }
 
     pub fn restore_bcd_async(&self) {
         if !self.confirm_dangerous_op {
-            { let mut g = lock_mut(&self.shared);
+            {
+                let mut g = lock_mut(&self.shared);
                 g.output = "CHẶN AN TOÀN: hãy tick xác nhận trước khi khôi phục BCD.".to_string();
             }
             return;
@@ -538,7 +595,8 @@ impl OfflineWinState {
 
     pub fn apply_wim_restore_async(&self) {
         if !self.confirm_dangerous_op {
-            { let mut g = lock_mut(&self.shared);
+            {
+                let mut g = lock_mut(&self.shared);
                 g.output = "CHẶN AN TOÀN: hãy tick xác nhận trước khi bung ảnh .WIM.".to_string();
             }
             return;
@@ -599,7 +657,9 @@ impl OfflineWinState {
         let svc = self.offline_reg_service.trim().to_string();
         if !is_valid_service_name(&svc) {
             let mut g = lock_mut(&self.shared);
-            g.output = "Tên Service/Driver không hợp lệ (chỉ cho phép chữ, số, _, -, . tối đa 64 ký tự)!".to_string();
+            g.output =
+                "Tên Service/Driver không hợp lệ (chỉ cho phép chữ, số, _, -, . tối đa 64 ký tự)!"
+                    .to_string();
             return;
         }
         crate::modules::platform::append_app_log(
@@ -607,7 +667,9 @@ impl OfflineWinState {
             &format!("Disable service '{svc}' (Start=4) on {drv}:\\"),
         );
         self.spawn_task(
-            format!("Đang tắt Driver/Service '{svc}' (Start=4) trong Registry Offline ổ {drv}:\\..."),
+            format!(
+                "Đang tắt Driver/Service '{svc}' (Start=4) trong Registry Offline ổ {drv}:\\..."
+            ),
             move || run_disable_offline_service(drv, &svc),
         );
     }
@@ -833,7 +895,8 @@ fn run_set_uefi_bootnext(hex: &str) -> String {
     #[cfg(not(any(target_os = "windows", target_os = "linux")))]
     {
         let _ = hex;
-        "UEFI BootNext hỗ trợ trên KHC-Boot-Live Linux (efibootmgr) và Windows (bcdedit).".to_string()
+        "UEFI BootNext hỗ trợ trên KHC-Boot-Live Linux (efibootmgr) và Windows (bcdedit)."
+            .to_string()
     }
 }
 
@@ -884,7 +947,9 @@ fn run_win_deploy(
         )));
 
         if bypass_win11 {
-            log.push_str("\n\n=== [2/4] Bơm Bypass TPM 2.0 / RAM / Secure Boot & OOBE BypassNRO ===\n");
+            log.push_str(
+                "\n\n=== [2/4] Bơm Bypass TPM 2.0 / RAM / Secure Boot & OOBE BypassNRO ===\n",
+            );
             let sys_hive = format!("{drive}:\\Windows\\System32\\config\\SYSTEM");
             let soft_hive = format!("{drive}:\\Windows\\System32\\config\\SOFTWARE");
             let ps = format!(
@@ -915,7 +980,8 @@ if (Test-Path '{soft_hive}') {{
             )));
         }
 
-        if let Some(dir) = inject_drivers_dir.filter(|d| !d.is_empty() && PathBuf::from(d).is_dir()) {
+        if let Some(dir) = inject_drivers_dir.filter(|d| !d.is_empty() && PathBuf::from(d).is_dir())
+        {
             log.push_str("\n\n=== [3/4] Bơm kho Driver vào Windows mới ===\n");
             let mut dcmd = silent_cmd("dism");
             dcmd.args([
@@ -936,7 +1002,14 @@ if (Test-Path '{soft_hive}') {{
     }
     #[cfg(not(target_os = "windows"))]
     {
-        let _ = (in_wim, index, drive, efi_drive, bypass_win11, inject_drivers_dir);
+        let _ = (
+            in_wim,
+            index,
+            drive,
+            efi_drive,
+            bypass_win11,
+            inject_drivers_dir,
+        );
         "WinDeploy tự động cài Windows + Bypass Win11 + Bơm Driver + bcdboot hỗ trợ trên Windows / Win11PE. Trên Linux Live có thể dùng: wimlib-imagex apply <install.wim> <index> /dev/sdXN".to_string()
     }
 }
@@ -1018,7 +1091,8 @@ fn run_disable_offline_service(win_drv: char, service_name: &str) -> String {
     #[cfg(not(target_os = "windows"))]
     {
         let _ = (win_drv, service_name);
-        "Tắt Driver/Service trong Registry Offline hỗ trợ trực tiếp trên Windows / WinPE.".to_string()
+        "Tắt Driver/Service trong Registry Offline hỗ trợ trực tiếp trên Windows / WinPE."
+            .to_string()
     }
 }
 
@@ -1038,7 +1112,10 @@ fn run_list_accounts() -> String {
     #[cfg(target_os = "linux")]
     {
         let mut cmd = silent_cmd("sh");
-        cmd.args(["-c", "awk -F: '$3>=1000 && $3<65534 {print $1 \" (uid=\" $3 \")\"}' /etc/passwd"]);
+        cmd.args([
+            "-c",
+            "awk -F: '$3>=1000 && $3<65534 {print $1 \" (uid=\" $3 \")\"}' /etc/passwd",
+        ]);
         fmt_cmd_output(run_cmd_with_timeout(cmd, Duration::from_secs(10)))
     }
     #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
@@ -1083,7 +1160,9 @@ mod tests {
         assert!(build_dislocker_mount_cmd("/dev/sda;id", k, "/mnt/x").is_err());
 
         let c3 = build_ddrescue_cmd("/dev/sda", "/mnt/backup/disk.img").unwrap();
-        assert!(c3.contains("ddrescue -f -n '/dev/sda' '/mnt/backup/disk.img' '/mnt/backup/disk.img.mapfile'"));
+        assert!(c3.contains(
+            "ddrescue -f -n '/dev/sda' '/mnt/backup/disk.img' '/mnt/backup/disk.img.mapfile'"
+        ));
     }
 
     #[test]
@@ -1104,8 +1183,14 @@ mod tests {
         assert_eq!(
             eds,
             vec![
-                WimEdition { index: 1, name: "Windows 11 Home".to_string() },
-                WimEdition { index: 6, name: "Windows 11 Pro".to_string() },
+                WimEdition {
+                    index: 1,
+                    name: "Windows 11 Home".to_string()
+                },
+                WimEdition {
+                    index: 6,
+                    name: "Windows 11 Pro".to_string()
+                },
             ]
         );
     }
@@ -1149,7 +1234,11 @@ mod tests {
             ))
         });
         assert!(!run_bitlocker_status().is_empty());
-        assert!(!run_bitlocker_unlock('C', "123456-234567-345678-456789-567890-678901-789012-890123").is_empty());
+        assert!(!run_bitlocker_unlock(
+            'C',
+            "123456-234567-345678-456789-567890-678901-789012-890123"
+        )
+        .is_empty());
         assert!(!run_list_boot_entries().is_empty());
         assert!(!run_bcd_export("bcd.bak").is_empty());
         assert!(!run_bcd_import("nonexistent_bcd_999.bak").is_empty());
@@ -1187,7 +1276,13 @@ mod tests {
         assert!(!sh_out.is_empty());
 
         // Exercise ALL async dispatchers safely with process-scoped mock
-        set_test_cmd_mock(|prog, _| Ok(make_mock_output(true, &format!("ASYNC-OK:{prog}\nIndex : 1\nName : Win11 Pro\n"), "")));
+        set_test_cmd_mock(|prog, _| {
+            Ok(make_mock_output(
+                true,
+                &format!("ASYNC-OK:{prog}\nIndex : 1\nName : Win11 Pro\n"),
+                "",
+            ))
+        });
         let wait_idle = |s: &OfflineWinState| {
             for _ in 0..50 {
                 if !s.is_busy() {
@@ -1205,28 +1300,46 @@ mod tests {
         st.boot_repair_efi_drive = "S".into();
         st.recovery_key = "123456-234567-345678-456789-567890-678901-789012-890123".into();
 
-        st.check_bitlocker_status_async(); wait_idle(&st);
-        st.unlock_bitlocker_async(); wait_idle(&st);
-        st.list_bcd_entries_async(); wait_idle(&st);
-        st.backup_bcd_async(); wait_idle(&st);
-        st.restore_bcd_async(); wait_idle(&st);
-        st.capture_wim_backup_async(); wait_idle(&st);
-        st.apply_wim_restore_async(); wait_idle(&st);
-        st.export_drivers_async(false); wait_idle(&st);
-        st.export_drivers_async(true); wait_idle(&st);
-        st.list_local_accounts_async(); wait_idle(&st);
-        st.inspect_wim_editions_async(); wait_idle(&st);
-        st.repair_windows_boot_async(); wait_idle(&st);
-        st.set_uefi_bootnext_async(); wait_idle(&st);
-        st.reboot_to_firmware_async(); wait_idle(&st);
+        st.check_bitlocker_status_async();
+        wait_idle(&st);
+        st.unlock_bitlocker_async();
+        wait_idle(&st);
+        st.list_bcd_entries_async();
+        wait_idle(&st);
+        st.backup_bcd_async();
+        wait_idle(&st);
+        st.restore_bcd_async();
+        wait_idle(&st);
+        st.capture_wim_backup_async();
+        wait_idle(&st);
+        st.apply_wim_restore_async();
+        wait_idle(&st);
+        st.export_drivers_async(false);
+        wait_idle(&st);
+        st.export_drivers_async(true);
+        wait_idle(&st);
+        st.list_local_accounts_async();
+        wait_idle(&st);
+        st.inspect_wim_editions_async();
+        wait_idle(&st);
+        st.repair_windows_boot_async();
+        wait_idle(&st);
+        st.set_uefi_bootnext_async();
+        wait_idle(&st);
+        st.reboot_to_firmware_async();
+        wait_idle(&st);
         let drv_dir = std::env::temp_dir();
         st.driver_export_dir = drv_dir.to_string_lossy().into_owned();
         st.wim_inject_drivers = true;
-        st.deploy_windows_wim_async(); wait_idle(&st);
-        st.auto_mount_windows_ntfs_async(); wait_idle(&st);
+        st.deploy_windows_wim_async();
+        wait_idle(&st);
+        st.auto_mount_windows_ntfs_async();
+        wait_idle(&st);
         st.recovery_key = "123456-234567-345678-456789-567890-678901-789012-890123".into();
-        st.start_dislocker_mount_async(); wait_idle(&st);
-        st.start_ddrescue_clone_async(); wait_idle(&st);
+        st.start_dislocker_mount_async();
+        wait_idle(&st);
+        st.start_ddrescue_clone_async();
+        wait_idle(&st);
 
         // Exercise invalid input guards across OfflineWinState
         st.confirm_dangerous_op = false;
@@ -1248,10 +1361,13 @@ mod tests {
         st.ddrescue_src = "bad;path".into();
         st.start_ddrescue_clone_async();
         st.wim_file_path = "Z:\\missing_999.wim".into();
-        st.deploy_windows_wim_async(); wait_idle(&st);
+        st.deploy_windows_wim_async();
+        wait_idle(&st);
 
         // Cover remaining parser, validator, format, firmware, and busy re-entrancy branches
-        let eds = parse_wim_editions("Name: OrphanNoIndex\nIndex: 1\nName:   \nIndex: 2\nName: Win10 Pro\n");
+        let eds = parse_wim_editions(
+            "Name: OrphanNoIndex\nIndex: 1\nName:   \nIndex: 2\nName: Win10 Pro\n",
+        );
         assert_eq!(eds.len(), 1);
         assert_eq!(eds[0].index, 2);
         assert_eq!(eds[0].name, "Win10 Pro");
@@ -1259,7 +1375,10 @@ mod tests {
         assert!(fmt_cmd_output(Ok(make_mock_output(true, "", ""))).contains("Hoàn tất"));
         assert!(fmt_cmd_output(Err("boom".into())).contains("Lỗi thực thi"));
         #[cfg(target_os = "windows")]
-        assert!(run_win_deploy("Z:\\no_such_install_999.wim", 1, 'W', None, false, None).contains("Không tìm thấy"));
+        assert!(
+            run_win_deploy("Z:\\no_such_install_999.wim", 1, 'W', None, false, None)
+                .contains("Không tìm thấy")
+        );
         #[cfg(not(target_os = "windows"))]
         assert!(!run_win_deploy("/nonexistent/install.wim", 1, 'W', None, false, None).is_empty());
         assert!(!run_wim_capture('W', "Z:\\cap.wim").is_empty());
@@ -1270,18 +1389,22 @@ mod tests {
         st.sam_username = "!!!".into();
         st.start_chntpw_unlock_async();
         st.sam_username = "Administrator".into();
-        st.start_chntpw_unlock_async(); wait_idle(&st);
+        st.start_chntpw_unlock_async();
+        wait_idle(&st);
         let _ = std::fs::remove_dir_all(&clean_mnt);
 
         st.boot_repair_win_drive = "C".into();
         st.boot_repair_efi_drive = "".into();
         st.boot_repair_mode = "UEFI".into();
-        st.repair_windows_boot_async(); wait_idle(&st);
+        st.repair_windows_boot_async();
+        wait_idle(&st);
         st.boot_repair_mode = "BIOS".into();
-        st.repair_windows_boot_async(); wait_idle(&st);
+        st.repair_windows_boot_async();
+        wait_idle(&st);
         st.wim_file_path = tmp_w.to_string_lossy().into_owned();
         st.wim_inject_drivers = false;
-        st.deploy_windows_wim_async(); wait_idle(&st);
+        st.deploy_windows_wim_async();
+        wait_idle(&st);
 
         // Busy re-entrancy guards (with valid non-empty paths!)
         st.wim_file_path = tmp_w.to_string_lossy().into_owned();
@@ -1319,7 +1442,14 @@ mod tests {
         let _ = run_boot_repair('C', None, "UEFI");
         set_test_cmd_mock(|_, _| Err("bootsect err".into()));
         let _ = run_boot_repair('C', None, "ALL");
-        let _ = run_win_deploy(&tmp_w.to_string_lossy(), 1, 'W', None, false, Some("Z:\\drv_999"));
+        let _ = run_win_deploy(
+            &tmp_w.to_string_lossy(),
+            1,
+            'W',
+            None,
+            false,
+            Some("Z:\\drv_999"),
+        );
         let _ = run_wim_capture('W', "");
         let _ = scan_linux_block_partitions();
 
@@ -1339,8 +1469,10 @@ mod tests {
         st.offline_reg_service = "bad;svc".into();
         st.disable_offline_service_async();
         st.offline_reg_service = "nvlddmkm".into();
-        st.list_offline_boot_drivers_async(); wait_idle(&st);
-        st.disable_offline_service_async(); wait_idle(&st);
+        st.list_offline_boot_drivers_async();
+        wait_idle(&st);
+        st.disable_offline_service_async();
+        wait_idle(&st);
         assert!(st.output().contains("nvlddmkm"));
 
         let _ = std::fs::remove_file(&tmp_w);

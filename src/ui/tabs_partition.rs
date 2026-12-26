@@ -70,7 +70,11 @@ impl KhcBootApp {
                                 sel_disk,
                                 egui::RichText::new(format!(
                                     "Disk {} · {} ({:.1} GB · {} · {})",
-                                    disk.number, disk.name, disk.total_gb, disk.style, disk.bus_type
+                                    disk.number,
+                                    disk.name,
+                                    disk.total_gb,
+                                    disk.style,
+                                    disk.bus_type
                                 ))
                                 .strong(),
                             )

@@ -15,7 +15,10 @@ use std::os::unix::fs::OpenOptionsExt;
 
 #[cfg(all(target_os = "linux", any(target_arch = "aarch64", target_arch = "arm")))]
 const LINUX_O_DIRECT: i32 = 0x10000;
-#[cfg(all(target_os = "linux", not(any(target_arch = "aarch64", target_arch = "arm"))))]
+#[cfg(all(
+    target_os = "linux",
+    not(any(target_arch = "aarch64", target_arch = "arm"))
+))]
 const LINUX_O_DIRECT: i32 = 0x4000;
 
 #[cfg(target_os = "linux")]
@@ -55,8 +58,9 @@ impl Default for DiskBenchState {
             size_mb: 128,
             shared: Arc::new(Mutex::new(SharedBench {
                 running: false,
-                status_msg: "Chọn thư mục/ổ đĩa rồi bấm Chạy đo (Unbuffered Direct I/O + 4K đa luồng QD8)."
-                    .to_string(),
+                status_msg:
+                    "Chọn thư mục/ổ đĩa rồi bấm Chạy đo (Unbuffered Direct I/O + 4K đa luồng QD8)."
+                        .to_string(),
                 last_result: None,
             })),
         }
@@ -76,10 +80,7 @@ impl DiskBenchState {
     }
 
     pub fn last_result(&self) -> Option<DiskBenchResult> {
-        self.shared
-            .lock()
-            .ok()
-            .and_then(|g| g.last_result.clone())
+        self.shared.lock().ok().and_then(|g| g.last_result.clone())
     }
 
     pub fn start_async(&self, free_gb_hint: Option<f64>) {
@@ -404,8 +405,7 @@ pub fn benchmark_full(dir: &str, size_mb: usize) -> Result<DiskBenchResult, Stri
                     let idx = (rng as usize) % max_offset_blocks;
                     f.seek(SeekFrom::Start((idx * 4096) as u64))
                         .map_err(fmt_err)?;
-                    f.read_exact(block_r.as_mut_slice())
-                        .map_err(fmt_err)?;
+                    f.read_exact(block_r.as_mut_slice()).map_err(fmt_err)?;
                 }
                 Ok(())
             }));

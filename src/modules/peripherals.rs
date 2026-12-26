@@ -12,11 +12,20 @@ pub const SCREEN_COLORS: [(&str, Color32); 8] = [
     ("Đỏ (Red)", Color32::from_rgb(255, 0, 0)),
     ("Xanh lá (Green)", Color32::from_rgb(0, 255, 0)),
     ("Xanh dương (Blue)", Color32::from_rgb(0, 0, 255)),
-    ("Trắng (White - Kiểm ám màu)", Color32::from_rgb(255, 255, 255)),
+    (
+        "Trắng (White - Kiểm ám màu)",
+        Color32::from_rgb(255, 255, 255),
+    ),
     ("Đen (Black - Kiểm hở sáng)", Color32::from_rgb(0, 0, 0)),
     ("Xám 50% (Gray)", Color32::from_rgb(128, 128, 128)),
-    ("Gradient 256 mức (Kiểm Banding 6-bit/8-bit)", Color32::from_rgb(24, 24, 28)),
-    ("Thanh chuyển động (Kiểm Ghosting 144Hz–360Hz)", Color32::from_rgb(18, 18, 22)),
+    (
+        "Gradient 256 mức (Kiểm Banding 6-bit/8-bit)",
+        Color32::from_rgb(24, 24, 28),
+    ),
+    (
+        "Thanh chuyển động (Kiểm Ghosting 144Hz–360Hz)",
+        Color32::from_rgb(18, 18, 22),
+    ),
 ];
 
 #[derive(Debug, Clone, Serialize)]
@@ -163,11 +172,8 @@ impl PeripheralTester {
     /// and plays it offline across Windows, macOS (afplay), and Linux (paplay/aplay) with auto-cleanup.
     pub fn play_stereo_tone(&mut self, pan: i8) {
         let seq = TONE_SEQ.fetch_add(1, Ordering::Relaxed);
-        let path = std::env::temp_dir().join(format!(
-            "khc_boot_tone_{}_{}.wav",
-            std::process::id(),
-            seq
-        ));
+        let path =
+            std::env::temp_dir().join(format!("khc_boot_tone_{}_{}.wav", std::process::id(), seq));
         self.play_stereo_tone_to_path(path, pan);
     }
 
@@ -263,8 +269,14 @@ mod tests {
         assert_eq!(&wav[0..4], b"RIFF");
         assert_eq!(&wav[8..12], b"WAVE");
         assert_eq!(wav.len(), 44 + 4410 * 4);
-        assert_eq!(generate_stereo_sine_wav(440.0, 0.05, 44_100, 0).len(), 44 + 2205 * 4);
-        assert_eq!(generate_stereo_sine_wav(440.0, 0.05, 44_100, 1).len(), 44 + 2205 * 4);
+        assert_eq!(
+            generate_stereo_sine_wav(440.0, 0.05, 44_100, 0).len(),
+            44 + 2205 * 4
+        );
+        assert_eq!(
+            generate_stereo_sine_wav(440.0, 0.05, 44_100, 1).len(),
+            44 + 2205 * 4
+        );
     }
 
     #[test]
@@ -321,9 +333,7 @@ mod tests {
         t.play_stereo_tone_to_path(blocker.join("t.wav"), 0);
         let _ = std::fs::remove_file(&blocker);
         assert!(t.audio_status.contains("Lỗi tạo âm thanh"));
-        crate::modules::platform::set_test_cmd_mock(|_, _| {
-            Err("mock audio err".into())
-        });
+        crate::modules::platform::set_test_cmd_mock(|_, _| Err("mock audio err".into()));
         t.play_stereo_tone(0);
         assert!(t.audio_status.contains("Không phát được âm thanh"));
         crate::modules::platform::clear_test_cmd_mock();

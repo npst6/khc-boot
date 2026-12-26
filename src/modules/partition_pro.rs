@@ -116,10 +116,20 @@ pub fn is_windows_hibernated_dirty(mount_root: &std::path::Path) -> bool {
 
 /// Builds a safe, block-aware Partclone + zstd backup command for Linux Rescue OS
 /// (copies only used filesystem blocks — 3-5x faster & smaller than raw dd).
-pub fn build_smart_partclone_cmd(fs_type: &str, src_dev: &str, out_file: &str) -> Result<String, String> {
+pub fn build_smart_partclone_cmd(
+    fs_type: &str,
+    src_dev: &str,
+    out_file: &str,
+) -> Result<String, String> {
     let dev = src_dev.trim();
-    if !dev.starts_with("/dev/") || dev.chars().any(|c| c.is_whitespace() || ";|&$`\"'".contains(c)) {
-        return Err(format!("Thiết bị nguồn không hợp lệ cho Partclone: '{dev}'"));
+    if !dev.starts_with("/dev/")
+        || dev
+            .chars()
+            .any(|c| c.is_whitespace() || ";|&$`\"'".contains(c))
+    {
+        return Err(format!(
+            "Thiết bị nguồn không hợp lệ cho Partclone: '{dev}'"
+        ));
     }
     let tool = match fs_type.to_ascii_lowercase().as_str() {
         "ntfs" => "partclone.ntfs",
@@ -191,7 +201,8 @@ pub fn validate_migration_target(
 impl PartitionProState {
     #[cfg(test)]
     pub fn seed_test_ui_data(&self) {
-        { let mut g = lock_mut(&self.shared);
+        {
+            let mut g = lock_mut(&self.shared);
             g.disks = vec![VisualDisk {
                 number: 0,
                 name: "NVMe Test 512GB".into(),
@@ -275,7 +286,7 @@ impl PartitionProState {
         F: FnOnce() -> (String, Vec<String>) + Send + 'static,
     {
         {
-            let Ok(mut g) = self.shared.lock() else { return };
+            let mut g = lock_mut(&self.shared);
             if g.busy {
                 return;
             }
@@ -286,7 +297,8 @@ impl PartitionProState {
         let shared = Arc::clone(&self.shared);
         thread::spawn(move || {
             let (status, log) = op();
-            { let mut g = lock_mut(&shared);
+            {
+                let mut g = lock_mut(&shared);
                 g.busy = false;
                 g.status = status;
                 g.log = log;
@@ -296,7 +308,7 @@ impl PartitionProState {
 
     pub fn scan_disks_async(&self) {
         {
-            let Ok(mut g) = self.shared.lock() else { return };
+            let mut g = lock_mut(&self.shared);
             if g.busy {
                 return;
             }
@@ -306,11 +318,14 @@ impl PartitionProState {
         let shared = Arc::clone(&self.shared);
         thread::spawn(move || {
             let disks = query_visual_disks();
-            { let mut g = lock_mut(&shared);
+            {
+                let mut g = lock_mut(&shared);
                 g.busy = false;
                 let n = disks.len();
                 g.disks = disks;
-                g.status = format!("Đã tải sơ đồ {n} ổ đĩa vật lý (nhấn vào từng khối phân vùng để thao tác).");
+                g.status = format!(
+                    "Đã tải sơ đồ {n} ổ đĩa vật lý (nhấn vào từng khối phân vùng để thao tác)."
+                );
             }
         });
     }
@@ -330,15 +345,19 @@ impl PartitionProState {
         ) {
             Ok(b) => b,
             Err(e) => {
-                { let mut g = lock_mut(&self.shared);
+                {
+                    let mut g = lock_mut(&self.shared);
                     g.status = e;
                 }
                 return;
             }
         };
         if !self.confirm_destructive {
-            { let mut g = lock_mut(&self.shared);
-                g.status = "CHẶN AN TOÀN: hãy tick xác nhận trước khi thay đổi kích thước phân vùng.".to_string();
+            {
+                let mut g = lock_mut(&self.shared);
+                g.status =
+                    "CHẶN AN TOÀN: hãy tick xác nhận trước khi thay đổi kích thước phân vùng."
+                        .to_string();
             }
             return;
         }
@@ -346,7 +365,9 @@ impl PartitionProState {
         let p_num = part.part_number;
         let target_gb = self.resize_target_gb;
         self.spawn_op(
-            format!("Đang Resize Disk {d_num} Part {p_num} -> {target_gb:.1} GB (0 mất dữ liệu)..."),
+            format!(
+                "Đang Resize Disk {d_num} Part {p_num} -> {target_gb:.1} GB (0 mất dữ liệu)..."
+            ),
             move || run_resize_partition(d_num, p_num, target_bytes),
         );
     }
@@ -357,8 +378,10 @@ impl PartitionProState {
             return;
         };
         if !self.confirm_destructive {
-            { let mut g = lock_mut(&self.shared);
-                g.status = "CHẶN AN TOÀN: hãy tick xác nhận trước khi tạo phân vùng mới.".to_string();
+            {
+                let mut g = lock_mut(&self.shared);
+                g.status =
+                    "CHẶN AN TOÀN: hãy tick xác nhận trước khi tạo phân vùng mới.".to_string();
             }
             return;
         }
@@ -395,7 +418,8 @@ impl PartitionProState {
         ) {
             Ok(c) => c,
             Err(e) => {
-                { let mut g = lock_mut(&self.shared);
+                {
+                    let mut g = lock_mut(&self.shared);
                     g.status = e;
                 }
                 return;
@@ -435,13 +459,16 @@ impl PartitionProState {
 
     pub fn start_os_migration_async(&self, dry_run: bool) {
         let Some(src_drv) = sanitize_drive_letter(&self.migrate_src_drive) else {
-            { let mut g = lock_mut(&self.shared);
-                g.status = "Ký tự phân vùng Windows nguồn không hợp lệ (nhập 1 chữ cái A-Z).".to_string();
+            {
+                let mut g = lock_mut(&self.shared);
+                g.status =
+                    "Ký tự phân vùng Windows nguồn không hợp lệ (nhập 1 chữ cái A-Z).".to_string();
             }
             return;
         };
         if !dry_run && is_windows_hibernated_dirty(std::path::Path::new(&format!("{src_drv}:\\"))) {
-            { let mut g = lock_mut(&self.shared);
+            {
+                let mut g = lock_mut(&self.shared);
                 g.status = format!(
                     "CHẶN AN TOÀN: Ổ {src_drv}:\\ đang chứa hiberfil.sys (Windows Fast Startup / Hibernate)! Hãy tắt hẳn Windows (shutdown /s /t 0) trước khi Clone để tránh hỏng NTFS."
                 );
@@ -452,13 +479,17 @@ impl PartitionProState {
         let disks = self.disks();
         if !dry_run {
             if !self.confirm_destructive {
-                { let mut g = lock_mut(&self.shared);
-                    g.status = "CHẶN AN TOÀN: hãy tick xác nhận xóa sạch ổ SSD đích trước khi Clone OS.".to_string();
+                {
+                    let mut g = lock_mut(&self.shared);
+                    g.status =
+                        "CHẶN AN TOÀN: hãy tick xác nhận xóa sạch ổ SSD đích trước khi Clone OS."
+                            .to_string();
                 }
                 return;
             }
             if let Err(e) = validate_migration_target(src_drv, dst_disk, &disks) {
-                { let mut g = lock_mut(&self.shared);
+                {
+                    let mut g = lock_mut(&self.shared);
                     g.status = e;
                 }
                 return;
@@ -554,7 +585,12 @@ Get-Disk | Sort-Object Number | ForEach-Object {
     #[cfg(target_os = "linux")]
     {
         let mut cmd = silent_cmd("lsblk");
-        cmd.args(["-b", "-P", "-o", "NAME,TYPE,SIZE,FSTYPE,LABEL,MOUNTPOINT,TRAN,MODEL"]);
+        cmd.args([
+            "-b",
+            "-P",
+            "-o",
+            "NAME,TYPE,SIZE,FSTYPE,LABEL,MOUNTPOINT,TRAN,MODEL",
+        ]);
         let Ok(out) = run_cmd_with_timeout(cmd, Duration::from_secs(10)) else {
             return Vec::new();
         };
@@ -632,7 +668,11 @@ Get-Disk | Sort-Object Number | ForEach-Object {
                     number: idx,
                     name: line.trim().to_string(),
                     style: "APFS/GPT".to_string(),
-                    bus_type: if line.contains("external") { "USB".into() } else { "Internal".into() },
+                    bus_type: if line.contains("external") {
+                        "USB".into()
+                    } else {
+                        "Internal".into()
+                    },
                     total_gb: 0.0,
                     is_boot_or_usb: line.contains("internal") || line.contains("external"),
                     partitions: Vec::new(),
@@ -672,7 +712,8 @@ fn run_resize_partition(disk: u32, part: u32, size_bytes: u64) -> (String, Vec<S
     {
         let _ = (disk, part, size_bytes);
         (
-            "Resize phân vùng trực tiếp bằng StorageWMI chỉ hỗ trợ trên Windows / WinPE.".to_string(),
+            "Resize phân vùng trực tiếp bằng StorageWMI chỉ hỗ trợ trên Windows / WinPE."
+                .to_string(),
             Vec::new(),
         )
     }
@@ -728,7 +769,9 @@ fn run_os_migration(src_drv: char, dst_disk: u32, dry_run: bool) -> (String, Vec
     let (efi_drv, win_drv) = crate::modules::platform::pick_two_free_drive_letters();
     crate::modules::platform::append_app_log(
         "OS_MIGRATE",
-        &format!("src={src_drv}:\\ dst_disk={dst_disk} dry_run={dry_run} efi={efi_drv}: win={win_drv}:"),
+        &format!(
+            "src={src_drv}:\\ dst_disk={dst_disk} dry_run={dry_run} efi={efi_drv}: win={win_drv}:"
+        ),
     );
     let dp_script = format!(
         "select disk {dst_disk}\nclean\nconvert gpt\ncreate partition efi size=260\nformat quick fs=fat32 label=\"EFI\"\nassign letter=\"{efi_drv}\"\ncreate partition msr size=16\ncreate partition primary\nformat quick fs=ntfs label=\"Windows\"\nassign letter=\"{win_drv}\"\nexit\n"
@@ -751,13 +794,18 @@ fn run_os_migration(src_drv: char, dst_disk: u32, dry_run: bool) -> (String, Vec
         if let Err(e) = std::fs::write(&tmp, &dp_script) {
             return on_diskpart_write_err(e, logs);
         }
-        logs.push(format!("[1/3] Chia phân vùng GPT UEFI trên SSD đích Disk {dst_disk}..."));
+        logs.push(format!(
+            "[1/3] Chia phân vùng GPT UEFI trên SSD đích Disk {dst_disk}..."
+        ));
         let mut dp = silent_cmd("diskpart");
         dp.args(["/s", &tmp.to_string_lossy()]);
         let dp_res = run_cmd_with_timeout(dp, Duration::from_secs(60));
         let _ = std::fs::remove_file(&tmp);
         if !matches!(dp_res, Ok(ref o) if o.status.success()) {
-            return ("Lỗi diskpart trên SSD đích — đã hủy Clone OS!".to_string(), logs);
+            return (
+                "Lỗi diskpart trên SSD đích — đã hủy Clone OS!".to_string(),
+                logs,
+            );
         }
 
         logs.push(format!("[2/3] Đang sao chép hệ điều hành {src_drv}:\\ -> {win_drv}:\\ (robocopy /B /MIR /COPYALL /XJ /MT:16)..."));
@@ -829,7 +877,8 @@ mod tests {
 
     #[test]
     fn smart_partclone_cmd_selects_fs_tool_and_blocks_injection() {
-        let cmd = build_smart_partclone_cmd("NTFS", "/dev/nvme0n1p3", "/mnt/backup/win.pcl.zst").unwrap();
+        let cmd =
+            build_smart_partclone_cmd("NTFS", "/dev/nvme0n1p3", "/mnt/backup/win.pcl.zst").unwrap();
         assert!(cmd.starts_with("partclone.ntfs -c -s /dev/nvme0n1p3"));
         assert!(cmd.contains("zstd -T0 -3"));
         assert!(cmd.contains("sha256sum"));
@@ -1017,12 +1066,17 @@ mod tests {
             migrate_dst_disk: 1,
             ..Default::default()
         };
-        st.scan_disks_async(); wait_idle(&st);
+        st.scan_disks_async();
+        wait_idle(&st);
         st.seed_test_ui_data();
-        st.resize_selected_partition_async(); wait_idle(&st);
-        st.create_partition_in_free_space_async(); wait_idle(&st);
-        st.start_os_migration_async(true); wait_idle(&st);
-        st.start_smart_partclone_backup_async(); wait_idle(&st);
+        st.resize_selected_partition_async();
+        wait_idle(&st);
+        st.create_partition_in_free_space_async();
+        wait_idle(&st);
+        st.start_os_migration_async(true);
+        wait_idle(&st);
+        st.start_smart_partclone_backup_async();
+        wait_idle(&st);
         assert!(!st.log().is_empty() || !st.status().is_empty());
 
         // Exercise unconfirmed destructive guards + invalid drive/disk + real migration mocked
@@ -1041,9 +1095,11 @@ mod tests {
         st_guard.confirm_destructive = true;
         st_guard.new_part_fs = "exFAT".into();
         st_guard.new_part_label = "!!!".into();
-        st_guard.create_partition_in_free_space_async(); wait_idle(&st_guard);
+        st_guard.create_partition_in_free_space_async();
+        wait_idle(&st_guard);
         st_guard.new_part_fs = "FAT32".into();
-        st_guard.create_partition_in_free_space_async(); wait_idle(&st_guard);
+        st_guard.create_partition_in_free_space_async();
+        wait_idle(&st_guard);
         st_guard.partclone_fs = "unknownfs".into();
         st_guard.start_smart_partclone_backup_async();
         st_guard.migrate_src_drive = "123".into();
@@ -1055,14 +1111,27 @@ mod tests {
         st_guard.resize_selected_partition_async();
         st_guard.migrate_src_drive = "C".into();
         st_guard.migrate_dst_disk = 1;
-        st_guard.start_os_migration_async(false); wait_idle(&st_guard);
+        st_guard.start_os_migration_async(false);
+        wait_idle(&st_guard);
 
         // Exercise robocopy/bcdboot/diskpart failure branches in run_os_migration
         #[cfg(target_os = "windows")]
         {
-            set_test_cmd_mock(|prog, _| Ok(make_mock_output(!prog.eq_ignore_ascii_case("diskpart"), "", "dp fail")));
+            set_test_cmd_mock(|prog, _| {
+                Ok(make_mock_output(
+                    !prog.eq_ignore_ascii_case("diskpart"),
+                    "",
+                    "dp fail",
+                ))
+            });
             assert!(run_os_migration('C', 1, false).0.contains("diskpart"));
-            set_test_cmd_mock(|prog, _| Ok(make_mock_output(!prog.eq_ignore_ascii_case("bcdboot"), "", "bcd fail")));
+            set_test_cmd_mock(|prog, _| {
+                Ok(make_mock_output(
+                    !prog.eq_ignore_ascii_case("bcdboot"),
+                    "",
+                    "bcd fail",
+                ))
+            });
             assert!(run_os_migration('C', 1, false).0.contains("bcdboot"));
             set_test_cmd_mock(|prog, _| {
                 if prog.eq_ignore_ascii_case("robocopy") {
@@ -1095,10 +1164,14 @@ mod tests {
             assert!(run_os_migration('C', 1, false).0.contains("Lỗi bcdboot"));
             set_test_cmd_mock(|_, _| Ok(make_mock_output(false, "", "ps fail")));
             assert!(run_resize_partition(0, 2, 100).0.contains("thất bại"));
-            assert!(run_create_partition(1, "DATA", "NTFS", None).0.contains("thất bại"));
+            assert!(run_create_partition(1, "DATA", "NTFS", None)
+                .0
+                .contains("thất bại"));
             set_test_cmd_mock(|_, _| Err("ps err".into()));
             assert!(query_visual_disks().is_empty());
-            set_test_cmd_mock(|_, _| Ok(make_mock_output(true, "DISK|0|D|GPT|NVMe|500|0\nDISK|bad\nPART|99|1|X|Y|NTFS|Basic|10|5|5|10\nPART|bad\n", "")));
+            set_test_cmd_mock(|_, _| {
+                Ok(make_mock_output(true, "DISK|0|D|GPT|NVMe|500|0\nDISK|bad\nPART|99|1|X|Y|NTFS|Basic|10|5|5|10\nPART|bad\n", ""))
+            });
             assert_eq!(query_visual_disks().len(), 1);
         }
 
@@ -1110,7 +1183,8 @@ mod tests {
         st_guard.selected_part_idx = 1;
         st_guard.confirm_destructive = true;
         st_guard.resize_target_gb = 220.0;
-        st_guard.resize_selected_partition_async(); wait_idle(&st_guard);
+        st_guard.resize_selected_partition_async();
+        wait_idle(&st_guard);
         st_guard.partclone_src_dev = "/tmp/invalid".into();
         st_guard.start_smart_partclone_backup_async();
         st_guard.confirm_destructive = false;
@@ -1130,7 +1204,8 @@ mod tests {
             partitions: Vec::new(),
         });
         st_guard.migrate_dst_disk = 1;
-        st_guard.start_os_migration_async(false); wait_idle(&st_guard);
+        st_guard.start_os_migration_async(false);
+        wait_idle(&st_guard);
         lock_mut(&st_guard.shared).busy = true;
         st_guard.scan_disks_async();
         st_guard.resize_selected_partition_async();

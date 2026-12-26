@@ -1,4 +1,6 @@
-use crate::modules::platform::{lock_mut, copy_large_file, default_user_dir, run_cmd_with_timeout, silent_cmd};
+use crate::modules::platform::{
+    copy_large_file, default_user_dir, lock_mut, run_cmd_with_timeout, silent_cmd,
+};
 use crate::modules::updater::sha256_file_hex;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -14,7 +16,10 @@ pub fn validate_iso_download_url(url: &str) -> Result<String, String> {
     if !(trimmed.starts_with("https://") || trimmed.starts_with("http://")) {
         return Err("Link tải ISO phải bắt đầu bằng https:// hoặc http://".to_string());
     }
-    if trimmed.chars().any(|c| c.is_whitespace() || "\"'<>|`$".contains(c)) {
+    if trimmed
+        .chars()
+        .any(|c| c.is_whitespace() || "\"'<>|`$".contains(c))
+    {
         return Err("Link tải ISO chứa ký tự không hợp lệ!".to_string());
     }
     Ok(trimmed.to_string())
@@ -252,7 +257,8 @@ impl UsbBootState {
 
     #[cfg(test)]
     pub fn seed_test_ui_data(&self, running: bool, progress: Option<f32>, status: &str) {
-        { let mut g = lock_mut(&self.shared);
+        {
+            let mut g = lock_mut(&self.shared);
             g.running = running;
             g.progress = progress;
             g.status = status.to_string();
@@ -265,7 +271,8 @@ impl UsbBootState {
         thread::spawn(move || {
             let picked = pick_native_iso_file();
             if let Some(path) = picked {
-                { let mut g = lock_mut(&shared);
+                {
+                    let mut g = lock_mut(&shared);
                     g.downloaded_iso = Some(path.clone());
                     g.status = format!("Đã chọn tệp ISO: {path}");
                 }
@@ -274,7 +281,8 @@ impl UsbBootState {
     }
 
     pub fn sync_downloaded_iso_path(&mut self) {
-        { let mut g = lock_mut(&self.shared);
+        {
+            let mut g = lock_mut(&self.shared);
             if let Some(p) = g.downloaded_iso.take() {
                 self.creator_iso_path = p;
             }
@@ -286,7 +294,8 @@ impl UsbBootState {
         let url = match validate_iso_download_url(&self.creator_iso_url) {
             Ok(u) => u,
             Err(e) => {
-                { let mut g = lock_mut(&self.shared);
+                {
+                    let mut g = lock_mut(&self.shared);
                     g.status = e;
                 }
                 return;
@@ -321,7 +330,8 @@ impl UsbBootState {
             let curl_bin = "curl";
             // Probe Content-Length via HEAD so we can show real % progress
             let total_bytes = probe_http_content_length(curl_bin, &url);
-            { let mut g = lock_mut(&shared);
+            {
+                let mut g = lock_mut(&shared);
                 g.progress = Some(0.0);
             }
 
@@ -339,33 +349,31 @@ impl UsbBootState {
                 .spawn();
 
             let res = match child {
-                Ok(mut ch) => {
-                    loop {
-                        match ch.try_wait() {
-                            Ok(Some(st)) => break Ok(st),
-                            Ok(None) => {
-                                let cur_bytes =
-                                    fs::metadata(&dest_path).map(|m| m.len()).unwrap_or(0);
-                                let cur_mb = cur_bytes as f64 / (1024.0 * 1024.0);
-                                { let mut g = lock_mut(&shared);
-                                    if let Some(tot) = total_bytes.filter(|&t| t > 0) {
-                                        let pct = (cur_bytes as f64 / tot as f64).clamp(0.0, 1.0);
-                                        let tot_mb = tot as f64 / (1024.0 * 1024.0);
-                                        g.progress = Some(pct as f32);
-                                        g.status = format!(
+                Ok(mut ch) => loop {
+                    match ch.try_wait() {
+                        Ok(Some(st)) => break Ok(st),
+                        Ok(None) => {
+                            let cur_bytes = fs::metadata(&dest_path).map(|m| m.len()).unwrap_or(0);
+                            let cur_mb = cur_bytes as f64 / (1024.0 * 1024.0);
+                            {
+                                let mut g = lock_mut(&shared);
+                                if let Some(tot) = total_bytes.filter(|&t| t > 0) {
+                                    let pct = (cur_bytes as f64 / tot as f64).clamp(0.0, 1.0);
+                                    let tot_mb = tot as f64 / (1024.0 * 1024.0);
+                                    g.progress = Some(pct as f32);
+                                    g.status = format!(
                                             "Đang tải {file_name}: {cur_mb:.1} / {tot_mb:.1} MB ({:.0}%)",
                                             pct * 100.0
                                         );
-                                    } else {
-                                        g.status = format!("Đang tải {file_name}: {cur_mb:.1} MB...");
-                                    }
+                                } else {
+                                    g.status = format!("Đang tải {file_name}: {cur_mb:.1} MB...");
                                 }
-                                thread::sleep(std::time::Duration::from_millis(250));
                             }
-                            Err(e) => break Err(e),
+                            thread::sleep(std::time::Duration::from_millis(250));
                         }
+                        Err(e) => break Err(e),
                     }
-                }
+                },
                 Err(e) => Err(e),
             };
 
@@ -409,7 +417,8 @@ impl UsbBootState {
                 Err(e) => (None, format!("Không chạy được curl để tải ISO: {e}")),
             };
 
-            { let mut g = lock_mut(&shared);
+            {
+                let mut g = lock_mut(&shared);
                 g.running = false;
                 g.progress = None;
                 g.status = msg;
@@ -447,20 +456,26 @@ impl UsbBootState {
 
     pub fn create_bootable_usb_async(&mut self) {
         if !self.creator_confirm_wipe {
-            { let mut g = lock_mut(&self.shared);
-                g.status = "Vui lòng tick ô xác nhận xóa toàn bộ dữ liệu trên USB trước khi tạo USB Boot!".to_string();
+            {
+                let mut g = lock_mut(&self.shared);
+                g.status =
+                    "Vui lòng tick ô xác nhận xóa toàn bộ dữ liệu trên USB trước khi tạo USB Boot!"
+                        .to_string();
             }
             return;
         }
         let Some(disk) = self.physical_usbs.get(self.selected_phys_idx).cloned() else {
-            { let mut g = lock_mut(&self.shared);
-                g.status = "Chưa chọn ổ USB vật lý nào! Bấm 'Quét lại USB & ISO' trước.".to_string();
+            {
+                let mut g = lock_mut(&self.shared);
+                g.status =
+                    "Chưa chọn ổ USB vật lý nào! Bấm 'Quét lại USB & ISO' trước.".to_string();
             }
             return;
         };
         let iso_path = PathBuf::from(self.creator_iso_path.trim());
         if !iso_path.is_file() {
-            { let mut g = lock_mut(&self.shared);
+            {
+                let mut g = lock_mut(&self.shared);
                 g.status = format!(
                     "Không tìm thấy tệp WinPE ISO: '{}'. Hãy chọn hoặc nhập đúng đường dẫn file .iso!",
                     self.creator_iso_path
@@ -471,7 +486,8 @@ impl UsbBootState {
         let layout = match plan_usb_layout(disk.size_gb) {
             Ok(l) => l,
             Err(e) => {
-                { let mut g = lock_mut(&self.shared);
+                {
+                    let mut g = lock_mut(&self.shared);
                     g.status = e;
                 }
                 return;
@@ -514,7 +530,8 @@ impl UsbBootState {
                     }
                 },
             };
-            { let mut g = lock_mut(&shared);
+            {
+                let mut g = lock_mut(&shared);
                 g.running = false;
                 g.progress = None;
                 g.status = msg;
@@ -534,7 +551,8 @@ impl UsbBootState {
 
     pub fn copy_iso_to_usb_async(&self, iso_idx: usize) {
         let Some(usb) = self.usb_drives.get(self.selected_usb_idx).cloned() else {
-            { let mut g = lock_mut(&self.shared);
+            {
+                let mut g = lock_mut(&self.shared);
                 g.status = "Chưa phát hiện ổ USB nào đang cắm!".to_string();
             }
             return;
@@ -543,7 +561,8 @@ impl UsbBootState {
             return;
         };
         if usb.fs.eq_ignore_ascii_case("FAT32") && iso.size_gb >= 4.0 {
-            { let mut g = lock_mut(&self.shared);
+            {
+                let mut g = lock_mut(&self.shared);
                 g.status = format!(
                     "CHẶN AN TOÀN: USB {} định dạng FAT32 không thể chứa tệp >= 4 GB ({} = {:.2} GB)! Hãy chuyển USB sang exFAT/NTFS.",
                     usb.letter, iso.name, iso.size_gb
@@ -552,7 +571,8 @@ impl UsbBootState {
             return;
         }
         if usb.total_gb > 0.0 && usb.free_gb < iso.size_gb + 0.2 {
-            { let mut g = lock_mut(&self.shared);
+            {
+                let mut g = lock_mut(&self.shared);
                 g.status = format!(
                     "USB {} không đủ chỗ trống ({:.2} GB < {:.2} GB của {})!",
                     usb.letter, usb.free_gb, iso.size_gb, iso.name
@@ -586,7 +606,8 @@ impl UsbBootState {
                 ),
                 Err(e) => format!("Lỗi chép {}: {e}", iso.name),
             };
-            { let mut g = lock_mut(&shared);
+            {
+                let mut g = lock_mut(&shared);
                 g.running = false;
                 g.status = msg;
             }
@@ -600,15 +621,15 @@ impl UsbBootState {
         };
         match fs::remove_file(&iso.full_path) {
             Ok(_) => {
-                { let mut g = lock_mut(&self.shared);
+                {
+                    let mut g = lock_mut(&self.shared);
                     g.status = format!("Đã xóa {} khỏi USB.", iso.name);
                 }
                 self.refresh_all();
             }
             Err(e) => {
-                { let mut g = lock_mut(&self.shared);
-                    g.status = format!("Không xóa được {}: {e}", iso.name);
-                }
+                let mut g = lock_mut(&self.shared);
+                g.status = format!("Không xóa được {}: {e}", iso.name);
             }
         }
     }
@@ -706,7 +727,7 @@ if ($dlg.ShowDialog() -eq 'OK') { Write-Output $dlg.FileName }
         cmd.args(["-NoProfile", "-STA", "-Command", script]);
         let out = run_cmd_with_timeout(cmd, Duration::from_secs(120)).ok()?;
         let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
-        if s.is_empty() { None } else { Some(s) }
+        (!s.is_empty()).then_some(s)
     }
     #[cfg(target_os = "macos")]
     {
@@ -718,7 +739,7 @@ if ($dlg.ShowDialog() -eq 'OK') { Write-Output $dlg.FileName }
             .output()
             .ok()?;
         let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
-        if s.is_empty() { None } else { Some(s) }
+        (!s.is_empty()).then_some(s)
     }
     #[cfg(target_os = "linux")]
     {
@@ -731,7 +752,7 @@ if ($dlg.ShowDialog() -eq 'OK') { Write-Output $dlg.FileName }
             .output()
             .ok()?;
         let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
-        if s.is_empty() { None } else { Some(s) }
+        (!s.is_empty()).then_some(s)
     }
     #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
     {
@@ -797,7 +818,13 @@ fn run_flash_hybrid_raw_iso(
         let max_bytes = ((disk.size_gb * 1.10) * 1073741824.0).max(1073741824.0) as u64;
         crate::modules::platform::append_app_log(
             "USB_FLASH",
-            &format!("Start raw flash ISO={} -> Disk {} ({}, {:.1} GB)", iso_path.display(), disk_num, disk.name, disk.size_gb),
+            &format!(
+                "Start raw flash ISO={} -> Disk {} ({}, {:.1} GB)",
+                iso_path.display(),
+                disk_num,
+                disk.name,
+                disk.size_gb
+            ),
         );
 
         // Step 1 (AUD-02 TOCTOU guard): Re-verify BusType=USB, non-system, FriendlyName & Size right before clean!
@@ -828,7 +855,13 @@ if ($LASTEXITCODE -ne 0) {{ throw "diskpart clean thất bại (cần chạy KHC
 "#
         );
         let mut prep_cmd = silent_cmd("powershell");
-        prep_cmd.args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", &prep_ps]);
+        prep_cmd.args([
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-Command",
+            &prep_ps,
+        ]);
         match run_cmd_with_timeout(prep_cmd, Duration::from_secs(60)) {
             Ok(o) if o.status.success() => {}
             Ok(o) => {
@@ -850,16 +883,79 @@ if ($LASTEXITCODE -ne 0) {{ throw "diskpart clean thất bại (cần chạy KHC
 
 #[cfg(target_os = "windows")]
 #[cfg_attr(coverage_nightly, coverage(off))]
-fn on_iso_read_err(e: std::io::Error) -> String {
-    format!("Lỗi đọc ISO khi ghi USB: {e}")
+fn send_disk_ioctl(file: &fs::File, ioctl_code: u32) {
+    use std::os::windows::io::AsRawHandle;
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn DeviceIoControl(
+            h_device: *mut core::ffi::c_void,
+            dw_io_control_code: u32,
+            lp_in_buffer: *const core::ffi::c_void,
+            n_in_buffer_size: u32,
+            lp_out_buffer: *mut core::ffi::c_void,
+            n_out_buffer_size: u32,
+            lp_bytes_returned: *mut u32,
+            lp_overlapped: *mut core::ffi::c_void,
+        ) -> i32;
+    }
+    let mut returned: u32 = 0;
+    unsafe {
+        let _ = DeviceIoControl(
+            file.as_raw_handle(),
+            ioctl_code,
+            core::ptr::null(),
+            0,
+            core::ptr::null_mut(),
+            0,
+            &mut returned,
+            core::ptr::null_mut(),
+        );
+    }
 }
 
-#[cfg(target_os = "windows")]
-#[cfg_attr(coverage_nightly, coverage(off))]
-fn on_iso_write_err(written: u64, e: std::io::Error) -> String {
+/// Core 4Kn-safe (4096-byte aligned) ISO-to-raw-device streaming engine (testable via mock HAL).
+fn stream_iso_io(
+    src: &mut dyn std::io::Read,
+    dst: &mut dyn std::io::Write,
+    disk_num: u32,
+    total_bytes: u64,
+    shared: &Arc<Mutex<SharedUsb>>,
+) -> String {
+    let mut buf = vec![0u8; 1024 * 1024];
+    let mut written: u64 = 0;
+    let total_mb = total_bytes as f64 / (1024.0 * 1024.0);
+    loop {
+        let n = match src.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => n,
+            Err(e) => return format!("Lỗi đọc ISO khi ghi USB: {e}"),
+        };
+        // Pad final partial read to 4096-byte boundary (AUD-03: valid for BOTH 512e AND 4Kn!)
+        let write_len = (n + 4095) & !4095;
+        if write_len > n {
+            buf[n..write_len].fill(0);
+        }
+        if let Err(e) = dst.write_all(&buf[..write_len]) {
+            return format!(
+                "Lỗi ghi sector USB tại {:.1} MB: {e}",
+                written as f64 / 1048576.0
+            );
+        }
+        written += n as u64;
+        let pct = (written as f64 / total_bytes.max(1) as f64).clamp(0.0, 1.0);
+        {
+            let mut g = lock_mut(shared);
+            g.progress = Some(pct as f32);
+            g.status = format!(
+                "Đang ghi Raw Hybrid ISO vào Disk {disk_num}: {:.1} / {total_mb:.1} MB ({:.0}%)",
+                written as f64 / (1024.0 * 1024.0),
+                pct * 100.0
+            );
+        }
+    }
+    let _ = dst.flush();
     format!(
-        "Lỗi ghi sector USB tại {:.1} MB: {e}",
-        written as f64 / 1048576.0
+        "HOÀN TẤT 100%! Đã ghi Raw Hybrid ISO ({total_mb:.1} MB) vào USB Disk {disk_num} — sẵn sàng boot UEFI & Legacy BIOS!"
     )
 }
 
@@ -872,7 +968,14 @@ fn stream_iso_to_physical_drive(
     shared: &Arc<Mutex<SharedUsb>>,
 ) -> String {
     let dev_path = format!(r"\\.\PhysicalDrive{disk_num}");
-    stream_iso_to_device(iso_path, Path::new(&dev_path), disk_num, total_bytes, true, shared)
+    stream_iso_to_device(
+        iso_path,
+        Path::new(&dev_path),
+        disk_num,
+        total_bytes,
+        true,
+        shared,
+    )
 }
 
 #[cfg(target_os = "windows")]
@@ -885,10 +988,13 @@ fn stream_iso_to_device(
     write_through: bool,
     shared: &Arc<Mutex<SharedUsb>>,
 ) -> String {
-    use std::io::{Read, Write};
     use std::os::windows::fs::OpenOptionsExt;
 
     const FILE_FLAG_WRITE_THROUGH: u32 = 0x8000_0000;
+    const FSCTL_LOCK_VOLUME: u32 = 0x0009_0018;
+    const FSCTL_DISMOUNT_VOLUME: u32 = 0x0009_0020;
+    const IOCTL_DISK_UPDATE_PROPERTIES: u32 = 0x0007_0140;
+
     let mut src = match fs::File::open(iso_path) {
         Ok(f) => f,
         Err(e) => return format!("Không mở được file ISO: {e}"),
@@ -909,39 +1015,15 @@ fn stream_iso_to_device(
             )
         }
     };
-
-    let mut buf = vec![0u8; 1024 * 1024];
-    let mut written: u64 = 0;
-    let total_mb = total_bytes as f64 / (1024.0 * 1024.0);
-    loop {
-        let n = match src.read(&mut buf) {
-            Ok(0) => break,
-            Ok(n) => n,
-            Err(e) => return on_iso_read_err(e),
-        };
-        // Pad final partial read to 4096-byte boundary (AUD-03: valid for BOTH 512e AND 4Kn USB/NVMe enclosures!)
-        let write_len = (n + 4095) & !4095;
-        if write_len > n {
-            buf[n..write_len].fill(0);
-        }
-        if let Err(e) = dst.write_all(&buf[..write_len]) {
-            return on_iso_write_err(written, e);
-        }
-        written += n as u64;
-        let pct = (written as f64 / total_bytes as f64).clamp(0.0, 1.0);
-        { let mut g = lock_mut(shared);
-            g.progress = Some(pct as f32);
-            g.status = format!(
-                "Đang ghi Raw Hybrid ISO vào Disk {disk_num}: {:.1} / {total_mb:.1} MB ({:.0}%)",
-                written as f64 / (1024.0 * 1024.0),
-                pct * 100.0
-            );
-        }
+    if write_through {
+        send_disk_ioctl(&dst, FSCTL_LOCK_VOLUME);
+        send_disk_ioctl(&dst, FSCTL_DISMOUNT_VOLUME);
     }
-    let _ = dst.flush();
-    format!(
-        "HOÀN TẤT 100%! Đã ghi Raw Hybrid ISO ({total_mb:.1} MB) vào USB Disk {disk_num} — sẵn sàng boot UEFI & Legacy BIOS!"
-    )
+    let msg = stream_iso_io(&mut src, &mut dst, disk_num, total_bytes, shared);
+    if write_through {
+        send_disk_ioctl(&dst, IOCTL_DISK_UPDATE_PROPERTIES);
+    }
+    msg
 }
 
 fn run_create_bootable_usb(
@@ -1100,7 +1182,8 @@ exit
     #[cfg(not(target_os = "windows"))]
     {
         let _ = (disk, iso_path, layout, hide_boot_partition);
-        "Tạo USB Boot WinPE 1 chạm hiện hỗ trợ trên Windows (chạy với quyền Administrator).".to_string()
+        "Tạo USB Boot WinPE 1 chạm hiện hỗ trợ trên Windows (chạy với quyền Administrator)."
+            .to_string()
     }
 }
 
@@ -1323,7 +1406,10 @@ mod tests {
                 "",
             ))
         });
-        assert_eq!(probe_http_content_length("curl", "https://example.com/a.iso"), Some(734_003_200));
+        assert_eq!(
+            probe_http_content_length("curl", "https://example.com/a.iso"),
+            Some(734_003_200)
+        );
 
         // Mock physical USB & removable drive detection + Dual/Hidden USB creation
         set_test_cmd_mock(|_, args| {
@@ -1331,7 +1417,11 @@ mod tests {
             if joined.contains("Get-Disk") && joined.contains("BusType -eq 'USB'") {
                 Ok(make_mock_output(true, "2|SanDisk Ultra|32.0|MBR|E:\n", ""))
             } else if joined.contains("Get-Volume") && joined.contains("Removable") {
-                Ok(make_mock_output(true, "E:|KHC-BOOT-DATA|NTFS|24.0|30.0|1\n", ""))
+                Ok(make_mock_output(
+                    true,
+                    "E:|KHC-BOOT-DATA|NTFS|24.0|30.0|1\n",
+                    "",
+                ))
             } else {
                 Ok(make_mock_output(true, "HOAN TAT 100% MOCK USB", ""))
             }
@@ -1352,7 +1442,12 @@ mod tests {
             style: "MBR".into(),
             letters: "E:".into(),
         };
-        let res1 = run_create_bootable_usb(&fake_disk, &iso, UsbLayoutPlan::DualNtfsDataAndFat32Boot { boot_mb: 2048 }, true);
+        let res1 = run_create_bootable_usb(
+            &fake_disk,
+            &iso,
+            UsbLayoutPlan::DualNtfsDataAndFat32Boot { boot_mb: 2048 },
+            true,
+        );
         assert!(!res1.is_empty());
         let res2 = run_create_bootable_usb(&fake_disk, &iso, UsbLayoutPlan::SingleFat32, false);
         assert!(!res2.is_empty());
@@ -1438,7 +1533,8 @@ mod tests {
             progress: None,
             downloaded_iso: None,
         }));
-        let msg_missing = run_flash_hybrid_raw_iso(&fake_disk, Path::new("Z:\\missing_999.iso"), &shared);
+        let msg_missing =
+            run_flash_hybrid_raw_iso(&fake_disk, Path::new("Z:\\missing_999.iso"), &shared);
         assert!(!msg_missing.is_empty());
 
         set_test_cmd_mock(|_, _| Ok(make_mock_output(false, "", "CHẶN AN TOÀN mock")));
@@ -1456,8 +1552,24 @@ mod tests {
             let ok_dd = stream_iso_to_device(&src_iso, &dst_img, 2, 11, false, &shared);
             assert!(ok_dd.contains("HOÀN TẤT 100%"));
             assert_eq!(fs::metadata(&dst_img).unwrap().len(), 4096);
-            assert!(stream_iso_to_device(Path::new("Z:\\missing_999.iso"), &dst_img, 2, 11, false, &shared).contains("Không mở được file ISO"));
-            assert!(stream_iso_to_device(&src_iso, Path::new("Z:\\missing_dir_999\\out.img"), 2, 11, true, &shared).contains("Không mở được"));
+            assert!(stream_iso_to_device(
+                Path::new("Z:\\missing_999.iso"),
+                &dst_img,
+                2,
+                11,
+                false,
+                &shared
+            )
+            .contains("Không mở được file ISO"));
+            assert!(stream_iso_to_device(
+                &src_iso,
+                Path::new("Z:\\missing_dir_999\\out.img"),
+                2,
+                11,
+                true,
+                &shared
+            )
+            .contains("Không mở được"));
         }
 
         // Exercise HybridRawDd mode through create_bootable_usb_async
@@ -1512,8 +1624,14 @@ mod tests {
 
         // Edge guards: probe_http_content_length fail, detect_iso_boot_kind missing, delete_usb_iso OOB & missing
         set_test_cmd_mock(|_, _| Ok(make_mock_output(false, "", "404")));
-        assert_eq!(probe_http_content_length("curl", "https://example.com/404.iso"), None);
-        assert_eq!(detect_iso_boot_kind(Path::new("Z:\\missing_iso_999.iso")), IsoBootKind::WindowsPeOrSetup);
+        assert_eq!(
+            probe_http_content_length("curl", "https://example.com/404.iso"),
+            None
+        );
+        assert_eq!(
+            detect_iso_boot_kind(Path::new("Z:\\missing_iso_999.iso")),
+            IsoBootKind::WindowsPeOrSetup
+        );
         st2.delete_usb_iso(999);
         st2.usb_isos.push(IsoFileEntry {
             name: "ghost.iso".into(),
@@ -1551,7 +1669,8 @@ mod tests {
                                 break;
                             }
                             req_buf.extend_from_slice(&ch[..n]);
-                            if req_buf.windows(4).any(|w| w == b"\r\n\r\n") || req_buf.len() >= 4096 {
+                            if req_buf.windows(4).any(|w| w == b"\r\n\r\n") || req_buf.len() >= 4096
+                            {
                                 break;
                             }
                         }
@@ -1574,7 +1693,10 @@ mod tests {
         let iso_url = format!("http://127.0.0.1:{port}/KHC-Test-Loopback.iso");
         for (sha_in, expect_ok) in [
             (expected_sha.clone(), true),
-            ("0000000000000000000000000000000000000000000000000000000000000000".to_string(), false),
+            (
+                "0000000000000000000000000000000000000000000000000000000000000000".to_string(),
+                false,
+            ),
             (String::new(), true),
         ] {
             let mut dl_st = UsbBootState {
@@ -1591,10 +1713,18 @@ mod tests {
             }
             dl_st.sync_downloaded_iso_path();
             if expect_ok {
-                assert!(!dl_st.creator_iso_path.is_empty(), "status={}", dl_st.status());
+                assert!(
+                    !dl_st.creator_iso_path.is_empty(),
+                    "status={}",
+                    dl_st.status()
+                );
                 let _ = fs::remove_file(&dl_st.creator_iso_path);
             } else {
-                assert!(dl_st.status().contains("SHA-256"), "status={}", dl_st.status());
+                assert!(
+                    dl_st.status().contains("SHA-256"),
+                    "status={}",
+                    dl_st.status()
+                );
             }
         }
         srv_stop.store(true, std::sync::atomic::Ordering::SeqCst);
@@ -1649,10 +1779,22 @@ mod tests {
             letters: "H:".into(),
         };
         set_test_cmd_mock(|_, _| Ok(make_mock_output(true, "", "")));
-        assert!(run_create_bootable_usb(&fake_disk, &khc_iso, UsbLayoutPlan::SingleFat32, false).contains("thành công"));
+        assert!(
+            run_create_bootable_usb(&fake_disk, &khc_iso, UsbLayoutPlan::SingleFat32, false)
+                .contains("thành công")
+        );
         set_test_cmd_mock(|_, _| Ok(make_mock_output(false, "out err", "")));
-        assert!(!run_create_bootable_usb(&fake_disk, &khc_iso, UsbLayoutPlan::SingleFat32, false).is_empty());
-        set_test_cmd_mock(|_, _| Ok(make_mock_output(true, "Content-Length: 0\r\nContent-Length: not_a_num\r\nNO_CL_HEADER\n", "")));
+        assert!(
+            !run_create_bootable_usb(&fake_disk, &khc_iso, UsbLayoutPlan::SingleFat32, false)
+                .is_empty()
+        );
+        set_test_cmd_mock(|_, _| {
+            Ok(make_mock_output(
+                true,
+                "Content-Length: 0\r\nContent-Length: not_a_num\r\nNO_CL_HEADER\n",
+                "",
+            ))
+        });
         assert!(probe_http_content_length("curl", "http://127.0.0.1/x").is_none());
         // Cover copy_iso_to_usb_async Err branch (missing source ISO file)
         let mut bad_iso = st_misc.repo_isos[0].clone();
@@ -1672,5 +1814,72 @@ mod tests {
         clear_test_cmd_mock();
 
         let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn stream_iso_io_hal_verifies_4kn_padding_and_read_write_fault_injection() {
+        use std::io::{Cursor, Error, ErrorKind, Read, Write};
+        struct FailReader;
+        impl Read for FailReader {
+            fn read(&mut self, _buf: &mut [u8]) -> std::io::Result<usize> {
+                Err(Error::other("simulated EIO read"))
+            }
+        }
+        struct FailWriter;
+        impl Write for FailWriter {
+            fn write(&mut self, _buf: &[u8]) -> std::io::Result<usize> {
+                Err(Error::new(ErrorKind::WriteZero, "simulated ENOSPC write"))
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+
+        let shared = Arc::new(Mutex::new(SharedUsb {
+            running: true,
+            status: String::new(),
+            progress: None,
+            downloaded_iso: None,
+        }));
+
+        // 1) Exact 4096B (4Kn) boundary: 4096 bytes -> 4096 bytes (no extra pad)
+        let mut exact_out = Vec::new();
+        let msg_exact = stream_iso_io(
+            &mut Cursor::new(vec![0xABu8; 4096]),
+            &mut exact_out,
+            1,
+            4096,
+            &shared,
+        );
+        assert!(msg_exact.contains("HOÀN TẤT 100%"));
+        assert_eq!(exact_out.len(), 4096);
+
+        // 2) Unaligned 4097 bytes -> padded to 8192 bytes (4Kn-safe)
+        let mut pad_out = Vec::new();
+        let msg_pad = stream_iso_io(
+            &mut Cursor::new(vec![0xCDu8; 4097]),
+            &mut pad_out,
+            1,
+            4097,
+            &shared,
+        );
+        assert!(msg_pad.contains("HOÀN TẤT 100%"));
+        assert_eq!(pad_out.len(), 8192);
+        assert!(pad_out[4097..].iter().all(|&b| b == 0));
+
+        // 3) Read EIO fault injection
+        let mut sink = Vec::new();
+        let err_r = stream_iso_io(&mut FailReader, &mut sink, 1, 4096, &shared);
+        assert!(err_r.contains("Lỗi đọc ISO"));
+
+        // 4) Write ENOSPC fault injection
+        let err_w = stream_iso_io(
+            &mut Cursor::new(vec![1u8; 16]),
+            &mut FailWriter,
+            1,
+            16,
+            &shared,
+        );
+        assert!(err_w.contains("Lỗi ghi sector USB"));
     }
 }
