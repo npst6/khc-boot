@@ -801,6 +801,59 @@ Boot0003*
     st_img.enable_builtin_admin_sam_async();
     wait_idle(&st_img);
 
+    // BSOD 7B storage fix, Winlogon Shell/Userinit restore, UEFI .efi path, Blank SSD UEFI prep, Offline Defender scan
+    assert!(super::commands::is_valid_efi_boot_path(
+        "\\EFI\\ubuntu\\grubx64.efi"
+    ));
+    assert!(!super::commands::is_valid_efi_boot_path("efi/bad.efi"));
+    assert!(!super::commands::is_valid_efi_boot_path(
+        "\\EFI\\..\\evil.efi"
+    ));
+    assert!(!super::commands::is_valid_efi_boot_path("\\EFI\\a.exe"));
+    assert!(super::commands::build_prep_uefi_blank_disk_script(33).is_err());
+    let prep = super::commands::build_prep_uefi_blank_disk_script(2).unwrap();
+    assert!(prep.contains("convert gpt") && prep.contains("assign letter=W"));
+
+    st_img.confirm_dangerous_op = false;
+    st_img.fix_bsod_7b_storage_async();
+    assert!(st_img.output().contains("CHẶN AN TOÀN"));
+    st_img.repair_winlogon_shell_async();
+    assert!(st_img.output().contains("CHẶN AN TOÀN"));
+    st_img.set_uefi_boot_path_async();
+    assert!(st_img.output().contains("CHẶN AN TOÀN"));
+    st_img.prep_uefi_blank_disk_async();
+    assert!(st_img.output().contains("CHẶN AN TOÀN"));
+
+    st_img.confirm_dangerous_op = true;
+    st_img.offline_win_drive = "123".into();
+    st_img.fix_bsod_7b_storage_async();
+    st_img.repair_winlogon_shell_async();
+    st_img.run_offline_defender_scan_async();
+
+    st_img.offline_win_drive = "C".into();
+    st_img.fix_bsod_7b_storage_async();
+    wait_idle(&st_img);
+    st_img.repair_winlogon_shell_async();
+    wait_idle(&st_img);
+    st_img.list_uefi_firmware_entries_async();
+    wait_idle(&st_img);
+    st_img.uefi_efi_path = "invalid".into();
+    st_img.set_uefi_boot_path_async();
+    wait_idle(&st_img);
+    assert!(st_img.output().contains("không hợp lệ"));
+    st_img.uefi_efi_path = "\\EFI\\ubuntu\\grubx64.efi".into();
+    st_img.set_uefi_boot_path_async();
+    wait_idle(&st_img);
+    st_img.prep_blank_disk_num = 99;
+    st_img.prep_uefi_blank_disk_async();
+    wait_idle(&st_img);
+    assert!(st_img.output().contains("không hợp lệ"));
+    st_img.prep_blank_disk_num = 2;
+    st_img.prep_uefi_blank_disk_async();
+    wait_idle(&st_img);
+    st_img.run_offline_defender_scan_async();
+    wait_idle(&st_img);
+
     let _ = std::fs::remove_dir_all(&tmp_dir);
     clear_test_cmd_mock();
 }

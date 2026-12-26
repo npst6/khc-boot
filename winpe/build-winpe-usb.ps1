@@ -65,6 +65,7 @@ if ($LASTEXITCODE -ne 0) { throw "copype that bai (exit $LASTEXITCODE)" }
 $wim = Join-Path $WorkDir "media\sources\boot.wim"
 $mnt = Join-Path $WorkDir "mount"
 $useFastBase = ($BaseWim -and (Test-Path $BaseWim))
+$usingWinRE = $false
 if ($useFastBase) {
   Write-Host "[2/6] Che do FAST REPACK (~20s): dung Base WIM cache tu $BaseWim..." -ForegroundColor Green
   Copy-Item $BaseWim $wim -Force
@@ -73,6 +74,7 @@ if ($useFastBase) {
   if (Test-Path $reSrc) {
     Write-Host "[2/6] Su dung nhan WinRE.wim (ho tro Wi-Fi wlansvc that + WoW64): $reSrc" -ForegroundColor Green
     Copy-Item $reSrc $wim -Force
+    $usingWinRE = $true
   } else {
     Write-Host "[2/6] Khong tim thay Winre.wim tai $reSrc -> dung mac dinh ADK boot.wim" -ForegroundColor Yellow
   }
@@ -106,11 +108,25 @@ try {
   } else {
     Write-Host "  + LiteMode: bo qua WinPE-NetFX (~150 MB) vi KHC Boot 100% thuan Rust"
   }
+  $installedPkgs = if ($usingWinRE) { (& $adkDism /Image:"$mnt" /Get-Packages 2>$null | Out-String) } else { "" }
   foreach ($c in $cabs) {
     $p = Join-Path $ocDir $c
     if (Test-Path $p) {
+      $pkgKey = ([System.IO.Path]::GetFileNameWithoutExtension($c)) -replace '_en-us$', ''
+      if ($usingWinRE -and $installedPkgs -match [regex]::Escape($pkgKey)) {
+        Write-Host "  = $c (da co san trong WinRE.wim)"
+        continue
+      }
       & $adkDism /Image:"$mnt" /Add-Package /PackagePath:"$p" | Out-Null
-      Write-Host "  + $c"
+      if ($LASTEXITCODE -ne 0) {
+        if ($usingWinRE) {
+          Write-Host "  ! Bo qua $c tren WinRE.wim (lech build ADK, ma $LASTEXITCODE)" -ForegroundColor Yellow
+        } else {
+          throw "DISM Add-Package $c that bai (exit $LASTEXITCODE)"
+        }
+      } else {
+        Write-Host "  + $c"
+      }
     }
   }
 
@@ -129,10 +145,14 @@ try {
     & $adkDism @drvArgs | Out-Null
   }
 
-  # 5) Embed missing WinPE system DLLs (pdh.dll, glu32.dll) + Mesa3D Software OpenGL (LLVMpipe) + Fonts + KHC Boot
-  Write-Host "[4/6] Nhung DLL WinPE (pdh.dll, Mesa3D OpenGL), Font Tieng Viet & KHC Boot..." -ForegroundColor Cyan
+  # 5) Embed missing WinPE system & portable-app runtime DLLs + Mesa3D Software OpenGL + Fonts + KHC Boot
+  Write-Host "[4/6] Nhung DLL WinPE (VC++/DXGI/D3D11/Audio/pdh, Mesa3D OpenGL), Font Tieng Viet & KHC Boot..." -ForegroundColor Cyan
   $sys32Mnt = Join-Path $mnt "Windows\System32"
-  foreach ($sysDll in @("pdh.dll", "glu32.dll")) {
+  foreach ($sysDll in @(
+    "pdh.dll", "glu32.dll",
+    "vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll", "msvcp140_1.dll", "ucrtbase.dll",
+    "d3d11.dll", "dxgi.dll", "winmm.dll", "avrt.dll", "oledlg.dll"
+  )) {
     $srcDll = Join-Path "C:\Windows\System32" $sysDll
     $dstDll = Join-Path $sys32Mnt $sysDll
     if ((Test-Path $srcDll) -and -not (Test-Path $dstDll)) {

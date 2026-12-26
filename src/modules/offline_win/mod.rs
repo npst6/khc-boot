@@ -16,12 +16,14 @@ use commands::{
     run_bcd_import, run_bitlocker_status, run_bitlocker_turn_off, run_bitlocker_unlock,
     run_blank_offline_sam_password, run_boot_repair, run_boot_repair_pro,
     run_delete_offline_startup, run_disable_offline_service, run_enable_builtin_admin_sam,
-    run_export_drivers, run_inspect_regback, run_install_hdd_boot, run_list_accounts,
-    run_list_boot_entries, run_list_offline_boot_drivers, run_list_offline_sam_users,
-    run_list_offline_startup, run_list_offline_updates, run_mount_virtual_image,
-    run_offline_chkdsk, run_offline_sfc_dism, run_reboot_to_firmware, run_remove_offline_update,
-    run_rescue_shell_cmd, run_restore_regback, run_set_uefi_bootnext, run_unlock_offline_sam_user,
-    run_wim_apply, run_wim_capture, run_wim_info, run_win_deploy,
+    run_export_drivers, run_fix_bsod_7b_storage, run_inspect_regback, run_install_hdd_boot,
+    run_list_accounts, run_list_boot_entries, run_list_offline_boot_drivers,
+    run_list_offline_sam_users, run_list_offline_startup, run_list_offline_updates,
+    run_list_uefi_firmware_entries, run_mount_virtual_image, run_offline_chkdsk,
+    run_offline_defender_scan, run_offline_sfc_dism, run_prep_uefi_blank_disk,
+    run_reboot_to_firmware, run_remove_offline_update, run_repair_winlogon_shell,
+    run_rescue_shell_cmd, run_restore_regback, run_set_uefi_boot_path, run_set_uefi_bootnext,
+    run_unlock_offline_sam_user, run_wim_apply, run_wim_capture, run_wim_info, run_win_deploy,
 };
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -131,6 +133,8 @@ pub struct OfflineWinState {
     pub offline_startup_name: String,
     pub offline_sam_user: String,
     pub offline_update_pkg: String,
+    pub uefi_efi_path: String,
+    pub prep_blank_disk_num: u32,
 
     // 5) 1-Click Rescue OS GUI Wrappers (chntpw, dislocker, ddrescue — zero CLI typing!)
     pub linux_win_mount: String,
@@ -170,6 +174,8 @@ impl Default for OfflineWinState {
             offline_startup_name: String::new(),
             offline_sam_user: "Administrator".to_string(),
             offline_update_pkg: String::new(),
+            uefi_efi_path: "\\EFI\\ubuntu\\grubx64.efi".to_string(),
+            prep_blank_disk_num: 1,
             linux_win_mount: "/mnt/win".to_string(),
             sam_username: "Administrator".to_string(),
             linux_bl_dev: "/dev/nvme0n1p3".to_string(),
@@ -1136,6 +1142,89 @@ impl OfflineWinState {
                 if dry_run { "mô phỏng" } else { "ghi" }
             ),
             move || run_install_hdd_boot(drv, &wim, &sdi, dry_run),
+        );
+    }
+
+    /// 1-Click BSOD `0x7B / INACCESSIBLE_BOOT_DEVICE` cure (enables AHCI/NVMe/VMD Boot Start=0).
+    pub fn fix_bsod_7b_storage_async(&self) {
+        if !self.confirm_dangerous_op {
+            lock_mut(&self.shared).output = Arc::from(
+                "CHẶN AN TOÀN: hãy tick xác nhận trước khi sửa BSOD 7B (AHCI/NVMe/VMD) trong SYSTEM Offline.",
+            );
+            return;
+        }
+        let Some(drv) = sanitize_drive_letter(&self.offline_win_drive) else {
+            return;
+        };
+        self.spawn_task(
+            format!("Đang bật AHCI/NVMe/VMD (Start=0) sửa BSOD 7B trên ổ {drv}:\\..."),
+            move || run_fix_bsod_7b_storage(drv),
+        );
+    }
+
+    /// 1-Click Black-Screen / Locker Malware cure (restores Shell=explorer.exe & default Userinit).
+    pub fn repair_winlogon_shell_async(&self) {
+        if !self.confirm_dangerous_op {
+            lock_mut(&self.shared).output = Arc::from(
+                "CHẶN AN TOÀN: hãy tick xác nhận trước khi khôi phục Shell/Userinit mặc định.",
+            );
+            return;
+        }
+        let Some(drv) = sanitize_drive_letter(&self.offline_win_drive) else {
+            return;
+        };
+        self.spawn_task(
+            format!("Đang khôi phục Shell/Userinit mặc định trên ổ {drv}:\\..."),
+            move || run_repair_winlogon_shell(drv),
+        );
+    }
+
+    /// List UEFI NVRAM firmware boot entries (`bcdedit /enum firmware`).
+    pub fn list_uefi_firmware_entries_async(&self) {
+        self.spawn_task(
+            "Đang đọc danh sách UEFI Firmware Boot Entries (bcdedit /enum firmware)...".to_string(),
+            run_list_uefi_firmware_entries,
+        );
+    }
+
+    /// Set custom UEFI `.efi` boot path (e.g. `\EFI\ubuntu\grubx64.efi` to rescue Dual-Boot Linux GRUB2).
+    pub fn set_uefi_boot_path_async(&self) {
+        if !self.confirm_dangerous_op {
+            lock_mut(&self.shared).output = Arc::from(
+                "CHẶN AN TOÀN: hãy tick xác nhận trước khi đổi đường dẫn boot UEFI (.efi).",
+            );
+            return;
+        }
+        let path = self.uefi_efi_path.trim().to_string();
+        self.spawn_task(
+            format!("Đang đặt đường dẫn UEFI Boot Manager -> {path}..."),
+            move || run_set_uefi_boot_path(&path),
+        );
+    }
+
+    /// Prepare a blank SSD for UEFI GPT Windows installation (EFI 260MB S: + MSR 16MB + Windows NTFS W:).
+    pub fn prep_uefi_blank_disk_async(&self) {
+        if !self.confirm_dangerous_op {
+            lock_mut(&self.shared).output = Arc::from(
+                "CHẶN AN TOÀN: hãy tick xác nhận (sẽ xóa sạch Disk đích) trước khi chuẩn bị ổ trắng UEFI.",
+            );
+            return;
+        }
+        let d = self.prep_blank_disk_num;
+        self.spawn_task(
+            format!("Đang chuẩn bị ổ trắng Disk {d} chuẩn UEFI GPT (EFI S: + Windows W:)..."),
+            move || run_prep_uefi_blank_disk(d),
+        );
+    }
+
+    /// Run offline Windows Defender custom scan (`MpCmdRun.exe`) on the selected Windows partition.
+    pub fn run_offline_defender_scan_async(&self) {
+        let Some(drv) = sanitize_drive_letter(&self.offline_win_drive) else {
+            return;
+        };
+        self.spawn_task(
+            format!("Đang quét virus Offline (Windows Defender) trên ổ {drv}:\\..."),
+            move || run_offline_defender_scan(drv),
         );
     }
 }

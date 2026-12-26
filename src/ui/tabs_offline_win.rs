@@ -645,6 +645,67 @@ impl KhcBootApp {
                     {
                         self.offline_win.run_offline_chkdsk_async();
                     }
+                    if ui
+                        .add_enabled(
+                            self.offline_win.confirm_dangerous_op,
+                            egui::Button::new("Sửa BSOD 7B (AHCI/VMD)"),
+                        )
+                        .clicked()
+                    {
+                        self.offline_win.fix_bsod_7b_storage_async();
+                    }
+                    if ui
+                        .add_enabled(
+                            self.offline_win.confirm_dangerous_op,
+                            egui::Button::new("Khôi phục Shell/Userinit"),
+                        )
+                        .clicked()
+                    {
+                        self.offline_win.repair_winlogon_shell_async();
+                    }
+                    if ui.button("Quét Virus Offline (Defender)").clicked() {
+                        self.offline_win.run_offline_defender_scan_async();
+                    }
+                }
+            });
+            ui.add_space(4.0);
+            ui.horizontal_wrapped(|ui| {
+                ui.label("UEFI .efi (cứu GRUB2/Dual-Boot):");
+                ui.add_sized(
+                    [210.0, 24.0],
+                    egui::TextEdit::singleline(&mut self.offline_win.uefi_efi_path),
+                );
+                if !self.offline_win.is_busy() {
+                    if ui.button("Xem UEFI Entries").clicked() {
+                        self.offline_win.list_uefi_firmware_entries_async();
+                    }
+                    if ui
+                        .add_enabled(
+                            self.offline_win.confirm_dangerous_op,
+                            egui::Button::new("Đặt Boot .efi"),
+                        )
+                        .clicked()
+                    {
+                        self.offline_win.set_uefi_boot_path_async();
+                    }
+                }
+                ui.label("· Ổ trắng Disk #:");
+                ui.add(
+                    egui::DragValue::new(&mut self.offline_win.prep_blank_disk_num).range(0..=32),
+                );
+                if !self.offline_win.is_busy()
+                    && ui
+                        .add_enabled(
+                            self.offline_win.confirm_dangerous_op,
+                            egui::Button::new(
+                                egui::RichText::new("Chia ổ trắng UEFI (S:+W:)")
+                                    .color(egui::Color32::WHITE),
+                            )
+                            .fill(p.orange),
+                        )
+                        .clicked()
+                {
+                    self.offline_win.prep_uefi_blank_disk_async();
                 }
             });
         });

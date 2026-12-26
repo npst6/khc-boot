@@ -283,16 +283,51 @@ pub(super) fn query_ssd_smart() -> String {
     {
         let script = r#"
 $ErrorActionPreference='SilentlyContinue'
-$disks = Get-PhysicalDisk
-if (-not $disks) { Write-Output "Khong doc duoc danh sach PhysicalDisk."; exit }
-foreach ($d in $disks) {
-  $rel = $d | Get-StorageReliabilityCounter
-  $temp = if ($rel.Temperature -gt 0) { "$($rel.Temperature) C" } else { "N/A" }
-  $wear = if ($null -ne $rel.Wear) { "$($rel.Wear)% da mon" } else { "N/A" }
-  $hrs  = if ($null -ne $rel.PowerOnHours) { "$($rel.PowerOnHours) gio" } else { "N/A" }
-  $err  = if ($null -ne $rel.ReadErrorsTotal -or $null -ne $rel.WriteErrorsTotal) { "Doc=$($rel.ReadErrorsTotal) / Ghi=$($rel.WriteErrorsTotal)" } else { "0" }
-  Write-Output ("$($d.FriendlyName) [$([math]::Round($d.Size/1GB,0)) GB · $($d.MediaType) · $($d.BusType)]")
-  Write-Output ("   Suc khoe: $($d.HealthStatus) | Nhiet do: $temp | Do mon: $wear | Gio chay: $hrs | Loi: $err")
+$smartExe = (Get-Command smartctl.exe -ErrorAction SilentlyContinue).Source
+if (-not $smartExe) {
+  $cands = @("X:\KHC_Boot\smartctl.exe", "X:\KHC_Boot\smartmontools\bin\smartctl.exe")
+  foreach ($dl in [char[]](67..90)) {
+    $cands += "${dl}:\Apps\smartmontools\bin\smartctl.exe"
+    $cands += "${dl}:\Apps\smartmontools\smartctl.exe"
+    $cands += "${dl}:\Tools\smartmontools\smartctl.exe"
+  }
+  $smartExe = $cands | Where-Object { Test-Path $_ } | Select-Object -First 1
+}
+$foundSmartctl = $false
+if ($smartExe) {
+  $scan = & $smartExe --scan-open 2>$null
+  foreach ($line in $scan) {
+    if ($line -match '^(\S+)\s+-d\s+(\S+)') {
+      $j = & $smartExe -a -j -d $Matches[2] $Matches[1] 2>$null | Out-String
+      if ($j -and $j.Trim().StartsWith('{')) {
+        try {
+          $o = $j | ConvertFrom-Json
+          $name = if ($o.model_name) { $o.model_name } else { $Matches[1] }
+          $pass = if ($null -ne $o.smart_status.passed -and -not $o.smart_status.passed) { "Unhealthy" } else { "Healthy" }
+          $temp = if ($o.temperature.current) { "$($o.temperature.current) C" } else { "N/A" }
+          $wear = if ($null -ne $o.nvme_smart_health_information_log.percentage_used) { "$($o.nvme_smart_health_information_log.percentage_used)% da mon" } else { "N/A" }
+          $hrs  = if ($o.power_on_time.hours) { "$($o.power_on_time.hours) gio" } else { "N/A" }
+          $errs = if ($null -ne $o.nvme_smart_health_information_log.media_errors) { "$($o.nvme_smart_health_information_log.media_errors)" } else { "0" }
+          Write-Output "$name [smartctl · $($Matches[2])]"
+          Write-Output "   Suc khoe: $pass | Nhiet do: $temp | Do mon: $wear | Gio chay: $hrs | Loi: $errs"
+          $foundSmartctl = $true
+        } catch {}
+      }
+    }
+  }
+}
+if (-not $foundSmartctl) {
+  $disks = Get-PhysicalDisk
+  if (-not $disks) { Write-Output "Khong doc duoc danh sach PhysicalDisk."; exit }
+  foreach ($d in $disks) {
+    $rel = $d | Get-StorageReliabilityCounter
+    $temp = if ($rel.Temperature -gt 0) { "$($rel.Temperature) C" } else { "N/A" }
+    $wear = if ($null -ne $rel.Wear) { "$($rel.Wear)% da mon" } else { "N/A" }
+    $hrs  = if ($null -ne $rel.PowerOnHours) { "$($rel.PowerOnHours) gio" } else { "N/A" }
+    $err  = if ($null -ne $rel.ReadErrorsTotal -or $null -ne $rel.WriteErrorsTotal) { "Doc=$($rel.ReadErrorsTotal) / Ghi=$($rel.WriteErrorsTotal)" } else { "0" }
+    Write-Output ("$($d.FriendlyName) [$([math]::Round($d.Size/1GB,0)) GB · $($d.MediaType) · $($d.BusType)]")
+    Write-Output ("   Suc khoe: $($d.HealthStatus) | Nhiet do: $temp | Do mon: $wear | Gio chay: $hrs | Loi: $err")
+  }
 }
 "#;
         let mut cmd = silent_cmd("powershell");

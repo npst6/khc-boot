@@ -1245,3 +1245,164 @@ pub(super) fn run_auto_diagnose_windows(win_drv: char) -> String {
     let root = std::path::PathBuf::from(format!("{win_drv}:\\"));
     diagnose_windows_root(&root)
 }
+
+/// 1-Click BSOD `0x7B / INACCESSIBLE_BOOT_DEVICE` Cure: sets `Start = 0` (Boot Start) for
+/// `storahci`, `stornvme`, `iaStorV`, `iaStorVD`, `iaStorAVC` in offline `SYSTEM\ControlSet001\Services`
+/// with automatic `SYSTEM.khc_bak` backup.
+pub(super) fn run_fix_bsod_7b_storage(win_drv: char) -> String {
+    crate::modules::platform::append_app_log(
+        "OFFLINE_BSOD_7B_FIX",
+        &format!("Enable AHCI/NVMe/VMD boot-start drivers on {win_drv}:\\"),
+    );
+    #[cfg(target_os = "windows")]
+    {
+        let hive = format!("{win_drv}:\\Windows\\System32\\config\\SYSTEM");
+        let bak = format!("{win_drv}:\\Windows\\System32\\config\\SYSTEM.khc_bak");
+        let ps = format!(
+            "$ErrorActionPreference='Stop'; if(-not (Test-Path '{bak}')){{ Copy-Item '{hive}' '{bak}' -Force }}; reg load HKLM\\KHC_OFFLINE_SYS '{hive}' | Out-Null; try {{ $fixed=@(); foreach($s in @('storahci','stornvme','iaStorV','iaStorVD','iaStorAVC')){{ $k=\"HKLM:\\KHC_OFFLINE_SYS\\ControlSet001\\Services\\$s\"; if(Test-Path $k){{ Set-ItemProperty -Path $k -Name Start -Type DWord -Value 0; $fixed+=$s }} }}; Write-Output \"HOAN TAT: Da bat Start=0 (Boot Start) cho: $($fixed -join ', ') tren o {win_drv}:\\! Sao luu: {bak}\" }} finally {{ [gc]::Collect(); Start-Sleep -Milliseconds 150; reg unload HKLM\\KHC_OFFLINE_SYS | Out-Null }}"
+        );
+        let mut cmd = silent_cmd("powershell");
+        cmd.args(["-NoProfile", "-Command", &ps]);
+        fmt_cmd_output(run_cmd_with_timeout(cmd, Duration::from_secs(30)))
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = win_drv;
+        "Sửa BSOD 7B (bật AHCI/NVMe/VMD Start=0 trong SYSTEM Offline) chỉ hỗ trợ trên Windows / WinPE."
+            .to_string()
+    }
+}
+
+/// 1-Click Black-Screen / Locker Malware Cure: restores default `Shell = "explorer.exe"` and
+/// `Userinit = "C:\Windows\system32\userinit.exe,"` in offline `SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon`.
+pub(super) fn run_repair_winlogon_shell(win_drv: char) -> String {
+    crate::modules::platform::append_app_log(
+        "OFFLINE_WINLOGON_FIX",
+        &format!("Restore default Shell/Userinit on {win_drv}:\\"),
+    );
+    #[cfg(target_os = "windows")]
+    {
+        let hive = format!("{win_drv}:\\Windows\\System32\\config\\SOFTWARE");
+        let bak = format!("{win_drv}:\\Windows\\System32\\config\\SOFTWARE.khc_bak");
+        let ps = format!(
+            "$ErrorActionPreference='Stop'; if(-not (Test-Path '{bak}')){{ Copy-Item '{hive}' '{bak}' -Force }}; reg load HKLM\\KHC_OFFLINE_SW '{hive}' | Out-Null; try {{ $k='HKLM:\\KHC_OFFLINE_SW\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon'; if(-not (Test-Path $k)){{ throw 'Khong tim thay Winlogon key trong SOFTWARE!' }}; Set-ItemProperty -Path $k -Name Shell -Value 'explorer.exe'; Set-ItemProperty -Path $k -Name Userinit -Value 'C:\\Windows\\system32\\userinit.exe,'; Write-Output \"HOAN TAT: Da khoi phuc Shell='explorer.exe' & Userinit mac dinh tren o {win_drv}:\\! Sao luu: {bak}\" }} finally {{ [gc]::Collect(); Start-Sleep -Milliseconds 150; reg unload HKLM\\KHC_OFFLINE_SW | Out-Null }}"
+        );
+        let mut cmd = silent_cmd("powershell");
+        cmd.args(["-NoProfile", "-Command", &ps]);
+        fmt_cmd_output(run_cmd_with_timeout(cmd, Duration::from_secs(30)))
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = win_drv;
+        "Khôi phục Shell/Userinit mặc định trong SOFTWARE Offline chỉ hỗ trợ trên Windows / WinPE."
+            .to_string()
+    }
+}
+
+/// Validate a UEFI `.efi` relative boot path (e.g. `\EFI\ubuntu\grubx64.efi`).
+pub(super) fn is_valid_efi_boot_path(raw: &str) -> bool {
+    let s = raw.trim();
+    if s.len() < 6 || s.len() > 160 || !s.starts_with('\\') {
+        return false;
+    }
+    let lower = s.to_ascii_lowercase();
+    lower.ends_with(".efi")
+        && !s.contains("..")
+        && s.chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '\\' | '_' | '-' | '.'))
+}
+
+pub(super) fn run_list_uefi_firmware_entries() -> String {
+    #[cfg(target_os = "windows")]
+    {
+        let mut cmd = silent_cmd("bcdedit");
+        cmd.args(["/enum", "firmware"]);
+        fmt_cmd_output(run_cmd_with_timeout(cmd, Duration::from_secs(15)))
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        "Quản lý UEFI Firmware Entries (bcdedit /enum firmware) chỉ hỗ trợ trên Windows / WinPE."
+            .to_string()
+    }
+}
+
+pub(super) fn run_set_uefi_boot_path(efi_path: &str) -> String {
+    if !is_valid_efi_boot_path(efi_path) {
+        return "Đường dẫn tệp .efi không hợp lệ (vd: \\EFI\\ubuntu\\grubx64.efi hoặc \\EFI\\Microsoft\\Boot\\bootmgfw.efi).".to_string();
+    }
+    crate::modules::platform::append_app_log("UEFI_SET_BOOT_PATH", efi_path);
+    #[cfg(target_os = "windows")]
+    {
+        let mut cmd = silent_cmd("bcdedit");
+        cmd.args(["/set", "{bootmgr}", "path", efi_path.trim()]);
+        fmt_cmd_output(run_cmd_with_timeout(cmd, Duration::from_secs(15)))
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        format!(
+            "Đặt đường dẫn boot UEFI ({efi_path}) bằng bcdedit chỉ hỗ trợ trên Windows / WinPE."
+        )
+    }
+}
+
+/// Build safe `diskpart` script to prepare a brand-new blank SSD for UEFI Windows deployment
+/// (GPT + EFI 260MB FAT32 S: + MSR 16MB + Windows NTFS W:).
+pub(super) fn build_prep_uefi_blank_disk_script(disk_num: u32) -> Result<String, String> {
+    if disk_num > 32 {
+        return Err(format!("Số Disk không hợp lệ: {disk_num} (tối đa 32)."));
+    }
+    Ok(format!(
+        "select disk {disk_num}\nclean\nconvert gpt\ncreate partition efi size=260\nformat quick fs=fat32 label=\"SYSTEM\"\nassign letter=S\ncreate partition msr size=16\ncreate partition primary\nformat quick fs=ntfs label=\"Windows\"\nassign letter=W\nexit\n"
+    ))
+}
+
+pub(super) fn run_prep_uefi_blank_disk(disk_num: u32) -> String {
+    let script = match build_prep_uefi_blank_disk_script(disk_num) {
+        Ok(s) => s,
+        Err(e) => return e,
+    };
+    crate::modules::platform::append_app_log(
+        "PREP_UEFI_BLANK_DISK",
+        &format!("Prepare Disk {disk_num} for UEFI GPT Windows (S: EFI + W: Windows)"),
+    );
+    #[cfg(target_os = "windows")]
+    {
+        let tmp = std::env::temp_dir().join(format!(
+            "khc_prep_uefi_{}_{}.txt",
+            std::process::id(),
+            disk_num
+        ));
+        let out = run_diskpart_script_text(&tmp, &script);
+        format!(
+            "Chuẩn bị ổ trắng Disk {disk_num} chuẩn UEFI (EFI 260MB S: + MSR 16MB + Windows NTFS W:):\n{out}"
+        )
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = script;
+        "Chuẩn bị ổ trắng UEFI GPT (diskpart) chỉ hỗ trợ trên Windows / WinPE.".to_string()
+    }
+}
+
+/// Run Windows Defender `MpCmdRun.exe` custom scan against an offline Windows drive.
+pub(super) fn run_offline_defender_scan(win_drv: char) -> String {
+    crate::modules::platform::append_app_log(
+        "OFFLINE_DEFENDER_SCAN",
+        &format!("Defender scan on {win_drv}:\\"),
+    );
+    #[cfg(target_os = "windows")]
+    {
+        let ps = format!(
+            "$ErrorActionPreference='SilentlyContinue'; $mp = Get-ChildItem 'C:\\ProgramData\\Microsoft\\Windows Defender\\Platform' -Recurse -Filter 'MpCmdRun.exe' | Sort-Object LastWriteTime -Descending | Select-Object -First 1 -ExpandProperty FullName; if(-not $mp){{ $mp = 'C:\\Program Files\\Windows Defender\\MpCmdRun.exe' }}; if(-not (Test-Path $mp)){{ Write-Output 'Khong tim thay MpCmdRun.exe (hay tai ClamAV Portable vao \\Apps\\ de quet virus tren WinPE).'; exit 0 }}; & $mp -Scan -ScanType 3 -File '{win_drv}:\\' -DisableRemediation"
+        );
+        let mut cmd = silent_cmd("powershell");
+        cmd.args(["-NoProfile", "-Command", &ps]);
+        fmt_cmd_output(run_cmd_with_timeout(cmd, Duration::from_secs(300)))
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = win_drv;
+        "Quét Virus Offline bằng Windows Defender (MpCmdRun.exe) chỉ hỗ trợ trên Windows / WinPE."
+            .to_string()
+    }
+}
