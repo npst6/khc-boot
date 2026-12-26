@@ -36,6 +36,7 @@ struct GhRelease {
 struct SharedUpdater {
     busy: bool,
     status: String,
+    toast_pending: Option<String>,
 }
 
 pub struct SelfUpdater {
@@ -48,6 +49,7 @@ impl Default for SelfUpdater {
             shared: Arc::new(Mutex::new(SharedUpdater {
                 busy: false,
                 status: String::new(),
+                toast_pending: None,
             })),
         }
     }
@@ -63,6 +65,38 @@ impl SelfUpdater {
             .lock()
             .map(|g| g.status.clone())
             .unwrap_or_default()
+    }
+
+    /// Consumes any newly completed auto-update notification for the Apple Toast banner.
+    pub fn take_toast(&self) -> Option<String> {
+        lock_mut(&self.shared).toast_pending.take()
+    }
+
+    /// Silently checks GitHub Releases in the background on startup or USB hot-plug:
+    /// - If offline & `silent_if_current`: exits silently with 0 UI noise.
+    /// - If a newer version exists: auto-downloads, verifies SHA-256 (fail-closed), and installs it.
+    /// - For every plugged-in KHC Boot USB whose `.khc-boot-version` is behind latest: auto-updates the USB!
+    pub fn auto_sync_all_async(&self, usb_roots: Vec<PathBuf>, silent_if_current: bool) {
+        {
+            let mut g = lock_mut(&self.shared);
+            if g.busy {
+                return;
+            }
+            g.busy = true;
+            if !silent_if_current {
+                g.status = "Đang tự động kiểm tra cập nhật KHC Boot & USB...".to_string();
+            }
+        }
+        let shared = Arc::clone(&self.shared);
+        thread::spawn(move || {
+            let result = run_auto_sync_all(&usb_roots, silent_if_current);
+            let mut g = lock_mut(&shared);
+            g.busy = false;
+            if let Some(msg) = result {
+                g.status = msg.clone();
+                g.toast_pending = Some(msg);
+            }
+        });
     }
 
     pub fn check_and_download_async(&self) {
@@ -108,6 +142,100 @@ impl SelfUpdater {
                 g.status = msg;
             }
         });
+    }
+}
+
+/// Identifies mounted drives/folders that belong to a KHC Boot USB (safe read-only probe).
+pub fn find_khc_boot_usb_roots(mounted_roots: &[PathBuf]) -> Vec<PathBuf> {
+    mounted_roots
+        .iter()
+        .filter(|root| {
+            let s = root.to_string_lossy();
+            // Never treat primary OS root drives as removable KHC Boot USBs
+            if s == "/" || s.eq_ignore_ascii_case("C:\\") || s.eq_ignore_ascii_case("X:\\") {
+                return false;
+            }
+            root.join("KHC-Boot-Live.iso").is_file()
+                || root.join("ISO").join("KHC-Boot-Live.iso").is_file()
+                || root.join("khc-boot.exe").is_file()
+                || root.join("KHC_Boot").is_dir()
+                || root.join("live").join("filesystem.squashfs").is_file()
+        })
+        .cloned()
+        .collect()
+}
+
+/// Checks whether a KHC Boot USB root already recorded the given release tag in `.khc-boot-version`.
+pub fn is_usb_up_to_date(usb_root: &Path, latest_tag: &str) -> bool {
+    fs::read_to_string(usb_root.join(".khc-boot-version"))
+        .map(|s| s.trim().eq_ignore_ascii_case(latest_tag.trim()))
+        .unwrap_or(false)
+}
+
+/// Records the applied release tag on the USB root to prevent redundant re-downloads.
+pub fn mark_usb_updated(usb_root: &Path, latest_tag: &str) {
+    let _ = fs::write(usb_root.join(".khc-boot-version"), latest_tag.trim());
+}
+
+fn run_auto_sync_all(usb_roots: &[PathBuf], silent_if_current: bool) -> Option<String> {
+    let out = match run_curl_out(
+        &[
+            "-fsSL",
+            "--connect-timeout",
+            "8",
+            "--max-time",
+            "15",
+            "-H",
+            "User-Agent: KHC Boot",
+            RELEASE_API,
+        ],
+        18,
+    ) {
+        Ok(o) if o.status.success() => o.stdout,
+        _ => {
+            return (!silent_if_current)
+                .then(|| "Không có mạng để kiểm tra cập nhật tự động.".to_string());
+        }
+    };
+    let Ok(rel) = serde_json::from_slice::<GhRelease>(&out) else {
+        return None;
+    };
+    let current = env!("CARGO_PKG_VERSION");
+    let mut notes = Vec::new();
+
+    if is_newer_version(current, &rel.tag_name) {
+        let app_msg = run_self_update();
+        notes.push(app_msg);
+    }
+
+    for usb in usb_roots {
+        if is_usb_up_to_date(usb, &rel.tag_name) {
+            continue;
+        }
+        // Only auto-update ISO on USB if it already carries KHC-Boot-Live.iso; otherwise sync khc-boot binary
+        let has_iso = usb.join("KHC-Boot-Live.iso").is_file()
+            || usb.join("ISO").join("KHC-Boot-Live.iso").is_file();
+        if has_iso {
+            let msg = run_usb_iso_update(usb);
+            if msg.contains("HOÀN TẤT") {
+                mark_usb_updated(usb, &rel.tag_name);
+            }
+            notes.push(msg);
+        } else {
+            copy_self_to_usb(usb);
+            mark_usb_updated(usb, &rel.tag_name);
+            notes.push(format!(
+                "Đã tự đồng bộ KHC Boot ({}) vào USB {}",
+                rel.tag_name,
+                usb.display()
+            ));
+        }
+    }
+
+    if notes.is_empty() {
+        (!silent_if_current).then(|| format!("KHC Boot v{current} & USB đang ở bản mới nhất!"))
+    } else {
+        Some(notes.join(" · "))
     }
 }
 
@@ -870,5 +998,30 @@ mod tests {
 
         clear_test_cmd_mock();
         let _ = fs::remove_dir_all(&tmp_usb);
+    }
+
+    #[test]
+    fn auto_update_usb_detector_and_version_marker_work_safely() {
+        let tmp = std::env::temp_dir().join(format!("khc_auto_upd_t_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        let usb_dir = tmp.join("USB_E");
+        let empty_dir = tmp.join("DATA_F");
+        fs::create_dir_all(&usb_dir).unwrap();
+        fs::create_dir_all(&empty_dir).unwrap();
+        fs::write(usb_dir.join("KHC-Boot-Live.iso"), b"ISO").unwrap();
+
+        let found = find_khc_boot_usb_roots(&[
+            PathBuf::from("C:\\"),
+            PathBuf::from("/"),
+            empty_dir.clone(),
+            usb_dir.clone(),
+        ]);
+        assert_eq!(found, vec![usb_dir.clone()]);
+        assert!(!is_usb_up_to_date(&usb_dir, "v3.5.1"));
+        mark_usb_updated(&usb_dir, "v3.5.1");
+        assert!(is_usb_up_to_date(&usb_dir, "v3.5.1"));
+        assert!(!is_usb_up_to_date(&usb_dir, "v3.6.0"));
+
+        let _ = fs::remove_dir_all(&tmp);
     }
 }

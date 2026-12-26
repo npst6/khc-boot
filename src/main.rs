@@ -53,12 +53,18 @@ enum QuickPassStage {
     Done,
 }
 
+fn default_true() -> bool {
+    true
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct AppSettings {
     dark_mode: bool,
     technician_name: String,
     report_dir: String,
     iso_repo_dir: String,
+    #[serde(default = "default_true")]
+    auto_update: bool,
 }
 
 fn settings_file_path() -> std::path::PathBuf {
@@ -97,6 +103,8 @@ pub struct KhcBootApp {
     pub cmd_palette_query: String,
     cmd_palette_idx: usize,
     toast_msg: Option<(String, Instant)>,
+    pub auto_update: bool,
+    seen_khc_usbs: Vec<std::path::PathBuf>,
     pub launcher: ToolLauncher,
     pub downloader: DownloaderState,
     pub usb_boot: UsbBootState,
@@ -133,8 +141,20 @@ impl KhcBootApp {
         let dark_mode = saved.as_ref().map(|s| s.dark_mode).unwrap_or(true);
         load_vietnamese_fonts(&cc.egui_ctx);
         apply_app_style(&cc.egui_ctx, dark_mode);
-        // Lazy-init OpenGL GPU stress shader only when ProDiag/GPU Stress is opened (faster startup & lower idle RAM/VRAM)
-        Self::init_with_saved(saved, None)
+        let mut app = Self::init_with_saved(saved, None);
+        if app.auto_update {
+            let mounted: Vec<std::path::PathBuf> = app
+                .probe
+                .snapshot
+                .disks
+                .iter()
+                .map(|d| std::path::PathBuf::from(&d.mount_point))
+                .collect();
+            let khc_usbs = modules::updater::find_khc_boot_usb_roots(&mounted);
+            app.seen_khc_usbs = khc_usbs.clone();
+            app.updater.auto_sync_all_async(khc_usbs, true);
+        }
+        app
     }
 
     fn init_with_saved(
@@ -142,6 +162,7 @@ impl KhcBootApp {
         gpu_shader: Option<Arc<Mutex<GpuShaderRenderer>>>,
     ) -> Self {
         let dark_mode = saved.as_ref().map(|s| s.dark_mode).unwrap_or(true);
+        let auto_update = saved.as_ref().map(|s| s.auto_update).unwrap_or(true);
         let probe = HardwareProbe::new();
         let threads = probe.snapshot.cpu_threads.max(1);
         let default_report_dir = saved
@@ -174,6 +195,8 @@ impl KhcBootApp {
             cmd_palette_query: String::new(),
             cmd_palette_idx: 0,
             toast_msg: None,
+            auto_update,
+            seen_khc_usbs: Vec::new(),
             launcher: ToolLauncher::discover(),
             downloader: DownloaderState::default(),
             usb_boot,
@@ -445,6 +468,7 @@ impl eframe::App for KhcBootApp {
             technician_name: self.technician_name.clone(),
             report_dir: self.report_dir.clone(),
             iso_repo_dir: self.usb_boot.iso_repo_dir.clone(),
+            auto_update: self.auto_update,
         });
         if let (Some(gl), Some(shader)) = (gl, self.gpu_shader.take()) {
             if let Ok(mut r) = shader.lock() {
@@ -534,6 +558,36 @@ impl KhcBootApp {
             self.tick_quick_pass();
             if self.pro_diag.psu_combo_active || self.active_tab == Tab::ProDiag {
                 self.pro_diag.poll_thermal_if_due();
+            }
+            // Auto-detect newly plugged-in KHC Boot USBs and auto-update them in background
+            if self.auto_update && !self.updater.is_busy() {
+                let mounted: Vec<std::path::PathBuf> = self
+                    .probe
+                    .snapshot
+                    .disks
+                    .iter()
+                    .map(|d| std::path::PathBuf::from(&d.mount_point))
+                    .collect();
+                let current_usbs = modules::updater::find_khc_boot_usb_roots(&mounted);
+                let newly_plugged: Vec<std::path::PathBuf> = current_usbs
+                    .iter()
+                    .filter(|u| !self.seen_khc_usbs.contains(u))
+                    .cloned()
+                    .collect();
+                self.seen_khc_usbs = current_usbs;
+                if !newly_plugged.is_empty() {
+                    self.toast_msg = Some((
+                        format!(
+                            "Phát hiện USB KHC Boot ({}) → Đang tự kiểm tra & cập nhật...",
+                            newly_plugged[0].display()
+                        ),
+                        Instant::now(),
+                    ));
+                    self.updater.auto_sync_all_async(newly_plugged, true);
+                }
+            }
+            if let Some(done_msg) = self.updater.take_toast() {
+                self.toast_msg = Some((done_msg, Instant::now()));
             }
             self.last_refresh = Instant::now();
         }
@@ -728,6 +782,8 @@ impl KhcBootApp {
 
                 ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT), |ui| {
                     ui.add_space(4.0);
+                    ui.checkbox(&mut self.auto_update, "Tự cập nhật App & USB")
+                        .on_hover_text("Tự động kiểm tra, tải & cài bản mới (xác minh SHA-256) khi mở app hoặc cắm USB KHC Boot.");
                     ui.horizontal(|ui| {
                         ui.label(egui::RichText::new("Zoom:").size(11.5).weak());
                         if ui.small_button("−").clicked() {
@@ -1245,6 +1301,7 @@ mod tests {
                 technician_name: "KTV-01".into(),
                 report_dir: std::env::temp_dir().to_string_lossy().into_owned(),
                 iso_repo_dir: std::env::temp_dir().to_string_lossy().into_owned(),
+                auto_update: false,
             }),
             None,
         );
