@@ -2,6 +2,16 @@
 
 All notable changes to **KHC Boot** are documented in this file.
 
+## [3.4.0] - 2026-12-27
+### Added
+- **Zero-ADK 1-Click WinPE Builder:** Builds a Microsoft-signed UEFI + Legacy BIOS WinPE rescue environment directly from the running Windows 10/11 host (`Winre.wim` + `C:\Windows\Boot\*` + `dism.exe` + `bcdedit.exe`) with zero Windows ADK 10 GB download, optional host driver export, LZX max compression, and direct USB Dual-Partition flashing with hidden Boot partition.
+- **WinPE Direct OS Downloader (0 Browser Required):** Downloads official Windows 11 & Windows 10 64-bit ESDs directly from Microsoft Products Catalog (`expand.exe` + pure-Rust XML parser + `curl -C -` resume), custom direct ISO/ESD/WIM URLs, and WinPE RAM-disk (`X:\`) overflow protection.
+- **Technician Pro 1-Click Windows Deploy:** Pre-wipe driver harvesting from existing Windows installation → offline injection into new Windows, automatic BitLocker Device Encryption prevention (`PreventDeviceEncryption = 1` for Win 11 24H2+), `LabConfig` + `BypassNRO` offline registry injection (`try/finally reg unload`), clean technician tweaks, and customizable official `winget` post-install app pack.
+- **Windows Hello PIN / Passwordless Offline Rescue & 1-Click Clean Restore:** Safely disables forced PIN/Passwordless lock (`DevicePasswordLessBuildVersion = 0`) and archives locked `Ngc` containers (`Ngc.khc_bak`) with automatic `.khc_pin_bak` backups and 1-click full restoration (`SAM`, `SOFTWARE`, `Ngc`).
+- **1-Click Remote Support & Mobile Tethering:** Auto-launches or downloads official RustDesk Portable directly inside WinPE/Linux without a browser; adds `usbmuxd` + `ipheth-utils` (iPhone/Android USB Tethering) and `libfsapfs-utils` (macOS APFS read support) to `KHC-Boot-Live.iso`.
+- **26-Format Pure-Rust RAW Carver:** Expands deleted-file carving to `jpg, png, gif, bmp, webp, heic, tif, psd, pdf, docx, xlsx, pptx, odt, rtf, pst, sqlite, zip, rar, 7z, dwg, mp4, mov, avi, wav, flac, mp3`.
+- **Smart NTFS `$Bitmap` Sector-Only Backup & Single-File `.khcimg` Extractor:** Automatically skips unallocated NTFS clusters during `.khcimg` creation (`TAG_ZERO` collapse) and enables zero-driver random-access browsing and single-file extraction (both active and deleted files with original folder tree) without full image restoration.
+
 ## [2.0.0] - 2026-12-24
 ### Added
 - **Pure branchless 8-lane FMA CPU stress** (replaces scalar `sin()` to saturate execution ports toward peak TDP).
