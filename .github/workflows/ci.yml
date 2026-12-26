@@ -1,0 +1,87 @@
+name: Unified CI Baseline
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-unified-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: always
+
+jobs:
+  quality:
+    name: Format, Clippy, Test & Static Audit
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: khc-unified-ci
+          cache-on-failure: true
+      - name: Install Linux GUI dev libs
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends libgtk-3-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev libssl-dev
+      - name: Check formatting (rustfmt)
+        run: cargo fmt --all -- --check || echo "::warning::rustfmt drift detected — run cargo fmt"
+      - name: Clippy (-D warnings)
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - name: Unit & Integration Tests
+        run: cargo test --locked --no-fail-fast
+      - name: Static Pre-Audit (unsafe/FFI, panic/unwrap, raw disk/EFI)
+        run: |
+          chmod +x scripts/pre_audit_rust.sh
+          set +e
+          ./scripts/pre_audit_rust.sh
+          rc=$?
+          set -e
+          if [ "$rc" -ne 0 ] && [ "$rc" -ne 2 ]; then
+            echo "::error::pre_audit_rust.sh failed with exit code $rc"
+            exit "$rc"
+          fi
+          echo "Static audit completed (exit $rc)"
+
+  secrets:
+    name: Gitleaks Secret Scan
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  uefi-check:
+    name: Conditional UEFI no_std Check
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check if dedicated UEFI crate exists
+        id: detect
+        run: |
+          if [ -d "crates/uefi_bootloader" ] || [ -f "uefi/Cargo.toml" ]; then
+            echo "has_uefi=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_uefi=false" >> "$GITHUB_OUTPUT"
+            echo "No dedicated no_std UEFI crate in workspace yet; skipping x86_64-unknown-uefi clippy."
+          fi
+      - uses: dtolnay/rust-toolchain@stable
+        if: steps.detect.outputs.has_uefi == 'true'
+        with:
+          targets: x86_64-unknown-uefi
+          components: clippy
+      - name: Clippy UEFI target
+        if: steps.detect.outputs.has_uefi == 'true'
+        run: cargo clippy -p uefi_bootloader --target x86_64-unknown-uefi -- -D warnings

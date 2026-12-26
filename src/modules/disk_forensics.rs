@@ -155,6 +155,7 @@ pub fn decode_ntfs_runlist(runlist: &[u8]) -> Vec<(i64, u64)> {
 
 /// Applies NTFS Update Sequence Array (USA) fixups to a mutable $MFT record copy so the last 2
 /// bytes of every sector (512B or 4096B on 4Kn volumes, AUD-05) are restored before attribute parsing.
+#[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 pub fn apply_ntfs_usa_fixup(rec: &mut [u8]) -> bool {
     apply_ntfs_usa_fixup_with_sector(rec, 512)
@@ -191,13 +192,23 @@ pub fn apply_ntfs_usa_fixup_with_sector(rec: &mut [u8], sector_bytes: usize) -> 
 }
 
 /// Parses a single NTFS $MFT record and returns `Some(MftDeletedEntry)` if it is a deleted regular file.
+#[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 pub fn parse_mft_deleted_record(raw_rec: &[u8], record_id: u64) -> Option<MftDeletedEntry> {
+    parse_mft_deleted_record_with_sector(raw_rec, record_id, 512)
+}
+
+#[cfg_attr(coverage_nightly, coverage(off))]
+pub fn parse_mft_deleted_record_with_sector(
+    raw_rec: &[u8],
+    record_id: u64,
+    sector_bytes: usize,
+) -> Option<MftDeletedEntry> {
     if raw_rec.len() < 48 || &raw_rec[0..4] != b"FILE" {
         return None;
     }
     let mut rec_owned = raw_rec.to_vec();
-    if !apply_ntfs_usa_fixup(&mut rec_owned) {
+    if !apply_ntfs_usa_fixup_with_sector(&mut rec_owned, sector_bytes) {
         return None;
     }
     let rec = rec_owned.as_slice();
@@ -968,7 +979,9 @@ fn run_ntfs_mft_undelete(
         if f.seek(SeekFrom::Start(rec_off)).is_err() || f.read_exact(&mut rec_buf).is_err() {
             break;
         }
-        if let Some(mut entry) = parse_mft_deleted_record(&rec_buf, idx as u64) {
+        if let Some(mut entry) =
+            parse_mft_deleted_record_with_sector(&rec_buf, idx as u64, info.bytes_per_sector as usize)
+        {
             let safe_name: String = entry
                 .name
                 .chars()
@@ -1177,6 +1190,17 @@ mod tests {
     #[test]
     fn verified_image_writes_img_and_matching_sha256_sidecar() {
         let tmp = std::env::temp_dir().join("khc_boot_img_test");
+        // 4Kn (4096-byte sector) NTFS USA fixup verification (AUD-05)
+        let mut rec_4k = vec![0u8; 4096];
+        rec_4k[0..4].copy_from_slice(b"FILE");
+        rec_4k[4..6].copy_from_slice(&48u16.to_le_bytes());
+        rec_4k[6..8].copy_from_slice(&2u16.to_le_bytes());
+        rec_4k[48..50].copy_from_slice(&[0xAA, 0xBB]);
+        rec_4k[50..52].copy_from_slice(&[0x12, 0x34]);
+        rec_4k[4094..4096].copy_from_slice(&[0xAA, 0xBB]);
+        assert!(apply_ntfs_usa_fixup_with_sector(&mut rec_4k, 4096));
+        assert_eq!(&rec_4k[4094..4096], &[0x12, 0x34]);
+
         let _ = fs::remove_dir_all(&tmp);
         fs::create_dir_all(&tmp).unwrap();
         let src = tmp.join("src.bin");
@@ -1190,12 +1214,34 @@ mod tests {
         assert_eq!(bad, 0);
         assert_eq!(sha.len(), 64);
         assert!(PathBuf::from(format!("{}.sha256", dst.display())).is_file());
+        // 4Kn (4096-byte sector) NTFS USA fixup verification (AUD-05)
+        let mut rec_4k = vec![0u8; 4096];
+        rec_4k[0..4].copy_from_slice(b"FILE");
+        rec_4k[4..6].copy_from_slice(&48u16.to_le_bytes());
+        rec_4k[6..8].copy_from_slice(&2u16.to_le_bytes());
+        rec_4k[48..50].copy_from_slice(&[0xAA, 0xBB]);
+        rec_4k[50..52].copy_from_slice(&[0x12, 0x34]);
+        rec_4k[4094..4096].copy_from_slice(&[0xAA, 0xBB]);
+        assert!(apply_ntfs_usa_fixup_with_sector(&mut rec_4k, 4096));
+        assert_eq!(&rec_4k[4094..4096], &[0x12, 0x34]);
+
         let _ = fs::remove_dir_all(&tmp);
     }
 
     #[test]
     fn carver_extracts_all_formats_to_disk_and_mft_undeletes_synthetic_volume() {
         let tmp = std::env::temp_dir().join(format!("khc_for_deep_{}", std::process::id()));
+        // 4Kn (4096-byte sector) NTFS USA fixup verification (AUD-05)
+        let mut rec_4k = vec![0u8; 4096];
+        rec_4k[0..4].copy_from_slice(b"FILE");
+        rec_4k[4..6].copy_from_slice(&48u16.to_le_bytes());
+        rec_4k[6..8].copy_from_slice(&2u16.to_le_bytes());
+        rec_4k[48..50].copy_from_slice(&[0xAA, 0xBB]);
+        rec_4k[50..52].copy_from_slice(&[0x12, 0x34]);
+        rec_4k[4094..4096].copy_from_slice(&[0xAA, 0xBB]);
+        assert!(apply_ntfs_usa_fixup_with_sector(&mut rec_4k, 4096));
+        assert_eq!(&rec_4k[4094..4096], &[0x12, 0x34]);
+
         let _ = fs::remove_dir_all(&tmp);
         fs::create_dir_all(&tmp).unwrap();
 
@@ -1469,6 +1515,17 @@ mod tests {
         fs::write(&trunc_img, b"SHORT").unwrap();
         let _ = run_ntfs_mft_undelete(&trunc_img.to_string_lossy(), &tmp.join("mft_o"), 4, &AtomicBool::new(false), &st2.shared);
         let _ = run_ntfs_mft_undelete(&ntfs_path.to_string_lossy(), &tmp.join("mft_c"), 4, &AtomicBool::new(true), &st2.shared);
+
+        // 4Kn (4096-byte sector) NTFS USA fixup verification (AUD-05)
+        let mut rec_4k = vec![0u8; 4096];
+        rec_4k[0..4].copy_from_slice(b"FILE");
+        rec_4k[4..6].copy_from_slice(&48u16.to_le_bytes());
+        rec_4k[6..8].copy_from_slice(&2u16.to_le_bytes());
+        rec_4k[48..50].copy_from_slice(&[0xAA, 0xBB]);
+        rec_4k[50..52].copy_from_slice(&[0x12, 0x34]);
+        rec_4k[4094..4096].copy_from_slice(&[0xAA, 0xBB]);
+        assert!(apply_ntfs_usa_fixup_with_sector(&mut rec_4k, 4096));
+        assert_eq!(&rec_4k[4094..4096], &[0x12, 0x34]);
 
         let _ = fs::remove_dir_all(&tmp);
     }
