@@ -1,4 +1,7 @@
-use crate::modules::platform::{append_app_log, run_cmd_with_timeout, silent_cmd};
+use crate::modules::platform::append_app_log;
+#[cfg(any(target_os = "windows", target_os = "linux"))]
+use crate::modules::platform::{run_cmd_with_timeout, silent_cmd};
+#[cfg(any(target_os = "windows", target_os = "linux"))]
 use std::time::Duration;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -124,7 +127,7 @@ pub fn list_uefi_boot_entries() -> Result<Vec<UefiBootEntry>, String> {
     }
     #[cfg(target_os = "linux")]
     {
-        let mut cmd = silent_cmd("efibootmgr");
+        let cmd = silent_cmd("efibootmgr");
         let out = run_cmd_with_timeout(cmd, Duration::from_secs(10))
             .map_err(|e| format!("Lỗi chạy efibootmgr: {e}"))?;
         let text = String::from_utf8_lossy(&out.stdout);
