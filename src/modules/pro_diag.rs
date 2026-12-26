@@ -1023,19 +1023,26 @@ echo "Audio/PCI   : $(lspci 2>/dev/null | grep -iE 'audio|vga|3d|network|etherne
         let mut cmd = silent_cmd("system_profiler");
         cmd.args(["SPHardwareDataType", "SPCameraDataType", "SPAudioDataType"]);
         match run_cmd_with_timeout(cmd, Duration::from_secs(15)) {
-            Ok(out) => String::from_utf8_lossy(&out.stdout)
-                .lines()
-                .filter(|l| {
-                    l.contains("Model")
-                        || l.contains("Chip")
-                        || l.contains("Serial")
-                        || l.contains("Memory")
-                        || l.contains("Camera")
-                        || l.contains("Audio")
-                })
-                .take(18)
-                .collect::<Vec<_>>()
-                .join("\n"),
+            Ok(out) => {
+                let s = String::from_utf8_lossy(&out.stdout)
+                    .lines()
+                    .filter(|l| {
+                        l.contains("Model")
+                            || l.contains("Chip")
+                            || l.contains("Serial")
+                            || l.contains("Memory")
+                            || l.contains("Camera")
+                            || l.contains("Audio")
+                    })
+                    .take(18)
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                if s.is_empty() {
+                    "Không đọc được thông tin phần cứng macOS.".to_string()
+                } else {
+                    s
+                }
+            }
             Err(e) => format!("Lỗi quét phần cứng macOS: {e}"),
         }
     }
@@ -1100,17 +1107,24 @@ fi
         let mut cmd = silent_cmd("diskutil");
         cmd.args(["info", "/"]);
         match run_cmd_with_timeout(cmd, Duration::from_secs(15)) {
-            Ok(out) => String::from_utf8_lossy(&out.stdout)
-                .lines()
-                .filter(|l| {
-                    l.contains("Device / Media Name")
-                        || l.contains("Protocol")
-                        || l.contains("Disk Size")
-                        || l.contains("Solid State")
-                        || l.contains("SMART Status")
-                })
-                .collect::<Vec<_>>()
-                .join("\n"),
+            Ok(out) => {
+                let s = String::from_utf8_lossy(&out.stdout)
+                    .lines()
+                    .filter(|l| {
+                        l.contains("Device / Media Name")
+                            || l.contains("Protocol")
+                            || l.contains("Disk Size")
+                            || l.contains("Solid State")
+                            || l.contains("SMART Status")
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                if s.is_empty() {
+                    "Không đọc được SMART macOS.".to_string()
+                } else {
+                    s
+                }
+            }
             Err(e) => format!("Lỗi đọc SMART macOS: {e}"),
         }
     }
