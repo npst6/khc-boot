@@ -414,3 +414,127 @@ fn offline_win_safety_guards_and_mocked_commands_execute_cleanly() {
     let _ = std::fs::remove_file(&tmp_w);
     clear_test_cmd_mock();
 }
+
+#[test]
+fn uefi_boot_manager_parses_firmware_entries_and_enforces_id_allowlist() {
+    use super::uefi_boot::{
+        is_valid_uefi_entry_id, list_uefi_boot_entries, parse_bcdedit_firmware, parse_efibootmgr,
+        set_uefi_boot_target,
+    };
+    use crate::modules::platform::{clear_test_cmd_mock, make_mock_output, set_test_cmd_mock};
+    let _guard = crate::modules::platform::lock_test_cmd_mock();
+    let wait_idle = |s: &OfflineWinState| {
+        for _ in 0..100 {
+            if !s.is_busy() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+    };
+
+    // 1) Strict ID allowlist
+    assert!(is_valid_uefi_entry_id("{bootmgr}"));
+    assert!(is_valid_uefi_entry_id(
+        "{12345678-1234-1234-1234-123456789abc}"
+    ));
+    assert!(is_valid_uefi_entry_id("000A"));
+    assert!(!is_valid_uefi_entry_id(""));
+    assert!(!is_valid_uefi_entry_id("{bad;cmd}"));
+    assert!(!is_valid_uefi_entry_id("ZZZZ"));
+
+    // 2) bcdedit /enum firmware parser (including empty description, consecutive identifiers, header noise)
+    let bcd_sample = "\
+Firmware Boot Manager
+---------------------
+identifier              {fwbootmgr}
+displayorder            {bootmgr}
+
+Windows Boot Manager
+--------------------
+identifier              invalid_id
+identifier              {bootmgr}
+device                  partition=\\Device\\HarddiskVolume1
+path                    \\EFI\\Microsoft\\Boot\\bootmgfw.efi
+description             Windows Boot Manager
+identifier              {11111111-2222-3333-4444-555555555555}
+device                  partition=S:
+";
+    let bcd_entries = parse_bcdedit_firmware(bcd_sample);
+    assert_eq!(bcd_entries.len(), 3);
+    assert_eq!(bcd_entries[1].id, "{bootmgr}");
+    assert_eq!(bcd_entries[1].description, "Windows Boot Manager");
+    assert_eq!(bcd_entries[2].description, "(Không có mô tả)");
+
+    // 3) efibootmgr parser
+    let efi_sample = "\
+Timeout: 2 seconds
+BootCurrent: 0001
+BootOrder: 0001,0002
+Boot0001* Windows Boot Manager\tHD(1,GPT,1234)/File(\\EFI\\Microsoft\\Boot\\bootmgfw.efi)
+Boot0002* KHC Boot USB
+Boot0003* 
+";
+    let efi_entries = parse_efibootmgr(efi_sample);
+    assert_eq!(efi_entries.len(), 3);
+    assert_eq!(efi_entries[0].id, "0001");
+    assert!(!efi_entries[0].path.is_empty());
+    assert_eq!(efi_entries[1].description, "KHC Boot USB");
+    assert_eq!(efi_entries[2].description, "(UEFI Entry)");
+
+    // 4) Mocked list & set_uefi_boot_target + OfflineWinState dispatchers
+    assert!(set_uefi_boot_target("bad;id", true).is_err());
+    set_test_cmd_mock(|_, _| {
+        Ok(make_mock_output(
+            true,
+            "identifier {bootmgr}\ndescription Windows Boot Manager\npath \\EFI\\boot.efi\n",
+            "",
+        ))
+    });
+    let listed = list_uefi_boot_entries();
+    #[cfg(any(target_os = "windows", target_os = "linux"))]
+    assert!(listed.is_ok());
+    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
+    assert!(listed.is_err());
+
+    let r1 = set_uefi_boot_target("{bootmgr}", true);
+    let r2 = set_uefi_boot_target("{bootmgr}", false);
+    #[cfg(any(target_os = "windows", target_os = "linux"))]
+    assert!(r1.is_ok() && r2.is_ok());
+    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
+    assert!(r1.is_err() && r2.is_err());
+
+    let mut st = OfflineWinState {
+        confirm_dangerous_op: false,
+        ..Default::default()
+    };
+    st.set_uefi_entry_target_async("{bootmgr}", true);
+    assert!(st.output().contains("CHẶN AN TOÀN"));
+
+    st.confirm_dangerous_op = true;
+    st.set_uefi_entry_target_async("", true);
+    lock_mut(&st.shared).busy = true;
+    st.refresh_uefi_entries_async();
+    lock_mut(&st.shared).busy = false;
+
+    st.refresh_uefi_entries_async();
+    wait_idle(&st);
+    #[cfg(target_os = "windows")]
+    assert_eq!(st.uefi_entries_snapshot().len(), 1);
+
+    st.set_uefi_entry_target_async("{bootmgr}", true);
+    wait_idle(&st);
+    st.set_uefi_entry_target_async("bad;id", false);
+    wait_idle(&st);
+
+    set_test_cmd_mock(|_, _| Ok(make_mock_output(false, "", "access denied")));
+    st.refresh_uefi_entries_async();
+    wait_idle(&st);
+    assert!(st.uefi_entries_snapshot().is_empty());
+    assert!(set_uefi_boot_target("{bootmgr}", true).is_err());
+
+    set_test_cmd_mock(|_, _| Err("spawn err".into()));
+    assert!(list_uefi_boot_entries().is_err());
+    assert!(set_uefi_boot_target("{bootmgr}", false).is_err());
+
+    clear_test_cmd_mock();
+}

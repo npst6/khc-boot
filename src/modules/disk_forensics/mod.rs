@@ -1,5 +1,6 @@
 mod fat_recovery;
 mod gpt_recovery;
+mod hex_inspector;
 mod imaging;
 mod khc_image;
 mod ntfs;
@@ -11,6 +12,7 @@ mod tests;
 use crate::modules::platform::{default_user_dir, lock_mut};
 use fat_recovery::{run_fat_exfat_undelete, run_lost_partition_scan};
 use gpt_recovery::{inspect_gpt_headers, recover_gpt_from_backup};
+use hex_inspector::read_sector_hex;
 use imaging::{carve_from_path, create_verified_image, format_carve_status};
 use khc_image::{create_compressed_image, restore_or_verify_khc_image};
 use ntfs::run_ntfs_mft_undelete;
@@ -87,6 +89,7 @@ pub(super) struct SharedForensics {
     pub(super) fat_recovered: Vec<FatDeletedEntry>,
     pub(super) found_partitions: Vec<FoundPartition>,
     pub(super) image_sha256: String,
+    pub(super) hex_dump: String,
 }
 
 pub struct DiskForensicsState {
@@ -112,6 +115,9 @@ pub struct DiskForensicsState {
     pub part_scan_source: String,
     pub part_scan_limit_mb: usize,
     pub confirm_gpt_write: bool,
+    pub hex_source: String,
+    pub hex_lba: u64,
+    pub hex_sectors: usize,
 
     // Verified Disk/Partition Image (.img / .khcimg + .sha256)
     pub img_source: String,
@@ -152,6 +158,9 @@ impl Default for DiskForensicsState {
             part_scan_source: default_src.clone(),
             part_scan_limit_mb: 64,
             confirm_gpt_write: false,
+            hex_source: default_src.clone(),
+            hex_lba: 0,
+            hex_sectors: 1,
             img_source: default_src,
             img_dest: default_user_dir("KHC-Boot-Backup.khcimg"),
             img_restore_dest: default_user_dir("KHC-Boot-Restored.img"),
@@ -717,6 +726,52 @@ impl DiskForensicsState {
                 Ok(rep) => rep.summary,
                 Err(e) => format!("Lỗi khôi phục GPT: {e}"),
             };
+        });
+    }
+
+    pub fn hex_dump_snapshot(&self) -> String {
+        lock_mut(&self.shared).hex_dump.clone()
+    }
+
+    /// 7) Read-only Raw Sector Hex + Boot-Record Signature Inspector (LBA 0 MBR / LBA 1 GPT / VBR).
+    pub fn start_hex_inspect(&self) {
+        let src = PathBuf::from(self.hex_source.trim());
+        if self.hex_source.trim().is_empty() {
+            return;
+        }
+        let lba = self.hex_lba;
+        let sectors = self.hex_sectors.clamp(1, 4);
+        {
+            let mut g = lock_mut(&self.shared);
+            if g.busy {
+                return;
+            }
+            g.busy = true;
+            g.progress_pct = 30.0;
+            g.status = format!(
+                "Đang đọc {sectors} sector tại LBA {lba} từ {}...",
+                src.display()
+            );
+        }
+        let shared = Arc::clone(&self.shared);
+        thread::spawn(move || {
+            let res = read_sector_hex(&src, lba, sectors);
+            let mut g = lock_mut(&shared);
+            g.busy = false;
+            g.progress_pct = 100.0;
+            match res {
+                Ok(dump) => {
+                    g.status = format!(
+                        "LBA {} ({} sector) · Chữ ký: {}",
+                        dump.lba, dump.sector_count, dump.signature
+                    );
+                    g.hex_dump = dump.dump_text;
+                }
+                Err(e) => {
+                    g.hex_dump.clear();
+                    g.status = format!("Lỗi đọc Hex Sector: {e}");
+                }
+            }
         });
     }
 }

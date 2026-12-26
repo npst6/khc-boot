@@ -172,6 +172,21 @@ pub fn lz4_compress(input: &[u8]) -> Vec<u8> {
     out
 }
 
+fn read_lz4_ext_len(input: &[u8], i: &mut usize, err_msg: &str) -> Result<usize, String> {
+    let mut extra = 0usize;
+    loop {
+        if *i >= input.len() {
+            return Err(err_msg.to_string());
+        }
+        let b = input[*i] as usize;
+        *i += 1;
+        extra += b;
+        if b != 255 {
+            return Ok(extra);
+        }
+    }
+}
+
 /// Pure-Rust LZ4 Block decompressor with strict bounds checking (handles overlapping back-refs).
 pub fn lz4_decompress(input: &[u8], expected_len: usize) -> Result<Vec<u8>, String> {
     let mut out = Vec::with_capacity(expected_len);
@@ -181,17 +196,7 @@ pub fn lz4_decompress(input: &[u8], expected_len: usize) -> Result<Vec<u8>, Stri
         i += 1;
         let mut lit_len = (token >> 4) as usize;
         if lit_len == 15 {
-            loop {
-                if i >= input.len() {
-                    return Err("Dữ liệu LZ4 bị cắt cụt ở độ dài literal.".to_string());
-                }
-                let b = input[i] as usize;
-                i += 1;
-                lit_len += b;
-                if b != 255 {
-                    break;
-                }
-            }
+            lit_len += read_lz4_ext_len(input, &mut i, "Dữ liệu LZ4 bị cắt cụt ở độ dài literal.")?;
         }
         if i + lit_len > input.len() || out.len() + lit_len > expected_len {
             return Err("Dữ liệu LZ4 bị hỏng (literal vượt giới hạn).".to_string());
@@ -211,17 +216,7 @@ pub fn lz4_decompress(input: &[u8], expected_len: usize) -> Result<Vec<u8>, Stri
         }
         let mut match_len = ((token & 0x0F) as usize) + 4;
         if (token & 0x0F) == 15 {
-            loop {
-                if i >= input.len() {
-                    return Err("Dữ liệu LZ4 bị cắt cụt ở độ dài match.".to_string());
-                }
-                let b = input[i] as usize;
-                i += 1;
-                match_len += b;
-                if b != 255 {
-                    break;
-                }
-            }
+            match_len += read_lz4_ext_len(input, &mut i, "Dữ liệu LZ4 bị cắt cụt ở độ dài match.")?;
         }
         if out.len() + match_len > expected_len {
             return Err("Dữ liệu LZ4 bị hỏng (match vượt giới hạn).".to_string());

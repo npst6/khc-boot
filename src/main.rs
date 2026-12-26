@@ -86,6 +86,8 @@ pub struct KhcBootApp {
     pub dark_mode: bool,
     pub is_admin: bool,
     winpe_maximize_pending: bool,
+    pub cmd_palette_open: bool,
+    pub cmd_palette_query: String,
     pub launcher: ToolLauncher,
     pub downloader: DownloaderState,
     pub usb_boot: UsbBootState,
@@ -161,6 +163,8 @@ impl KhcBootApp {
             is_admin: is_elevated(),
             winpe_maximize_pending: cfg!(target_os = "windows")
                 && std::path::Path::new("X:\\Windows\\System32").exists(),
+            cmd_palette_open: false,
+            cmd_palette_query: String::new(),
             launcher: ToolLauncher::discover(),
             downloader: DownloaderState::default(),
             usb_boot,
@@ -315,7 +319,19 @@ impl KhcBootApp {
     }
 
     fn handle_shortcuts_and_drops(&mut self, ctx: &egui::Context) {
-        // 1) Keyboard shortcuts: Ctrl/Cmd + 1..9 switch primary tabs quickly
+        // 1) Keyboard shortcuts: Ctrl/Cmd + K opens Command Palette; Ctrl/Cmd + 1..9 switch primary tabs
+        let (toggle_palette, esc_palette) = ctx.input(|i| {
+            (
+                i.modifiers.command && i.key_pressed(egui::Key::K),
+                i.key_pressed(egui::Key::Escape),
+            )
+        });
+        if toggle_palette {
+            self.cmd_palette_open = !self.cmd_palette_open;
+            self.cmd_palette_query.clear();
+        } else if esc_palette && self.cmd_palette_open {
+            self.cmd_palette_open = false;
+        }
         ctx.input(|i| {
             if i.modifiers.command {
                 let map = [
@@ -521,6 +537,23 @@ impl KhcBootApp {
                     self.start_quick_pass();
                 }
 
+                ui.add_space(6.0);
+                if ui
+                    .add_sized(
+                        [208.0, 28.0],
+                        egui::Button::new(
+                            egui::RichText::new("⌕  Tìm nhanh lệnh  (Ctrl+K)")
+                                .size(12.0)
+                                .weak(),
+                        )
+                        .rounding(egui::Rounding::same(8.0)),
+                    )
+                    .clicked()
+                {
+                    self.cmd_palette_open = true;
+                    self.cmd_palette_query.clear();
+                }
+
                 ui.add_space(10.0);
 
                 let nav_groups: [(&str, &[(Tab, &str)]); 3] = [
@@ -717,6 +750,164 @@ impl KhcBootApp {
                     Tab::Partition => self.ui_partition(ui),
                 });
             });
+
+        if self.cmd_palette_open {
+            self.render_command_palette(ctx);
+        }
+    }
+
+    #[cfg_attr(coverage_nightly, coverage(off))]
+    fn render_command_palette(&mut self, ctx: &egui::Context) {
+        let p = palette(self.dark_mode);
+        let entries: &[(&str, &str, Option<Tab>)] = &[
+            (
+                "Bảng điều khiển (Dashboard)",
+                "trang chu launcher",
+                Some(Tab::Launcher),
+            ),
+            (
+                "WinPE Shell · Wi-Fi · Quản lý Tệp",
+                "wifi file explorer",
+                Some(Tab::WinPeShell),
+            ),
+            (
+                "Xuất Biên bản A4 / PDF / JSON",
+                "report bien ban",
+                Some(Tab::Report),
+            ),
+            (
+                "Chẩn đoán MAIN · VGA · PSU · SMART · Pin",
+                "pro diag smart pin",
+                Some(Tab::ProDiag),
+            ),
+            (
+                "Thông số Phần cứng chi tiết",
+                "hardware cpu ram",
+                Some(Tab::Hardware),
+            ),
+            (
+                "Stress CPU & Quét RAM 3 vòng",
+                "stress ram cpu",
+                Some(Tab::Stress),
+            ),
+            (
+                "Đo tốc độ SSD thật (Direct I/O 4K QD8)",
+                "disk bench ssd",
+                Some(Tab::Disk),
+            ),
+            (
+                "Test Màn hình · Phím · Chuột · Loa",
+                "peripherals screen",
+                Some(Tab::Peripherals),
+            ),
+            (
+                "Phân Vùng · Resize NTFS · MBR2GPT · Clone OS",
+                "partition mbr2gpt clone",
+                Some(Tab::Partition),
+            ),
+            (
+                "Cứu Dữ Liệu · Bad Sector · .khcimg LZ4 · GPT · Hex",
+                "forensics recovery gpt hex lz4",
+                Some(Tab::Forensics),
+            ),
+            (
+                "BitLocker · BCD · UEFI Boot · WIM · Driver",
+                "offline win bitlocker uefi bcd",
+                Some(Tab::OfflineWin),
+            ),
+            (
+                "Cài Win Online · HTTP Range · PXE TFTP",
+                "net deploy pxe http",
+                Some(Tab::NetDeploy),
+            ),
+            (
+                "Tải Hệ điều hành & RustDesk WinPE",
+                "download iso rustdesk",
+                Some(Tab::Downloader),
+            ),
+            (
+                "Quản lý & Tạo USB Boot 1 Chạm",
+                "usb boot iso",
+                Some(Tab::UsbBoot),
+            ),
+            (
+                "Cứu hộ · Sao lưu · Key OEM · DISM/SFC",
+                "rescue key dism sfc",
+                Some(Tab::Rescue),
+            ),
+            (
+                "⚡ Chạy Kiểm tra 1 chạm (Quick Pass)",
+                "quick pass test all",
+                None,
+            ),
+            (
+                "◐ Chuyển giao diện Sáng / Tối (Dark / Light)",
+                "theme dark light",
+                None,
+            ),
+        ];
+        let q = self.cmd_palette_query.trim().to_ascii_lowercase();
+        let mut close = false;
+        egui::Window::new("⌕  Tìm nhanh lệnh (Ctrl+K)")
+            .collapsible(false)
+            .resizable(false)
+            .anchor(egui::Align2::CENTER_TOP, [0.0, 56.0])
+            .max_width(480.0)
+            .show(ctx, |ui| {
+                let resp = ui.add_sized(
+                    [456.0, 28.0],
+                    egui::TextEdit::singleline(&mut self.cmd_palette_query)
+                        .hint_text("Gõ tên công cụ: gpt, lz4, hex, uefi, bitlocker, ssd, wifi..."),
+                );
+                resp.request_focus();
+                ui.add_space(6.0);
+                egui::ScrollArea::vertical()
+                    .max_height(320.0)
+                    .show(ui, |ui| {
+                        for (idx, (title, keys, tab_opt)) in entries.iter().enumerate() {
+                            if !q.is_empty()
+                                && !title.to_ascii_lowercase().contains(&q)
+                                && !keys.contains(&q)
+                            {
+                                continue;
+                            }
+                            if ui
+                                .add_sized(
+                                    [448.0, 28.0],
+                                    egui::Button::new(egui::RichText::new(*title).size(13.0))
+                                        .rounding(egui::Rounding::same(6.0)),
+                                )
+                                .clicked()
+                            {
+                                if let Some(t) = tab_opt {
+                                    self.active_tab = *t;
+                                } else if idx == entries.len() - 2 {
+                                    self.start_quick_pass();
+                                } else {
+                                    self.dark_mode = !self.dark_mode;
+                                    apply_app_style(ctx, self.dark_mode);
+                                }
+                                close = true;
+                            }
+                        }
+                    });
+                ui.add_space(4.0);
+                ui.horizontal(|ui| {
+                    ui.label(
+                        egui::RichText::new("Esc để đóng · Ctrl+1..9 chuyển nhanh tab")
+                            .small()
+                            .color(p.blue),
+                    );
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui.button("Đóng").clicked() {
+                            close = true;
+                        }
+                    });
+                });
+            });
+        if close {
+            self.cmd_palette_open = false;
+        }
     }
 }
 
@@ -1092,6 +1283,37 @@ mod tests {
                 app.render_app_frame(ctx);
             });
         }
+
+        // Exercise Command Palette Ctrl+K open & Esc close
+        let mut cmd_k = raw_input.clone();
+        cmd_k.modifiers = egui::Modifiers {
+            command: true,
+            ctrl: true,
+            ..Default::default()
+        };
+        cmd_k.events.push(egui::Event::Key {
+            key: egui::Key::K,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: cmd_k.modifiers,
+        });
+        let _ = ctx.run(cmd_k, |ctx| {
+            app.render_app_frame(ctx);
+        });
+        assert!(app.cmd_palette_open);
+        let mut esc_k = raw_input.clone();
+        esc_k.events.push(egui::Event::Key {
+            key: egui::Key::Escape,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        });
+        let _ = ctx.run(esc_k, |ctx| {
+            app.render_app_frame(ctx);
+        });
+        assert!(!app.cmd_palette_open);
 
         // Exercise keyboard shortcuts Ctrl+1..9 and drag-and-drop (.iso + directories on each tab)
         modules::platform::set_test_cmd_mock(|_, _| {

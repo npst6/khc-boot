@@ -1,8 +1,11 @@
 mod commands;
+mod uefi_boot;
 
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests;
+
+pub use uefi_boot::UefiBootEntry;
 
 use crate::modules::platform::{default_user_dir, lock_mut};
 #[cfg(target_os = "linux")]
@@ -88,6 +91,7 @@ struct SharedOffline {
     busy: bool,
     output: Arc<str>,
     wim_editions: Vec<WimEdition>,
+    uefi_entries: Vec<UefiBootEntry>,
 }
 
 pub struct OfflineWinState {
@@ -157,6 +161,7 @@ impl Default for OfflineWinState {
                 busy: false,
                 output: Arc::from("Sẵn sàng Cài Windows (.WIM/.ESD), Sửa Boot UEFI/Legacy, Mở khóa BitLocker, Sao lưu BCD & Trích xuất Driver."),
                 wim_editions: Vec::new(),
+                uefi_entries: Vec::new(),
             })),
         }
     }
@@ -765,6 +770,62 @@ impl OfflineWinState {
                 "Đang tắt Driver/Service '{svc}' (Start=4) trong Registry Offline ổ {drv}:\\..."
             ),
             move || run_disable_offline_service(drv, &svc),
+        );
+    }
+
+    pub fn uefi_entries_snapshot(&self) -> Vec<UefiBootEntry> {
+        lock_mut(&self.shared).uefi_entries.clone()
+    }
+
+    /// Query structured UEFI Firmware Boot Entries (`bcdedit /enum firmware` / `efibootmgr`).
+    pub fn refresh_uefi_entries_async(&self) {
+        {
+            let mut g = lock_mut(&self.shared);
+            if g.busy {
+                return;
+            }
+            g.busy = true;
+            g.output = Arc::from("Đang đọc danh sách mục khởi động UEFI Firmware...");
+        }
+        let shared = Arc::clone(&self.shared);
+        thread::spawn(move || {
+            let res = uefi_boot::list_uefi_boot_entries();
+            let mut g = lock_mut(&shared);
+            g.busy = false;
+            match res {
+                Ok(list) => {
+                    g.output = Arc::from(format!(
+                        "Tìm thấy {} mục khởi động UEFI Firmware (có thể chọn Boot kế tiếp hoặc đặt mặc định).",
+                        list.len()
+                    ));
+                    g.uefi_entries = list;
+                }
+                Err(e) => {
+                    g.uefi_entries.clear();
+                    g.output = Arc::from(format!("Lỗi đọc UEFI Firmware: {e}"));
+                }
+            }
+        });
+    }
+
+    /// Set a specific UEFI boot entry as one-shot BootNext or first default BootOrder.
+    pub fn set_uefi_entry_target_async(&self, entry_id: &str, one_shot: bool) {
+        if !self.confirm_dangerous_op {
+            lock_mut(&self.shared).output = Arc::from(
+                "CHẶN AN TOÀN: hãy tick xác nhận trước khi thay đổi thứ tự khởi động UEFI.",
+            );
+            return;
+        }
+        let id = entry_id.trim().to_string();
+        if id.is_empty() {
+            return;
+        }
+        self.spawn_task(
+            format!("Đang cập nhật mục UEFI {id} (one_shot={one_shot})..."),
+            move || match uefi_boot::set_uefi_boot_target(&id, one_shot) {
+                Ok(msg) => msg,
+                Err(e) => e,
+            },
         );
     }
 }

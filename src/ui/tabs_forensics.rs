@@ -501,6 +501,50 @@ impl KhcBootApp {
                 }
             }
         });
+
+        ui.add_space(8.0);
+        // 7) Read-Only Raw Sector Hex & Boot Signature Inspector
+        apple_card(self.dark_mode).show(ui, |ui| {
+            ui.strong("7. Soi Hex Sector & Chữ Ký Boot (LBA 0 MBR · LBA 1 GPT · NTFS/FAT32/exFAT VBR · Chỉ Đọc)");
+            ui.add_space(4.0);
+            ui.horizontal_wrapped(|ui| {
+                ui.label("Ổ / Tệp ảnh:");
+                ui.add_sized(
+                    [200.0, 24.0],
+                    egui::TextEdit::singleline(&mut self.forensics.hex_source),
+                );
+                ui.label("LBA:");
+                ui.add(egui::DragValue::new(&mut self.forensics.hex_lba).speed(1));
+                ui.label("Số sector:");
+                ui.add(egui::DragValue::new(&mut self.forensics.hex_sectors).range(1..=4));
+                if !self.forensics.is_busy() {
+                    if ui.small_button("MBR (0)").clicked() {
+                        self.forensics.hex_lba = 0;
+                        self.forensics.start_hex_inspect();
+                    }
+                    if ui.small_button("GPT (1)").clicked() {
+                        self.forensics.hex_lba = 1;
+                        self.forensics.start_hex_inspect();
+                    }
+                    if ui
+                        .add(
+                            egui::Button::new(
+                                egui::RichText::new("Đọc Hex Sector").color(egui::Color32::WHITE),
+                            )
+                            .fill(p.blue),
+                        )
+                        .clicked()
+                    {
+                        self.forensics.start_hex_inspect();
+                    }
+                }
+            });
+            let hex = self.forensics.hex_dump_snapshot();
+            if !hex.is_empty() {
+                ui.add_space(4.0);
+                copyable_log(ui, "khc_hex_sector_dump", &hex);
+            }
+        });
     }
 
     pub fn ui_offline_win(&mut self, ui: &mut egui::Ui) {
@@ -647,8 +691,45 @@ impl KhcBootApp {
                     {
                         self.offline_win.reboot_to_firmware_async();
                     }
+                    if ui.button("Quét Mục UEFI Firmware").clicked() {
+                        self.offline_win.refresh_uefi_entries_async();
+                    }
                 }
             });
+            let uefi_list = self.offline_win.uefi_entries_snapshot();
+            if !uefi_list.is_empty() {
+                ui.add_space(6.0);
+                for entry in uefi_list.iter().take(12) {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.monospace(format!("{} · {}", entry.id, entry.description));
+                        if !entry.path.is_empty() {
+                            ui.label(egui::RichText::new(&entry.path).small().weak());
+                        }
+                        if !self.offline_win.is_busy() {
+                            if ui
+                                .add_enabled(
+                                    self.offline_win.confirm_dangerous_op,
+                                    egui::Button::new("Boot kế tiếp"),
+                                )
+                                .clicked()
+                            {
+                                self.offline_win
+                                    .set_uefi_entry_target_async(&entry.id, true);
+                            }
+                            if ui
+                                .add_enabled(
+                                    self.offline_win.confirm_dangerous_op,
+                                    egui::Button::new("Đặt mặc định"),
+                                )
+                                .clicked()
+                            {
+                                self.offline_win
+                                    .set_uefi_entry_target_async(&entry.id, false);
+                            }
+                        }
+                    });
+                }
+            }
         });
 
         ui.add_space(8.0);

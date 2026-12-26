@@ -876,8 +876,10 @@ fn khc_image_rle_streaming_backup_verify_restore_and_fault_injection() {
     // 1) RLE + LZ4 roundtrip & error guards
     assert!(lz4_compress(&[]).is_empty());
     let mut lz_sample = Vec::new();
-    for i in 0..300u16 {
-        lz_sample.push((i % 251) as u8); // >255 literal ext-len
+    let mut prng = 0xCAFE_BABE_1234_5678u64;
+    for _ in 0..320 {
+        prng = prng.wrapping_mul(6364136223846793005).wrapping_add(1);
+        lz_sample.push((prng >> 33) as u8); // >270 non-repeating bytes -> triggers 255 ext-len byte
     }
     let pattern = b"KHC-BOOT-LZ4-BLOCK-PATTERN-0123456789-ABCDEF-";
     for _ in 0..20 {
@@ -1321,6 +1323,87 @@ fn gpt_backup_header_inspection_and_recovery_end_to_end() {
     st.start_gpt_recover(true);
     wait_forensics_idle(&st);
     assert!(st.status().contains("Lỗi khôi phục GPT"));
+
+    let _ = fs::remove_dir_all(&tmp);
+}
+
+#[test]
+fn hex_sector_inspector_identifies_boot_signatures_and_dumps_hex_cleanly() {
+    use super::hex_inspector::{format_hex_dump, identify_sector_signature, read_sector_hex};
+
+    // 1) Signature classification across all 8 branches
+    assert!(identify_sector_signature(&[0u8; 16]).contains("Dữ liệu ngắn"));
+    let mut sec = [0u8; 512];
+    assert!(identify_sector_signature(&sec).contains("Sector trống"));
+    sec[0] = 0x90;
+    assert!(identify_sector_signature(&sec).contains("Dữ liệu thô"));
+    sec[510] = 0x55;
+    sec[511] = 0xAA;
+    assert!(identify_sector_signature(&sec).contains("Master Boot Record"));
+    sec[450] = 0xEE;
+    assert!(identify_sector_signature(&sec).contains("Protective MBR"));
+    let mut gpt = [0u8; 512];
+    gpt[0..8].copy_from_slice(b"EFI PART");
+    assert!(identify_sector_signature(&gpt).contains("GPT Header"));
+    let mut ntfs = [0u8; 512];
+    ntfs[3..11].copy_from_slice(b"NTFS    ");
+    assert!(identify_sector_signature(&ntfs).contains("NTFS"));
+    let mut exfat = [0u8; 512];
+    exfat[3..11].copy_from_slice(b"EXFAT   ");
+    assert!(identify_sector_signature(&exfat).contains("exFAT"));
+    let mut fat32 = [0u8; 512];
+    fat32[82..90].copy_from_slice(b"FAT32   ");
+    assert!(identify_sector_signature(&fat32).contains("FAT32"));
+
+    // 2) Hex dump formatting (including partial final row + printable/non-printable ASCII)
+    let dump = format_hex_dump(b"KHC\x00BOOT\xFF1234567890!", 0x200);
+    assert!(dump.contains("00000200"));
+    assert!(dump.contains("KHC.BOOT.1234567"));
+    assert!(dump.contains("890!"));
+
+    // 3) File read & error guards
+    let tmp = std::env::temp_dir().join(format!("khc_hex_test_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&tmp);
+    fs::create_dir_all(&tmp).unwrap();
+    let img = tmp.join("disk.bin");
+    let mut data = vec![0u8; 1024];
+    data[512..520].copy_from_slice(b"EFI PART");
+    fs::write(&img, &data).unwrap();
+
+    let res = read_sector_hex(&img, 1, 1).unwrap();
+    assert_eq!(res.lba, 1);
+    assert_eq!(res.sector_count, 1);
+    assert!(res.signature.contains("GPT Header"));
+    assert!(res.dump_text.contains("EFI PART"));
+    assert!(read_sector_hex(&img, 999, 1).is_err());
+    assert!(read_sector_hex(&img, u64::MAX, 1).is_err());
+    assert!(read_sector_hex(&tmp.join("missing.bin"), 0, 1).is_err());
+
+    // 4) Async DiskForensicsState dispatcher
+    let mut st = DiskForensicsState {
+        hex_source: img.to_string_lossy().into_owned(),
+        hex_lba: 1,
+        hex_sectors: 1,
+        ..Default::default()
+    };
+    st.set_test_busy(true);
+    st.start_hex_inspect();
+    st.set_test_busy(false);
+
+    st.hex_source.clear();
+    st.start_hex_inspect();
+
+    st.hex_source = img.to_string_lossy().into_owned();
+    st.start_hex_inspect();
+    wait_forensics_idle(&st);
+    assert!(st.status().contains("GPT Header"));
+    assert!(st.hex_dump_snapshot().contains("EFI PART"));
+
+    st.hex_source = tmp.join("missing.bin").to_string_lossy().into_owned();
+    st.start_hex_inspect();
+    wait_forensics_idle(&st);
+    assert!(st.status().contains("Lỗi đọc Hex Sector"));
+    assert!(st.hex_dump_snapshot().is_empty());
 
     let _ = fs::remove_dir_all(&tmp);
 }
