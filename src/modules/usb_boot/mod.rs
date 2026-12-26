@@ -109,6 +109,10 @@ pub fn generate_multiboot_grub_cfg(extra_isos: &[String]) -> String {
            linux /live/vmlinuz boot=live components nomodeset\n\
            initrd /live/initrd\n\
          }\n\n\
+         menuentry \"KHC Boot Ultra-Light GUI Rescue (512 MB RAM Legacy PC · KHC Boot GUI Only)\" {\n\
+           linux /live/vmlinuz boot=live components nomodeset khc_ultralight=1\n\
+           initrd /live/initrd\n\
+         }\n\n\
          menuentry \"KHC Boot Low-RAM Console Rescue (512 MB RAM Legacy PC · CLI Tools)\" {\n\
            linux /live/vmlinuz boot=live components nomodeset systemd.unit=multi-user.target\n\
            initrd /live/initrd\n\

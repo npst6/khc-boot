@@ -1,15 +1,20 @@
-use super::win_deploy::WinDeployProOptions;
 #[cfg(target_os = "windows")]
-use super::win_deploy::{build_diskpart_uefi_script_with_letters, execute_windows_online_deploy};
+use super::win_deploy::{
+    build_diskpart_uefi_script_with_letters, execute_windows_online_deploy,
+    generate_pro_unattend_xml, WinDeployProOptions,
+};
 use super::PhysicalDiskInfo;
 #[cfg(target_os = "windows")]
 use crate::modules::platform::{pick_two_free_drive_letters, run_cmd_with_timeout, silent_cmd};
-use std::path::{Path, PathBuf};
+#[cfg(any(target_os = "windows", test))]
+use std::path::Path;
+use std::path::PathBuf;
 #[cfg(target_os = "windows")]
 use std::time::Duration;
 
 /// Automatically discovered & validated deployment plan for 1-Click Zero-Touch Windows installation.
 #[derive(Debug, Clone)]
+#[allow(dead_code)]
 pub struct AutoInstallPlan {
     pub source_path: String,
     pub source_label: String,
@@ -24,6 +29,7 @@ pub struct AutoInstallPlan {
 
 /// Scores a candidate `.iso` / `.wim` / `.esd` file to identify real Windows 10/11 installers
 /// while strictly rejecting WinPE, Rescue ISOs, and Linux ISOs. Returns `0` to reject.
+#[cfg(any(target_os = "windows", test))]
 pub fn score_windows_iso_candidate(filename: &str, size_bytes: u64) -> u32 {
     let low = filename.to_ascii_lowercase();
     let is_iso = low.ends_with(".iso");
@@ -205,100 +211,8 @@ pub fn select_best_windows_edition(
     editions[0].clone()
 }
 
-/// Generates a 100% Zero-Touch `Unattend.xml` that skips EVERY OOBE screen (EULA, Region,
-/// Keyboard, Network, Microsoft Account, Privacy), creates a local Administrator account,
-/// enables AutoLogon, disables Windows 11 24H2 automatic BitLocker encryption, and lands
-/// directly on a fresh Windows Desktop with zero user clicks.
-pub fn generate_zero_touch_unattend_xml(
-    computer_name: &str,
-    username: &str,
-    disable_bitlocker: bool,
-) -> String {
-    let clean_pc: String = computer_name
-        .chars()
-        .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
-        .take(15)
-        .collect();
-    let final_pc = if clean_pc.is_empty() {
-        "KHC-PC".to_string()
-    } else {
-        clean_pc
-    };
-    let clean_user: String = username
-        .chars()
-        .filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')
-        .take(20)
-        .collect();
-    let final_user = if clean_user.is_empty() {
-        "User".to_string()
-    } else {
-        clean_user
-    };
-    let bitlocker_block = if disable_bitlocker {
-        r#"
-    <component name="Microsoft-Windows-SecureStartup-FilterDriver" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">
-      <PreventDeviceEncryption>true</PreventDeviceEncryption>
-    </component>"#
-    } else {
-        ""
-    };
-    format!(
-        r#"<?xml version="1.0" encoding="utf-8"?>
-<unattend xmlns="urn:schemas-microsoft-com:unattend">
-  <settings pass="specialize">
-    <component name="Microsoft-Windows-Shell-Setup" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">
-      <ComputerName>{final_pc}</ComputerName>
-      <TimeZone>SE Asia Standard Time</TimeZone>
-    </component>{bitlocker_block}
-  </settings>
-  <settings pass="oobeSystem">
-    <component name="Microsoft-Windows-International-Core" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">
-      <InputLocale>0409:00000409</InputLocale>
-      <SystemLocale>en-US</SystemLocale>
-      <UILanguage>en-US</UILanguage>
-      <UserLocale>en-US</UserLocale>
-    </component>
-    <component name="Microsoft-Windows-Shell-Setup" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">
-      <OOBE>
-        <HideEULAPage>true</HideEULAPage>
-        <HideOEMRegistrationScreen>true</HideOEMRegistrationScreen>
-        <HideOnlineAccountScreens>true</HideOnlineAccountScreens>
-        <HideWirelessSetupInOOBE>true</HideWirelessSetupInOOBE>
-        <HideLocalAccountScreen>true</HideLocalAccountScreen>
-        <ProtectYourPC>3</ProtectYourPC>
-        <SkipMachineOOBE>true</SkipMachineOOBE>
-        <SkipUserOOBE>true</SkipUserOOBE>
-      </OOBE>
-      <UserAccounts>
-        <LocalAccounts>
-          <LocalAccount wcm:action="add" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State">
-            <Name>{final_user}</Name>
-            <DisplayName>{final_user}</DisplayName>
-            <Group>Administrators</Group>
-            <Password>
-              <Value></Value>
-              <PlainText>true</PlainText>
-            </Password>
-          </LocalAccount>
-        </LocalAccounts>
-      </UserAccounts>
-      <AutoLogon>
-        <Enabled>true</Enabled>
-        <LogonCount>1</LogonCount>
-        <Username>{final_user}</Username>
-        <Password>
-          <Value></Value>
-          <PlainText>true</PlainText>
-        </Password>
-      </AutoLogon>
-    </component>
-  </settings>
-</unattend>
-"#
-    )
-}
-
 /// Scans a list of root directories (up to depth 2) for the highest-scoring Windows 10/11 installer.
+#[cfg(any(target_os = "windows", test))]
 pub fn scan_dirs_for_windows_image(roots: &[PathBuf]) -> Option<(PathBuf, u32)> {
     let mut best: Option<(PathBuf, u32)> = None;
     for root in roots {
@@ -307,6 +221,7 @@ pub fn scan_dirs_for_windows_image(roots: &[PathBuf]) -> Option<(PathBuf, u32)> 
     best
 }
 
+#[cfg(any(target_os = "windows", test))]
 fn scan_dir_rec(dir: &Path, depth: usize, max_depth: usize, best: &mut Option<(PathBuf, u32)>) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
@@ -494,13 +409,13 @@ pub fn execute_one_click_auto_install(
 
     let (efi_drv, win_drv) = pick_two_free_drive_letters();
     let dp_script = build_diskpart_uefi_script_with_letters(plan.target_disk, efi_drv, win_drv)?;
-    let unattend = generate_zero_touch_unattend_xml("KHC-PC", &plan.local_username, true);
     let pro_opts = WinDeployProOptions {
         harvest_old_drivers_drive: plan.old_win_drive.clone(),
         local_username: plan.local_username.clone(),
         run_post_apps_auto: true,
         ..Default::default()
     };
+    let unattend = generate_pro_unattend_xml("KHC-PC", &pro_opts);
 
     let drv_dir = if Path::new("X:\\KHC_Boot\\Drivers").is_dir() {
         "X:\\KHC_Boot\\Drivers"

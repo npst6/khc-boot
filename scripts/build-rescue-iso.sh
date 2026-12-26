@@ -246,6 +246,11 @@ EOF
 cat > /root/.xinitrc <<'EOF'
 export LIBGL_ALWAYS_SOFTWARE=1
 openbox &
+if grep -qw "khc_ultralight=1" /proc/cmdline; then
+  # 512 MB RAM Ultra-Light GUI Rescue mode: skip desktop/bar/browser, launch KHC Boot GUI directly (~220 MB RAM)
+  sleep 1
+  exec /usr/local/bin/khc-boot
+fi
 tint2 &
 nm-applet &
 feh --bg-fill /usr/share/backgrounds/khc-boot.png 2>/dev/null || true
@@ -301,6 +306,12 @@ menuentry "KHC Boot Rescue OS - Run in RAM (toram · Rut USB van dung binh thuon
 menuentry "KHC Boot Rescue OS (Safe Graphics - nomodeset)" {
     search --no-floppy --file --set=root /live/vmlinuz
     linux /live/vmlinuz boot=live nomodeset console=tty0 console=ttyS0,115200n8
+    initrd /live/initrd
+}
+
+menuentry "KHC Boot Ultra-Light GUI Rescue (512 MB RAM Legacy PC · KHC Boot GUI Only)" {
+    search --no-floppy --file --set=root /live/vmlinuz
+    linux /live/vmlinuz boot=live nomodeset khc_ultralight=1 console=tty0 console=ttyS0,115200n8
     initrd /live/initrd
 }
 

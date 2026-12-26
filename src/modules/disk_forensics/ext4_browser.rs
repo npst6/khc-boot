@@ -1,7 +1,8 @@
 use crate::modules::platform::fmt_err;
-use std::fs::{self, File};
+use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 /// File entry discovered inside a Linux ext2/ext3/ext4 partition (read-only, 0 kernel drivers,
 /// works natively inside Windows / WinPE / macOS / Linux).
@@ -335,4 +336,285 @@ pub fn reassemble_raid0_two_disks(
     }
     out.flush().map_err(fmt_err)?;
     Ok(written)
+}
+
+/// Reassembles a 3..8-disk Software RAID-5 (Left-Symmetric standard layout) array into a single
+/// flat `.img` file. Supports **Degraded Mode** when 1 member disk is dead/missing (`None`) by
+/// reconstructing every missing stripe via real-time XOR parity from the surviving disks.
+pub fn reassemble_raid5_disks(
+    disks: &[Option<&Path>],
+    stripe_kb: usize,
+    limit_mb: usize,
+    dest_img: &Path,
+) -> Result<u64, String> {
+    let n = disks.len();
+    if !(3..=8).contains(&n) {
+        return Err("RAID-5 yêu cầu tối thiểu 3 đĩa (tối đa 8 đĩa).".to_string());
+    }
+    let missing_cnt = disks.iter().filter(|d| d.is_none()).count();
+    if missing_cnt > 1 {
+        return Err(format!(
+            "RAID-5 chỉ chịu lỗi tối đa 1 đĩa chết (hiện đang thiếu {missing_cnt} đĩa)."
+        ));
+    }
+    if !(4..=1024).contains(&stripe_kb) || !stripe_kb.is_power_of_two() {
+        return Err(
+            "Stripe size RAID-5 phải là lũy thừa của 2 từ 4 KB đến 1024 KB (VD: 64, 128)."
+                .to_string(),
+        );
+    }
+
+    let mut files: Vec<Option<File>> = Vec::with_capacity(n);
+    for (i, d) in disks.iter().enumerate() {
+        match d {
+            Some(p) => {
+                let f = File::open(p)
+                    .map_err(|e| format!("Không mở được đĩa RAID-5 #{i} ({}): {e}", p.display()))?;
+                files.push(Some(f));
+            }
+            None => files.push(None),
+        }
+    }
+    if let Some(p) = dest_img.parent() {
+        if !p.as_os_str().is_empty() {
+            fs::create_dir_all(p).map_err(fmt_err)?;
+        }
+    }
+    let mut out = File::create(dest_img).map_err(fmt_err)?;
+    let stripe_bytes = stripe_kb * 1024;
+    let total_limit = (limit_mb as u64) * 1024 * 1024;
+    let mut written: u64 = 0;
+    let mut row: usize = 0;
+    let mut bufs: Vec<Vec<u8>> = (0..n).map(|_| vec![0u8; stripe_bytes]).collect();
+
+    while written < total_limit {
+        let mut max_read = 0usize;
+        let mut missing_idx: Option<usize> = None;
+        for (i, opt_f) in files.iter_mut().enumerate() {
+            bufs[i].fill(0);
+            if let Some(f) = opt_f {
+                let mut got = 0usize;
+                while got < stripe_bytes {
+                    let r = f.read(&mut bufs[i][got..]).map_err(fmt_err)?;
+                    if r == 0 {
+                        break;
+                    }
+                    got += r;
+                }
+                if got > max_read {
+                    max_read = got;
+                }
+            } else {
+                missing_idx = Some(i);
+            }
+        }
+        if max_read == 0 {
+            break;
+        }
+        // Reconstruct the single missing/dead disk stripe via XOR parity of all surviving disks
+        if let Some(m) = missing_idx {
+            let mut recon = vec![0u8; stripe_bytes];
+            for (i, b) in bufs.iter().enumerate() {
+                if i != m {
+                    for (dst, &src) in recon.iter_mut().zip(b.iter()) {
+                        *dst ^= src;
+                    }
+                }
+            }
+            bufs[m] = recon;
+        }
+        // Left-Symmetric RAID-5: parity disk is `n - 1 - (row % n)`; data disks follow cyclically
+        let parity_disk = n - 1 - (row % n);
+        for k in 1..n {
+            if written >= total_limit {
+                break;
+            }
+            let d_idx = (parity_disk + k) % n;
+            let take = max_read.min((total_limit - written) as usize);
+            out.write_all(&bufs[d_idx][..take]).map_err(fmt_err)?;
+            written += take as u64;
+        }
+        row += 1;
+    }
+    out.flush().map_err(fmt_err)?;
+    Ok(written)
+}
+
+/// Summary report of a `ddrescue`-style multi-pass bad-sector rescue with `.mapfile` resume.
+#[derive(Debug, Clone)]
+pub struct BadDiskRescueReport {
+    pub total_bytes: u64,
+    pub rescued_bytes: u64,
+    pub bad_sectors: u64,
+    pub pass2_recovered_sectors: u64,
+    pub resumed_from_map: bool,
+}
+
+/// Reads a `KHC_MAP_V1` mapfile into a vector of rescued chunk indices (`1 MiB` units).
+fn load_rescued_chunks_from_map(mapfile: &Path) -> std::collections::HashSet<u64> {
+    let mut done = std::collections::HashSet::new();
+    let Ok(text) = fs::read_to_string(mapfile) else {
+        return done;
+    };
+    for line in text.lines() {
+        let parts: Vec<&str> = line.split_whitespace().collect();
+        if parts.len() == 3 && parts[2] == "+" {
+            if let (Ok(off), Ok(len)) = (
+                u64::from_str_radix(parts[0].trim_start_matches("0x"), 16),
+                u64::from_str_radix(parts[1].trim_start_matches("0x"), 16),
+            ) {
+                if len >= 1024 * 1024 && off % (1024 * 1024) == 0 {
+                    done.insert(off / (1024 * 1024));
+                }
+            }
+        }
+    }
+    done
+}
+
+/// `ddrescue`-style 2-pass bad-sector disk rescue with `.mapfile` resume:
+/// - **Pass 1 (Fast Forward 1 MiB):** Copies all healthy 1 MiB regions quickly, skipping unreadable
+///   areas immediately so a dying drive head does not thrash.
+/// - **Pass 2 (Reverse 4 KiB Scrape):** Retries only skipped regions **in reverse** at 4 KiB sector
+///   granularity, rescuing healthy sectors on the far side of a platter scratch and persisting all
+///   status (`+` rescued / `-` bad) to `mapfile` for safe resume across reboots/cooldowns.
+pub fn rescue_bad_disk_multipass(
+    src_path: &Path,
+    dest_img: &Path,
+    mapfile: &Path,
+    limit_mb: usize,
+    cancel: &AtomicBool,
+) -> Result<BadDiskRescueReport, String> {
+    let mut src = File::open(src_path)
+        .map_err(|e| format!("Không mở được ổ nguồn ({}): {e}", src_path.display()))?;
+    rescue_bad_disk_multipass_with_reader(&mut src, dest_img, mapfile, limit_mb, cancel)
+}
+
+pub fn rescue_bad_disk_multipass_with_reader<R: Read + Seek>(
+    src: &mut R,
+    dest_img: &Path,
+    mapfile: &Path,
+    limit_mb: usize,
+    cancel: &AtomicBool,
+) -> Result<BadDiskRescueReport, String> {
+    const CHUNK: usize = 1024 * 1024; // 1 MiB Pass 1
+    const SECT: usize = 4096; // 4 KiB Pass 2 reverse scrape
+
+    if let Some(p) = dest_img.parent() {
+        if !p.as_os_str().is_empty() {
+            fs::create_dir_all(p).map_err(fmt_err)?;
+        }
+    }
+    if let Some(p) = mapfile.parent() {
+        if !p.as_os_str().is_empty() {
+            fs::create_dir_all(p).map_err(fmt_err)?;
+        }
+    }
+
+    let prev_done = load_rescued_chunks_from_map(mapfile);
+    let resumed_from_map = !prev_done.is_empty();
+    let mut out = OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(false)
+        .open(dest_img)
+        .map_err(fmt_err)?;
+
+    let mut map_lines: Vec<String> = vec![format!(
+        "KHC_MAP_V1 {} {}",
+        (limit_mb as u64) * (CHUNK as u64),
+        SECT
+    )];
+    let mut pending_chunks: Vec<u64> = Vec::new();
+    let mut rescued_bytes: u64 = 0;
+    let mut total_bytes: u64 = 0;
+    let mut buf = vec![0u8; CHUNK];
+
+    // Pass 1: Fast Forward 1 MiB sweep
+    for idx in 0..(limit_mb as u64) {
+        if cancel.load(Ordering::Relaxed) {
+            break;
+        }
+        let off = idx * (CHUNK as u64);
+        if prev_done.contains(&idx) {
+            rescued_bytes += CHUNK as u64;
+            total_bytes += CHUNK as u64;
+            map_lines.push(format!("0x{off:012X} 0x{CHUNK:08X} +"));
+            continue;
+        }
+        if src.seek(SeekFrom::Start(off)).is_err() {
+            pending_chunks.push(off);
+            total_bytes += CHUNK as u64;
+            continue;
+        }
+        let mut got = 0usize;
+        let mut had_err = false;
+        while got < CHUNK {
+            match src.read(&mut buf[got..]) {
+                Ok(0) => break,
+                Ok(n) => got += n,
+                Err(_) => {
+                    had_err = true;
+                    break;
+                }
+            }
+        }
+        if !had_err && got == 0 {
+            break; // Clean EOF
+        }
+        if !had_err {
+            out.seek(SeekFrom::Start(off)).map_err(fmt_err)?;
+            out.write_all(&buf[..got]).map_err(fmt_err)?;
+            rescued_bytes += got as u64;
+            total_bytes += got as u64;
+            map_lines.push(format!("0x{off:012X} 0x{got:08X} +"));
+            if got < CHUNK {
+                break;
+            }
+        } else {
+            // Skip entire 1 MiB region for Pass 2 reverse 4 KiB scrape
+            pending_chunks.push(off);
+            total_bytes += CHUNK as u64;
+        }
+    }
+
+    // Pass 2: Reverse 4 KiB sector-level scrape on skipped regions
+    let mut bad_sectors: u64 = 0;
+    let mut pass2_recovered_sectors: u64 = 0;
+    let mut sbuf = [0u8; SECT];
+    let zeros = [0u8; SECT];
+    for chunk_off in pending_chunks.into_iter().rev() {
+        if cancel.load(Ordering::Relaxed) {
+            break;
+        }
+        let sectors_in_chunk = (CHUNK / SECT) as u64;
+        for si in (0..sectors_in_chunk).rev() {
+            if cancel.load(Ordering::Relaxed) {
+                break;
+            }
+            let soff = chunk_off + si * (SECT as u64);
+            let ok = src.seek(SeekFrom::Start(soff)).is_ok() && src.read_exact(&mut sbuf).is_ok();
+            out.seek(SeekFrom::Start(soff)).map_err(fmt_err)?;
+            if ok {
+                out.write_all(&sbuf).map_err(fmt_err)?;
+                rescued_bytes += SECT as u64;
+                pass2_recovered_sectors += 1;
+                map_lines.push(format!("0x{soff:012X} 0x{SECT:08X} +"));
+            } else {
+                out.write_all(&zeros).map_err(fmt_err)?;
+                bad_sectors += 1;
+                map_lines.push(format!("0x{soff:012X} 0x{SECT:08X} -"));
+            }
+        }
+    }
+
+    out.flush().map_err(fmt_err)?;
+    fs::write(mapfile, map_lines.join("\n") + "\n").map_err(fmt_err)?;
+    Ok(BadDiskRescueReport {
+        total_bytes,
+        rescued_bytes,
+        bad_sectors,
+        pass2_recovered_sectors,
+        resumed_from_map,
+    })
 }

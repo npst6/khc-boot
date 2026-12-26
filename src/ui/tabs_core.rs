@@ -1,11 +1,10 @@
 use crate::modules::launcher::ToolLauncher;
-use crate::modules::platform::open_target;
+use crate::modules::platform::{now_timestamp, open_target};
 use crate::modules::report::{export_report, InspectionReport, ProDiagReportSummary};
 use crate::ui::theme::{
     apple_button, apple_card, apple_page_header, copyable_log, metric_tile, palette,
 };
 use crate::{KhcBootApp, Tab};
-use chrono::Local;
 use eframe::egui;
 
 #[cfg_attr(coverage_nightly, coverage(off))]
@@ -874,7 +873,7 @@ impl KhcBootApp {
 
     pub fn export_current_report(&mut self) {
         let report = InspectionReport {
-            created_at: Local::now().format("%Y-%m-%d %H:%M:%S").to_string(),
+            created_at: now_timestamp(false),
             customer_name: self.customer_name.clone(),
             technician_name: self.technician_name.clone(),
             device_serial: self.device_serial.clone(),

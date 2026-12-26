@@ -1,10 +1,9 @@
 use crate::modules::disk_bench::DiskBenchResult;
 use crate::modules::peripherals::PeripheralSummary;
-use crate::modules::platform::fmt_err;
+use crate::modules::platform::{fmt_err, now_timestamp};
 use crate::modules::pro_diag::{CpuRamBenchResult, GpuTelemetry};
 use crate::modules::sysinfo_probe::HardwareSnapshot;
 use crate::modules::updater::Sha256Hasher;
-use chrono::Local;
 use serde::Serialize;
 use std::fs;
 use std::path::PathBuf;
@@ -351,7 +350,7 @@ pub fn export_report(
 ) -> Result<(PathBuf, PathBuf), String> {
     let dir = PathBuf::from(output_dir);
     fs::create_dir_all(&dir).map_err(fmt_err)?;
-    let stamp = Local::now().format("%Y%m%d_%H%M%S");
+    let stamp = now_timestamp(true);
     let html_path = dir.join(format!("BienBan_KiemTra_{stamp}.html"));
     let json_path = dir.join(format!("BienBan_KiemTra_{stamp}.json"));
 

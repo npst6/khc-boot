@@ -295,6 +295,19 @@ impl KhcBootApp {
                     {
                         self.forensics.start_verified_imaging();
                     }
+                    if ui
+                        .add_enabled(
+                            self.forensics.confirm_img_write,
+                            egui::Button::new(
+                                egui::RichText::new("Cứu Ổ Chết Cơ (2-Pass + Mapfile)")
+                                    .color(egui::Color32::WHITE),
+                            )
+                            .fill(p.orange),
+                        )
+                        .clicked()
+                    {
+                        self.forensics.start_bad_disk_multipass_rescue();
+                    }
                     if ui.button("Kiểm Tra SHA-256 .khcimg").clicked() {
                         self.forensics.start_restore_khc_image(true);
                     }
@@ -719,17 +732,79 @@ impl KhcBootApp {
                 }
             }
             ui.separator();
+            ui.strong("★ Đọc & Cứu File macOS APFS / HFS+ Ngay Trong WinPE (0 Driver)");
             ui.horizontal_wrapped(|ui| {
-                ui.strong("Ghép ảo RAID-0 (2 đĩa):");
+                ui.label("Nguồn macOS:");
                 ui.add_sized(
-                    [130.0, 22.0],
+                    [180.0, 22.0],
+                    egui::TextEdit::singleline(&mut self.forensics.apple_source)
+                        .hint_text("vd: \\\\.\\PhysicalDrive1 hoặc mac.img"),
+                );
+                ui.label("Offset:");
+                ui.add(egui::DragValue::new(&mut self.forensics.apple_part_offset).speed(4096));
+                ui.label("Lọc:");
+                ui.add_sized(
+                    [95.0, 22.0],
+                    egui::TextEdit::singleline(&mut self.forensics.apple_filter),
+                );
+                if !self.forensics.is_busy()
+                    && ui
+                        .add(
+                            egui::Button::new(
+                                egui::RichText::new("Duyệt macOS APFS/HFS+")
+                                    .color(egui::Color32::WHITE),
+                            )
+                            .fill(p.blue),
+                        )
+                        .clicked()
+                {
+                    self.forensics.start_browse_apple_fs();
+                }
+            });
+            let apple_list = self.forensics.apple_files_snapshot();
+            if !apple_list.is_empty() {
+                let mut app_idx: Option<usize> = None;
+                egui::ScrollArea::vertical()
+                    .id_salt("khc_apple_scroll")
+                    .max_height(120.0)
+                    .show(ui, |ui| {
+                        for (idx, f) in apple_list.iter().take(50).enumerate() {
+                            ui.horizontal(|ui| {
+                                ui.monospace(format!(
+                                    "• [{} #{}] {} ({:.1} KB)",
+                                    f.fs_kind,
+                                    f.id,
+                                    f.path,
+                                    (f.size_bytes as f64) / 1024.0
+                                ));
+                                if !self.forensics.is_busy() && ui.small_button("Trích xuất").clicked()
+                                {
+                                    app_idx = Some(idx);
+                                }
+                            });
+                        }
+                    });
+                if let Some(i) = app_idx {
+                    self.forensics.start_extract_apple_file(i);
+                }
+            }
+            ui.separator();
+            ui.horizontal_wrapped(|ui| {
+                ui.strong("Ghép ảo RAID-0 / RAID-5 (XOR Parity — để trống 1 đĩa nếu chết):");
+                ui.add_sized(
+                    [115.0, 22.0],
                     egui::TextEdit::singleline(&mut self.forensics.raid_disk0)
                         .hint_text("Đĩa/Ảnh 0"),
                 );
                 ui.add_sized(
-                    [130.0, 22.0],
+                    [115.0, 22.0],
                     egui::TextEdit::singleline(&mut self.forensics.raid_disk1)
                         .hint_text("Đĩa/Ảnh 1"),
+                );
+                ui.add_sized(
+                    [115.0, 22.0],
+                    egui::TextEdit::singleline(&mut self.forensics.raid_disk2)
+                        .hint_text("Đĩa 2 (RAID-5)"),
                 );
                 ui.label("Stripe:");
                 ui.add(
@@ -742,18 +817,30 @@ impl KhcBootApp {
                         .range(1..=4096)
                         .suffix(" MB"),
                 );
-                if !self.forensics.is_busy()
-                    && ui
+                if !self.forensics.is_busy() {
+                    if ui
                         .add(
                             egui::Button::new(
-                                egui::RichText::new("Ghép RAID-0 → .img")
-                                    .color(egui::Color32::WHITE),
+                                egui::RichText::new("Ghép RAID-0").color(egui::Color32::WHITE),
                             )
                             .fill(p.purple),
                         )
                         .clicked()
-                {
-                    self.forensics.start_reassemble_raid0();
+                    {
+                        self.forensics.start_reassemble_raid0();
+                    }
+                    if ui
+                        .add(
+                            egui::Button::new(
+                                egui::RichText::new("Tái tạo RAID-5 (XOR)")
+                                    .color(egui::Color32::WHITE),
+                            )
+                            .fill(p.orange),
+                        )
+                        .clicked()
+                    {
+                        self.forensics.start_reassemble_raid5();
+                    }
                 }
             });
         });

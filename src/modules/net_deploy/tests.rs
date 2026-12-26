@@ -905,7 +905,11 @@ fn one_click_zero_touch_auto_install_picks_disk_iso_edition_and_skips_oobe() {
     );
 
     // 4) Zero-Touch Unattend.xml skips OOBE completely & configures AutoLogon + Local Admin + No BitLocker
-    let xml = auto_install::generate_zero_touch_unattend_xml("KHC-AUTO", "KhachHang!", true);
+    let zt_opts = WinDeployProOptions {
+        local_username: "KhachHang!".into(),
+        ..Default::default()
+    };
+    let xml = win_deploy::generate_pro_unattend_xml("KHC-AUTO", &zt_opts);
     assert!(xml.contains("<ComputerName>KHC-AUTO</ComputerName>"));
     assert!(xml.contains("<SkipMachineOOBE>true</SkipMachineOOBE>"));
     assert!(xml.contains("<SkipUserOOBE>true</SkipUserOOBE>"));

@@ -1,3 +1,4 @@
+mod apple_fs;
 mod ext4_browser;
 mod fat_recovery;
 mod gpt_recovery;
@@ -11,8 +12,10 @@ mod ntfs;
 mod tests;
 
 use crate::modules::platform::{default_user_dir, lock_mut};
+use apple_fs::{browse_apple_fs, extract_apple_fs_file, AppleFsEntry};
 use ext4_browser::{
-    browse_ext4_files, extract_ext4_file, reassemble_raid0_two_disks, Ext4FileEntry,
+    browse_ext4_files, extract_ext4_file, reassemble_raid0_two_disks, reassemble_raid5_disks,
+    rescue_bad_disk_multipass, Ext4FileEntry,
 };
 use fat_recovery::{run_fat_exfat_undelete, run_lost_partition_scan};
 use gpt_recovery::{
@@ -102,6 +105,7 @@ pub(super) struct SharedForensics {
     pub(super) hex_dump: String,
     pub(super) khc_browse_files: Vec<KhcImageFileEntry>,
     pub(super) ext4_files: Vec<Ext4FileEntry>,
+    pub(super) apple_files: Vec<AppleFsEntry>,
 }
 
 pub struct DiskForensicsState {
@@ -147,9 +151,14 @@ pub struct DiskForensicsState {
     pub ext4_filter: String,
     pub raid_disk0: String,
     pub raid_disk1: String,
+    pub raid_disk2: String,
     pub raid_stripe_kb: usize,
     pub raid_limit_mb: usize,
     pub raid_out_img: String,
+    pub bad_rescue_mapfile: String,
+    pub apple_source: String,
+    pub apple_part_offset: u64,
+    pub apple_filter: String,
 
     cancel: Arc<AtomicBool>,
     shared: Arc<Mutex<SharedForensics>>,
@@ -201,9 +210,14 @@ impl Default for DiskForensicsState {
             ext4_filter: String::new(),
             raid_disk0: String::new(),
             raid_disk1: String::new(),
+            raid_disk2: String::new(),
             raid_stripe_kb: 64,
             raid_limit_mb: 256,
-            raid_out_img: default_user_dir("KHC-RAID0-Reassembled.img"),
+            raid_out_img: default_user_dir("KHC-RAID-Reassembled.img"),
+            bad_rescue_mapfile: default_user_dir("KHC-BadDisk.mapfile"),
+            apple_source: String::new(),
+            apple_part_offset: 0,
+            apple_filter: String::new(),
             cancel: Arc::new(AtomicBool::new(false)),
             shared: Arc::new(Mutex::new(SharedForensics {
                 busy: false,
@@ -788,6 +802,156 @@ impl DiskForensicsState {
                     out.display()
                 ),
                 Err(e) => format!("Ghép ảo RAID-0 thất bại: {e}"),
+            };
+        });
+    }
+
+    /// Reassembles a 3-disk Software RAID-5 array (supports 1 dead/blank disk via XOR parity!).
+    pub fn start_reassemble_raid5(&self) {
+        let p0 = self.raid_disk0.trim().to_string();
+        let p1 = self.raid_disk1.trim().to_string();
+        let p2 = self.raid_disk2.trim().to_string();
+        let out = PathBuf::from(self.raid_out_img.trim());
+        let stripe_kb = self.raid_stripe_kb;
+        let limit_mb = self.raid_limit_mb;
+        {
+            let mut g = lock_mut(&self.shared);
+            if g.busy {
+                return;
+            }
+            g.busy = true;
+            g.status = format!(
+                "Đang tái tạo RAID-5 (XOR Parity · stripe {stripe_kb} KB) -> {}...",
+                out.display()
+            );
+        }
+        let shared = Arc::clone(&self.shared);
+        thread::spawn(move || {
+            let b0 = (!p0.is_empty()).then(|| PathBuf::from(&p0));
+            let b1 = (!p1.is_empty()).then(|| PathBuf::from(&p1));
+            let b2 = (!p2.is_empty()).then(|| PathBuf::from(&p2));
+            let refs = [b0.as_deref(), b1.as_deref(), b2.as_deref()];
+            let res = reassemble_raid5_disks(&refs, stripe_kb, limit_mb, &out);
+            let mut g = lock_mut(&shared);
+            g.busy = false;
+            g.status = match res {
+                Ok(bytes) => format!(
+                    "TÁI TẠO RAID-5 THÀNH CÔNG ({:.1} MB) -> {}! Sẵn sàng quét $MFT / RAW Carver.",
+                    (bytes as f64) / (1024.0 * 1024.0),
+                    out.display()
+                ),
+                Err(e) => format!("Tái tạo RAID-5 thất bại: {e}"),
+            };
+        });
+    }
+
+    /// Runs `ddrescue`-style 2-pass bad-sector rescue (1 MiB forward + 4 KiB reverse + `.mapfile` resume).
+    pub fn start_bad_disk_multipass_rescue(&self) {
+        if !self.confirm_img_write {
+            lock_mut(&self.shared).status =
+                "CHẶN AN TOÀN: hãy tick xác nhận ghi ảnh trước khi chạy cứu ổ chết cơ (Multi-Pass)."
+                    .to_string();
+            return;
+        }
+        let src = PathBuf::from(self.img_source.trim());
+        let dst = PathBuf::from(self.img_dest.trim());
+        let map = PathBuf::from(self.bad_rescue_mapfile.trim());
+        let limit_mb = self.img_limit_mb.clamp(1, 65_536);
+        {
+            let mut g = lock_mut(&self.shared);
+            if g.busy {
+                return;
+            }
+            g.busy = true;
+            g.status = format!(
+                "Đang cứu ổ bad sector nặng (Pass 1 thuận 1MB + Pass 2 ngược 4KB + mapfile) -> {}...",
+                dst.display()
+            );
+        }
+        self.cancel.store(false, Ordering::Relaxed);
+        let cancel = Arc::clone(&self.cancel);
+        let shared = Arc::clone(&self.shared);
+        thread::spawn(move || {
+            let res = rescue_bad_disk_multipass(&src, &dst, &map, limit_mb, &cancel);
+            let mut g = lock_mut(&shared);
+            g.busy = false;
+            g.status = match res {
+                Ok(r) => format!(
+                    "CỨU Ổ BAD SECTOR XONG: {:.1}/{:.1} MB · Pass 2 cứu ngược {} sector 4KB · {} bad · {} -> {}",
+                    r.rescued_bytes as f64 / 1_048_576.0,
+                    r.total_bytes as f64 / 1_048_576.0,
+                    r.pass2_recovered_sectors,
+                    r.bad_sectors,
+                    if r.resumed_from_map { "Đã nối tiếp mapfile" } else { "Tạo mapfile mới" },
+                    map.display()
+                ),
+                Err(e) => format!("Lỗi cứu ổ bad sector Multi-Pass: {e}"),
+            };
+        });
+    }
+
+    pub fn apple_files_snapshot(&self) -> Vec<AppleFsEntry> {
+        lock_mut(&self.shared).apple_files.clone()
+    }
+
+    /// Browses files inside a macOS APFS (`NXSB`) or HFS+ (`H+`/`HX`) partition directly in WinPE/Windows.
+    pub fn start_browse_apple_fs(&self) {
+        let src = self.apple_source.trim().to_string();
+        if src.is_empty() {
+            lock_mut(&self.shared).status =
+                "Hãy nhập đường dẫn ổ đĩa hoặc tệp ảnh macOS APFS / HFS+!".to_string();
+            return;
+        }
+        let off = self.apple_part_offset;
+        let flt = self.apple_filter.clone();
+        {
+            let mut g = lock_mut(&self.shared);
+            if g.busy {
+                return;
+            }
+            g.busy = true;
+            g.apple_files.clear();
+            g.status = format!("Đang quét macOS APFS / HFS+ ({src})...");
+        }
+        let shared = Arc::clone(&self.shared);
+        thread::spawn(move || {
+            let res = browse_apple_fs(&src, off, &flt, 500);
+            let mut g = lock_mut(&shared);
+            g.busy = false;
+            match res {
+                Ok(sum) => {
+                    g.apple_files = sum.files;
+                    g.status = sum.info;
+                }
+                Err(e) => g.status = format!("Lỗi đọc macOS APFS/HFS+: {e}"),
+            }
+        });
+    }
+
+    /// Extracts a single file from a macOS APFS / HFS+ partition into `khc_extract_dest`.
+    pub fn start_extract_apple_file(&self, idx: usize) {
+        let src = self.apple_source.trim().to_string();
+        let dest_dir = PathBuf::from(self.khc_extract_dest.trim());
+        let entry = {
+            let mut g = lock_mut(&self.shared);
+            if g.busy {
+                return;
+            }
+            let Some(e) = g.apple_files.get(idx).cloned() else {
+                return;
+            };
+            g.busy = true;
+            g.status = format!("Đang trích xuất '{}' từ macOS {}...", e.path, e.fs_kind);
+            e
+        };
+        let shared = Arc::clone(&self.shared);
+        thread::spawn(move || {
+            let res = extract_apple_fs_file(&src, &entry, &dest_dir);
+            let mut g = lock_mut(&shared);
+            g.busy = false;
+            g.status = match res {
+                Ok(p) => format!("TRÍCH XUẤT MACOS THÀNH CÔNG: {}", p.display()),
+                Err(e) => format!("Trích xuất macOS thất bại: {e}"),
             };
         });
     }

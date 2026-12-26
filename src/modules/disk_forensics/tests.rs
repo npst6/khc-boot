@@ -2358,3 +2358,188 @@ fn ext4_browser_extractor_and_raid0_reassembler_work_end_to_end() {
 
     let _ = fs::remove_dir_all(&tmp);
 }
+
+#[test]
+fn raid5_parity_degraded_multipass_bad_disk_and_apple_hfs_apfs_work_end_to_end() {
+    use std::io::{Error, ErrorKind, Read, Seek, SeekFrom};
+    let tmp = std::env::temp_dir().join(format!("khc_pro_rescue_t_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&tmp);
+    fs::create_dir_all(&tmp).unwrap();
+
+    // 1) Software RAID-5 (3 disks, 4 KB stripe, Left-Symmetric) — BOTH healthy & 1-disk-dead XOR recovery!
+    let d0_data = vec![0x11u8; 4096];
+    let d1_data = vec![0x22u8; 4096];
+    let p0: Vec<u8> = d0_data.iter().zip(&d1_data).map(|(a, b)| a ^ b).collect(); // Row 0: D0, D1, P(disk2)
+    let d2_data = vec![0x33u8; 4096];
+    let d3_data = vec![0x44u8; 4096];
+    let p1: Vec<u8> = d2_data.iter().zip(&d3_data).map(|(a, b)| a ^ b).collect(); // Row 1: D3(disk0), P(disk1), D2(disk2)
+
+    let mut disk0 = Vec::new();
+    disk0.extend_from_slice(&d0_data);
+    disk0.extend_from_slice(&d3_data);
+    let mut disk1 = Vec::new();
+    disk1.extend_from_slice(&d1_data);
+    disk1.extend_from_slice(&p1);
+    let mut disk2 = Vec::new();
+    disk2.extend_from_slice(&p0);
+    disk2.extend_from_slice(&d2_data);
+
+    let r5_0 = tmp.join("r5_0.img");
+    let r5_1 = tmp.join("r5_1.img");
+    let r5_2 = tmp.join("r5_2.img");
+    fs::write(&r5_0, &disk0).unwrap();
+    fs::write(&r5_1, &disk1).unwrap();
+    fs::write(&r5_2, &disk2).unwrap();
+
+    // Degraded mode: Disk 1 is completely DEAD (None) -> reconstructed via XOR parity!
+    let r5_out = tmp.join("r5_rebuilt.img");
+    let r5_bytes = ext4_browser::reassemble_raid5_disks(
+        &[Some(r5_0.as_path()), None, Some(r5_2.as_path())],
+        4,
+        1,
+        &r5_out,
+    )
+    .expect("RAID-5 degraded XOR rebuild");
+    assert_eq!(r5_bytes, 16384);
+    let rebuilt = fs::read(&r5_out).unwrap();
+    assert_eq!(rebuilt[0], 0x11);
+    assert_eq!(rebuilt[4096], 0x22); // Reconstructed from Disk 0 XOR Disk 2!
+    assert_eq!(rebuilt[8192], 0x33);
+    assert_eq!(rebuilt[12288], 0x44);
+    // Rejects 2 missing disks
+    assert!(ext4_browser::reassemble_raid5_disks(
+        &[Some(r5_0.as_path()), None, None],
+        4,
+        1,
+        &r5_out
+    )
+    .is_err());
+
+    // 2) ddrescue-style 2-pass bad-sector rescue + .mapfile resume
+    struct FlakyDrive {
+        data: Vec<u8>,
+        pos: u64,
+        bad_sector_off: u64,
+    }
+    impl Seek for FlakyDrive {
+        fn seek(&mut self, s: SeekFrom) -> std::io::Result<u64> {
+            match s {
+                SeekFrom::Start(o) => self.pos = o,
+                _ => return Err(Error::new(ErrorKind::Unsupported, "seek")),
+            }
+            Ok(self.pos)
+        }
+    }
+    impl Read for FlakyDrive {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            let start = self.pos as usize;
+            if start >= self.data.len() {
+                return Ok(0);
+            }
+            let end = (start + buf.len()).min(self.data.len());
+            // Fail if requested range touches the bad 4KB sector
+            let b_start = self.bad_sector_off as usize;
+            let b_end = b_start + 4096;
+            if start < b_end && end > b_start {
+                return Err(Error::other("CRC bad sector"));
+            }
+            let n = end - start;
+            buf[..n].copy_from_slice(&self.data[start..end]);
+            self.pos += n as u64;
+            Ok(n)
+        }
+    }
+    let mut flaky = FlakyDrive {
+        data: vec![0x7Au8; 2 * 1024 * 1024],
+        pos: 0,
+        bad_sector_off: 1024 * 1024 + 8192, // 1 bad 4KB sector inside 2nd MiB
+    };
+    let resc_img = tmp.join("flaky_rescued.img");
+    let resc_map = tmp.join("flaky.mapfile");
+    let cancel = AtomicBool::new(false);
+    let rep1 = ext4_browser::rescue_bad_disk_multipass_with_reader(
+        &mut flaky, &resc_img, &resc_map, 2, &cancel,
+    )
+    .expect("multipass rescue");
+    assert_eq!(rep1.bad_sectors, 1);
+    assert_eq!(rep1.pass2_recovered_sectors, 255); // 255 of 256 4KB sectors in 2nd MiB recovered in reverse!
+    assert!(!rep1.resumed_from_map);
+    let out_bytes = fs::read(&resc_img).unwrap();
+    assert_eq!(out_bytes[0], 0x7A);
+    assert_eq!(out_bytes[1024 * 1024 + 8192], 0x00); // Bad sector zero-filled
+    assert_eq!(out_bytes[1024 * 1024 + 12288], 0x7A); // Neighboring sector rescued!
+                                                      // Resume from .mapfile skips already-rescued 1st MiB
+    let rep2 = ext4_browser::rescue_bad_disk_multipass_with_reader(
+        &mut flaky, &resc_img, &resc_map, 2, &cancel,
+    )
+    .expect("resume rescue");
+    assert!(rep2.resumed_from_map);
+
+    // 3) Pure-Rust macOS HFS+ volume reader & extractor (0 drivers)
+    let bs = 4096usize;
+    let mut hfs = vec![0u8; 8 * bs];
+    // Volume Header at +1024
+    hfs[1024..1026].copy_from_slice(b"H+");
+    hfs[1024 + 40..1024 + 44].copy_from_slice(&(bs as u32).to_be_bytes());
+    hfs[1024 + 44..1024 + 48].copy_from_slice(&8u32.to_be_bytes());
+    // Catalog file: logical_size = 8192, extent 0 = (start_block=2, block_count=2)
+    hfs[1024 + 272..1024 + 280].copy_from_slice(&8192u64.to_be_bytes());
+    hfs[1024 + 272 + 16..1024 + 272 + 20].copy_from_slice(&2u32.to_be_bytes());
+    hfs[1024 + 272 + 20..1024 + 272 + 24].copy_from_slice(&2u32.to_be_bytes());
+    // Catalog Node 0 (Header Node at block 2): node_size = 4096 at +32
+    hfs[2 * bs + 8] = 1; // kBTHeaderNode
+    hfs[2 * bs + 32..2 * bs + 34].copy_from_slice(&4096u16.to_be_bytes());
+    // Catalog Node 1 (Leaf Node at block 3): 1 file record "MacNotes.txt" at data block 5
+    let leaf = 3 * bs;
+    hfs[leaf + 8] = 0xFF; // kBTLeafNode
+    hfs[leaf + 10..leaf + 12].copy_from_slice(&1u16.to_be_bytes()); // num_records = 1
+    let rec = leaf + 14;
+    let fname: Vec<u16> = "MacNotes.txt".encode_utf16().collect();
+    let key_len = (6 + fname.len() * 2) as u16;
+    hfs[rec..rec + 2].copy_from_slice(&key_len.to_be_bytes());
+    hfs[rec + 2..rec + 6].copy_from_slice(&2u32.to_be_bytes()); // parent_id = root(2)
+    hfs[rec + 6..rec + 8].copy_from_slice(&(fname.len() as u16).to_be_bytes());
+    for (i, ch) in fname.iter().enumerate() {
+        hfs[rec + 8 + i * 2..rec + 10 + i * 2].copy_from_slice(&ch.to_be_bytes());
+    }
+    let data_off = rec + 2 + key_len as usize + ((key_len as usize) & 1);
+    hfs[data_off..data_off + 2].copy_from_slice(&0x0002u16.to_be_bytes()); // kHFSPlusFileRecord
+    hfs[data_off + 8..data_off + 12].copy_from_slice(&42u32.to_be_bytes()); // file_id
+    let mac_payload = b"MACOS-HFS-RESCUE-IN-WINPE-OK";
+    hfs[data_off + 88..data_off + 96].copy_from_slice(&(mac_payload.len() as u64).to_be_bytes());
+    hfs[data_off + 88 + 16..data_off + 88 + 20].copy_from_slice(&5u32.to_be_bytes()); // start_blk=5
+    hfs[data_off + 88 + 20..data_off + 88 + 24].copy_from_slice(&1u32.to_be_bytes()); // blk_cnt=1
+                                                                                      // Record offset pointer at end of leaf node
+    hfs[leaf + bs - 2..leaf + bs].copy_from_slice(&14u16.to_be_bytes());
+    hfs[5 * bs..5 * bs + mac_payload.len()].copy_from_slice(mac_payload);
+
+    let hfs_path = tmp.join("mac_hfs.img");
+    fs::write(&hfs_path, &hfs).unwrap();
+    let hfs_sum = apple_fs::browse_apple_fs(&hfs_path.to_string_lossy(), 0, "", 64).unwrap();
+    assert!(hfs_sum.info.contains("macOS HFS+"));
+    assert_eq!(hfs_sum.files.len(), 1);
+    assert_eq!(hfs_sum.files[0].path, "MacNotes.txt");
+    let hfs_ext = apple_fs::extract_apple_fs_file(
+        &hfs_path.to_string_lossy(),
+        &hfs_sum.files[0],
+        &tmp.join("mac_out"),
+    )
+    .unwrap();
+    assert_eq!(fs::read(&hfs_ext).unwrap(), mac_payload);
+
+    // 4) Pure-Rust macOS APFS (NXSB + APSB volume) container reader
+    let mut apfs = vec![0u8; 4 * bs];
+    apfs[32..36].copy_from_slice(b"NXSB");
+    apfs[36..40].copy_from_slice(&(bs as u32).to_le_bytes());
+    apfs[40..48].copy_from_slice(&1024u64.to_le_bytes());
+    apfs[bs + 32..bs + 36].copy_from_slice(b"APSB");
+    apfs[bs + 72..bs + 80].copy_from_slice(&1u64.to_le_bytes()); // unencrypted
+    apfs[bs + 704..bs + 716].copy_from_slice(b"Macintosh HD");
+    let apfs_path = tmp.join("mac_apfs.img");
+    fs::write(&apfs_path, &apfs).unwrap();
+    let apfs_sum = apple_fs::browse_apple_fs(&apfs_path.to_string_lossy(), 0, "", 64).unwrap();
+    assert!(apfs_sum.info.contains("macOS APFS"));
+    assert!(apfs_sum.info.contains("Macintosh HD"));
+
+    let _ = fs::remove_dir_all(&tmp);
+}
