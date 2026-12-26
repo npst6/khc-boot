@@ -259,7 +259,13 @@ mod tests {
     #[test]
     fn probe_initializes_snapshot() {
         use crate::modules::platform::{clear_test_cmd_mock, make_mock_output, set_test_cmd_mock};
-        set_test_cmd_mock(|_, _| Ok(make_mock_output(true, "MAIN: B660M\nGPU: RTX\n", "")));
+        set_test_cmd_mock(|_, _| {
+            Ok(make_mock_output(
+                true,
+                "Model: B660M\nMAIN: B660M\nGPU: RTX\n",
+                "",
+            ))
+        });
         let mut probe = HardwareProbe::new();
         assert!(probe.snapshot.ram_total_gb > 0.0);
         probe.refresh_fast();

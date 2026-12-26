@@ -1355,7 +1355,7 @@ mod tests {
         set_test_cmd_mock(|prog, _args| {
             Ok(make_mock_output(
                 true,
-                &format!("MOCK-DIAG:{prog}\nSamsung NVMe [500 GB · SSD · NVMe]\n   Suc khoe: Healthy | Nhiet do: 40 C | Do mon: 2% da mon | Gio chay: 500 gio | Loi: 0"),
+                &format!("SMART Status: Verified (MOCK-DIAG:{prog})\nModel: MOCK-DIAG:{prog}\nSamsung NVMe [500 GB · SSD · NVMe]\n   Suc khoe: Healthy | Nhiet do: 40 C | Do mon: 2% da mon | Gio chay: 500 gio | Loi: 0"),
                 "",
             ))
         });
