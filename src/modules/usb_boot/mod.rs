@@ -472,6 +472,106 @@ impl UsbBootState {
         self.refresh_usb_isos();
     }
 
+    /// Build safe `diskpart` script to lock (`readonly=true`, anti-ransomware/autorun) or unlock a USB disk.
+    pub fn build_usb_readonly_script(disk_num: u32, readonly: bool) -> Result<String, String> {
+        if disk_num > 32 {
+            return Err(format!("Số Disk USB không hợp lệ: {disk_num} (tối đa 32)."));
+        }
+        let op = if readonly { "set" } else { "clear" };
+        Ok(format!(
+            "select disk {disk_num}\nattributes disk {op} readonly\nexit\n"
+        ))
+    }
+
+    /// Lock or unlock the selected physical USB disk as Read-Only (`diskpart attributes disk set/clear readonly`).
+    pub fn set_selected_usb_readonly_async(&self, readonly: bool) {
+        if self.is_running() {
+            return;
+        }
+        let Some(disk) = self.physical_usbs.get(self.selected_phys_idx).cloned() else {
+            lock_mut(&self.shared).status =
+                "Chưa chọn ổ USB vật lý nào! Bấm 'Quét lại USB & ISO' trước.".to_string();
+            return;
+        };
+        let script = match Self::build_usb_readonly_script(disk.disk_number, readonly) {
+            Ok(s) => s,
+            Err(e) => {
+                lock_mut(&self.shared).status = e;
+                return;
+            }
+        };
+        {
+            let mut g = lock_mut(&self.shared);
+            g.running = true;
+            g.status = if readonly {
+                format!(
+                    "Đang khóa chỉ-đọc chống virus cho USB Disk {} ({})...",
+                    disk.disk_number, disk.name
+                )
+            } else {
+                format!(
+                    "Đang mở khóa ghi cho USB Disk {} ({})...",
+                    disk.disk_number, disk.name
+                )
+            };
+        }
+        let shared = Arc::clone(&self.shared);
+        thread::spawn(move || {
+            let msg = {
+                crate::modules::platform::append_app_log(
+                    "USB_READONLY",
+                    &format!("Disk {} readonly={readonly}", disk.disk_number),
+                );
+                #[cfg(target_os = "windows")]
+                {
+                    let tmp = std::env::temp_dir().join(format!(
+                        "khc_usb_ro_{}_{}.txt",
+                        std::process::id(),
+                        disk.disk_number
+                    ));
+                    let _ = std::fs::write(&tmp, &script);
+                    let mut cmd = crate::modules::platform::silent_cmd("diskpart");
+                    cmd.args(["/s", &tmp.to_string_lossy()]);
+                    let res = crate::modules::platform::run_cmd_with_timeout(
+                        cmd,
+                        std::time::Duration::from_secs(30),
+                    );
+                    let _ = std::fs::remove_file(&tmp);
+                    match res {
+                        Ok(o) if o.status.success() => {
+                            if readonly {
+                                format!(
+                                    "ĐÃ KHÓA CHỈ-ĐỌC (CHỐNG VIRUS) cho USB Disk {} ({})!",
+                                    disk.disk_number, disk.name
+                                )
+                            } else {
+                                format!(
+                                    "ĐÃ MỞ KHÓA GHI cho USB Disk {} ({})!",
+                                    disk.disk_number, disk.name
+                                )
+                            }
+                        }
+                        Ok(o) => format!(
+                            "diskpart báo lỗi mã {:?}: {}",
+                            o.status.code(),
+                            String::from_utf8_lossy(&o.stderr).trim()
+                        ),
+                        Err(e) => format!("Lỗi chạy diskpart: {e}"),
+                    }
+                }
+                #[cfg(not(target_os = "windows"))]
+                {
+                    let _ = script;
+                    "Khóa chỉ-đọc USB (diskpart attributes disk set readonly) chỉ hỗ trợ trên Windows / WinPE."
+                        .to_string()
+                }
+            };
+            let mut g = lock_mut(&shared);
+            g.running = false;
+            g.status = msg;
+        });
+    }
+
     pub fn create_bootable_usb_async(&mut self) {
         if !self.creator_confirm_wipe {
             {

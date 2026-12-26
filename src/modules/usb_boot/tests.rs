@@ -633,4 +633,77 @@ fn stream_iso_io_hal_verifies_4kn_padding_and_read_write_fault_injection() {
             .unwrap_err()
             .contains("Lỗi đọc ngược USB")
     );
+
+    // 6) USB Anti-Ransomware Read-Only Lock builder + async guards
+    use crate::modules::platform::{clear_test_cmd_mock, make_mock_output, set_test_cmd_mock};
+    assert!(UsbBootState::build_usb_readonly_script(33, true).is_err());
+    assert!(UsbBootState::build_usb_readonly_script(2, true)
+        .unwrap()
+        .contains("attributes disk set readonly"));
+    assert!(UsbBootState::build_usb_readonly_script(2, false)
+        .unwrap()
+        .contains("attributes disk clear readonly"));
+
+    let mut st_ro = UsbBootState::default();
+    st_ro.set_selected_usb_readonly_async(true);
+    assert!(st_ro.status().contains("Chưa chọn ổ USB"));
+
+    st_ro.physical_usbs = vec![PhysicalUsbDisk {
+        disk_number: 99,
+        name: "BadNum".into(),
+        size_gb: 32.0,
+        style: "MBR".into(),
+        letters: "E:".into(),
+    }];
+    st_ro.set_selected_usb_readonly_async(true);
+    assert!(st_ro.status().contains("không hợp lệ"));
+
+    set_test_cmd_mock(|_, _| {
+        Ok(make_mock_output(
+            true,
+            "Disk attributes set successfully.",
+            "",
+        ))
+    });
+    st_ro.physical_usbs = vec![PhysicalUsbDisk {
+        disk_number: 2,
+        name: "KHC-USB-32G".into(),
+        size_gb: 32.0,
+        style: "MBR".into(),
+        letters: "E:".into(),
+    }];
+    st_ro.set_selected_usb_readonly_async(true);
+    for _ in 0..200 {
+        if !st_ro.is_running() {
+            break;
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+    st_ro.set_selected_usb_readonly_async(false);
+    for _ in 0..200 {
+        if !st_ro.is_running() {
+            break;
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+    set_test_cmd_mock(|_, _| Ok(make_mock_output(false, "", "access denied")));
+    st_ro.set_selected_usb_readonly_async(true);
+    for _ in 0..200 {
+        if !st_ro.is_running() {
+            break;
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+    set_test_cmd_mock(|_, _| Err("mock err".into()));
+    st_ro.set_selected_usb_readonly_async(true);
+    for _ in 0..200 {
+        if !st_ro.is_running() {
+            break;
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+    lock_mut(&st_ro.shared).running = true;
+    st_ro.set_selected_usb_readonly_async(true);
+    lock_mut(&st_ro.shared).running = false;
+    clear_test_cmd_mock();
 }

@@ -1,4 +1,4 @@
-use crate::ui::theme::{apple_card, copyable_log, palette};
+use crate::ui::theme::{apple_card, copyable_log, palette, status_pill};
 use crate::KhcBootApp;
 use eframe::{egui, egui_glow};
 use std::sync::Arc;
@@ -569,5 +569,110 @@ impl KhcBootApp {
                 copyable_log(ui, "net_log", &self.pro_diag.net_report());
             });
         });
+
+        ui.add_space(8.0);
+        // 7) Repair-Shop Screen Dead-Pixel (RGBW Fullscreen) & Interactive Keyboard Tester
+        apple_card(self.dark_mode).show(ui, |ui| {
+            ui.strong("7. Test Phần Cứng Nhanh Tại Quầy (Điểm Chết Màn Hình RGBW · Liệt Phím)");
+            ui.add_space(4.0);
+            ui.horizontal_wrapped(|ui| {
+                if ui
+                    .add(
+                        egui::Button::new(
+                            egui::RichText::new("Test Điểm Chết Màn Hình (RGBW)")
+                                .color(egui::Color32::WHITE),
+                        )
+                        .fill(p.blue),
+                    )
+                    .clicked()
+                {
+                    self.pro_diag.dead_pixel_color_idx = Some(0);
+                }
+                let kbd_lbl = if self.pro_diag.kbd_test_active {
+                    "Đang nghe phím (Bấm để dừng)"
+                } else {
+                    "Bật Test Bàn Phím"
+                };
+                if ui.button(kbd_lbl).clicked() {
+                    self.pro_diag.kbd_test_active = !self.pro_diag.kbd_test_active;
+                }
+                if !self.pro_diag.tested_keys.is_empty() && ui.button("Xóa phím đã test").clicked()
+                {
+                    self.pro_diag.tested_keys.clear();
+                }
+                ui.label(
+                    egui::RichText::new(format!(
+                        "Đã nhận: {} phím",
+                        self.pro_diag.tested_keys.len()
+                    ))
+                    .strong()
+                    .color(p.green),
+                );
+            });
+
+            if self.pro_diag.kbd_test_active {
+                ui.input(|i| {
+                    for ev in &i.events {
+                        if let egui::Event::Key {
+                            key, pressed: true, ..
+                        } = ev
+                        {
+                            let name = format!("{key:?}");
+                            if !self.pro_diag.tested_keys.contains(&name) {
+                                self.pro_diag.tested_keys.push(name);
+                            }
+                        }
+                    }
+                });
+                ui.add_space(4.0);
+                ui.horizontal_wrapped(|ui| {
+                    for k in &self.pro_diag.tested_keys {
+                        status_pill(ui, k, p.green);
+                    }
+                });
+            }
+        });
+
+        // Fullscreen Dead-Pixel Overlay (click / Space to cycle, Esc / right-click to exit)
+        if let Some(idx) = self.pro_diag.dead_pixel_color_idx {
+            let colors = [
+                (egui::Color32::RED, "ĐỎ (RED)"),
+                (egui::Color32::GREEN, "XANH LÁ (GREEN)"),
+                (egui::Color32::BLUE, "XANH DƯƠNG (BLUE)"),
+                (egui::Color32::WHITE, "TRẮNG (WHITE)"),
+                (egui::Color32::BLACK, "ĐEN (BLACK)"),
+            ];
+            let (bg, name) = colors[idx % colors.len()];
+            let screen = ui.ctx().screen_rect();
+            egui::Area::new(egui::Id::new("khc_dead_pixel_overlay"))
+                .order(egui::Order::Foreground)
+                .fixed_pos(screen.min)
+                .show(ui.ctx(), |ui| {
+                    let (rect, resp) =
+                        ui.allocate_exact_size(screen.size(), egui::Sense::click());
+                    ui.painter().rect_filled(rect, 0.0, bg);
+                    let txt_col = if bg == egui::Color32::WHITE {
+                        egui::Color32::BLACK
+                    } else {
+                        egui::Color32::WHITE
+                    };
+                    ui.painter().text(
+                        egui::pos2(rect.center().x, rect.top() + 28.0),
+                        egui::Align2::CENTER_TOP,
+                        format!(
+                            "TEST ĐIỂM CHẾT MÀN HÌNH: {name} — Bấm chuột trái / Space để đổi màu · Chuột phải / ESC để thoát"
+                        ),
+                        egui::FontId::proportional(15.0),
+                        txt_col,
+                    );
+                    let esc = ui.input(|i| i.key_pressed(egui::Key::Escape));
+                    let spc = ui.input(|i| i.key_pressed(egui::Key::Space));
+                    if esc || resp.secondary_clicked() {
+                        self.pro_diag.dead_pixel_color_idx = None;
+                    } else if spc || resp.clicked() {
+                        self.pro_diag.dead_pixel_color_idx = Some((idx + 1) % colors.len());
+                    }
+                });
+        }
     }
 }

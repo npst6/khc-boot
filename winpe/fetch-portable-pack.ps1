@@ -119,4 +119,59 @@ try {
   Write-Host "  ! Notepad++ skip: $($_.Exception.Message)" -ForegroundColor Yellow
 }
 
+# 8) WinXShell (Open-Source Lightweight WinPE Desktop / Taskbar / System Tray Shell)
+try {
+  $wxDir = Join-Path $AppsDir "WinXShell"
+  $wxZip = Join-Path $env:TEMP "WinXShell-portable.zip"
+  New-Item -ItemType Directory -Force -Path $wxDir | Out-Null
+  $rel = Invoke-RestMethod -Uri "https://api.github.com/repos/slorelee/WinXShell/releases/latest" -Headers @{ "User-Agent" = "KHC-Boot" }
+  $asset = $rel.assets | Where-Object { $_.name -match '\.(zip|7z)$' } | Select-Object -First 1
+  if ($asset) {
+    Write-Host "  + Downloading WinXShell $($rel.tag_name) (WinPE Taskbar/Tray Shell)..." -ForegroundColor Green
+    curl.exe -fsSL -o $wxZip $asset.browser_download_url
+    tar.exe -xf $wxZip -C $wxDir
+    Remove-Item $wxZip -Force -ErrorAction SilentlyContinue
+  }
+} catch {
+  Write-Host "  ! WinXShell skip: $($_.Exception.Message)" -ForegroundColor Yellow
+}
+
+# 9) smartmontools / smartctl (Open-Source GPLv2 USB-Bridge & VMD SMART JSON Reader)
+try {
+  $smDir = Join-Path $AppsDir "smartmontools"
+  $smZip = Join-Path $env:TEMP "smartmontools-win.zip"
+  New-Item -ItemType Directory -Force -Path $smDir | Out-Null
+  $rel = Invoke-RestMethod -Uri "https://api.github.com/repos/smartmontools/smartmontools/releases/latest" -Headers @{ "User-Agent" = "KHC-Boot" }
+  $asset = $rel.assets | Where-Object { $_.name -match 'win32-setup|win64.*\.zip$' } | Select-Object -First 1
+  if ($asset) {
+    Write-Host "  + Downloading smartmontools $($rel.tag_name)..." -ForegroundColor Green
+    curl.exe -fsSL -o $smZip $asset.browser_download_url
+    if ($asset.name -match '\.zip$') {
+      tar.exe -xf $smZip -C $smDir
+      Remove-Item $smZip -Force -ErrorAction SilentlyContinue
+    } else {
+      Move-Item $smZip (Join-Path $smDir $asset.name) -Force
+    }
+  }
+} catch {
+  Write-Host "  ! smartmontools skip: $($_.Exception.Message)" -ForegroundColor Yellow
+}
+
+# 10) LibreWolf Portable x64 (Open-Source Clean-AV Web Browser for WinPE)
+try {
+  $lwDir = Join-Path $AppsDir "LibreWolf"
+  $lwZip = Join-Path $env:TEMP "librewolf-portable.zip"
+  New-Item -ItemType Directory -Force -Path $lwDir | Out-Null
+  $rel = Invoke-RestMethod -Uri "https://gitlab.com/api/v4/projects/44042130/releases/permalink/latest" -Headers @{ "User-Agent" = "KHC-Boot" }
+  $asset = $rel.assets.links | Where-Object { $_.name -match 'windows-x86_64-portable\.zip$' } | Select-Object -First 1
+  if ($asset) {
+    Write-Host "  + Downloading LibreWolf $($rel.tag_name) Portable x64..." -ForegroundColor Green
+    curl.exe -fsSL -o $lwZip $asset.direct_asset_url
+    tar.exe -xf $lwZip -C $lwDir
+    Remove-Item $lwZip -Force -ErrorAction SilentlyContinue
+  }
+} catch {
+  Write-Host "  ! LibreWolf skip: $($_.Exception.Message)" -ForegroundColor Yellow
+}
+
 Write-Host "HOAN TAT! Copy thu muc '$AppsDir' vao goc USB (\Apps\) de KHC Boot tu dong hien nut mo 1 cham." -ForegroundColor Cyan

@@ -69,7 +69,90 @@ pub fn compute_battery_health_pct(design_mwh: u64, full_mwh: u64) -> Option<u8> 
     Some(pct.clamp(1.0, 100.0) as u8)
 }
 
+/// Pure-Rust `smartctl -a -j` JSON parser (supports both NVMe & SATA drives, including USB-bridge / VMD passthrough).
+pub fn parse_smartctl_json(raw_json: &str) -> Option<SmartDiskCard> {
+    let v: serde_json::Value = serde_json::from_str(raw_json).ok()?;
+    let name = v
+        .get("model_name")
+        .and_then(|x| x.as_str())
+        .or_else(|| v.pointer("/device/name").and_then(|x| x.as_str()))?
+        .trim()
+        .to_string();
+    let passed = v
+        .pointer("/smart_status/passed")
+        .and_then(|x| x.as_bool())
+        .unwrap_or(true);
+    let temp_c = v
+        .pointer("/temperature/current")
+        .and_then(|x| x.as_u64())
+        .map(|t| t as u32);
+    let power_on_hours = v.pointer("/power_on_time/hours").and_then(|x| x.as_u64());
+    let nvme_used = v
+        .pointer("/nvme_smart_health_information_log/percentage_used")
+        .and_then(|x| x.as_u64())
+        .map(|u| u.min(100) as u8);
+    let media_errs = v
+        .pointer("/nvme_smart_health_information_log/media_errors")
+        .and_then(|x| x.as_u64())
+        .unwrap_or(0);
+
+    let mut reallocated: u64 = 0;
+    if let Some(table) = v
+        .pointer("/ata_smart_attributes/table")
+        .and_then(|x| x.as_array())
+    {
+        for attr in table {
+            let id = attr.get("id").and_then(|x| x.as_u64()).unwrap_or(0);
+            if id == 5 || id == 197 {
+                reallocated = reallocated.saturating_add(
+                    attr.pointer("/raw/value")
+                        .and_then(|x| x.as_u64())
+                        .unwrap_or(0),
+                );
+            }
+        }
+    }
+
+    let mut health_pct = match nvme_used {
+        Some(used) => 100u8.saturating_sub(used),
+        None => 100,
+    };
+    let bad_total = media_errs.saturating_add(reallocated);
+    if !passed {
+        health_pct = health_pct.min(15);
+    } else if bad_total > 0 {
+        health_pct = health_pct.min(60);
+    }
+    let status_label = if !passed {
+        "NGUY HIỂM (SMART FAIL)".to_string()
+    } else if bad_total > 0 {
+        format!("Cảnh báo ({bad_total} lỗi sector/media)")
+    } else {
+        "Tốt (SMART PASS)".to_string()
+    };
+    let error_note = if bad_total > 0 {
+        format!("Media/Reallocated={bad_total}")
+    } else {
+        "0".to_string()
+    };
+
+    Some(SmartDiskCard {
+        name,
+        health_pct,
+        status_label,
+        temp_c,
+        wear_pct: nvme_used,
+        power_on_hours,
+        error_note,
+    })
+}
+
 pub fn parse_smart_cards(report: &str) -> Vec<SmartDiskCard> {
+    if report.trim_start().starts_with('{') {
+        if let Some(card) = parse_smartctl_json(report) {
+            return vec![card];
+        }
+    }
     let mut cards = Vec::new();
     let lines: Vec<&str> = report
         .lines()
@@ -242,6 +325,11 @@ pub struct ProDiagState {
     last_thermal_poll: Instant,
     thermal_polling: Arc<AtomicBool>,
 
+    // Repair-shop Screen Dead-Pixel & Keyboard Testers
+    pub dead_pixel_color_idx: Option<usize>,
+    pub kbd_test_active: bool,
+    pub tested_keys: Vec<String>,
+
     shared: Arc<Mutex<SharedProDiag>>,
 }
 
@@ -259,6 +347,9 @@ impl Default for ProDiagState {
             psu_combo_start: None,
             last_thermal_poll: Instant::now(),
             thermal_polling: Arc::new(AtomicBool::new(false)),
+            dead_pixel_color_idx: None,
+            kbd_test_active: false,
+            tested_keys: Vec::new(),
             shared: Arc::new(Mutex::new(SharedProDiag {
                 main_report: Arc::from(
                     "Bấm 'Quét MAIN · Driver lỗi · TPM · USB · Camera/Mic' để kiểm tra toàn diện.",

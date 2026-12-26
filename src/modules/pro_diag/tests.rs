@@ -235,5 +235,42 @@ fn mocked_pro_diag_probes_execute_without_real_hardware_calls() {
     assert!(query_network_diag().contains("Lỗi"));
     assert!(query_battery_health().contains("Lỗi"));
 
+    // smartctl -a -j JSON parser (NVMe healthy, SATA reallocated warning, SMART fail, invalid JSON)
+    assert!(parse_smartctl_json("not json").is_none());
+    assert!(parse_smartctl_json("{}").is_none());
+    let nvme_ok = r#"{
+        "model_name": "Samsung SSD 990 PRO 2TB",
+        "smart_status": {"passed": true},
+        "temperature": {"current": 42},
+        "power_on_time": {"hours": 320},
+        "nvme_smart_health_information_log": {"percentage_used": 4, "media_errors": 0}
+    }"#;
+    let c_nvme = parse_smartctl_json(nvme_ok).unwrap();
+    assert_eq!(parse_smart_cards(nvme_ok).len(), 1);
+    assert!(parse_smart_cards("{invalid").is_empty());
+    assert_eq!(c_nvme.health_pct, 96);
+    assert_eq!(c_nvme.temp_c, Some(42));
+    assert_eq!(c_nvme.wear_pct, Some(4));
+    assert_eq!(c_nvme.power_on_hours, Some(320));
+    assert!(c_nvme.status_label.contains("SMART PASS"));
+
+    let sata_warn = r#"{
+        "device": {"name": "/dev/sdb"},
+        "smart_status": {"passed": true},
+        "ata_smart_attributes": {"table": [
+            {"id": 5, "raw": {"value": 3}},
+            {"id": 9, "raw": {"value": 100}},
+            {"id": 197, "raw": {"value": 1}}
+        ]}
+    }"#;
+    let c_sata = parse_smartctl_json(sata_warn).unwrap();
+    assert_eq!(c_sata.health_pct, 60);
+    assert!(c_sata.error_note.contains("4"));
+
+    let smart_fail = r#"{"model_name": "DeadDisk", "smart_status": {"passed": false}}"#;
+    let c_fail = parse_smartctl_json(smart_fail).unwrap();
+    assert_eq!(c_fail.health_pct, 15);
+    assert!(c_fail.status_label.contains("SMART FAIL"));
+
     clear_test_cmd_mock();
 }

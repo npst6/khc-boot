@@ -880,6 +880,32 @@ pub(super) fn run_blank_offline_sam_password(win_drv: char, username: &str) -> S
     }
 }
 
+/// Enable, unlock, and blank password for the built-in Windows Administrator account (RID 0x01F4 / 500)
+/// directly in the offline `SAM` hive without touching the customer's Microsoft Account / Windows Hello PIN.
+pub(super) fn run_enable_builtin_admin_sam(win_drv: char) -> String {
+    crate::modules::platform::append_app_log(
+        "OFFLINE_SAM_ENABLE_ADMIN",
+        &format!("Enable built-in Administrator (RID 0x01F4) on {win_drv}:\\"),
+    );
+    #[cfg(target_os = "windows")]
+    {
+        let hive = format!("{win_drv}:\\Windows\\System32\\config\\SAM");
+        let bak = format!("{win_drv}:\\Windows\\System32\\config\\SAM.khc_bak");
+        let ps = format!(
+            "$ErrorActionPreference='Stop'; if(-not (Test-Path '{bak}')){{ Copy-Item '{hive}' '{bak}' -Force }}; reg load HKLM\\KHC_OFFLINE_SAM '{hive}' | Out-Null; try {{ $uk=[Microsoft.Win32.Registry]::LocalMachine.OpenSubKey('KHC_OFFLINE_SAM\\SAM\\Domains\\Account\\Users\\000001F4', $true); if(-not $uk){{ throw 'Khong tim thay tai khoan Administrator mac dinh (RID 000001F4) trong SAM!' }}; [byte[]]$f=$uk.GetValue('F'); if($f.Length -ge 68){{ $f[0x38]=$f[0x38] -band 0xEE; $f[0x40]=0; $f[0x41]=0; $uk.SetValue('F', $f, [Microsoft.Win32.RegistryValueKind]::Binary) }}; [byte[]]$v=$uk.GetValue('V'); if($v.Length -ge 204){{ for($i=0;$i -lt 4;$i++){{ $v[0xA0+$i]=0; $v[0xAC+$i]=0 }}; $uk.SetValue('V', $v, [Microsoft.Win32.RegistryValueKind]::Binary) }}; $uk.Close(); Write-Output \"HOAN TAT: Da bat & mo khoa tai khoan Administrator an (RID 0x01F4) — giu nguyen Microsoft Account/PIN cua khach! Sao luu: {bak}\" }} finally {{ [gc]::Collect(); Start-Sleep -Milliseconds 150; reg unload HKLM\\KHC_OFFLINE_SAM | Out-Null }}"
+        );
+        let mut cmd = silent_cmd("powershell");
+        cmd.args(["-NoProfile", "-Command", &ps]);
+        fmt_cmd_output(run_cmd_with_timeout(cmd, Duration::from_secs(30)))
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = win_drv;
+        "Bật tài khoản Administrator ẩn (RID 0x01F4) trong SAM Offline chỉ hỗ trợ trên Windows / WinPE."
+            .to_string()
+    }
+}
+
 pub(super) fn run_delete_offline_startup(win_drv: char, entry_name: &str) -> String {
     crate::modules::platform::append_app_log(
         "OFFLINE_STARTUP_DEL",

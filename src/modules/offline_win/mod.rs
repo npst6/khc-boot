@@ -15,13 +15,13 @@ use commands::{
     is_valid_dism_package_name, query_bios_oem_edition, run_auto_diagnose_windows, run_bcd_export,
     run_bcd_import, run_bitlocker_status, run_bitlocker_turn_off, run_bitlocker_unlock,
     run_blank_offline_sam_password, run_boot_repair, run_boot_repair_pro,
-    run_delete_offline_startup, run_disable_offline_service, run_export_drivers,
-    run_inspect_regback, run_install_hdd_boot, run_list_accounts, run_list_boot_entries,
-    run_list_offline_boot_drivers, run_list_offline_sam_users, run_list_offline_startup,
-    run_list_offline_updates, run_mount_virtual_image, run_offline_chkdsk, run_offline_sfc_dism,
-    run_reboot_to_firmware, run_remove_offline_update, run_rescue_shell_cmd, run_restore_regback,
-    run_set_uefi_bootnext, run_unlock_offline_sam_user, run_wim_apply, run_wim_capture,
-    run_wim_info, run_win_deploy,
+    run_delete_offline_startup, run_disable_offline_service, run_enable_builtin_admin_sam,
+    run_export_drivers, run_inspect_regback, run_install_hdd_boot, run_list_accounts,
+    run_list_boot_entries, run_list_offline_boot_drivers, run_list_offline_sam_users,
+    run_list_offline_startup, run_list_offline_updates, run_mount_virtual_image,
+    run_offline_chkdsk, run_offline_sfc_dism, run_reboot_to_firmware, run_remove_offline_update,
+    run_rescue_shell_cmd, run_restore_regback, run_set_uefi_bootnext, run_unlock_offline_sam_user,
+    run_wim_apply, run_wim_capture, run_wim_info, run_win_deploy,
 };
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -991,6 +991,23 @@ impl OfflineWinState {
         self.spawn_task(
             format!("Đang xóa trắng mật khẩu tài khoản '{user}' trong SAM Offline ổ {drv}:\\ (có sao lưu SAM.khc_bak)..."),
             move || run_blank_offline_sam_password(drv, &user),
+        );
+    }
+
+    /// Enable & unlock built-in hidden Administrator (RID 0x01F4) in offline SAM (safe for Microsoft Account / PIN PCs).
+    pub fn enable_builtin_admin_sam_async(&self) {
+        if !self.confirm_dangerous_op {
+            lock_mut(&self.shared).output = Arc::from(
+                "CHẶN AN TOÀN: hãy tick xác nhận trước khi bật tài khoản Administrator ẩn trong SAM Offline.",
+            );
+            return;
+        }
+        let Some(drv) = sanitize_drive_letter(&self.offline_win_drive) else {
+            return;
+        };
+        self.spawn_task(
+            format!("Đang bật & mở khóa Administrator ẩn (RID 0x01F4) ổ {drv}:\\ (giữ nguyên Microsoft Account/PIN)..."),
+            move || run_enable_builtin_admin_sam(drv),
         );
     }
 

@@ -790,6 +790,17 @@ Boot0003*
     st_img.auto_diagnose_windows_async();
     wait_idle(&st_img);
 
+    // Built-in hidden Administrator (RID 0x01F4) offline SAM enable guard + async execution
+    st_img.confirm_dangerous_op = false;
+    st_img.enable_builtin_admin_sam_async();
+    assert!(st_img.output().contains("CHẶN AN TOÀN"));
+    st_img.confirm_dangerous_op = true;
+    st_img.offline_win_drive = "123".into();
+    st_img.enable_builtin_admin_sam_async();
+    st_img.offline_win_drive = "C".into();
+    st_img.enable_builtin_admin_sam_async();
+    wait_idle(&st_img);
+
     let _ = std::fs::remove_dir_all(&tmp_dir);
     clear_test_cmd_mock();
 }

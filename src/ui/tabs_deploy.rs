@@ -248,6 +248,26 @@ impl KhcBootApp {
                 {
                     self.usb_boot.create_bootable_usb_async();
                 }
+                let has_phys = !self.usb_boot.is_running() && !self.usb_boot.physical_usbs.is_empty();
+                if ui
+                    .add_enabled(
+                        has_phys,
+                        egui::Button::new(
+                            egui::RichText::new("Khóa USB Chỉ-Đọc (Chống Virus)")
+                                .color(egui::Color32::WHITE),
+                        )
+                        .fill(p.orange),
+                    )
+                    .clicked()
+                {
+                    self.usb_boot.set_selected_usb_readonly_async(true);
+                }
+                if ui
+                    .add_enabled(has_phys, egui::Button::new("Mở Khóa Ghi USB"))
+                    .clicked()
+                {
+                    self.usb_boot.set_selected_usb_readonly_async(false);
+                }
             });
         });
 

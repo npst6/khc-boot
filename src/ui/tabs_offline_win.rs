@@ -574,6 +574,19 @@ impl KhcBootApp {
                     {
                         self.offline_win.blank_offline_sam_password_async();
                     }
+                    if ui
+                        .add_enabled(
+                            self.offline_win.confirm_dangerous_op,
+                            egui::Button::new(
+                                egui::RichText::new("Bật Admin Ẩn (MS Account)")
+                                    .color(egui::Color32::WHITE),
+                            )
+                            .fill(p.blue),
+                        )
+                        .clicked()
+                    {
+                        self.offline_win.enable_builtin_admin_sam_async();
+                    }
                 }
             });
             ui.add_space(4.0);

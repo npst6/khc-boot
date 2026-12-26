@@ -16,7 +16,9 @@ param(
   [string]$MesaSha256 = "",
   [string]$BaseWim = "",
   [string]$SaveBaseWim = "",
-  [switch]$SkipMaxCompress
+  [switch]$SkipMaxCompress,
+  [switch]$UseWinRE,
+  [string]$WinReWim = ""
 )
 
 $ErrorActionPreference = 'Stop'
@@ -66,6 +68,14 @@ $useFastBase = ($BaseWim -and (Test-Path $BaseWim))
 if ($useFastBase) {
   Write-Host "[2/6] Che do FAST REPACK (~20s): dung Base WIM cache tu $BaseWim..." -ForegroundColor Green
   Copy-Item $BaseWim $wim -Force
+} elseif ($UseWinRE -or ($WinReWim -and (Test-Path $WinReWim))) {
+  $reSrc = if ($WinReWim -and (Test-Path $WinReWim)) { $WinReWim } else { "C:\Windows\System32\Recovery\Winre.wim" }
+  if (Test-Path $reSrc) {
+    Write-Host "[2/6] Su dung nhan WinRE.wim (ho tro Wi-Fi wlansvc that + WoW64): $reSrc" -ForegroundColor Green
+    Copy-Item $reSrc $wim -Force
+  } else {
+    Write-Host "[2/6] Khong tim thay Winre.wim tai $reSrc -> dung mac dinh ADK boot.wim" -ForegroundColor Yellow
+  }
 } else {
   Write-Host "[2/6] Mount boot.wim bang ADK DISM..." -ForegroundColor Cyan
 }
@@ -210,10 +220,18 @@ if exist "X:\KHC_Boot\Drivers" pnputil /add-driver "X:\KHC_Boot\Drivers\*.inf" /
 set "GALLIUM_DRIVER=llvmpipe"
 set "LIBGL_ALWAYS_SOFTWARE=1"
 set "KHC_BOOT_APP=X:\KHC_Boot\khc-boot.exe"
+set "KHC_WINXSHELL="
+if exist "X:\KHC_Boot\WinXShell\WinXShell.exe" set "KHC_WINXSHELL=X:\KHC_Boot\WinXShell\WinXShell.exe"
 for %%D in (C D E F G H I J K L M N O P Q R S T U V W Y Z) do (
   if exist "%%D:\Drivers" pnputil /add-driver "%%D:\Drivers\*.inf" /subdirs /install >nul 2>&1
   if exist "%%D:\khc-boot.exe" set "KHC_BOOT_APP=%%D:\khc-boot.exe"
-  if exist "%%D:\05_Portable-Tools\khc-boot.exe" set "KHC_BOOT_APP=%%D:\05_Portable-Tools\khc-boot.exe"
+  if exist "%%D:\Portable\khc-boot.exe" set "KHC_BOOT_APP=%%D:\Portable\khc-boot.exe"
+  if exist "%%D:\Apps\WinXShell\WinXShell.exe" set "KHC_WINXSHELL=%%D:\Apps\WinXShell\WinXShell.exe"
+  if exist "%%D:\Tools\WinXShell\WinXShell.exe" set "KHC_WINXSHELL=%%D:\Tools\WinXShell\WinXShell.exe"
+)
+if defined KHC_WINXSHELL (
+  echo [OK] Khoi dong WinXShell Taskbar/Desktop: %KHC_WINXSHELL%
+  start "" "%KHC_WINXSHELL%" -winpe
 )
 echo [OK] Dang mo giao dien KHC Boot: %KHC_BOOT_APP%
 start "" "%KHC_BOOT_APP%"
