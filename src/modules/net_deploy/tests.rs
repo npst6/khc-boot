@@ -823,7 +823,10 @@ fn pro_windows_deploy_generators_disable_bitlocker_bypass_win11_and_build_apps()
 
     let xml = win_deploy::generate_pro_unattend_xml("KHC-PRO-01", &pro);
     assert!(xml.contains("<ComputerName>KHC-PRO-01</ComputerName>"));
-    assert!(xml.contains("<PreventDeviceEncryption>true</PreventDeviceEncryption>"));
+    assert!(xml.contains("PreventDeviceEncryption"));
+    assert!(xml.contains("<Description>"));
+    assert!(xml.contains("Microsoft-Windows-International-Core"));
+    assert!(!xml.contains("Microsoft-Windows-SecureStartup-FilterDriver"));
 
     let mut pro_no_bl = pro.clone();
     pro_no_bl.disable_bitlocker_auto_encrypt = false;
@@ -919,7 +922,7 @@ fn one_click_zero_touch_auto_install_picks_disk_iso_edition_and_skips_oobe() {
     assert!(xml.contains("<AutoLogon>"));
     assert!(xml.contains("<Username>KhachHang</Username>"));
     assert!(xml.contains("<Group>Administrators</Group>"));
-    assert!(xml.contains("<PreventDeviceEncryption>true</PreventDeviceEncryption>"));
+    assert!(xml.contains("PreventDeviceEncryption"));
 
     // 5) Safety guard blocks real install without confirmation checkbox
     let nd = NetDeployState::default();

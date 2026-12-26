@@ -165,6 +165,12 @@ pub fn apple_button_enabled(
     )
 }
 
+/// Compact secondary button with explicit `enabled` state (reduces monomorphization across tabs).
+#[inline(never)]
+pub fn small_btn(ui: &mut egui::Ui, enabled: bool, label: &str) -> bool {
+    ui.add_enabled(enabled, egui::Button::new(label)).clicked()
+}
+
 /// Compact labeled single-line text input (reusable across all tabs).
 #[inline(never)]
 pub fn labeled_input(

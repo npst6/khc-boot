@@ -1,13 +1,14 @@
 use crate::modules::partition_pro::PartRole;
 use crate::ui::theme::{
     apple_button, apple_button_enabled, apple_card, apple_page_header, copyable_log, labeled_input,
-    palette, status_pill,
+    palette, small_btn, status_pill,
 };
 use crate::KhcBootApp;
 use eframe::egui;
 
 #[cfg_attr(coverage_nightly, coverage(off))]
 impl KhcBootApp {
+    #[inline(never)]
     pub fn ui_partition(&mut self, ui: &mut egui::Ui) {
         let p = palette(self.dark_mode);
         let disks = self.partition_pro.disks();
@@ -319,58 +320,23 @@ impl KhcBootApp {
                     egui::TextEdit::singleline(&mut self.partition_pro.vol_new_letter),
                 );
                 if !self.partition_pro.is_busy() {
-                    if ui
-                        .add_enabled(
-                            self.partition_pro.confirm_destructive,
-                            egui::Button::new("Gán ký tự ổ"),
-                        )
-                        .clicked()
-                    {
+                    let ok = self.partition_pro.confirm_destructive;
+                    if small_btn(ui, ok, "Gán ký tự ổ") {
                         self.partition_pro.change_volume_letter_async(true);
                     }
-                    if ui
-                        .add_enabled(
-                            self.partition_pro.confirm_destructive,
-                            egui::Button::new("Gỡ ký tự ổ"),
-                        )
-                        .clicked()
-                    {
+                    if small_btn(ui, ok, "Gỡ ký tự ổ") {
                         self.partition_pro.change_volume_letter_async(false);
                     }
-                    if ui
-                        .add_enabled(
-                            self.partition_pro.confirm_destructive,
-                            egui::Button::new("Ẩn Volume"),
-                        )
-                        .clicked()
-                    {
+                    if small_btn(ui, ok, "Ẩn Volume") {
                         self.partition_pro.set_volume_hidden_async(true);
                     }
-                    if ui
-                        .add_enabled(
-                            self.partition_pro.confirm_destructive,
-                            egui::Button::new("Hiện Volume"),
-                        )
-                        .clicked()
-                    {
+                    if small_btn(ui, ok, "Hiện Volume") {
                         self.partition_pro.set_volume_hidden_async(false);
                     }
-                    if ui
-                        .add_enabled(
-                            self.partition_pro.confirm_destructive,
-                            egui::Button::new("FAT32 → NTFS (0 mất DL)"),
-                        )
-                        .clicked()
-                    {
+                    if small_btn(ui, ok, "FAT32 → NTFS (0 mất DL)") {
                         self.partition_pro.convert_fat32_to_ntfs_async();
                     }
-                    if ui
-                        .add_enabled(
-                            self.partition_pro.confirm_destructive,
-                            egui::Button::new("Mở rộng Volume (Extend)"),
-                        )
-                        .clicked()
-                    {
+                    if small_btn(ui, ok, "Mở rộng Volume (Extend)") {
                         self.partition_pro.extend_volume_async();
                     }
                     ui.label("Shrink (MB):");
@@ -382,31 +348,13 @@ impl KhcBootApp {
                     if ui.button("Đo Shrink Max").clicked() {
                         self.partition_pro.shrink_volume_async(true);
                     }
-                    if ui
-                        .add_enabled(
-                            self.partition_pro.confirm_destructive,
-                            egui::Button::new("Thu nhỏ Volume (Shrink)"),
-                        )
-                        .clicked()
-                    {
+                    if small_btn(ui, ok, "Thu nhỏ Volume (Shrink)") {
                         self.partition_pro.shrink_volume_async(false);
                     }
-                    if ui
-                        .add_enabled(
-                            self.partition_pro.confirm_destructive,
-                            egui::Button::new("Định dạng nhanh (Format)"),
-                        )
-                        .clicked()
-                    {
+                    if small_btn(ui, ok, "Định dạng nhanh (Format)") {
                         self.partition_pro.format_volume_async();
                     }
-                    if ui
-                        .add_enabled(
-                            self.partition_pro.confirm_destructive,
-                            egui::Button::new("Đặt Active (MBR)"),
-                        )
-                        .clicked()
-                    {
+                    if small_btn(ui, ok, "Đặt Active (MBR)") {
                         self.partition_pro.set_selected_partition_active_async();
                     }
                     if ui.button("Xem Volume #").clicked() {
@@ -418,31 +366,13 @@ impl KhcBootApp {
                     if ui.button("Kiểm tra 4K SSD").clicked() {
                         self.partition_pro.audit_selected_disk_4k();
                     }
-                    if ui
-                        .add_enabled(
-                            self.partition_pro.confirm_destructive,
-                            egui::Button::new("Khởi tạo GPT"),
-                        )
-                        .clicked()
-                    {
+                    if small_btn(ui, ok, "Khởi tạo GPT") {
                         self.partition_pro.clean_convert_selected_disk_async(true);
                     }
-                    if ui
-                        .add_enabled(
-                            self.partition_pro.confirm_destructive,
-                            egui::Button::new("Khởi tạo MBR"),
-                        )
-                        .clicked()
-                    {
+                    if small_btn(ui, ok, "Khởi tạo MBR") {
                         self.partition_pro.clean_convert_selected_disk_async(false);
                     }
-                    if apple_button_enabled(
-                        ui,
-                        self.partition_pro.confirm_destructive,
-                        "Xóa phân vùng chọn",
-                        p.red,
-                    )
-                    .clicked()
+                    if apple_button_enabled(ui, ok, "Xóa phân vùng chọn", p.red).clicked()
                     {
                         self.partition_pro.delete_selected_partition_async();
                     }

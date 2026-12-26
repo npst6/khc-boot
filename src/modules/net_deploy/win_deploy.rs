@@ -164,18 +164,22 @@ pub fn generate_pro_unattend_xml(computer_name: &str, pro: &WinDeployProOptions)
       <RunSynchronous>
         <RunSynchronousCommand wcm:action="add">
           <Order>1</Order>
+          <Description>Bypass TPM</Description>
           <Path>reg add HKLM\SYSTEM\Setup\LabConfig /v BypassTPMCheck /t REG_DWORD /d 1 /f</Path>
         </RunSynchronousCommand>
         <RunSynchronousCommand wcm:action="add">
           <Order>2</Order>
+          <Description>Bypass SecureBoot</Description>
           <Path>reg add HKLM\SYSTEM\Setup\LabConfig /v BypassSecureBootCheck /t REG_DWORD /d 1 /f</Path>
         </RunSynchronousCommand>
         <RunSynchronousCommand wcm:action="add">
           <Order>3</Order>
+          <Description>Bypass RAM</Description>
           <Path>reg add HKLM\SYSTEM\Setup\LabConfig /v BypassRAMCheck /t REG_DWORD /d 1 /f</Path>
         </RunSynchronousCommand>
         <RunSynchronousCommand wcm:action="add">
           <Order>4</Order>
+          <Description>Bypass CPU</Description>
           <Path>reg add HKLM\SYSTEM\Setup\LabConfig /v BypassCPUCheck /t REG_DWORD /d 1 /f</Path>
         </RunSynchronousCommand>
       </RunSynchronous>
@@ -186,16 +190,12 @@ pub fn generate_pro_unattend_xml(computer_name: &str, pro: &WinDeployProOptions)
         ""
     };
 
-    let bitlocker_block = if pro.disable_bitlocker_auto_encrypt {
-        r#"
-    <component name="Microsoft-Windows-SecureStartup-FilterDriver" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">
-      <PreventDeviceEncryption>true</PreventDeviceEncryption>
-    </component>"#
-    } else {
-        ""
-    };
-
     let mut spec_cmds: Vec<&'static str> = Vec::new();
+    if pro.disable_bitlocker_auto_encrypt {
+        spec_cmds.push(
+            "reg add HKLM\\SYSTEM\\CurrentControlSet\\Control\\BitLocker /v PreventDeviceEncryption /t REG_DWORD /d 1 /f",
+        );
+    }
     if pro.bypass_win11_reqs {
         spec_cmds.push(
             "reg add HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\OOBE /v BypassNRO /t REG_DWORD /d 1 /f",
@@ -227,9 +227,9 @@ pub fn generate_pro_unattend_xml(computer_name: &str, pro: &WinDeployProOptions)
             "\n    <component name=\"Microsoft-Windows-Deployment\" processorArchitecture=\"amd64\" publicKeyToken=\"31bf3856ad364e35\" language=\"neutral\" versionScope=\"nonSxS\" xmlns:wcm=\"http://schemas.microsoft.com/WMIConfig/2002/State\">\n      <RunSynchronous>\n",
         );
         for (i, cmd) in spec_cmds.iter().enumerate() {
+            let ord = i + 1;
             s.push_str(&format!(
-                "        <RunSynchronousCommand wcm:action=\"add\">\n          <Order>{}</Order>\n          <Path>{cmd}</Path>\n        </RunSynchronousCommand>\n",
-                i + 1
+                "        <RunSynchronousCommand wcm:action=\"add\">\n          <Order>{ord}</Order>\n          <Description>KHC Tweaks {ord}</Description>\n          <Path>{cmd}</Path>\n        </RunSynchronousCommand>\n"
             ));
         }
         s.push_str("      </RunSynchronous>\n    </component>");
@@ -269,6 +269,18 @@ pub fn generate_pro_unattend_xml(computer_name: &str, pro: &WinDeployProOptions)
         "      </OOBE>".to_string()
     };
 
+    let intl_core_block = if pro.skip_oobe_autologon {
+        r#"    <component name="Microsoft-Windows-International-Core" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">
+      <InputLocale>0409:00000409</InputLocale>
+      <SystemLocale>en-US</SystemLocale>
+      <UILanguage>en-US</UILanguage>
+      <UserLocale>en-US</UserLocale>
+    </component>
+"#
+    } else {
+        ""
+    };
+
     format!(
         r#"<?xml version="1.0" encoding="utf-8"?>
 <unattend xmlns="urn:schemas-microsoft-com:unattend">
@@ -276,10 +288,10 @@ pub fn generate_pro_unattend_xml(computer_name: &str, pro: &WinDeployProOptions)
     <component name="Microsoft-Windows-Shell-Setup" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">
       <ComputerName>{final_name}</ComputerName>
       <TimeZone>SE Asia Standard Time</TimeZone>
-    </component>{bitlocker_block}{spec_deploy_block}
+    </component>{spec_deploy_block}
   </settings>
   <settings pass="oobeSystem">
-    <component name="Microsoft-Windows-Shell-Setup" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">
+{intl_core_block}    <component name="Microsoft-Windows-Shell-Setup" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">
       <OOBE>
         <HideEULAPage>true</HideEULAPage>
         <HideOEMRegistrationScreen>true</HideOEMRegistrationScreen>

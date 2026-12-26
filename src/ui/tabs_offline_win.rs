@@ -1,6 +1,6 @@
 use crate::ui::theme::{
     apple_button, apple_button_enabled, apple_card, apple_page_header, copyable_log, labeled_input,
-    labeled_input_hint, palette,
+    labeled_input_hint, palette, small_btn,
 };
 use crate::KhcBootApp;
 use eframe::egui;
@@ -47,12 +47,11 @@ impl KhcBootApp {
                     self.offline_win.unlock_bitlocker_async();
                 }
                 if !self.offline_win.is_busy()
-                    && ui
-                        .add_enabled(
-                            self.offline_win.confirm_dangerous_op,
-                            egui::Button::new("Tắt hẳn BitLocker (-off)"),
-                        )
-                        .clicked()
+                    && small_btn(
+                        ui,
+                        self.offline_win.confirm_dangerous_op,
+                        "Tắt hẳn BitLocker (-off)",
+                    )
                 {
                     self.offline_win.turn_off_bitlocker_async();
                 }
@@ -81,13 +80,7 @@ impl KhcBootApp {
                     if ui.button("Sao lưu BCD").clicked() {
                         self.offline_win.backup_bcd_async();
                     }
-                    if ui
-                        .add_enabled(
-                            self.offline_win.confirm_dangerous_op,
-                            egui::Button::new("Khôi phục BCD"),
-                        )
-                        .clicked()
-                    {
+                    if small_btn(ui, self.offline_win.confirm_dangerous_op, "Khôi phục BCD") {
                         self.offline_win.restore_bcd_async();
                     }
                 }
@@ -129,10 +122,7 @@ impl KhcBootApp {
                     if ui.button("Đặt BootNext").clicked() {
                         self.offline_win.set_uefi_bootnext_async();
                     }
-                    if ui
-                        .add_enabled(ok, egui::Button::new("Vào BIOS/UEFI ngay"))
-                        .clicked()
-                    {
+                    if small_btn(ui, ok, "Vào BIOS/UEFI ngay") {
                         self.offline_win.reboot_to_firmware_async();
                     }
                     if ui.button("Quét Mục UEFI Firmware").clicked() {
@@ -150,13 +140,7 @@ impl KhcBootApp {
                     if ui.button("Mô phỏng HDD Boot").clicked() {
                         self.offline_win.install_hdd_boot_async(true);
                     }
-                    if ui
-                        .add_enabled(
-                            self.offline_win.confirm_dangerous_op,
-                            egui::Button::new("Cài HDD Boot"),
-                        )
-                        .clicked()
-                    {
+                    if small_btn(ui, self.offline_win.confirm_dangerous_op, "Cài HDD Boot") {
                         self.offline_win.install_hdd_boot_async(false);
                     }
                 }
@@ -171,23 +155,12 @@ impl KhcBootApp {
                             ui.label(egui::RichText::new(&entry.path).small().weak());
                         }
                         if !self.offline_win.is_busy() {
-                            if ui
-                                .add_enabled(
-                                    self.offline_win.confirm_dangerous_op,
-                                    egui::Button::new("Boot kế tiếp"),
-                                )
-                                .clicked()
-                            {
+                            let ok = self.offline_win.confirm_dangerous_op;
+                            if small_btn(ui, ok, "Boot kế tiếp") {
                                 self.offline_win
                                     .set_uefi_entry_target_async(&entry.id, true);
                             }
-                            if ui
-                                .add_enabled(
-                                    self.offline_win.confirm_dangerous_op,
-                                    egui::Button::new("Đặt mặc định"),
-                                )
-                                .clicked()
-                            {
+                            if small_btn(ui, ok, "Đặt mặc định") {
                                 self.offline_win
                                     .set_uefi_entry_target_async(&entry.id, false);
                             }
@@ -413,10 +386,7 @@ impl KhcBootApp {
                     if ui.button("Mô phỏng cứu RegBack").clicked() {
                         self.offline_win.restore_regback_async(true);
                     }
-                    if ui
-                        .add_enabled(ok, egui::Button::new("Khôi phục RegBack"))
-                        .clicked()
-                    {
+                    if small_btn(ui, ok, "Khôi phục RegBack") {
                         self.offline_win.restore_regback_async(false);
                     }
                     if apple_button_enabled(ui, ok, "Tắt Service/Driver (Start=4)", p.red).clicked()
@@ -435,11 +405,7 @@ impl KhcBootApp {
                     "Tên mục Run",
                 );
                 let ok = self.offline_win.confirm_dangerous_op;
-                if !self.offline_win.is_busy()
-                    && ui
-                        .add_enabled(ok, egui::Button::new("Xóa mục Startup"))
-                        .clicked()
-                {
+                if !self.offline_win.is_busy() && small_btn(ui, ok, "Xóa mục Startup") {
                     self.offline_win.delete_offline_startup_async();
                 }
                 labeled_input(
@@ -474,10 +440,7 @@ impl KhcBootApp {
                     {
                         self.offline_win.domain_rescue_shell_async(false);
                     }
-                    if ui
-                        .add_enabled(ok, egui::Button::new("Hoàn tác Server Shell"))
-                        .clicked()
-                    {
+                    if small_btn(ui, ok, "Hoàn tác Server Shell") {
                         self.offline_win.domain_rescue_shell_async(true);
                     }
                 }
@@ -510,52 +473,23 @@ impl KhcBootApp {
                     "Package_for_RollupFix~...",
                 );
                 if !self.offline_win.is_busy() {
+                    let ok = self.offline_win.confirm_dangerous_op;
                     if ui.button("Xem gói Update").clicked() {
                         self.offline_win.list_offline_updates_async();
                     }
-                    if ui
-                        .add_enabled(
-                            self.offline_win.confirm_dangerous_op,
-                            egui::Button::new("Gỡ gói Update"),
-                        )
-                        .clicked()
-                    {
+                    if small_btn(ui, ok, "Gỡ gói Update") {
                         self.offline_win.remove_offline_update_async();
                     }
-                    if ui
-                        .add_enabled(
-                            self.offline_win.confirm_dangerous_op,
-                            egui::Button::new("SFC + DISM Offline"),
-                        )
-                        .clicked()
-                    {
+                    if small_btn(ui, ok, "SFC + DISM Offline") {
                         self.offline_win.run_offline_sfc_dism_async();
                     }
-                    if ui
-                        .add_enabled(
-                            self.offline_win.confirm_dangerous_op,
-                            egui::Button::new("Sửa NTFS (chkdsk)"),
-                        )
-                        .clicked()
-                    {
+                    if small_btn(ui, ok, "Sửa NTFS (chkdsk)") {
                         self.offline_win.run_offline_chkdsk_async();
                     }
-                    if ui
-                        .add_enabled(
-                            self.offline_win.confirm_dangerous_op,
-                            egui::Button::new("Sửa BSOD 7B (AHCI/VMD)"),
-                        )
-                        .clicked()
-                    {
+                    if small_btn(ui, ok, "Sửa BSOD 7B (AHCI/VMD)") {
                         self.offline_win.fix_bsod_7b_storage_async();
                     }
-                    if ui
-                        .add_enabled(
-                            self.offline_win.confirm_dangerous_op,
-                            egui::Button::new("Khôi phục Shell/Userinit"),
-                        )
-                        .clicked()
-                    {
+                    if small_btn(ui, ok, "Khôi phục Shell/Userinit") {
                         self.offline_win.repair_winlogon_shell_async();
                     }
                     if ui.button("Quét Virus Offline (Defender)").clicked() {
@@ -564,13 +498,7 @@ impl KhcBootApp {
                     if ui.button("Tính rác ổ C (Dry-Run)").clicked() {
                         self.offline_win.reclaim_offline_c_space_async(true);
                     }
-                    if ui
-                        .add_enabled(
-                            self.offline_win.confirm_dangerous_op,
-                            egui::Button::new("Giải phóng ổ C Offline"),
-                        )
-                        .clicked()
-                    {
+                    if small_btn(ui, ok, "Giải phóng ổ C Offline") {
                         self.offline_win.reclaim_offline_c_space_async(false);
                     }
                 }
@@ -587,13 +515,7 @@ impl KhcBootApp {
                     if ui.button("Xem UEFI Entries").clicked() {
                         self.offline_win.list_uefi_firmware_entries_async();
                     }
-                    if ui
-                        .add_enabled(
-                            self.offline_win.confirm_dangerous_op,
-                            egui::Button::new("Đặt Boot .efi"),
-                        )
-                        .clicked()
-                    {
+                    if small_btn(ui, self.offline_win.confirm_dangerous_op, "Đặt Boot .efi") {
                         self.offline_win.set_uefi_boot_path_async();
                     }
                 }
