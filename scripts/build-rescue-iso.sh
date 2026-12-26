@@ -292,6 +292,12 @@ menuentry "KHC Boot Rescue OS (Full Desktop + Wi-Fi 6E/7 + GParted + Partclone +
     initrd /live/initrd
 }
 
+menuentry "KHC Boot Rescue OS - Run in RAM (toram · Rut USB van dung binh thuong, RAM >= 2GB)" {
+    search --no-floppy --file --set=root /live/vmlinuz
+    linux /live/vmlinuz boot=live toram quiet console=tty0 console=ttyS0,115200n8
+    initrd /live/initrd
+}
+
 menuentry "KHC Boot Rescue OS (Safe Graphics - nomodeset)" {
     search --no-floppy --file --set=root /live/vmlinuz
     linux /live/vmlinuz boot=live nomodeset console=tty0 console=ttyS0,115200n8

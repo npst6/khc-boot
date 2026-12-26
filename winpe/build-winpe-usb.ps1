@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
   KHC Boot-WinPE-Pro Builder: Builds a clean Win11PE amd64 ISO from Microsoft ADK
   with WMI/PowerShell/StorageWMI/Wi-Fi + Vietnamese Fonts + Drivers + khc-boot.exe.
@@ -244,8 +244,8 @@ set "KHC_WINXSHELL="
 if exist "X:\KHC_Boot\WinXShell\WinXShell.exe" set "KHC_WINXSHELL=X:\KHC_Boot\WinXShell\WinXShell.exe"
 for %%D in (C D E F G H I J K L M N O P Q R S T U V W Y Z) do (
   if exist "%%D:\Drivers" pnputil /add-driver "%%D:\Drivers\*.inf" /subdirs /install >nul 2>&1
-  if exist "%%D:\khc-boot.exe" set "KHC_BOOT_APP=%%D:\khc-boot.exe"
-  if exist "%%D:\Portable\khc-boot.exe" set "KHC_BOOT_APP=%%D:\Portable\khc-boot.exe"
+  if exist "%%D:\khc-boot.exe" copy /y "%%D:\khc-boot.exe" "X:\KHC_Boot\khc-boot.exe" >nul 2>&1
+  if exist "%%D:\Portable\khc-boot.exe" copy /y "%%D:\Portable\khc-boot.exe" "X:\KHC_Boot\khc-boot.exe" >nul 2>&1
   if exist "%%D:\Apps\WinXShell\WinXShell.exe" set "KHC_WINXSHELL=%%D:\Apps\WinXShell\WinXShell.exe"
   if exist "%%D:\Tools\WinXShell\WinXShell.exe" set "KHC_WINXSHELL=%%D:\Tools\WinXShell\WinXShell.exe"
 )
@@ -253,7 +253,7 @@ if defined KHC_WINXSHELL (
   echo [OK] Khoi dong WinXShell Taskbar/Desktop: %KHC_WINXSHELL%
   start "" "%KHC_WINXSHELL%" -winpe
 )
-echo [OK] Dang mo giao dien KHC Boot: %KHC_BOOT_APP%
+echo [OK] Da nap 100%% vao RAM (X:\) - Co the rut USB ra van dung binh thuong!
 start "" "%KHC_BOOT_APP%"
 
 :MENU

@@ -101,6 +101,10 @@ pub fn generate_multiboot_grub_cfg(extra_isos: &[String]) -> String {
            linux /live/vmlinuz boot=live components quiet splash\n\
            initrd /live/initrd\n\
          }\n\n\
+         menuentry \"KHC Boot Live Rescue OS - Run in RAM (toram · Rut USB van dung binh thuong)\" {\n\
+           linux /live/vmlinuz boot=live toram components quiet splash\n\
+           initrd /live/initrd\n\
+         }\n\n\
          menuentry \"KHC Boot Live Rescue OS (Safe Graphics - nomodeset)\" {\n\
            linux /live/vmlinuz boot=live components nomodeset\n\
            initrd /live/initrd\n\
