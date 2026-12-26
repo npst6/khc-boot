@@ -5,7 +5,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::thread;
-#[cfg(target_os = "windows")]
+#[cfg(any(target_os = "windows", test))]
 use std::time::Duration;
 
 #[derive(Debug, Clone)]
