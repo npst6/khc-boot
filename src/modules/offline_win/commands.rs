@@ -1,0 +1,535 @@
+use crate::modules::platform::{run_cmd_with_timeout, silent_cmd};
+#[cfg(target_os = "windows")]
+use std::path::PathBuf;
+use std::time::Duration;
+
+pub(super) fn fmt_cmd_output(res: Result<std::process::Output, String>) -> String {
+    match res {
+        Ok(o) => {
+            let txt = format!(
+                "{}{}",
+                String::from_utf8_lossy(&o.stdout),
+                String::from_utf8_lossy(&o.stderr)
+            )
+            .trim()
+            .to_string();
+            if txt.is_empty() {
+                format!("Hoàn tất (mã thoát {:?}).", o.status.code())
+            } else {
+                txt
+            }
+        }
+        Err(e) => format!("Lỗi thực thi: {e}"),
+    }
+}
+
+pub(super) fn run_bitlocker_status() -> String {
+    #[cfg(target_os = "windows")]
+    {
+        let mut cmd = silent_cmd("manage-bde");
+        cmd.arg("-status");
+        fmt_cmd_output(run_cmd_with_timeout(cmd, Duration::from_secs(15)))
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let mut cmd = silent_cmd("fdesetup");
+        cmd.arg("status");
+        fmt_cmd_output(run_cmd_with_timeout(cmd, Duration::from_secs(10)))
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let mut cmd = silent_cmd("lsblk");
+        cmd.args(["-o", "NAME,FSTYPE,SIZE,MOUNTPOINT,TYPE"]);
+        fmt_cmd_output(run_cmd_with_timeout(cmd, Duration::from_secs(10)))
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
+    {
+        "Chưa hỗ trợ kiểm tra mã hóa trên hệ điều hành này.".to_string()
+    }
+}
+
+pub(super) fn run_bitlocker_unlock(drive: char, key: &str) -> String {
+    #[cfg(target_os = "windows")]
+    {
+        let mut cmd = silent_cmd("manage-bde");
+        cmd.args(["-unlock", &format!("{drive}:"), "-RecoveryPassword", key]);
+        fmt_cmd_output(run_cmd_with_timeout(cmd, Duration::from_secs(20)))
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = (drive, key);
+        "Mở khóa BitLocker (manage-bde) chỉ hỗ trợ trên Windows / WinPE.".to_string()
+    }
+}
+
+pub(super) fn run_list_boot_entries() -> String {
+    #[cfg(target_os = "windows")]
+    {
+        let mut cmd = silent_cmd("bcdedit");
+        cmd.args(["/enum", "all"]);
+        fmt_cmd_output(run_cmd_with_timeout(cmd, Duration::from_secs(15)))
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let mut cmd = silent_cmd("efibootmgr");
+        cmd.arg("-v");
+        fmt_cmd_output(run_cmd_with_timeout(cmd, Duration::from_secs(10)))
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let mut cmd = silent_cmd("bless");
+        cmd.args(["--info"]);
+        fmt_cmd_output(run_cmd_with_timeout(cmd, Duration::from_secs(10)))
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
+    {
+        "Chưa hỗ trợ đọc Boot Entries trên hệ điều hành này.".to_string()
+    }
+}
+
+pub(super) fn run_bcd_export(dest: &str) -> String {
+    #[cfg(target_os = "windows")]
+    {
+        let mut cmd = silent_cmd("bcdedit");
+        cmd.args(["/export", dest]);
+        fmt_cmd_output(run_cmd_with_timeout(cmd, Duration::from_secs(15)))
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = dest;
+        "Sao lưu BCD chỉ hỗ trợ trên Windows / WinPE.".to_string()
+    }
+}
+
+pub(super) fn run_bcd_import(src: &str) -> String {
+    #[cfg(target_os = "windows")]
+    {
+        if !PathBuf::from(src).is_file() {
+            return format!("Không tìm thấy tệp sao lưu BCD: {src}");
+        }
+        let mut cmd = silent_cmd("bcdedit");
+        cmd.args(["/import", src]);
+        fmt_cmd_output(run_cmd_with_timeout(cmd, Duration::from_secs(15)))
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = src;
+        "Khôi phục BCD chỉ hỗ trợ trên Windows / WinPE.".to_string()
+    }
+}
+
+pub(super) fn run_wim_capture(drive: char, out_wim: &str) -> String {
+    #[cfg(target_os = "windows")]
+    {
+        let out_p = PathBuf::from(out_wim);
+        if let Some(parent) = out_p.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        let mut cmd = silent_cmd("dism");
+        cmd.args([
+            "/Capture-Image",
+            &format!("/ImageFile:{out_wim}"),
+            &format!("/CaptureDir:{drive}:\\"),
+            "/Name:KHC Boot-Backup",
+            "/Compress:fast",
+            "/CheckIntegrity",
+        ]);
+        fmt_cmd_output(run_cmd_with_timeout(cmd, Duration::from_secs(1800)))
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = (drive, out_wim);
+        "DISM /Capture-Image chỉ hỗ trợ trên Windows / WinPE.".to_string()
+    }
+}
+
+pub(super) fn run_wim_info(in_wim: &str) -> String {
+    #[cfg(target_os = "windows")]
+    {
+        if !PathBuf::from(in_wim).is_file() {
+            return format!("Không tìm thấy tệp .WIM/.ESD: {in_wim}");
+        }
+        let mut cmd = silent_cmd("dism");
+        cmd.args(["/Get-WimInfo", &format!("/WimFile:{in_wim}")]);
+        fmt_cmd_output(run_cmd_with_timeout(cmd, Duration::from_secs(30)))
+    }
+    #[cfg(target_os = "linux")]
+    {
+        if !std::path::Path::new(in_wim).is_file() {
+            return format!("Không tìm thấy tệp .WIM/.ESD: {in_wim}");
+        }
+        let mut cmd = silent_cmd("wimlib-imagex");
+        cmd.args(["info", in_wim]);
+        fmt_cmd_output(run_cmd_with_timeout(cmd, Duration::from_secs(30)))
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
+    {
+        let _ = in_wim;
+        "Đọc thông tin WIM/ESD hỗ trợ trên Windows/WinPE (dism) và KHC-Boot-Live Linux (wimlib-imagex).".to_string()
+    }
+}
+
+pub(super) fn query_bios_oem_edition() -> String {
+    #[cfg(target_os = "windows")]
+    {
+        let script = r#"
+$ErrorActionPreference='SilentlyContinue'
+$sls = Get-CimInstance -ClassName SoftwareLicensingService | Select-Object -First 1
+$desc = if ($sls.OA3xOriginalProductKeyDescription) { $sls.OA3xOriginalProductKeyDescription } else { 'Khong tim thay OEM MSDM trong BIOS' }
+$hasKey = if ($sls.OA3xOriginalProductKey) { 'Co OEM Key tich hop san trong Mainboard (da an de bao mat)' } else { 'Khong co OEM Key tich hop' }
+Write-Output "BIOS OEM Edition : $desc"
+Write-Output "Trang thai Key   : $hasKey"
+"#;
+        let mut cmd = silent_cmd("powershell");
+        cmd.args(["-NoProfile", "-Command", script]);
+        fmt_cmd_output(run_cmd_with_timeout(cmd, Duration::from_secs(15)))
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        "Đọc OEM Key / Edition BIOS (ACPI MSDM) hỗ trợ trực tiếp trên Windows / WinPE.".to_string()
+    }
+}
+
+pub(super) fn run_boot_repair_pro(
+    win_drive: char,
+    efi_drive: Option<char>,
+    mode: &str,
+    driver_dir: &str,
+) -> String {
+    #[cfg(target_os = "windows")]
+    {
+        let mut log = String::new();
+        if !driver_dir.is_empty() && std::path::Path::new(driver_dir).exists() {
+            let mut dism = silent_cmd("dism.exe");
+            dism.args([
+                &format!("/Image:{win_drive}:\\"),
+                "/Add-Driver",
+                &format!("/Driver:{driver_dir}"),
+                "/Recurse",
+            ]);
+            log.push_str(&format!(
+                "[1/2 Bơm Driver VMD/NVMe/Storage (DISM)]\n{}\n\n",
+                fmt_cmd_output(run_cmd_with_timeout(dism, Duration::from_secs(120)))
+            ));
+        } else {
+            log.push_str(
+                "[1/2 Bơm Driver VMD/NVMe] Bỏ qua (thư mục Driver trống hoặc chưa tồn tại).\n\n",
+            );
+        }
+        log.push_str("[2/2 Sửa Bootloader Windows (bootsect + bcdboot)]\n");
+        log.push_str(&run_boot_repair(win_drive, efi_drv_or(efi_drive), mode));
+        log
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = (win_drive, efi_drive, mode, driver_dir);
+        "Sửa Boot Pro (+ bơm driver VMD/NVMe bằng DISM & bcdboot) chạy trực tiếp trong Windows hoặc Win11PE."
+            .to_string()
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn efi_drv_or(efi_drive: Option<char>) -> Option<char> {
+    efi_drive
+}
+
+pub(super) fn run_boot_repair(win_drive: char, efi_drive: Option<char>, mode: &str) -> String {
+    #[cfg(target_os = "windows")]
+    {
+        let mut log = String::new();
+        if mode == "BIOS" || mode == "ALL" {
+            let boot_target = efi_drive.unwrap_or(win_drive);
+            let mut bs = silent_cmd("bootsect");
+            bs.args(["/nt60", &format!("{boot_target}:"), "/mbr"]);
+            if let Ok(o) = run_cmd_with_timeout(bs, Duration::from_secs(20)) {
+                log.push_str(&format!(
+                    "[bootsect]\n{}\n",
+                    String::from_utf8_lossy(&o.stdout).trim()
+                ));
+            }
+        }
+        let mut cmd = silent_cmd("bcdboot");
+        cmd.arg(format!("{win_drive}:\\Windows"));
+        if let Some(efi) = efi_drive {
+            cmd.args(["/s", &format!("{efi}:")]);
+        }
+        cmd.args(["/f", mode]);
+        log.push_str(&format!(
+            "[bcdboot]\n{}",
+            fmt_cmd_output(run_cmd_with_timeout(cmd, Duration::from_secs(30)))
+        ));
+        log
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = (win_drive, efi_drive, mode);
+        "Sửa Boot Windows bằng bcdboot/bootsect chạy trực tiếp trong Windows hoặc Win11PE (KHC Boot WinPE).".to_string()
+    }
+}
+
+pub(super) fn run_set_uefi_bootnext(hex: &str) -> String {
+    #[cfg(target_os = "linux")]
+    {
+        let mut cmd = silent_cmd("efibootmgr");
+        cmd.args(["-n", hex]);
+        fmt_cmd_output(run_cmd_with_timeout(cmd, Duration::from_secs(10)))
+    }
+    #[cfg(target_os = "windows")]
+    {
+        let _ = hex;
+        let mut cmd = silent_cmd("bcdedit");
+        cmd.args(["/enum", "firmware"]);
+        format!(
+            "Danh sách UEFI Firmware Entries (trên Windows dùng bcdedit /set {{fwbootmgr}} displayorder ...):\n{}",
+            fmt_cmd_output(run_cmd_with_timeout(cmd, Duration::from_secs(15)))
+        )
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
+    {
+        let _ = hex;
+        "UEFI BootNext hỗ trợ trên KHC-Boot-Live Linux (efibootmgr) và Windows (bcdedit)."
+            .to_string()
+    }
+}
+
+pub(super) fn run_reboot_to_firmware() -> String {
+    #[cfg(target_os = "windows")]
+    {
+        let mut cmd = silent_cmd("shutdown");
+        cmd.args(["/r", "/fw", "/t", "0"]);
+        fmt_cmd_output(run_cmd_with_timeout(cmd, Duration::from_secs(10)))
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let mut cmd = silent_cmd("systemctl");
+        cmd.args(["reboot", "--firmware-setup"]);
+        fmt_cmd_output(run_cmd_with_timeout(cmd, Duration::from_secs(10)))
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
+    {
+        "Khởi động vào UEFI Firmware Setup hỗ trợ trên Windows & Linux.".to_string()
+    }
+}
+
+pub(super) fn run_win_deploy(
+    in_wim: &str,
+    index: u32,
+    drive: char,
+    efi_drive: Option<char>,
+    bypass_win11: bool,
+    inject_drivers_dir: Option<&str>,
+) -> String {
+    #[cfg(target_os = "windows")]
+    {
+        if !PathBuf::from(in_wim).is_file() {
+            return format!("Không tìm thấy tệp cài đặt Windows (.WIM/.ESD): {in_wim}");
+        }
+        let mut log = String::new();
+        let mut cmd = silent_cmd("dism");
+        cmd.args([
+            "/Apply-Image",
+            &format!("/ImageFile:{in_wim}"),
+            &format!("/Index:{index}"),
+            &format!("/ApplyDir:{drive}:\\"),
+        ]);
+        log.push_str("=== [1/4] Giải nén Windows (.WIM/.ESD) ===\n");
+        log.push_str(&fmt_cmd_output(run_cmd_with_timeout(
+            cmd,
+            Duration::from_secs(1800),
+        )));
+
+        if bypass_win11 {
+            log.push_str(
+                "\n\n=== [2/4] Bơm Bypass TPM 2.0 / RAM / Secure Boot & OOBE BypassNRO ===\n",
+            );
+            let sys_hive = format!("{drive}:\\Windows\\System32\\config\\SYSTEM");
+            let soft_hive = format!("{drive}:\\Windows\\System32\\config\\SOFTWARE");
+            let ps = format!(
+                r#"
+$ErrorActionPreference = 'Continue'
+if (Test-Path '{sys_hive}') {{
+  & reg.exe load HKLM\KHC_SYS '{sys_hive}' | Out-Null
+  & reg.exe add "HKLM\KHC_SYS\Setup\LabConfig" /v BypassTPMCheck /t REG_DWORD /d 1 /f | Out-Null
+  & reg.exe add "HKLM\KHC_SYS\Setup\LabConfig" /v BypassSecureBootCheck /t REG_DWORD /d 1 /f | Out-Null
+  & reg.exe add "HKLM\KHC_SYS\Setup\LabConfig" /v BypassRAMCheck /t REG_DWORD /d 1 /f | Out-Null
+  & reg.exe add "HKLM\KHC_SYS\Setup\LabConfig" /v BypassCPUCheck /t REG_DWORD /d 1 /f | Out-Null
+  & reg.exe unload HKLM\KHC_SYS | Out-Null
+  Write-Output "Đã ghi LabConfig Bypass TPM/RAM/SecureBoot."
+}}
+if (Test-Path '{soft_hive}') {{
+  & reg.exe load HKLM\KHC_SOFT '{soft_hive}' | Out-Null
+  & reg.exe add "HKLM\KHC_SOFT\Microsoft\Windows\CurrentVersion\OOBE" /v BypassNRO /t REG_DWORD /d 1 /f | Out-Null
+  & reg.exe unload HKLM\KHC_SOFT | Out-Null
+  Write-Output "Đã ghi OOBE BypassNRO (bỏ qua đăng nhập tài khoản Microsoft)."
+}}
+"#
+            );
+            let mut rcmd = silent_cmd("powershell");
+            rcmd.args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", &ps]);
+            log.push_str(&fmt_cmd_output(run_cmd_with_timeout(
+                rcmd,
+                Duration::from_secs(30),
+            )));
+        }
+
+        if let Some(dir) = inject_drivers_dir.filter(|d| !d.is_empty() && PathBuf::from(d).is_dir())
+        {
+            log.push_str("\n\n=== [3/4] Bơm kho Driver vào Windows mới ===\n");
+            let mut dcmd = silent_cmd("dism");
+            dcmd.args([
+                &format!("/Image:{drive}:\\"),
+                "/Add-Driver",
+                &format!("/Driver:{dir}"),
+                "/Recurse",
+            ]);
+            log.push_str(&fmt_cmd_output(run_cmd_with_timeout(
+                dcmd,
+                Duration::from_secs(300),
+            )));
+        }
+
+        log.push_str("\n\n=== [4/4] Ghi Bootloader Windows (bcdboot) ===\n");
+        log.push_str(&run_boot_repair(drive, efi_drive, "ALL"));
+        log
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = (
+            in_wim,
+            index,
+            drive,
+            efi_drive,
+            bypass_win11,
+            inject_drivers_dir,
+        );
+        "WinDeploy tự động cài Windows + Bypass Win11 + Bơm Driver + bcdboot hỗ trợ trên Windows / Win11PE. Trên Linux Live có thể dùng: wimlib-imagex apply <install.wim> <index> /dev/sdXN".to_string()
+    }
+}
+
+pub(super) fn run_wim_apply(in_wim: &str, drive: char) -> String {
+    #[cfg(target_os = "windows")]
+    {
+        if !PathBuf::from(in_wim).is_file() {
+            return format!("Không tìm thấy tệp ảnh .WIM: {in_wim}");
+        }
+        let mut cmd = silent_cmd("dism");
+        cmd.args([
+            "/Apply-Image",
+            &format!("/ImageFile:{in_wim}"),
+            "/Index:1",
+            &format!("/ApplyDir:{drive}:\\"),
+        ]);
+        fmt_cmd_output(run_cmd_with_timeout(cmd, Duration::from_secs(1800)))
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = (in_wim, drive);
+        "DISM /Apply-Image chỉ hỗ trợ trên Windows / WinPE.".to_string()
+    }
+}
+
+pub(super) fn run_export_drivers(dest: &str, offline: bool, drv: char) -> String {
+    #[cfg(target_os = "windows")]
+    {
+        let _ = std::fs::create_dir_all(dest);
+        let mut cmd = silent_cmd("dism");
+        if offline {
+            cmd.args([
+                &format!("/Image:{drv}:\\"),
+                "/Export-Driver",
+                &format!("/Destination:{dest}"),
+            ]);
+        } else {
+            cmd.args(["/Online", "/Export-Driver", &format!("/Destination:{dest}")]);
+        }
+        fmt_cmd_output(run_cmd_with_timeout(cmd, Duration::from_secs(300)))
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = (dest, offline, drv);
+        "Trích xuất Driver bằng DISM chỉ hỗ trợ trên Windows / WinPE.".to_string()
+    }
+}
+
+pub(super) fn run_list_offline_boot_drivers(win_drv: char) -> String {
+    #[cfg(target_os = "windows")]
+    {
+        let hive = format!("{win_drv}:\\Windows\\System32\\config\\SYSTEM");
+        let ps = format!(
+            "$ErrorActionPreference='Stop'; reg load HKLM\\KHC_OFFLINE_SYS '{hive}' | Out-Null; try {{ $cs=(Get-ItemProperty 'HKLM:\\KHC_OFFLINE_SYS\\Select').Current; if(-not $cs){{$cs=1}}; $key=(\"HKLM:\\KHC_OFFLINE_SYS\\ControlSet{{0:D3}}\\Services\" -f $cs); Get-ChildItem $key -ErrorAction SilentlyContinue | ForEach-Object {{ $p=Get-ItemProperty $_.PSPath -ErrorAction SilentlyContinue; if($p.Start -in 0,1,2 -and $p.ImagePath){{ \"{{0}} [Start={{1}}] -> {{2}}\" -f $_.PSChildName,$p.Start,$p.ImagePath }} }} | Select-Object -First 80 }} finally {{ [gc]::Collect(); Start-Sleep -Milliseconds 150; reg unload HKLM\\KHC_OFFLINE_SYS | Out-Null }}"
+        );
+        let mut cmd = silent_cmd("powershell");
+        cmd.args(["-NoProfile", "-Command", &ps]);
+        fmt_cmd_output(run_cmd_with_timeout(cmd, Duration::from_secs(30)))
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = win_drv;
+        "Đọc Registry Offline (SYSTEM hive) hỗ trợ trực tiếp trên Windows / WinPE.".to_string()
+    }
+}
+
+pub(super) fn run_disable_offline_service(win_drv: char, service_name: &str) -> String {
+    #[cfg(target_os = "windows")]
+    {
+        let hive = format!("{win_drv}:\\Windows\\System32\\config\\SYSTEM");
+        let ps = format!(
+            "$ErrorActionPreference='Stop'; reg load HKLM\\KHC_OFFLINE_SYS '{hive}' | Out-Null; try {{ $cs=(Get-ItemProperty 'HKLM:\\KHC_OFFLINE_SYS\\Select').Current; if(-not $cs){{$cs=1}}; $svcPath=(\"HKLM:\\KHC_OFFLINE_SYS\\ControlSet{{0:D3}}\\Services\\{service_name}\" -f $cs); if(-not (Test-Path $svcPath)){{ throw 'Khong tim thay Service/Driver {service_name} trong SYSTEM hive!' }}; Set-ItemProperty -Path $svcPath -Name Start -Value 4 -Type DWord; Write-Output \"HOAN TAT: Da tat '{service_name}' (Start=4) trong {hive}!\" }} finally {{ [gc]::Collect(); Start-Sleep -Milliseconds 150; reg unload HKLM\\KHC_OFFLINE_SYS | Out-Null }}"
+        );
+        let mut cmd = silent_cmd("powershell");
+        cmd.args(["-NoProfile", "-Command", &ps]);
+        fmt_cmd_output(run_cmd_with_timeout(cmd, Duration::from_secs(30)))
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = (win_drv, service_name);
+        "Tắt Driver/Service trong Registry Offline hỗ trợ trực tiếp trên Windows / WinPE."
+            .to_string()
+    }
+}
+
+pub(super) fn run_list_accounts() -> String {
+    #[cfg(target_os = "windows")]
+    {
+        let mut cmd = silent_cmd("net");
+        cmd.arg("user");
+        fmt_cmd_output(run_cmd_with_timeout(cmd, Duration::from_secs(10)))
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let mut cmd = silent_cmd("dscl");
+        cmd.args([".", "list", "/Users"]);
+        fmt_cmd_output(run_cmd_with_timeout(cmd, Duration::from_secs(10)))
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let mut cmd = silent_cmd("sh");
+        cmd.args([
+            "-c",
+            "awk -F: '$3>=1000 && $3<65534 {print $1 \" (uid=\" $3 \")\"}' /etc/passwd",
+        ]);
+        fmt_cmd_output(run_cmd_with_timeout(cmd, Duration::from_secs(10)))
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
+    {
+        "Chưa hỗ trợ liệt kê tài khoản trên hệ điều hành này.".to_string()
+    }
+}
+
+pub(super) fn run_rescue_shell_cmd(label: &str, cmd_str: &str) -> String {
+    #[cfg(target_os = "linux")]
+    {
+        let mut c = silent_cmd("sh");
+        c.args(["-c", cmd_str]);
+        format!(
+            "=== {label} ===\n{}",
+            fmt_cmd_output(run_cmd_with_timeout(c, Duration::from_secs(600)))
+        )
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        format!(
+            "{label} chạy trực tiếp bằng 1 chạm trong KHC-Boot-Live.iso (Linux Rescue OS).\nLệnh sẵn sàng: {cmd_str}"
+        )
+    }
+}

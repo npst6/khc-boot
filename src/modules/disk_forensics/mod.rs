@@ -1,0 +1,486 @@
+mod imaging;
+mod ntfs;
+
+#[cfg(test)]
+#[cfg_attr(coverage_nightly, coverage(off))]
+mod tests;
+
+use crate::modules::platform::{default_user_dir, lock_mut};
+use imaging::{carve_from_path, create_verified_image, format_carve_status};
+use ntfs::run_ntfs_mft_undelete;
+use std::fs::File;
+use std::io::{Read, Seek, SeekFrom};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::Instant;
+
+pub use ntfs::MftDeletedEntry;
+
+/// Clinical read-latency classification for each scanned disk block (Victoria / HD Tune style).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BlockGrade {
+    Fast,     // < 5 ms (Healthy NVMe / SSD)
+    Good,     // 5..20 ms
+    Normal,   // 20..50 ms (Healthy HDD)
+    Slow,     // 50..200 ms (Aging / Weak)
+    Degraded, // 200..500 ms (Warning)
+    Bad,      // >= 500 ms or I/O Read Error
+}
+
+impl BlockGrade {
+    pub fn from_ms(ms: f64) -> Self {
+        if ms < 5.0 {
+            Self::Fast
+        } else if ms < 20.0 {
+            Self::Good
+        } else if ms < 50.0 {
+            Self::Normal
+        } else if ms < 200.0 {
+            Self::Slow
+        } else if ms < 500.0 {
+            Self::Degraded
+        } else {
+            Self::Bad
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct SurfaceStats {
+    pub blocks_scanned: usize,
+    pub total_blocks: usize,
+    pub fast: usize,
+    pub good: usize,
+    pub normal: usize,
+    pub slow: usize,
+    pub degraded: usize,
+    pub bad: usize,
+    pub speed_mb_s: f64,
+    pub blocks: Vec<BlockGrade>,
+}
+
+#[derive(Debug, Clone)]
+pub struct CarvedFile {
+    pub kind: &'static str,
+    pub offset: u64,
+    pub size_bytes: usize,
+    pub saved_path: Option<PathBuf>,
+}
+
+#[derive(Default)]
+pub(super) struct SharedForensics {
+    pub(super) busy: bool,
+    pub(super) progress_pct: f32,
+    pub(super) status: String,
+    pub(super) surface: SurfaceStats,
+    pub(super) carved: Vec<CarvedFile>,
+    pub(super) mft_recovered: Vec<MftDeletedEntry>,
+    pub(super) image_sha256: String,
+}
+
+pub struct DiskForensicsState {
+    // Surface Scanner
+    pub scan_source: String,
+    pub scan_limit_mb: usize,
+
+    // Deleted File Carver
+    pub carve_source: String,
+    pub carve_dest: String,
+    pub carve_limit_mb: usize,
+    pub carve_max_files: usize,
+
+    // Read-Only NTFS $MFT Undelete (preserves original filename)
+    pub mft_volume: String,
+    pub mft_dest: String,
+    pub mft_max_records: usize,
+
+    // Verified Disk/Partition Image (.img + .sha256)
+    pub img_source: String,
+    pub img_dest: String,
+    pub img_limit_mb: usize,
+    pub confirm_img_write: bool,
+
+    cancel: Arc<AtomicBool>,
+    shared: Arc<Mutex<SharedForensics>>,
+}
+
+impl Default for DiskForensicsState {
+    fn default() -> Self {
+        #[cfg(target_os = "windows")]
+        let default_src = "\\\\.\\PhysicalDrive0".to_string();
+        #[cfg(target_os = "macos")]
+        let default_src = "/dev/rdisk0".to_string();
+        #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+        let default_src = "/dev/sda".to_string();
+        #[cfg(target_os = "windows")]
+        let mft_volume = "\\\\.\\D:".to_string();
+        #[cfg(not(target_os = "windows"))]
+        let mft_volume = "/dev/sda2".to_string();
+        Self {
+            scan_source: default_src.clone(),
+            scan_limit_mb: 256,
+            carve_source: default_src.clone(),
+            carve_dest: default_user_dir("KHC-Boot-Carved"),
+            carve_limit_mb: 256,
+            carve_max_files: 200,
+            mft_volume,
+            mft_dest: default_user_dir("KHC-Boot-MFT-Undelete"),
+            mft_max_records: 50_000,
+            img_source: default_src,
+            img_dest: default_user_dir("KHC-Boot-Backup.img"),
+            img_limit_mb: 512,
+            confirm_img_write: false,
+            cancel: Arc::new(AtomicBool::new(false)),
+            shared: Arc::new(Mutex::new(SharedForensics {
+                busy: false,
+                progress_pct: 0.0,
+                status: "Sẵn sàng quét bề mặt Bad Sector, cứu tệp đã xóa (Carving) hoặc sao ảnh ổ đĩa có SHA-256.".to_string(),
+                ..Default::default()
+            })),
+        }
+    }
+}
+
+impl DiskForensicsState {
+    #[cfg(test)]
+    pub fn seed_test_ui_data(&self) {
+        {
+            let mut g = lock_mut(&self.shared);
+            g.surface.blocks = vec![
+                BlockGrade::Fast,
+                BlockGrade::Good,
+                BlockGrade::Normal,
+                BlockGrade::Slow,
+                BlockGrade::Degraded,
+                BlockGrade::Bad,
+            ];
+            g.surface.blocks_scanned = 6;
+            g.surface.total_blocks = 6;
+            g.surface.bad = 1;
+            g.carved = vec![CarvedFile {
+                kind: "jpg",
+                offset: 512,
+                size_bytes: 4096,
+                saved_path: Some(PathBuf::from("carved_0001.jpg")),
+            }];
+            g.mft_recovered = vec![MftDeletedEntry {
+                record_id: 42,
+                name: "HopDong.pdf".into(),
+                size_bytes: 8192,
+                resident_data: None,
+                data_runs: vec![],
+                saved_path: Some(PathBuf::from("42_HopDong.pdf")),
+            }];
+            g.progress_pct = 55.0;
+        }
+    }
+
+    pub fn is_busy(&self) -> bool {
+        lock_mut(&self.shared).busy
+    }
+
+    #[cfg(test)]
+    pub fn set_test_busy(&self, busy: bool) {
+        {
+            let mut g = lock_mut(&self.shared);
+            g.busy = busy;
+            g.progress_pct = if busy { 42.0 } else { 100.0 };
+        }
+    }
+
+    pub fn progress_pct(&self) -> f32 {
+        lock_mut(&self.shared).progress_pct
+    }
+
+    pub fn status(&self) -> String {
+        self.shared
+            .lock()
+            .map(|g| g.status.clone())
+            .unwrap_or_default()
+    }
+
+    pub fn surface_snapshot(&self) -> SurfaceStats {
+        self.shared
+            .lock()
+            .map(|g| g.surface.clone())
+            .unwrap_or_default()
+    }
+
+    pub fn carved_files(&self) -> Vec<CarvedFile> {
+        self.shared
+            .lock()
+            .map(|g| g.carved.clone())
+            .unwrap_or_default()
+    }
+
+    pub fn mft_snapshot(&self) -> Vec<MftDeletedEntry> {
+        self.shared
+            .lock()
+            .map(|g| g.mft_recovered.clone())
+            .unwrap_or_default()
+    }
+
+    pub fn start_ntfs_mft_undelete(&self) {
+        let vol = self.mft_volume.trim().to_string();
+        let dest = PathBuf::from(self.mft_dest.trim());
+        let max_rec = self.mft_max_records.clamp(100, 500_000);
+        if vol.is_empty() {
+            return;
+        }
+        {
+            let mut g = lock_mut(&self.shared);
+            if g.busy {
+                return;
+            }
+            g.busy = true;
+            g.progress_pct = 0.0;
+            g.mft_recovered.clear();
+            g.status =
+                format!("Đang quét bảng $MFT (chỉ đọc) trên {vol} (tối đa {max_rec} bản ghi)...");
+        }
+        self.cancel.store(false, Ordering::Relaxed);
+        let cancel = Arc::clone(&self.cancel);
+        let shared = Arc::clone(&self.shared);
+        thread::spawn(move || {
+            let msg = run_ntfs_mft_undelete(&vol, &dest, max_rec, &cancel, &shared);
+            {
+                let mut g = lock_mut(&shared);
+                g.busy = false;
+                g.progress_pct = 100.0;
+                g.status = msg;
+            }
+        });
+    }
+
+    pub fn image_sha256(&self) -> String {
+        self.shared
+            .lock()
+            .map(|g| g.image_sha256.clone())
+            .unwrap_or_default()
+    }
+
+    pub fn cancel(&self) {
+        self.cancel.store(true, Ordering::SeqCst);
+    }
+
+    /// 1) Read-only Surface Bad-Block Scanner (1 MB blocks, safe on dying drives, builds live heatmap).
+    pub fn start_surface_scan(&self) {
+        let source = self.scan_source.trim().to_string();
+        let limit_mb = self.scan_limit_mb.clamp(8, 16_384);
+        if source.is_empty() {
+            return;
+        }
+        {
+            let mut g = lock_mut(&self.shared);
+            if g.busy {
+                return;
+            }
+            g.busy = true;
+            g.progress_pct = 0.0;
+            g.surface = SurfaceStats {
+                total_blocks: limit_mb,
+                ..Default::default()
+            };
+            g.status =
+                format!("Đang quét bề mặt {source} ({limit_mb} MB · chế độ chỉ đọc an toàn)...");
+        }
+        self.cancel.store(false, Ordering::Relaxed);
+        let shared = Arc::clone(&self.shared);
+        let cancel = Arc::clone(&self.cancel);
+        thread::spawn(move || {
+            let msg = run_surface_scan(&source, limit_mb, &cancel, &shared);
+            {
+                let mut g = lock_mut(&shared);
+                g.busy = false;
+                g.status = msg;
+            }
+        });
+    }
+
+    /// 2) Signature-based Deleted File Carver (JPG / PNG / PDF / ZIP-Office / GIF / MP4).
+    pub fn start_file_carving(&self, extract_files: bool) {
+        let source = self.carve_source.trim().to_string();
+        let dest = PathBuf::from(self.carve_dest.trim());
+        let limit_mb = self.carve_limit_mb.clamp(4, 16_384);
+        let max_files = self.carve_max_files.clamp(1, 5000);
+        if source.is_empty() {
+            return;
+        }
+        {
+            let mut g = lock_mut(&self.shared);
+            if g.busy {
+                return;
+            }
+            g.busy = true;
+            g.progress_pct = 0.0;
+            g.carved.clear();
+            g.status = if extract_files {
+                format!(
+                    "Đang quét chữ ký & khôi phục tệp đã xóa từ {source} ({limit_mb} MB) -> {}...",
+                    dest.display()
+                )
+            } else {
+                format!("Đang quét thử chữ ký tệp đã xóa trên {source} ({limit_mb} MB)...")
+            };
+        }
+        self.cancel.store(false, Ordering::Relaxed);
+        let shared = Arc::clone(&self.shared);
+        let cancel = Arc::clone(&self.cancel);
+        thread::spawn(move || {
+            let out_opt = if extract_files {
+                Some(dest.as_path())
+            } else {
+                None
+            };
+            let res = carve_from_path(&source, out_opt, limit_mb, max_files, &cancel, |pct| {
+                let mut g = lock_mut(&shared);
+                g.progress_pct = pct;
+            });
+            {
+                let mut g = lock_mut(&shared);
+                g.busy = false;
+                g.progress_pct = 100.0;
+                match res {
+                    Ok((files, cancelled)) => {
+                        let count = files.len();
+                        let saved = files.iter().filter(|f| f.saved_path.is_some()).count();
+                        g.carved = files;
+                        g.status =
+                            format_carve_status(extract_files, count, saved, cancelled, &dest);
+                    }
+                    Err(e) => g.status = format!("Lỗi quét Carving: {e}"),
+                }
+            }
+        });
+    }
+
+    /// 3) Verified Raw Disk/Partition Imaging (.img + streaming SHA-256 sidecar).
+    pub fn start_verified_imaging(&self) {
+        if !self.confirm_img_write {
+            {
+                let mut g = lock_mut(&self.shared);
+                g.status = "CHẶN AN TOÀN: hãy tick xác nhận trước khi ghi tệp ảnh ổ đĩa (.img)."
+                    .to_string();
+            }
+            return;
+        }
+        let source = self.img_source.trim().to_string();
+        let dest = PathBuf::from(self.img_dest.trim());
+        let limit_mb = self.img_limit_mb.clamp(4, 65_536);
+        if source.is_empty() || self.img_dest.trim().is_empty() {
+            return;
+        }
+        {
+            let mut g = lock_mut(&self.shared);
+            if g.busy {
+                return;
+            }
+            g.busy = true;
+            g.progress_pct = 0.0;
+            g.image_sha256.clear();
+            g.status = format!(
+                "Đang sao ảnh nguyên khối {source} ({limit_mb} MB) -> {} kèm băm SHA-256...",
+                dest.display()
+            );
+        }
+        self.cancel.store(false, Ordering::Relaxed);
+        let shared = Arc::clone(&self.shared);
+        let cancel = Arc::clone(&self.cancel);
+        thread::spawn(move || {
+            let res = create_verified_image(&source, &dest, limit_mb, &cancel, |pct| {
+                let mut g = lock_mut(&shared);
+                g.progress_pct = pct;
+            });
+            {
+                let mut g = lock_mut(&shared);
+                g.busy = false;
+                g.progress_pct = 100.0;
+                match res {
+                    Ok((written_mb, sha, bad_blocks)) => {
+                        g.image_sha256 = sha.clone();
+                        g.status = format!(
+                            "HOÀN TẤT SAO ẢNH ({written_mb:.1} MB · {bad_blocks} block lỗi) -> {} | SHA-256: {}...",
+                            dest.display(),
+                            &sha[..16.min(sha.len())]
+                        );
+                    }
+                    Err(e) => g.status = format!("Lỗi sao ảnh ổ đĩa: {e}"),
+                }
+            }
+        });
+    }
+}
+
+#[cfg_attr(coverage_nightly, coverage(off))]
+fn run_surface_scan(
+    source: &str,
+    limit_mb: usize,
+    cancel: &AtomicBool,
+    shared: &Arc<Mutex<SharedForensics>>,
+) -> String {
+    let mut f = match File::open(source) {
+        Ok(f) => f,
+        Err(e) => {
+            return format!("Không mở được {source} (cần quyền Admin/root đối với ổ vật lý): {e}");
+        }
+    };
+    const BLOCK: usize = 1024 * 1024; // 1 MB per block
+    let mut buf = vec![0u8; BLOCK];
+    let t_start = Instant::now();
+    let mut scanned = 0usize;
+    let mut bad_cnt = 0usize;
+
+    for blk in 0..limit_mb {
+        if cancel.load(Ordering::Relaxed) {
+            return format!(
+                "Đã dừng quét bề mặt tại {scanned}/{limit_mb} MB ({bad_cnt} block lỗi)."
+            );
+        }
+        let offset = (blk as u64) * (BLOCK as u64);
+        let t0 = Instant::now();
+        let read_res = f.read(&mut buf);
+        let ms = t0.elapsed().as_secs_f64() * 1000.0;
+
+        let grade = match read_res {
+            Ok(0) => break, // EOF reached cleanly
+            Ok(_) => BlockGrade::from_ms(ms),
+            Err(_) => {
+                // Seek past unreadable bad sector so scan continues on failing HDD
+                let _ = f.seek(SeekFrom::Start(offset + BLOCK as u64));
+                BlockGrade::Bad
+            }
+        };
+        if grade == BlockGrade::Bad {
+            bad_cnt += 1;
+        }
+        scanned += 1;
+        let elapsed = t_start.elapsed().as_secs_f64().max(0.001);
+        let speed = (scanned as f64) / elapsed;
+
+        {
+            let mut g = lock_mut(shared);
+            g.progress_pct = ((scanned as f32) / (limit_mb as f32) * 100.0).min(100.0);
+            g.surface.blocks_scanned = scanned;
+            g.surface.speed_mb_s = speed;
+            match grade {
+                BlockGrade::Fast => g.surface.fast += 1,
+                BlockGrade::Good => g.surface.good += 1,
+                BlockGrade::Normal => g.surface.normal += 1,
+                BlockGrade::Slow => g.surface.slow += 1,
+                BlockGrade::Degraded => g.surface.degraded += 1,
+                BlockGrade::Bad => g.surface.bad += 1,
+            }
+            // Cap visual heatmap cells at 4096 to keep UI ultra-fast at 60 FPS
+            if g.surface.blocks.len() < 4096 {
+                g.surface.blocks.push(grade);
+            }
+        }
+    }
+    let elapsed = t_start.elapsed().as_secs_f64().max(0.001);
+    let avg = (scanned as f64) / elapsed;
+    format!(
+        "HOÀN TẤT QUÉT BỀ MẶT: {scanned} MB trong {elapsed:.1}s (TB {avg:.0} MB/s) — Block lỗi/Bad: {bad_cnt}"
+    )
+}

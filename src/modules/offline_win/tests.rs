@@ -1,0 +1,406 @@
+use super::commands::fmt_cmd_output;
+use super::*;
+use std::time::Duration;
+
+#[test]
+fn rescue_gui_command_builders_validate_inputs_and_block_injection() {
+    let c1 = build_chntpw_unlock_cmd("/mnt/win", "Administrator").unwrap();
+    assert!(c1.contains("chntpw -u 'Administrator' '/mnt/win/Windows/System32/config/SAM'"));
+    assert!(build_chntpw_unlock_cmd("/mnt/win;rm -rf /", "Admin").is_err());
+
+    let k = "123456-234567-345678-456789-567890-678901-789012-890123";
+    let c2 = build_dislocker_mount_cmd("/dev/nvme0n1p3", k, "/mnt/khc-bitlocker").unwrap();
+    assert!(c2.contains("dislocker -V '/dev/nvme0n1p3'"));
+    assert!(c2.contains("mount -o loop,ro"));
+    assert!(build_dislocker_mount_cmd("/dev/sda;id", k, "/mnt/x").is_err());
+
+    let c3 = build_ddrescue_cmd("/dev/sda", "/mnt/backup/disk.img").unwrap();
+    assert!(c3.contains(
+        "ddrescue -f -n '/dev/sda' '/mnt/backup/disk.img' '/mnt/backup/disk.img.mapfile'"
+    ));
+}
+
+#[test]
+fn bitlocker_key_validator_enforces_48_digit_format() {
+    assert!(is_valid_bitlocker_key(
+        "123456-234567-345678-456789-567890-678901-789012-890123"
+    ));
+    assert!(!is_valid_bitlocker_key("123456-SHORT"));
+    assert!(!is_valid_bitlocker_key(
+        "12345A-234567-345678-456789-567890-678901-789012-890123"
+    ));
+}
+
+#[test]
+fn wim_edition_parser_extracts_dism_and_wimlib_indexes() {
+    let dism_out = "Index : 1\nName : Windows 11 Home\nIndex : 6\nName : Windows 11 Pro\n";
+    let eds = parse_wim_editions(dism_out);
+    assert_eq!(
+        eds,
+        vec![
+            WimEdition {
+                index: 1,
+                name: "Windows 11 Home".to_string()
+            },
+            WimEdition {
+                index: 6,
+                name: "Windows 11 Pro".to_string()
+            },
+        ]
+    );
+}
+
+#[test]
+fn offline_win_safety_guards_and_mocked_commands_execute_cleanly() {
+    let _mock_lock = crate::modules::platform::lock_test_cmd_mock();
+    use crate::modules::platform::{clear_test_cmd_mock, make_mock_output, set_test_cmd_mock};
+
+    // Safety guards block dangerous ops without confirmation
+    let mut st = OfflineWinState {
+        confirm_dangerous_op: false,
+        ..Default::default()
+    };
+    st.start_chntpw_unlock_async();
+    assert!(st.output().contains("CHẶN AN TOÀN"));
+    st.start_ddrescue_clone_async();
+    assert!(st.output().contains("CHẶN AN TOÀN"));
+    st.restore_bcd_async();
+    assert!(st.output().contains("CHẶN AN TOÀN"));
+    st.apply_wim_restore_async();
+    assert!(st.output().contains("CHẶN AN TOÀN"));
+    st.repair_windows_boot_async();
+    assert!(st.output().contains("CHẶN AN TOÀN"));
+    st.reboot_to_firmware_async();
+    assert!(st.output().contains("CHẶN AN TOÀN"));
+    st.deploy_windows_wim_async();
+    assert!(st.output().contains("CHẶN AN TOÀN"));
+    st.uefi_bootnext_hex = "ZZ".into();
+    st.set_uefi_bootnext_async();
+    assert!(st.output().contains("4 ký tự hex"));
+    st.recovery_key = "BAD".into();
+    st.unlock_bitlocker_async();
+    assert!(st.output().contains("48 chữ số"));
+
+    // Exercise ALL OS command wrappers safely via thread-local mock (zero real disk/system impact)
+    set_test_cmd_mock(|prog, args| {
+        Ok(make_mock_output(
+            true,
+            &format!("OK:{prog}:{}", args.join(" ")),
+            "",
+        ))
+    });
+    assert!(!run_bitlocker_status().is_empty());
+    assert!(!run_bitlocker_unlock(
+        'C',
+        "123456-234567-345678-456789-567890-678901-789012-890123"
+    )
+    .is_empty());
+    assert!(!run_list_boot_entries().is_empty());
+    assert!(!run_bcd_export("bcd.bak").is_empty());
+    assert!(!run_bcd_import("nonexistent_bcd_999.bak").is_empty());
+    assert!(!run_wim_info("nonexistent_999.wim").is_empty());
+    assert!(!run_boot_repair('C', Some('S'), "ALL").is_empty());
+    assert!(!run_set_uefi_bootnext("0001").is_empty());
+    assert!(!run_reboot_to_firmware().is_empty());
+    assert!(!run_wim_capture('C', "out.wim").is_empty());
+    assert!(!run_wim_apply("nonexistent_999.wim", 'W').is_empty());
+    assert!(!run_export_drivers("drivers_out", false, 'C').is_empty());
+    assert!(!run_export_drivers("drivers_out", true, 'D').is_empty());
+    assert!(!run_list_accounts().is_empty());
+
+    let tmp_wim = std::env::temp_dir().join(format!("khc_mock_{}.wim", std::process::id()));
+    let _ = std::fs::write(&tmp_wim, b"MSWIM");
+    let wim_s = tmp_wim.to_string_lossy().to_string();
+    assert!(!run_wim_info(&wim_s).is_empty());
+    assert!(!run_wim_apply(&wim_s, 'W').is_empty());
+    assert!(!run_win_deploy(&wim_s, 6, 'W', Some('S'), true, None).is_empty());
+    let _ = std::fs::remove_file(&tmp_wim);
+    clear_test_cmd_mock();
+
+    // Test hibernation guard in chntpw + rescue shell command wrapper
+    let h_dir = std::env::temp_dir().join(format!("khc_hib_{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&h_dir);
+    let _ = std::fs::write(h_dir.join("hiberfil.sys"), b"HIBR");
+    st.confirm_dangerous_op = true;
+    st.linux_win_mount = h_dir.to_string_lossy().into_owned();
+    st.start_chntpw_unlock_async();
+    assert!(st.output().contains("hiberfil.sys"));
+    let _ = std::fs::remove_dir_all(&h_dir);
+
+    st.refresh_linux_partitions();
+    let sh_out = run_rescue_shell_cmd("TestLabel", "echo ok");
+    assert!(!sh_out.is_empty());
+
+    // Exercise ALL async dispatchers safely with process-scoped mock
+    set_test_cmd_mock(|prog, _| {
+        Ok(make_mock_output(
+            true,
+            &format!("ASYNC-OK:{prog}\nIndex : 1\nName : Win11 Pro\n"),
+            "",
+        ))
+    });
+    let wait_idle = |s: &OfflineWinState| {
+        for _ in 0..50 {
+            if !s.is_busy() {
+                break;
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
+    };
+    let tmp_w = std::env::temp_dir().join(format!("khc_ow_async_{}.wim", std::process::id()));
+    let _ = std::fs::write(&tmp_w, b"MSWIM");
+    st.wim_file_path = tmp_w.to_string_lossy().into_owned();
+    st.bcd_backup_path = tmp_w.to_string_lossy().into_owned();
+    st.confirm_dangerous_op = true;
+    st.uefi_bootnext_hex = "0001".into();
+    st.boot_repair_efi_drive = "S".into();
+    st.recovery_key = "123456-234567-345678-456789-567890-678901-789012-890123".into();
+
+    st.check_bitlocker_status_async();
+    wait_idle(&st);
+    st.unlock_bitlocker_async();
+    wait_idle(&st);
+    st.list_bcd_entries_async();
+    wait_idle(&st);
+    st.backup_bcd_async();
+    wait_idle(&st);
+    st.restore_bcd_async();
+    wait_idle(&st);
+    st.capture_wim_backup_async();
+    wait_idle(&st);
+    st.apply_wim_restore_async();
+    wait_idle(&st);
+    st.export_drivers_async(false);
+    wait_idle(&st);
+    st.export_drivers_async(true);
+    wait_idle(&st);
+    st.list_local_accounts_async();
+    wait_idle(&st);
+    st.inspect_wim_editions_async();
+    wait_idle(&st);
+    st.repair_windows_boot_async();
+    wait_idle(&st);
+    st.set_uefi_bootnext_async();
+    wait_idle(&st);
+    st.reboot_to_firmware_async();
+    wait_idle(&st);
+    let drv_dir = std::env::temp_dir();
+    st.driver_export_dir = drv_dir.to_string_lossy().into_owned();
+    st.wim_inject_drivers = true;
+    st.deploy_windows_wim_async();
+    wait_idle(&st);
+    st.auto_mount_windows_ntfs_async();
+    wait_idle(&st);
+    st.recovery_key = "123456-234567-345678-456789-567890-678901-789012-890123".into();
+    st.start_dislocker_mount_async();
+    wait_idle(&st);
+    st.start_ddrescue_clone_async();
+    wait_idle(&st);
+
+    // Exercise invalid input guards across OfflineWinState
+    st.confirm_dangerous_op = false;
+    st.restore_bcd_async();
+    st.apply_wim_restore_async();
+    st.deploy_windows_wim_async();
+    st.reboot_to_firmware_async();
+    st.start_ddrescue_clone_async();
+    st.confirm_dangerous_op = true;
+    st.bitlocker_drive = "".into();
+    st.boot_repair_win_drive = "".into();
+    st.check_bitlocker_status_async();
+    st.unlock_bitlocker_async();
+    st.repair_windows_boot_async();
+    st.uefi_bootnext_hex = "ZZZ".into();
+    st.set_uefi_bootnext_async();
+    st.recovery_key = "bad-key".into();
+    st.start_dislocker_mount_async();
+    st.ddrescue_src = "bad;path".into();
+    st.start_ddrescue_clone_async();
+    st.wim_file_path = "Z:\\missing_999.wim".into();
+    st.deploy_windows_wim_async();
+    wait_idle(&st);
+
+    // Cover remaining parser, validator, format, firmware, and busy re-entrancy branches
+    let eds =
+        parse_wim_editions("Name: OrphanNoIndex\nIndex: 1\nName:   \nIndex: 2\nName: Win10 Pro\n");
+    assert_eq!(eds.len(), 1);
+    assert_eq!(eds[0].index, 2);
+    assert_eq!(eds[0].name, "Win10 Pro");
+    assert!(build_chntpw_unlock_cmd("/mnt/win", "!!!").is_err());
+    assert!(fmt_cmd_output(Ok(make_mock_output(true, "", ""))).contains("Hoàn tất"));
+    assert!(fmt_cmd_output(Err("boom".into())).contains("Lỗi thực thi"));
+    #[cfg(target_os = "windows")]
+    assert!(
+        run_win_deploy("Z:\\no_such_install_999.wim", 1, 'W', None, false, None)
+            .contains("Không tìm thấy")
+    );
+    #[cfg(not(target_os = "windows"))]
+    assert!(!run_win_deploy("/nonexistent/install.wim", 1, 'W', None, false, None).is_empty());
+    assert!(!run_wim_capture('W', "Z:\\cap.wim").is_empty());
+
+    let clean_mnt = std::env::temp_dir().join(format!("khc_chntpw_{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&clean_mnt);
+    st.linux_win_mount = clean_mnt.to_string_lossy().into_owned();
+    st.sam_username = "!!!".into();
+    st.start_chntpw_unlock_async();
+    st.sam_username = "Administrator".into();
+    st.start_chntpw_unlock_async();
+    wait_idle(&st);
+    let _ = std::fs::remove_dir_all(&clean_mnt);
+
+    st.boot_repair_win_drive = "C".into();
+    st.boot_repair_efi_drive = "".into();
+    st.boot_repair_mode = "UEFI".into();
+    st.repair_windows_boot_async();
+    wait_idle(&st);
+    st.boot_repair_mode = "BIOS".into();
+    st.repair_windows_boot_async();
+    wait_idle(&st);
+    st.wim_file_path = tmp_w.to_string_lossy().into_owned();
+    st.wim_inject_drivers = false;
+    st.deploy_windows_wim_async();
+    wait_idle(&st);
+
+    // Busy re-entrancy guards (with valid non-empty paths!)
+    st.wim_file_path = tmp_w.to_string_lossy().into_owned();
+    st.wim_apply_drive = "W".into();
+    st.confirm_dangerous_op = true;
+    lock_mut(&st.shared).busy = true;
+    st.inspect_wim_editions_async();
+    st.deploy_windows_wim_async();
+    st.capture_wim_backup_async();
+    st.apply_wim_restore_async();
+    lock_mut(&st.shared).busy = false;
+
+    // Empty-path & invalid-drive guards & run_boot_repair / run_win_deploy / run_wim_capture extra branches
+    st.wim_apply_drive = "123".into();
+    st.wim_capture_drive = "123".into();
+    st.capture_wim_backup_async();
+    st.apply_wim_restore_async();
+    st.deploy_windows_wim_async();
+    st.wim_apply_drive = "W".into();
+    st.wim_capture_drive = "C".into();
+    st.wim_file_path = "".into();
+    st.inspect_wim_editions_async();
+    st.capture_wim_backup_async();
+    st.apply_wim_restore_async();
+    st.deploy_windows_wim_async();
+    st.bcd_backup_path = "".into();
+    st.backup_bcd_async();
+    st.restore_bcd_async();
+    st.driver_export_dir = "".into();
+    st.export_drivers_async(false);
+    st.linux_win_mount = "".into();
+    st.auto_mount_windows_ntfs_async();
+    set_test_cmd_mock(|_, _| Ok(make_mock_output(false, "", "fail")));
+    let _ = run_boot_repair('C', Some('S'), "ALL");
+    let _ = run_boot_repair('C', None, "UEFI");
+    set_test_cmd_mock(|_, _| Err("bootsect err".into()));
+    let _ = run_boot_repair('C', None, "ALL");
+    let _ = run_win_deploy(
+        &tmp_w.to_string_lossy(),
+        1,
+        'W',
+        None,
+        false,
+        Some("Z:\\drv_999"),
+    );
+    let _ = run_wim_capture('W', "");
+    let _ = scan_linux_block_partitions();
+
+    // Offline Registry BSOD service/driver disabler validation + mocked execution
+    assert!(is_valid_service_name("nvlddmkm"));
+    assert!(is_valid_service_name("iaStorVD_1.0"));
+    assert!(!is_valid_service_name(""));
+    assert!(!is_valid_service_name("bad;rm -rf"));
+    set_test_cmd_mock(|_, _| Ok(make_mock_output(true, "HOAN TAT: Da tat 'nvlddmkm'", "")));
+    st.confirm_dangerous_op = false;
+    st.disable_offline_service_async();
+    st.confirm_dangerous_op = true;
+    st.offline_win_drive = "123".into();
+    st.list_offline_boot_drivers_async();
+    st.disable_offline_service_async();
+    st.offline_win_drive = "C".into();
+    st.offline_reg_service = "bad;svc".into();
+    st.disable_offline_service_async();
+    st.offline_reg_service = "nvlddmkm".into();
+    st.list_offline_boot_drivers_async();
+    wait_idle(&st);
+    st.disable_offline_service_async();
+    wait_idle(&st);
+    #[cfg(target_os = "windows")]
+    assert!(st.output().contains("nvlddmkm"));
+    #[cfg(not(target_os = "windows"))]
+    assert!(!st.output().is_empty());
+
+    // OEM Edition Matcher + BIOS OEM Detection + Fix Boot Pro (+ VMD/NVMe driver injection)
+    let eds = vec![
+        WimEdition {
+            index: 1,
+            name: "Windows 11 Home".into(),
+        },
+        WimEdition {
+            index: 2,
+            name: "Windows 11 Home Single Language".into(),
+        },
+        WimEdition {
+            index: 3,
+            name: "Windows 11 Education".into(),
+        },
+        WimEdition {
+            index: 6,
+            name: "Windows 11 Pro".into(),
+        },
+        WimEdition {
+            index: 7,
+            name: "Windows 11 Enterprise".into(),
+        },
+    ];
+    assert_eq!(
+        match_oem_edition_index(&eds, "OEM_DM: CoreSingleLanguage"),
+        Some(2)
+    );
+    assert_eq!(match_oem_edition_index(&eds, "OEM_DM: Core"), Some(1));
+    assert_eq!(
+        match_oem_edition_index(&eds, "OEM_DM: Professional"),
+        Some(6)
+    );
+    assert_eq!(match_oem_edition_index(&eds, "Education"), Some(3));
+    assert_eq!(match_oem_edition_index(&eds, "Enterprise"), Some(7));
+    assert_eq!(match_oem_edition_index(&eds, "Unknown"), None);
+
+    st.seed_test_ui_data();
+    set_test_cmd_mock(|_, _| {
+        Ok(make_mock_output(
+            true,
+            "BIOS OEM Edition : Professional",
+            "",
+        ))
+    });
+    st.detect_oem_edition_async();
+    wait_idle(&st);
+    set_test_cmd_mock(|_, _| Ok(make_mock_output(true, "BIOS OEM Edition : Unknown", "")));
+    st.detect_oem_edition_async();
+    wait_idle(&st);
+
+    st.confirm_dangerous_op = false;
+    st.repair_boot_pro_with_drivers_async();
+    st.confirm_dangerous_op = true;
+    st.boot_repair_win_drive = "123".into();
+    st.repair_boot_pro_with_drivers_async();
+    st.boot_repair_win_drive = "C".into();
+    st.boot_repair_mode = "UEFI".into();
+    st.driver_export_dir = std::env::temp_dir().to_string_lossy().into_owned();
+    st.repair_boot_pro_with_drivers_async();
+    wait_idle(&st);
+    st.boot_repair_mode = "BIOS".into();
+    st.driver_export_dir = String::new();
+    st.repair_boot_pro_with_drivers_async();
+    wait_idle(&st);
+    st.boot_repair_mode = "ALL".into();
+    st.repair_boot_pro_with_drivers_async();
+    wait_idle(&st);
+
+    let _ = std::fs::remove_file(&tmp_w);
+    clear_test_cmd_mock();
+}

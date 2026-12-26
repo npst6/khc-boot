@@ -22,6 +22,8 @@ pat = re.compile(sys.argv[1])
 root = pathlib.Path("src")
 hits = []
 for p in sorted(root.rglob("*.rs")):
+    if p.name == "tests.rs":
+        continue
     lines = p.read_text(encoding="utf-8").splitlines()
     for i, l in enumerate(lines, 1):
         if re.match(r"^\s*#\[cfg\(test\)\]", l):

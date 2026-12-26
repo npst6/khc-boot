@@ -19,7 +19,8 @@ try {
   $drv = "$($vol.DriveLetter):"
   $required = @(
     "EFI\BOOT\BOOTX64.EFI",
-    "boot\etfsboot.com",
+    "bootmgr",
+    "boot\boot.sdi",
     "boot\BCD",
     "EFI\Microsoft\Boot\BCD",
     "sources\boot.wim"

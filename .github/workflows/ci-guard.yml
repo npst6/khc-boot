@@ -54,6 +54,10 @@ jobs:
             echo "::error::WinPE builder missing WinPE-SecureStartup.cab (BitLocker manage-bde)!"
             exit 1
           }
+          if grep -q 'boot\\etfsboot\.com' winpe/verify-winpe-iso.ps1; then
+            echo "::error::verify-winpe-iso.ps1 must not expect boot\\etfsboot.com inside mounted ISO (El Torito boot sector is not in Media\\boot\\)!"
+            exit 1
+          }
           echo "OK: WinPE builder invariants verified"
 
       - name: Guard against updater test clobbering khc-boot.exe & deprecated GH Actions
@@ -66,8 +70,8 @@ jobs:
             echo "::error::Deprecated actions/checkout@v4 found in workflows!"
             exit 1
           fi
-          if grep -q '(n + 511) & !511' src/modules/usb_boot.rs; then
-            echo "::error::usb_boot.rs must pad to 4096-byte boundary for 4Kn compatibility (AUD-03)!"
+          if grep -rn '(n + 511) & !511' src/modules/usb_boot/; then
+            echo "::error::usb_boot must pad to 4096-byte boundary for 4Kn compatibility (AUD-03)!"
             exit 1
           fi
           if grep -q 'if let Some(sha_asset)' src/modules/updater.rs; then
