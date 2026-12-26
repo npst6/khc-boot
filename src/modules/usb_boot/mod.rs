@@ -105,6 +105,10 @@ pub fn generate_multiboot_grub_cfg(extra_isos: &[String]) -> String {
            linux /live/vmlinuz boot=live components nomodeset\n\
            initrd /live/initrd\n\
          }\n\n\
+         menuentry \"KHC Boot Low-RAM Console Rescue (512 MB RAM Legacy PC · CLI Tools)\" {\n\
+           linux /live/vmlinuz boot=live components nomodeset systemd.unit=multi-user.target\n\
+           initrd /live/initrd\n\
+         }\n\n\
          if [ -f /EFI/Microsoft/Boot/bootmgfw.efi ]; then\n\
            menuentry \"KHC Boot Win11PE Pro / Windows Setup (UEFI Dual-Boot)\" {\n\
              chainloader /EFI/Microsoft/Boot/bootmgfw.efi\n\

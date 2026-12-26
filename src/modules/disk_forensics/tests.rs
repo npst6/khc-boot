@@ -2250,5 +2250,32 @@ fn khc_image_single_file_browser_and_extractor_work_without_full_restore() {
     .unwrap();
     assert_eq!(fs::read(&smart_ext).unwrap(), payload);
 
+    // 6) Deep RAW Carver fallback when .khcimg has no NTFS/MFT (formatted/corrupted disk image)
+    let mut raw_corrupt = vec![0u8; 1024 * 1024];
+    let pdf_doc = b"%PDF-1.7\n1 0 obj\n<< /Type /Catalog >>\nendobj\nKHC-BOOT-DEEP-CARVE-OK-1234567890\n%%EOF";
+    raw_corrupt[4096..4096 + pdf_doc.len()].copy_from_slice(pdf_doc);
+    let corrupt_raw_p = tmp.join("corrupt.raw");
+    let corrupt_img_p = tmp.join("corrupt.khcimg");
+    fs::write(&corrupt_raw_p, &raw_corrupt).unwrap();
+    create_compressed_image(
+        &corrupt_raw_p.to_string_lossy(),
+        &corrupt_img_p,
+        1,
+        &cancel,
+        &mut progress_cb,
+    )
+    .expect("create corrupt khcimg");
+    let carved_entries =
+        khc_image::browse_khc_image_files(&corrupt_img_p, None, "pdf", 64).unwrap();
+    assert_eq!(carved_entries.len(), 1);
+    let carved_pdf = khc_image::extract_khc_image_file(
+        &corrupt_img_p,
+        None,
+        &carved_entries[0],
+        &tmp.join("carved_out"),
+    )
+    .unwrap();
+    assert_eq!(fs::read(&carved_pdf).unwrap(), pdf_doc);
+
     let _ = fs::remove_dir_all(&tmp);
 }

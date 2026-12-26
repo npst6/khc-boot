@@ -298,6 +298,12 @@ menuentry "KHC Boot Rescue OS (Safe Graphics - nomodeset)" {
     initrd /live/initrd
 }
 
+menuentry "KHC Boot Low-RAM Console Rescue (512 MB RAM Legacy PC · CLI Tools)" {
+    search --no-floppy --file --set=root /live/vmlinuz
+    linux /live/vmlinuz boot=live nomodeset systemd.unit=multi-user.target console=tty0 console=ttyS0,115200n8
+    initrd /live/initrd
+}
+
 menuentry "Boot Windows / WinPE on USB or Internal Disk (UEFI)" {
     search --no-floppy --file --set=winroot /efi/microsoft/boot/bootmgfw.efi
     chainloader (${winroot})/efi/microsoft/boot/bootmgfw.efi

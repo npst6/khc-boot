@@ -1112,6 +1112,8 @@ fn parse_mft_any_file_record(raw_rec: &[u8], sector_bytes: usize) -> Option<Pars
 }
 
 /// Browses files (both active and deleted) inside a `.khcimg` backup archive without full restore.
+/// Supports NTFS volumes (direct, GPT, or MBR) with original folder tree; automatically falls back
+/// to 26-format Deep RAW Carving directly over `.khcimg` when NTFS/MFT is missing or overwritten.
 pub fn browse_khc_image_files(
     src_img: &Path,
     base_raw: Option<&Path>,
@@ -1119,7 +1121,55 @@ pub fn browse_khc_image_files(
     max_records: usize,
 ) -> Result<Vec<KhcImageFileEntry>, String> {
     let mut reader = KhcImageReader::open(src_img, base_raw)?;
-    let part_offset = find_ntfs_partition_offset(&mut reader)?;
+    let flt = filter.trim().to_ascii_lowercase();
+    let part_offset = match find_ntfs_partition_offset(&mut reader) {
+        Ok(off) => off,
+        Err(_) => {
+            // Deep RAW Carver fallback for FAT32/exFAT/corrupted/overwritten .khcimg archives
+            let scan_limit = reader.total_raw_bytes.min(64 * 1024 * 1024);
+            let mut offset = 0u64;
+            let mut buf = vec![0u8; 4 * 1024 * 1024];
+            let mut seq = 0usize;
+            let mut carved_out = Vec::new();
+            while offset < scan_limit && carved_out.len() < 200 {
+                let want = ((scan_limit - offset) as usize).min(buf.len());
+                let got = reader.read_at(offset, &mut buf[..want])?;
+                if got == 0 {
+                    break;
+                }
+                let batch = super::imaging::carve_signatures_in_buffer(
+                    &buf[..got],
+                    offset,
+                    None,
+                    200 - carved_out.len(),
+                    &mut seq,
+                );
+                for cf in batch {
+                    let rel_path = format!(
+                        "RAW_Carved/{}/carved_{:04}.{}",
+                        cf.kind,
+                        carved_out.len() + 1,
+                        cf.kind
+                    );
+                    if !flt.is_empty() && !rel_path.to_ascii_lowercase().contains(&flt) {
+                        continue;
+                    }
+                    carved_out.push(KhcImageFileEntry {
+                        record_id: cf.offset,
+                        rel_path,
+                        size_bytes: cf.size_bytes as u64,
+                        is_deleted: true,
+                        part_offset: cf.offset,
+                        cluster_size: 1,
+                        resident_data: None,
+                        data_runs: vec![(0, cf.size_bytes as u64)],
+                    });
+                }
+                offset += got as u64;
+            }
+            return Ok(carved_out);
+        }
+    };
     let mut vbr = [0u8; 512];
     reader.read_at(part_offset, &mut vbr)?;
     let boot = super::ntfs::NtfsBootInfo::parse(&vbr)?;
@@ -1157,7 +1207,6 @@ pub fn browse_khc_image_files(
         }
     }
 
-    let flt = filter.trim().to_ascii_lowercase();
     let mut out = Vec::new();
     for (rec_id, f) in raw_files {
         let rel_path = super::ntfs::resolve_mft_relative_path(f.parent_ref, &f.name, &dir_map);
