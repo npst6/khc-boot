@@ -272,6 +272,7 @@ pub struct DownloaderState {
 }
 
 /// Parses `winget search` table output into `(name, id, version)` entries (skips progress spinners).
+#[cfg(any(target_os = "windows", test))]
 pub fn parse_winget_search_output(raw: &str) -> Vec<AppSearchResult> {
     let mut out = Vec::new();
     let mut after_sep = false;
@@ -1025,7 +1026,7 @@ impl DownloaderState {
                 #[cfg(not(target_os = "windows"))]
                 {
                     let is_mac = cfg!(target_os = "macos");
-                    let mut cmd = if is_mac {
+                    let cmd = if is_mac {
                         let mut c = silent_cmd("brew");
                         c.args(["search", &q]);
                         c
