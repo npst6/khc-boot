@@ -35,6 +35,8 @@ pub struct SlimIsoOptions {
     pub remove_onedrive: bool,
     pub remove_edge: bool,
     pub bypass_win11_checks: bool,
+    /// When true, uses fast LZX `/Compress:max` (~5 min); when false, ultra-compact LZMS `/Compress:recovery` (~35 min).
+    pub fast_lzx: bool,
 }
 
 impl Default for SlimIsoOptions {
@@ -47,6 +49,7 @@ impl Default for SlimIsoOptions {
             remove_onedrive: true,
             remove_edge: false,
             bypass_win11_checks: true,
+            fast_lzx: false,
         }
     }
 }
@@ -191,19 +194,24 @@ pub fn build_slim_wim_script(opts: &SlimIsoOptions) -> Result<String, String> {
                           } finally { [GC]::Collect(); reg unload HKLM\\KHC_SLIM_SYS | Out-Null }\r\n",
         );
     }
-    s.push_str(
+    let (compress_flag, compress_lbl) = if opts.fast_lzx {
+        ("max", "LZX nhanh (~5p)")
+    } else {
+        ("recovery", "LZMS sieu gon (~35p)")
+    };
+    s.push_str(&format!(
         "             Write-Output '[3/4] Don Component Store (/ResetBase) & luu WIM...'\r\n\
                       dism /Image:\"$mnt\" /Cleanup-Image /StartComponentCleanup /ResetBase\r\n\
                       dism /Unmount-Wim /MountDir:\"$mnt\" /Commit\r\n\
-                    } catch { dism /Unmount-Wim /MountDir:\"$mnt\" /Discard; throw }\r\n\
-                    Write-Output \"[4/4] Nen sieu gon LZMS -> $dst ...\"\r\n\
-                    dism /Export-Image /SourceImageFile:\"$tmpWim\" /SourceIndex:1 /DestinationImageFile:\"$dst\" /Compress:recovery\r\n\
-                    Write-Output \"HOAN TAT SLIM ESD: $dst\"\r\n\
-                  } finally {\r\n\
-                    if ($mountedIso) { Dismount-DiskImage -ImagePath $src -ErrorAction SilentlyContinue | Out-Null }\r\n\
+                    }} catch {{ dism /Unmount-Wim /MountDir:\"$mnt\" /Discard; throw }}\r\n\
+                    Write-Output \"[4/4] Nen {compress_lbl} -> $dst ...\"\r\n\
+                    dism /Export-Image /SourceImageFile:\"$tmpWim\" /SourceIndex:1 /DestinationImageFile:\"$dst\" /Compress:{compress_flag}\r\n\
+                    Write-Output \"HOAN TAT SLIM IMAGE: $dst\"\r\n\
+                  }} finally {{\r\n\
+                    if ($mountedIso) {{ Dismount-DiskImage -ImagePath $src -ErrorAction SilentlyContinue | Out-Null }}\r\n\
                     Remove-Item $work -Recurse -Force -ErrorAction SilentlyContinue\r\n\
-                  }\r\n",
-    );
+                  }}\r\n"
+    ));
     Ok(s)
 }
 
@@ -315,5 +323,8 @@ mod tests {
         assert!(slim_ps.contains("/Cleanup-Image /StartComponentCleanup /ResetBase"));
         assert!(slim_ps.contains("/Compress:recovery"));
         assert!(slim_ps.contains("BypassTPMCheck"));
+        slim.fast_lzx = true;
+        let fast_ps = build_slim_wim_script(&slim).unwrap();
+        assert!(fast_ps.contains("/Compress:max"));
     }
 }

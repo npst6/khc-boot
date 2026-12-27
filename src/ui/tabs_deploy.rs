@@ -1173,6 +1173,10 @@ impl KhcBootApp {
                         &mut self.net_deploy.slim_opts.bypass_win11_checks,
                         "Bypass Win11",
                     );
+                    ui.checkbox(
+                        &mut self.net_deploy.slim_opts.fast_lzx,
+                        "Nén nhanh LZX (~5p)",
+                    );
                     if !self.net_deploy.is_deploy_running() {
                         if ui.button("Dry-Run Slim").clicked() {
                             self.net_deploy.run_wintune_or_slim_async(true, true);

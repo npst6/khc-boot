@@ -3,24 +3,24 @@ use crate::modules::platform::{fmt_cmd_output, run_cmd_with_timeout, silent_cmd}
 use std::path::PathBuf;
 use std::time::Duration;
 
+#[allow(dead_code)]
+fn run_tool_fmt(prog: &str, args: &[&str], timeout_secs: u64) -> String {
+    let mut cmd = silent_cmd(prog);
+    cmd.args(args);
+    fmt_cmd_output(run_cmd_with_timeout(cmd, Duration::from_secs(timeout_secs)))
+}
 pub(super) fn run_bitlocker_status() -> String {
     #[cfg(target_os = "windows")]
     {
-        let mut cmd = silent_cmd("manage-bde");
-        cmd.arg("-status");
-        fmt_cmd_output(run_cmd_with_timeout(cmd, Duration::from_secs(15)))
+        run_tool_fmt("manage-bde", &["-status"], 15)
     }
     #[cfg(target_os = "macos")]
     {
-        let mut cmd = silent_cmd("fdesetup");
-        cmd.arg("status");
-        fmt_cmd_output(run_cmd_with_timeout(cmd, Duration::from_secs(10)))
+        run_tool_fmt("fdesetup", &["status"], 10)
     }
     #[cfg(target_os = "linux")]
     {
-        let mut cmd = silent_cmd("lsblk");
-        cmd.args(["-o", "NAME,FSTYPE,SIZE,MOUNTPOINT,TYPE"]);
-        fmt_cmd_output(run_cmd_with_timeout(cmd, Duration::from_secs(10)))
+        run_tool_fmt("lsblk", &["-o", "NAME,FSTYPE,SIZE,MOUNTPOINT,TYPE"], 10)
     }
     #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
     {
@@ -31,9 +31,11 @@ pub(super) fn run_bitlocker_status() -> String {
 pub(super) fn run_bitlocker_unlock(drive: char, key: &str) -> String {
     #[cfg(target_os = "windows")]
     {
-        let mut cmd = silent_cmd("manage-bde");
-        cmd.args(["-unlock", &format!("{drive}:"), "-RecoveryPassword", key]);
-        fmt_cmd_output(run_cmd_with_timeout(cmd, Duration::from_secs(20)))
+        run_tool_fmt(
+            "manage-bde",
+            &["-unlock", &format!("{drive}:"), "-RecoveryPassword", key],
+            20,
+        )
     }
     #[cfg(not(target_os = "windows"))]
     {
@@ -49,9 +51,7 @@ pub(super) fn run_bitlocker_turn_off(drive: char) -> String {
     );
     #[cfg(target_os = "windows")]
     {
-        let mut cmd = silent_cmd("manage-bde");
-        cmd.args(["-off", &format!("{drive}:")]);
-        fmt_cmd_output(run_cmd_with_timeout(cmd, Duration::from_secs(30)))
+        run_tool_fmt("manage-bde", &["-off", &format!("{drive}:")], 30)
     }
     #[cfg(not(target_os = "windows"))]
     {
@@ -201,21 +201,15 @@ fn execute_hdd_boot_windows(
 pub(super) fn run_list_boot_entries() -> String {
     #[cfg(target_os = "windows")]
     {
-        let mut cmd = silent_cmd("bcdedit");
-        cmd.args(["/enum", "all"]);
-        fmt_cmd_output(run_cmd_with_timeout(cmd, Duration::from_secs(15)))
+        run_tool_fmt("bcdedit", &["/enum", "all"], 15)
     }
     #[cfg(target_os = "linux")]
     {
-        let mut cmd = silent_cmd("efibootmgr");
-        cmd.arg("-v");
-        fmt_cmd_output(run_cmd_with_timeout(cmd, Duration::from_secs(10)))
+        run_tool_fmt("efibootmgr", &["-v"], 10)
     }
     #[cfg(target_os = "macos")]
     {
-        let mut cmd = silent_cmd("bless");
-        cmd.args(["--info"]);
-        fmt_cmd_output(run_cmd_with_timeout(cmd, Duration::from_secs(10)))
+        run_tool_fmt("bless", &["--info"], 10)
     }
     #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
     {
@@ -226,9 +220,7 @@ pub(super) fn run_list_boot_entries() -> String {
 pub(super) fn run_bcd_export(dest: &str) -> String {
     #[cfg(target_os = "windows")]
     {
-        let mut cmd = silent_cmd("bcdedit");
-        cmd.args(["/export", dest]);
-        fmt_cmd_output(run_cmd_with_timeout(cmd, Duration::from_secs(15)))
+        run_tool_fmt("bcdedit", &["/export", dest], 15)
     }
     #[cfg(not(target_os = "windows"))]
     {
@@ -243,9 +235,7 @@ pub(super) fn run_bcd_import(src: &str) -> String {
         if !PathBuf::from(src).is_file() {
             return format!("Không tìm thấy tệp sao lưu BCD: {src}");
         }
-        let mut cmd = silent_cmd("bcdedit");
-        cmd.args(["/import", src]);
-        fmt_cmd_output(run_cmd_with_timeout(cmd, Duration::from_secs(15)))
+        run_tool_fmt("bcdedit", &["/import", src], 15)
     }
     #[cfg(not(target_os = "windows"))]
     {
@@ -261,16 +251,18 @@ pub(super) fn run_wim_capture(drive: char, out_wim: &str) -> String {
         if let Some(parent) = out_p.parent() {
             let _ = std::fs::create_dir_all(parent);
         }
-        let mut cmd = silent_cmd("dism");
-        cmd.args([
-            "/Capture-Image",
-            &format!("/ImageFile:{out_wim}"),
-            &format!("/CaptureDir:{drive}:\\"),
-            "/Name:KHC Boot-Backup",
-            "/Compress:fast",
-            "/CheckIntegrity",
-        ]);
-        fmt_cmd_output(run_cmd_with_timeout(cmd, Duration::from_secs(1800)))
+        run_tool_fmt(
+            "dism",
+            &[
+                "/Capture-Image",
+                &format!("/ImageFile:{out_wim}"),
+                &format!("/CaptureDir:{drive}:\\"),
+                "/Name:KHC Boot-Backup",
+                "/Compress:fast",
+                "/CheckIntegrity",
+            ],
+            1800,
+        )
     }
     #[cfg(not(target_os = "windows"))]
     {
@@ -285,18 +277,14 @@ pub(super) fn run_wim_info(in_wim: &str) -> String {
         if !PathBuf::from(in_wim).is_file() {
             return format!("Không tìm thấy tệp .WIM/.ESD: {in_wim}");
         }
-        let mut cmd = silent_cmd("dism");
-        cmd.args(["/Get-WimInfo", &format!("/WimFile:{in_wim}")]);
-        fmt_cmd_output(run_cmd_with_timeout(cmd, Duration::from_secs(30)))
+        run_tool_fmt("dism", &["/Get-WimInfo", &format!("/WimFile:{in_wim}")], 30)
     }
     #[cfg(target_os = "linux")]
     {
         if !std::path::Path::new(in_wim).is_file() {
             return format!("Không tìm thấy tệp .WIM/.ESD: {in_wim}");
         }
-        let mut cmd = silent_cmd("wimlib-imagex");
-        cmd.args(["info", in_wim]);
-        fmt_cmd_output(run_cmd_with_timeout(cmd, Duration::from_secs(30)))
+        run_tool_fmt("wimlib-imagex", &["info", in_wim], 30)
     }
     #[cfg(not(any(target_os = "windows", target_os = "linux")))]
     {
@@ -316,9 +304,7 @@ $hasKey = if ($sls.OA3xOriginalProductKey) { 'Co OEM Key tich hop san trong Main
 Write-Output "BIOS OEM Edition : $desc"
 Write-Output "Trang thai Key   : $hasKey"
 "#;
-        let mut cmd = silent_cmd("powershell");
-        cmd.args(["-NoProfile", "-Command", script]);
-        fmt_cmd_output(run_cmd_with_timeout(cmd, Duration::from_secs(15)))
+        run_tool_fmt("powershell", &["-NoProfile", "-Command", script], 15)
     }
     #[cfg(not(target_os = "windows"))]
     {
@@ -406,9 +392,7 @@ pub(super) fn run_boot_repair(win_drive: char, efi_drive: Option<char>, mode: &s
 pub(super) fn run_set_uefi_bootnext(hex: &str) -> String {
     #[cfg(target_os = "linux")]
     {
-        let mut cmd = silent_cmd("efibootmgr");
-        cmd.args(["-n", hex]);
-        fmt_cmd_output(run_cmd_with_timeout(cmd, Duration::from_secs(10)))
+        run_tool_fmt("efibootmgr", &["-n", hex], 10)
     }
     #[cfg(target_os = "windows")]
     {
@@ -431,15 +415,11 @@ pub(super) fn run_set_uefi_bootnext(hex: &str) -> String {
 pub(super) fn run_reboot_to_firmware() -> String {
     #[cfg(target_os = "windows")]
     {
-        let mut cmd = silent_cmd("shutdown");
-        cmd.args(["/r", "/fw", "/t", "0"]);
-        fmt_cmd_output(run_cmd_with_timeout(cmd, Duration::from_secs(10)))
+        run_tool_fmt("shutdown", &["/r", "/fw", "/t", "0"], 10)
     }
     #[cfg(target_os = "linux")]
     {
-        let mut cmd = silent_cmd("systemctl");
-        cmd.args(["reboot", "--firmware-setup"]);
-        fmt_cmd_output(run_cmd_with_timeout(cmd, Duration::from_secs(10)))
+        run_tool_fmt("systemctl", &["reboot", "--firmware-setup"], 10)
     }
     #[cfg(not(any(target_os = "windows", target_os = "linux")))]
     {
@@ -559,14 +539,16 @@ pub(super) fn run_wim_apply(in_wim: &str, drive: char) -> String {
         if !PathBuf::from(in_wim).is_file() {
             return format!("Không tìm thấy tệp ảnh .WIM: {in_wim}");
         }
-        let mut cmd = silent_cmd("dism");
-        cmd.args([
-            "/Apply-Image",
-            &format!("/ImageFile:{in_wim}"),
-            "/Index:1",
-            &format!("/ApplyDir:{drive}:\\"),
-        ]);
-        fmt_cmd_output(run_cmd_with_timeout(cmd, Duration::from_secs(1800)))
+        run_tool_fmt(
+            "dism",
+            &[
+                "/Apply-Image",
+                &format!("/ImageFile:{in_wim}"),
+                "/Index:1",
+                &format!("/ApplyDir:{drive}:\\"),
+            ],
+            1800,
+        )
     }
     #[cfg(not(target_os = "windows"))]
     {
@@ -605,9 +587,7 @@ pub(super) fn run_list_offline_boot_drivers(win_drv: char) -> String {
         let ps = format!(
             "$ErrorActionPreference='Stop'; reg load HKLM\\KHC_OFFLINE_SYS '{hive}' | Out-Null; try {{ $cs=(Get-ItemProperty 'HKLM:\\KHC_OFFLINE_SYS\\Select').Current; if(-not $cs){{$cs=1}}; $key=(\"HKLM:\\KHC_OFFLINE_SYS\\ControlSet{{0:D3}}\\Services\" -f $cs); Get-ChildItem $key -ErrorAction SilentlyContinue | ForEach-Object {{ $p=Get-ItemProperty $_.PSPath -ErrorAction SilentlyContinue; if($p.Start -in 0,1,2 -and $p.ImagePath){{ \"{{0}} [Start={{1}}] -> {{2}}\" -f $_.PSChildName,$p.Start,$p.ImagePath }} }} | Select-Object -First 80 }} finally {{ [gc]::Collect(); Start-Sleep -Milliseconds 150; reg unload HKLM\\KHC_OFFLINE_SYS | Out-Null }}"
         );
-        let mut cmd = silent_cmd("powershell");
-        cmd.args(["-NoProfile", "-Command", &ps]);
-        fmt_cmd_output(run_cmd_with_timeout(cmd, Duration::from_secs(30)))
+        run_tool_fmt("powershell", &["-NoProfile", "-Command", &ps], 30)
     }
     #[cfg(not(target_os = "windows"))]
     {
@@ -623,9 +603,7 @@ pub(super) fn run_disable_offline_service(win_drv: char, service_name: &str) -> 
         let ps = format!(
             "$ErrorActionPreference='Stop'; reg load HKLM\\KHC_OFFLINE_SYS '{hive}' | Out-Null; try {{ $cs=(Get-ItemProperty 'HKLM:\\KHC_OFFLINE_SYS\\Select').Current; if(-not $cs){{$cs=1}}; $svcPath=(\"HKLM:\\KHC_OFFLINE_SYS\\ControlSet{{0:D3}}\\Services\\{service_name}\" -f $cs); if(-not (Test-Path $svcPath)){{ throw 'Khong tim thay Service/Driver {service_name} trong SYSTEM hive!' }}; Set-ItemProperty -Path $svcPath -Name Start -Value 4 -Type DWord; Write-Output \"HOAN TAT: Da tat '{service_name}' (Start=4) trong {hive}!\" }} finally {{ [gc]::Collect(); Start-Sleep -Milliseconds 150; reg unload HKLM\\KHC_OFFLINE_SYS | Out-Null }}"
         );
-        let mut cmd = silent_cmd("powershell");
-        cmd.args(["-NoProfile", "-Command", &ps]);
-        fmt_cmd_output(run_cmd_with_timeout(cmd, Duration::from_secs(30)))
+        run_tool_fmt("powershell", &["-NoProfile", "-Command", &ps], 30)
     }
     #[cfg(not(target_os = "windows"))]
     {
@@ -638,24 +616,22 @@ pub(super) fn run_disable_offline_service(win_drv: char, service_name: &str) -> 
 pub(super) fn run_list_accounts() -> String {
     #[cfg(target_os = "windows")]
     {
-        let mut cmd = silent_cmd("net");
-        cmd.arg("user");
-        fmt_cmd_output(run_cmd_with_timeout(cmd, Duration::from_secs(10)))
+        run_tool_fmt("net", &["user"], 10)
     }
     #[cfg(target_os = "macos")]
     {
-        let mut cmd = silent_cmd("dscl");
-        cmd.args([".", "list", "/Users"]);
-        fmt_cmd_output(run_cmd_with_timeout(cmd, Duration::from_secs(10)))
+        run_tool_fmt("dscl", &[".", "list", "/Users"], 10)
     }
     #[cfg(target_os = "linux")]
     {
-        let mut cmd = silent_cmd("sh");
-        cmd.args([
-            "-c",
-            "awk -F: '$3>=1000 && $3<65534 {print $1 \" (uid=\" $3 \")\"}' /etc/passwd",
-        ]);
-        fmt_cmd_output(run_cmd_with_timeout(cmd, Duration::from_secs(10)))
+        run_tool_fmt(
+            "sh",
+            &[
+                "-c",
+                "awk -F: '$3>=1000 && $3<65534 {print $1 \" (uid=\" $3 \")\"}' /etc/passwd",
+            ],
+            10,
+        )
     }
     #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
     {
@@ -724,9 +700,7 @@ pub(super) fn run_mount_virtual_image(raw_path: &str, unmount: bool) -> String {
                     "$ErrorActionPreference='Stop'; $img=Mount-DiskImage -ImagePath '{path}' -PassThru; $vol=$img | Get-Volume; Write-Output (\"Da gan ISO: {path} -> O {{0}}: ({{1}})\" -f $vol.DriveLetter,$vol.FileSystemLabel)"
                 )
             };
-            let mut cmd = silent_cmd("powershell");
-            cmd.args(["-NoProfile", "-Command", &ps]);
-            fmt_cmd_output(run_cmd_with_timeout(cmd, Duration::from_secs(30)))
+            run_tool_fmt("powershell", &["-NoProfile", "-Command", &ps], 30)
         } else {
             let script_path = std::env::temp_dir().join("khc_boot_vdisk.txt");
             let dp_body = if unmount {
@@ -754,9 +728,7 @@ pub(super) fn run_list_offline_startup(win_drv: char) -> String {
         let ps = format!(
             "$ErrorActionPreference='Stop'; reg load HKLM\\KHC_OFFLINE_SW '{hive}' | Out-Null; try {{ foreach($sub in @('Microsoft\\Windows\\CurrentVersion\\Run','WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Run')){{ $k=\"HKLM:\\KHC_OFFLINE_SW\\$sub\"; if(Test-Path $k){{ Write-Output \"=== $sub ===\"; $p=Get-ItemProperty $k; $p.PSObject.Properties | Where-Object {{ $_.Name -notlike 'PS*' }} | ForEach-Object {{ \"  $($_.Name) = $($_.Value)\" }} }} }} }} finally {{ [gc]::Collect(); Start-Sleep -Milliseconds 150; reg unload HKLM\\KHC_OFFLINE_SW | Out-Null }}"
         );
-        let mut cmd = silent_cmd("powershell");
-        cmd.args(["-NoProfile", "-Command", &ps]);
-        fmt_cmd_output(run_cmd_with_timeout(cmd, Duration::from_secs(30)))
+        run_tool_fmt("powershell", &["-NoProfile", "-Command", &ps], 30)
     }
     #[cfg(not(target_os = "windows"))]
     {
@@ -848,9 +820,7 @@ pub(super) fn run_blank_offline_sam_password(win_drv: char, username: &str) -> S
         let ps = format!(
             "$ErrorActionPreference='Stop'; if(-not (Test-Path '{bak}')){{ Copy-Item '{hive}' '{bak}' -Force }}; reg load HKLM\\KHC_OFFLINE_SAM '{hive}' | Out-Null; try {{ $nk=[Microsoft.Win32.Registry]::LocalMachine.OpenSubKey('KHC_OFFLINE_SAM\\SAM\\Domains\\Account\\Users\\Names\\{username}', $false); if(-not $nk){{ throw 'Khong tim thay tai khoan {username} trong SAM!' }}; $rid=[int]$nk.GetValueKind(''); $nk.Close(); $ridHex=$rid.ToString('X8'); $uk=[Microsoft.Win32.Registry]::LocalMachine.OpenSubKey(\"KHC_OFFLINE_SAM\\SAM\\Domains\\Account\\Users\\$ridHex\", $true); if(-not $uk){{ throw \"Khong mo duoc RID $ridHex!\" }}; [byte[]]$f=$uk.GetValue('F'); if($f.Length -ge 68){{ $f[0x38]=$f[0x38] -band 0xEE; $f[0x40]=0; $f[0x41]=0; $uk.SetValue('F', $f, [Microsoft.Win32.RegistryValueKind]::Binary) }}; [byte[]]$v=$uk.GetValue('V'); if($v.Length -lt 204){{ throw 'SAM V-value khong hop le!' }}; for($i=0;$i -lt 4;$i++){{ $v[0xA0+$i]=0; $v[0xAC+$i]=0 }}; $uk.SetValue('V', $v, [Microsoft.Win32.RegistryValueKind]::Binary); $uk.Close(); Write-Output \"HOAN TAT: Da xoa trang mat khau & mo khoa tai khoan '{username}' (RID 0x$ridHex)! Ban sao du phong: {bak}\" }} finally {{ [gc]::Collect(); Start-Sleep -Milliseconds 150; reg unload HKLM\\KHC_OFFLINE_SAM | Out-Null }}"
         );
-        let mut cmd = silent_cmd("powershell");
-        cmd.args(["-NoProfile", "-Command", &ps]);
-        fmt_cmd_output(run_cmd_with_timeout(cmd, Duration::from_secs(30)))
+        run_tool_fmt("powershell", &["-NoProfile", "-Command", &ps], 30)
     }
     #[cfg(not(target_os = "windows"))]
     {
@@ -874,9 +844,7 @@ pub(super) fn run_enable_builtin_admin_sam(win_drv: char) -> String {
         let ps = format!(
             "$ErrorActionPreference='Stop'; if(-not (Test-Path '{bak}')){{ Copy-Item '{hive}' '{bak}' -Force }}; reg load HKLM\\KHC_OFFLINE_SAM '{hive}' | Out-Null; try {{ $uk=[Microsoft.Win32.Registry]::LocalMachine.OpenSubKey('KHC_OFFLINE_SAM\\SAM\\Domains\\Account\\Users\\000001F4', $true); if(-not $uk){{ throw 'Khong tim thay tai khoan Administrator mac dinh (RID 000001F4) trong SAM!' }}; [byte[]]$f=$uk.GetValue('F'); if($f.Length -ge 68){{ $f[0x38]=$f[0x38] -band 0xEE; $f[0x40]=0; $f[0x41]=0; $uk.SetValue('F', $f, [Microsoft.Win32.RegistryValueKind]::Binary) }}; [byte[]]$v=$uk.GetValue('V'); if($v.Length -ge 204){{ for($i=0;$i -lt 4;$i++){{ $v[0xA0+$i]=0; $v[0xAC+$i]=0 }}; $uk.SetValue('V', $v, [Microsoft.Win32.RegistryValueKind]::Binary) }}; $uk.Close(); Write-Output \"HOAN TAT: Da bat & mo khoa tai khoan Administrator an (RID 0x01F4) — giu nguyen Microsoft Account/PIN cua khach! Sao luu: {bak}\" }} finally {{ [gc]::Collect(); Start-Sleep -Milliseconds 150; reg unload HKLM\\KHC_OFFLINE_SAM | Out-Null }}"
         );
-        let mut cmd = silent_cmd("powershell");
-        cmd.args(["-NoProfile", "-Command", &ps]);
-        fmt_cmd_output(run_cmd_with_timeout(cmd, Duration::from_secs(30)))
+        run_tool_fmt("powershell", &["-NoProfile", "-Command", &ps], 30)
     }
     #[cfg(not(target_os = "windows"))]
     {
@@ -935,9 +903,7 @@ pub(super) fn run_disable_hello_pin_offline(win_drv: char) -> String {
     #[cfg(target_os = "windows")]
     {
         let ps = build_disable_hello_pin_ps(win_drv);
-        let mut cmd = silent_cmd("powershell");
-        cmd.args(["-NoProfile", "-Command", &ps]);
-        fmt_cmd_output(run_cmd_with_timeout(cmd, Duration::from_secs(60)))
+        run_tool_fmt("powershell", &["-NoProfile", "-Command", &ps], 60)
     }
     #[cfg(not(target_os = "windows"))]
     {
@@ -1016,9 +982,7 @@ pub(super) fn run_domain_rescue_shell(win_drv: char, restore: bool) -> String {
     #[cfg(target_os = "windows")]
     {
         let ps = build_domain_rescue_shell_ps(win_drv, restore);
-        let mut cmd = silent_cmd("powershell");
-        cmd.args(["-NoProfile", "-Command", &ps]);
-        fmt_cmd_output(run_cmd_with_timeout(cmd, Duration::from_secs(30)))
+        run_tool_fmt("powershell", &["-NoProfile", "-Command", &ps], 30)
     }
     #[cfg(not(target_os = "windows"))]
     {
@@ -1037,9 +1001,7 @@ pub(super) fn run_restore_account_pin_backup(win_drv: char) -> String {
     #[cfg(target_os = "windows")]
     {
         let ps = build_restore_account_pin_backup_ps(win_drv);
-        let mut cmd = silent_cmd("powershell");
-        cmd.args(["-NoProfile", "-Command", &ps]);
-        fmt_cmd_output(run_cmd_with_timeout(cmd, Duration::from_secs(60)))
+        run_tool_fmt("powershell", &["-NoProfile", "-Command", &ps], 60)
     }
     #[cfg(not(target_os = "windows"))]
     {
@@ -1059,9 +1021,7 @@ pub(super) fn run_delete_offline_startup(win_drv: char, entry_name: &str) -> Str
         let ps = format!(
             "$ErrorActionPreference='Stop'; reg load HKLM\\KHC_OFFLINE_SW '{hive}' | Out-Null; try {{ $removed=0; foreach($sub in @('Microsoft\\Windows\\CurrentVersion\\Run','WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Run')){{ $k=\"HKLM:\\KHC_OFFLINE_SW\\$sub\"; if((Test-Path $k) -and (Get-ItemProperty -Path $k -Name '{entry_name}' -ErrorAction SilentlyContinue)){{ Remove-ItemProperty -Path $k -Name '{entry_name}' -Force; $removed++; Write-Output \"Da xoa '{entry_name}' khoi $sub\" }} }}; if($removed -eq 0){{ Write-Output \"Khong tim thay muc Startup '{entry_name}' trong SOFTWARE hive.\" }} }} finally {{ [gc]::Collect(); Start-Sleep -Milliseconds 150; reg unload HKLM\\KHC_OFFLINE_SW | Out-Null }}"
         );
-        let mut cmd = silent_cmd("powershell");
-        cmd.args(["-NoProfile", "-Command", &ps]);
-        fmt_cmd_output(run_cmd_with_timeout(cmd, Duration::from_secs(30)))
+        run_tool_fmt("powershell", &["-NoProfile", "-Command", &ps], 30)
     }
     #[cfg(not(target_os = "windows"))]
     {
@@ -1077,9 +1037,7 @@ pub(super) fn run_list_offline_sam_users(win_drv: char) -> String {
         let ps = format!(
             "$ErrorActionPreference='Stop'; reg load HKLM\\KHC_OFFLINE_SAM '{hive}' | Out-Null; try {{ $names='HKLM:\\KHC_OFFLINE_SAM\\SAM\\Domains\\Account\\Users\\Names'; if(-not (Test-Path $names)){{ throw 'Khong doc duoc danh sach tai khoan trong SAM (can quyen SYSTEM/WinPE)!' }}; Get-ChildItem $names | ForEach-Object {{ \"  • $($_.PSChildName)\" }} }} finally {{ [gc]::Collect(); Start-Sleep -Milliseconds 150; reg unload HKLM\\KHC_OFFLINE_SAM | Out-Null }}"
         );
-        let mut cmd = silent_cmd("powershell");
-        cmd.args(["-NoProfile", "-Command", &ps]);
-        fmt_cmd_output(run_cmd_with_timeout(cmd, Duration::from_secs(30)))
+        run_tool_fmt("powershell", &["-NoProfile", "-Command", &ps], 30)
     }
     #[cfg(not(target_os = "windows"))]
     {
@@ -1099,9 +1057,7 @@ pub(super) fn run_unlock_offline_sam_user(win_drv: char, username: &str) -> Stri
         let ps = format!(
             "$ErrorActionPreference='Stop'; reg load HKLM\\KHC_OFFLINE_SAM '{hive}' | Out-Null; try {{ $nk=[Microsoft.Win32.Registry]::LocalMachine.OpenSubKey('KHC_OFFLINE_SAM\\SAM\\Domains\\Account\\Users\\Names\\{username}', $false); if(-not $nk){{ throw 'Khong tim thay tai khoan {username} trong SAM!' }}; $rid=[int]$nk.GetValueKind(''); $nk.Close(); $ridHex=$rid.ToString('X8'); $uk=[Microsoft.Win32.Registry]::LocalMachine.OpenSubKey(\"KHC_OFFLINE_SAM\\SAM\\Domains\\Account\\Users\\$ridHex\", $true); if(-not $uk){{ throw \"Khong mo duoc RID $ridHex!\" }}; [byte[]]$f=$uk.GetValue('F'); if($f.Length -lt 68){{ throw 'SAM F-value khong hop le!' }}; $f[0x38]=$f[0x38] -band 0xEE; $f[0x40]=0; $f[0x41]=0; $uk.SetValue('F', $f, [Microsoft.Win32.RegistryValueKind]::Binary); $uk.Close(); Write-Output \"HOAN TAT: Da mo khoa & bat tai khoan '{username}' (RID 0x$ridHex) trong {hive}!\" }} finally {{ [gc]::Collect(); Start-Sleep -Milliseconds 150; reg unload HKLM\\KHC_OFFLINE_SAM | Out-Null }}"
         );
-        let mut cmd = silent_cmd("powershell");
-        cmd.args(["-NoProfile", "-Command", &ps]);
-        fmt_cmd_output(run_cmd_with_timeout(cmd, Duration::from_secs(30)))
+        run_tool_fmt("powershell", &["-NoProfile", "-Command", &ps], 30)
     }
     #[cfg(not(target_os = "windows"))]
     {
@@ -1200,13 +1156,15 @@ pub(super) fn is_valid_dism_package_name(raw: &str) -> bool {
 pub(super) fn run_list_offline_updates(win_drv: char) -> String {
     #[cfg(target_os = "windows")]
     {
-        let mut cmd = silent_cmd("dism");
-        cmd.args([
-            &format!("/Image:{win_drv}:\\"),
-            "/Get-Packages",
-            "/Format:Table",
-        ]);
-        fmt_cmd_output(run_cmd_with_timeout(cmd, Duration::from_secs(60)))
+        run_tool_fmt(
+            "dism",
+            &[
+                &format!("/Image:{win_drv}:\\"),
+                "/Get-Packages",
+                "/Format:Table",
+            ],
+            60,
+        )
     }
     #[cfg(not(target_os = "windows"))]
     {
@@ -1223,13 +1181,15 @@ pub(super) fn run_remove_offline_update(win_drv: char, pkg_name: &str) -> String
     );
     #[cfg(target_os = "windows")]
     {
-        let mut cmd = silent_cmd("dism");
-        cmd.args([
-            &format!("/Image:{win_drv}:\\"),
-            "/Remove-Package",
-            &format!("/PackageName:{pkg_name}"),
-        ]);
-        fmt_cmd_output(run_cmd_with_timeout(cmd, Duration::from_secs(300)))
+        run_tool_fmt(
+            "dism",
+            &[
+                &format!("/Image:{win_drv}:\\"),
+                "/Remove-Package",
+                &format!("/PackageName:{pkg_name}"),
+            ],
+            300,
+        )
     }
     #[cfg(not(target_os = "windows"))]
     {
@@ -1278,9 +1238,7 @@ pub(super) fn run_offline_chkdsk(win_drv: char) -> String {
     );
     #[cfg(target_os = "windows")]
     {
-        let mut cmd = silent_cmd("chkdsk");
-        cmd.args([&format!("{win_drv}:"), "/f", "/x"]);
-        fmt_cmd_output(run_cmd_with_timeout(cmd, Duration::from_secs(300)))
+        run_tool_fmt("chkdsk", &[&format!("{win_drv}:"), "/f", "/x"], 300)
     }
     #[cfg(not(target_os = "windows"))]
     {
@@ -1400,9 +1358,7 @@ pub(super) fn run_fix_bsod_7b_storage(win_drv: char) -> String {
         let ps = format!(
             "$ErrorActionPreference='Stop'; if(-not (Test-Path '{bak}')){{ Copy-Item '{hive}' '{bak}' -Force }}; reg load HKLM\\KHC_OFFLINE_SYS '{hive}' | Out-Null; try {{ $fixed=@(); foreach($s in @('storahci','stornvme','iaStorV','iaStorVD','iaStorAVC')){{ $k=\"HKLM:\\KHC_OFFLINE_SYS\\ControlSet001\\Services\\$s\"; if(Test-Path $k){{ Set-ItemProperty -Path $k -Name Start -Type DWord -Value 0; $fixed+=$s }} }}; Write-Output \"HOAN TAT: Da bat Start=0 (Boot Start) cho: $($fixed -join ', ') tren o {win_drv}:\\! Sao luu: {bak}\" }} finally {{ [gc]::Collect(); Start-Sleep -Milliseconds 150; reg unload HKLM\\KHC_OFFLINE_SYS | Out-Null }}"
         );
-        let mut cmd = silent_cmd("powershell");
-        cmd.args(["-NoProfile", "-Command", &ps]);
-        fmt_cmd_output(run_cmd_with_timeout(cmd, Duration::from_secs(30)))
+        run_tool_fmt("powershell", &["-NoProfile", "-Command", &ps], 30)
     }
     #[cfg(not(target_os = "windows"))]
     {
@@ -1426,9 +1382,7 @@ pub(super) fn run_repair_winlogon_shell(win_drv: char) -> String {
         let ps = format!(
             "$ErrorActionPreference='Stop'; if(-not (Test-Path '{bak}')){{ Copy-Item '{hive}' '{bak}' -Force }}; reg load HKLM\\KHC_OFFLINE_SW '{hive}' | Out-Null; try {{ $k='HKLM:\\KHC_OFFLINE_SW\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon'; if(-not (Test-Path $k)){{ throw 'Khong tim thay Winlogon key trong SOFTWARE!' }}; Set-ItemProperty -Path $k -Name Shell -Value 'explorer.exe'; Set-ItemProperty -Path $k -Name Userinit -Value 'C:\\Windows\\system32\\userinit.exe,'; Write-Output \"HOAN TAT: Da khoi phuc Shell='explorer.exe' & Userinit mac dinh tren o {win_drv}:\\! Sao luu: {bak}\" }} finally {{ [gc]::Collect(); Start-Sleep -Milliseconds 150; reg unload HKLM\\KHC_OFFLINE_SW | Out-Null }}"
         );
-        let mut cmd = silent_cmd("powershell");
-        cmd.args(["-NoProfile", "-Command", &ps]);
-        fmt_cmd_output(run_cmd_with_timeout(cmd, Duration::from_secs(30)))
+        run_tool_fmt("powershell", &["-NoProfile", "-Command", &ps], 30)
     }
     #[cfg(not(target_os = "windows"))]
     {
@@ -1454,9 +1408,7 @@ pub(super) fn is_valid_efi_boot_path(raw: &str) -> bool {
 pub(super) fn run_list_uefi_firmware_entries() -> String {
     #[cfg(target_os = "windows")]
     {
-        let mut cmd = silent_cmd("bcdedit");
-        cmd.args(["/enum", "firmware"]);
-        fmt_cmd_output(run_cmd_with_timeout(cmd, Duration::from_secs(15)))
+        run_tool_fmt("bcdedit", &["/enum", "firmware"], 15)
     }
     #[cfg(not(target_os = "windows"))]
     {
@@ -1472,9 +1424,11 @@ pub(super) fn run_set_uefi_boot_path(efi_path: &str) -> String {
     crate::modules::platform::append_app_log("UEFI_SET_BOOT_PATH", efi_path);
     #[cfg(target_os = "windows")]
     {
-        let mut cmd = silent_cmd("bcdedit");
-        cmd.args(["/set", "{bootmgr}", "path", efi_path.trim()]);
-        fmt_cmd_output(run_cmd_with_timeout(cmd, Duration::from_secs(15)))
+        run_tool_fmt(
+            "bcdedit",
+            &["/set", "{bootmgr}", "path", efi_path.trim()],
+            15,
+        )
     }
     #[cfg(not(target_os = "windows"))]
     {
@@ -1534,9 +1488,7 @@ pub(super) fn run_offline_defender_scan(win_drv: char) -> String {
         let ps = format!(
             "$ErrorActionPreference='SilentlyContinue'; $mp = Get-ChildItem 'C:\\ProgramData\\Microsoft\\Windows Defender\\Platform' -Recurse -Filter 'MpCmdRun.exe' | Sort-Object LastWriteTime -Descending | Select-Object -First 1 -ExpandProperty FullName; if(-not $mp){{ $mp = 'C:\\Program Files\\Windows Defender\\MpCmdRun.exe' }}; if(-not (Test-Path $mp)){{ Write-Output 'Khong tim thay MpCmdRun.exe (hay tai ClamAV Portable vao \\Apps\\ de quet virus tren WinPE).'; exit 0 }}; & $mp -Scan -ScanType 3 -File '{win_drv}:\\' -DisableRemediation"
         );
-        let mut cmd = silent_cmd("powershell");
-        cmd.args(["-NoProfile", "-Command", &ps]);
-        fmt_cmd_output(run_cmd_with_timeout(cmd, Duration::from_secs(300)))
+        run_tool_fmt("powershell", &["-NoProfile", "-Command", &ps], 300)
     }
     #[cfg(not(target_os = "windows"))]
     {

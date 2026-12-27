@@ -1,0 +1,618 @@
+use crate::modules;
+use crate::ui;
+use crate::ui::theme::{apply_app_style, palette};
+use crate::{KhcBootApp, QuickPassStage, Tab};
+use eframe::egui;
+use std::time::{Duration, Instant};
+
+impl KhcBootApp {
+    #[cfg_attr(coverage_nightly, coverage(off))]
+    pub(crate) fn render_app_frame(&mut self, ctx: &egui::Context) {
+        if self.peripherals.screen_test_active {
+            self.render_screen_overlay(ctx);
+            return;
+        }
+        self.handle_shortcuts_and_drops(ctx);
+
+        let any_bg_active = self.forensics.is_busy()
+            || self.usb_boot.is_running()
+            || self.offline_win.is_busy()
+            || self.partition_pro.is_busy()
+            || self.winpe_shell.is_busy()
+            || self.downloader.is_running()
+            || self.updater.is_busy()
+            || self.net_deploy.is_deploy_running()
+            || self.disk_bench.is_running()
+            || self.stress.is_running()
+            || self.stress.is_ram_running()
+            || self.quick_pass == QuickPassStage::RunningAll;
+
+        let live_telemetry_tab = matches!(
+            self.active_tab,
+            Tab::Launcher | Tab::Hardware | Tab::Stress | Tab::ProDiag
+        );
+        let refresh_interval = if any_bg_active || live_telemetry_tab {
+            Duration::from_secs(1)
+        } else {
+            Duration::from_secs(5)
+        };
+
+        if self.last_refresh.elapsed() >= refresh_interval {
+            self.probe.refresh_fast();
+            self.stress
+                .push_cpu_sample(self.probe.snapshot.cpu_usage_pct);
+            self.stress
+                .push_freq_sample(self.probe.snapshot.cpu_freq_mhz);
+            self.stress.tick_auto_stop();
+            self.tick_quick_pass();
+            if self.pro_diag.psu_combo_active || self.active_tab == Tab::ProDiag {
+                self.pro_diag.poll_thermal_if_due();
+            }
+            // Auto-detect newly plugged-in KHC Boot USBs and auto-update them in background
+            if self.auto_update && !self.updater.is_busy() {
+                let mounted: Vec<std::path::PathBuf> = self
+                    .probe
+                    .snapshot
+                    .disks
+                    .iter()
+                    .map(|d| std::path::PathBuf::from(&d.mount_point))
+                    .collect();
+                let current_usbs = modules::updater::find_khc_boot_usb_roots(&mounted);
+                let newly_plugged: Vec<std::path::PathBuf> = current_usbs
+                    .iter()
+                    .filter(|u| !self.seen_khc_usbs.contains(u))
+                    .cloned()
+                    .collect();
+                self.seen_khc_usbs = current_usbs;
+                if !newly_plugged.is_empty() {
+                    self.toast_msg = Some((
+                        format!(
+                            "Phát hiện USB KHC Boot ({}) → Đang tự kiểm tra & cập nhật...",
+                            newly_plugged[0].display()
+                        ),
+                        Instant::now(),
+                    ));
+                    self.updater.auto_sync_all_async(newly_plugged, true);
+                }
+            }
+            if let Some(done_msg) = self.updater.take_toast() {
+                self.toast_msg = Some((done_msg, Instant::now()));
+            }
+            self.last_refresh = Instant::now();
+        }
+
+        if (self.pro_diag.gpu_stress_active || self.pro_diag.psu_combo_active)
+            && self.active_tab == Tab::ProDiag
+        {
+            ctx.request_repaint();
+        } else if any_bg_active {
+            ctx.request_repaint_after(Duration::from_millis(200));
+        } else if live_telemetry_tab {
+            ctx.request_repaint_after(Duration::from_secs(1));
+        } else {
+            ctx.request_repaint_after(Duration::from_secs(5));
+        }
+
+        let p = palette(self.dark_mode);
+
+        // macOS Unified Top Toolbar (Search, Quick Pass, Zoom, Theme Segmented Control, Update)
+        egui::TopBottomPanel::top("khc_macos_toolbar")
+            .exact_height(46.0)
+            .frame(
+                egui::Frame::side_top_panel(&ctx.style())
+                    .fill(p.sidebar_bg)
+                    .stroke(p.card_stroke)
+                    .inner_margin(egui::Margin::symmetric(14.0, 7.0)),
+            )
+            .show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(egui::RichText::new("KHC Boot").strong().size(16.0));
+                    let (badge, col) = if self.is_admin {
+                        (
+                            if cfg!(target_os = "windows") {
+                                "ADMIN"
+                            } else {
+                                "ROOT"
+                            },
+                            p.green,
+                        )
+                    } else {
+                        ("USER", p.orange)
+                    };
+                    egui::Frame::none()
+                        .fill(col.linear_multiply(0.18))
+                        .rounding(egui::Rounding::same(5.0))
+                        .inner_margin(egui::Margin::symmetric(6.0, 1.5))
+                        .show(ui, |ui| {
+                            ui.label(egui::RichText::new(badge).size(10.0).strong().color(col));
+                        });
+                    ui.add_space(8.0);
+                    let search_lbl = if cfg!(target_os = "macos") {
+                        "⌕  Tìm công cụ...  ⌘K"
+                    } else {
+                        "⌕  Tìm công cụ...  Ctrl+K"
+                    };
+                    if ui
+                        .add_sized(
+                            [210.0, 28.0],
+                            egui::Button::new(egui::RichText::new(search_lbl).size(12.0).weak())
+                                .rounding(egui::Rounding::same(99.0)),
+                        )
+                        .clicked()
+                    {
+                        self.cmd_palette_open = true;
+                        self.cmd_palette_query.clear();
+                    }
+
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        // Apple Segmented Control (Sáng | Tối)
+                        let seg_track = if self.dark_mode {
+                            egui::Color32::from_rgb(36, 36, 42)
+                        } else {
+                            egui::Color32::from_rgb(218, 218, 226)
+                        };
+                        egui::Frame::none()
+                            .fill(seg_track)
+                            .rounding(egui::Rounding::same(99.0))
+                            .inner_margin(egui::Margin::same(2.0))
+                            .show(ui, |ui| {
+                                ui.horizontal(|ui| {
+                                    ui.spacing_mut().item_spacing.x = 2.0;
+                                    let (d_bg, d_fg) = if self.dark_mode {
+                                        (p.blue, egui::Color32::WHITE)
+                                    } else {
+                                        (seg_track, egui::Color32::from_rgb(76, 76, 86))
+                                    };
+                                    if ui
+                                        .add(
+                                            egui::Button::new(
+                                                egui::RichText::new("☾ Tối")
+                                                    .size(11.5)
+                                                    .strong()
+                                                    .color(d_fg),
+                                            )
+                                            .rounding(egui::Rounding::same(99.0))
+                                            .stroke(egui::Stroke::NONE)
+                                            .fill(d_bg)
+                                            .min_size(egui::vec2(56.0, 22.0)),
+                                        )
+                                        .clicked()
+                                        && !self.dark_mode
+                                    {
+                                        self.dark_mode = true;
+                                        apply_app_style(ctx, true);
+                                        modules::platform::sync_windows_titlebar_theme(true);
+                                    }
+                                    let (l_bg, l_fg) = if !self.dark_mode {
+                                        (egui::Color32::WHITE, egui::Color32::from_rgb(20, 20, 24))
+                                    } else {
+                                        (seg_track, egui::Color32::from_rgb(165, 165, 176))
+                                    };
+                                    if ui
+                                        .add(
+                                            egui::Button::new(
+                                                egui::RichText::new("☀ Sáng")
+                                                    .size(11.5)
+                                                    .strong()
+                                                    .color(l_fg),
+                                            )
+                                            .rounding(egui::Rounding::same(99.0))
+                                            .stroke(egui::Stroke::NONE)
+                                            .fill(l_bg)
+                                            .min_size(egui::vec2(62.0, 22.0)),
+                                        )
+                                        .clicked()
+                                        && self.dark_mode
+                                    {
+                                        self.dark_mode = false;
+                                        apply_app_style(ctx, false);
+                                        modules::platform::sync_windows_titlebar_theme(false);
+                                    }
+                                });
+                            });
+
+                        // Compact Zoom pill
+                        if ui.small_button("+").clicked() {
+                            self.ui_zoom = (self.ui_zoom + 0.125).clamp(0.75, 1.75);
+                            ctx.set_pixels_per_point(self.ui_zoom);
+                        }
+                        if ui
+                            .small_button(format!("{}%", (self.ui_zoom * 100.0).round() as u32))
+                            .clicked()
+                        {
+                            self.ui_zoom = 1.0;
+                            ctx.set_pixels_per_point(1.0);
+                        }
+                        if ui.small_button("−").clicked() {
+                            self.ui_zoom = (self.ui_zoom - 0.125).clamp(0.75, 1.75);
+                            ctx.set_pixels_per_point(self.ui_zoom);
+                        }
+
+                        // Update button
+                        if self.updater.is_busy() {
+                            ui.spinner();
+                        } else if ui
+                            .add(
+                                egui::Button::new(egui::RichText::new("↓ Cập nhật").size(11.5))
+                                    .rounding(egui::Rounding::same(7.0)),
+                            )
+                            .clicked()
+                        {
+                            self.updater.check_and_download_async();
+                        }
+
+                        // 1-Click Quick Pass CTA (Liquid Glass pill)
+                        if self.quick_pass == QuickPassStage::RunningAll {
+                            ui.spinner();
+                        } else if ui
+                            .add(
+                                egui::Button::new(
+                                    egui::RichText::new("⚡ Kiểm tra 1 chạm")
+                                        .size(12.0)
+                                        .strong()
+                                        .color(egui::Color32::WHITE),
+                                )
+                                .fill(p.blue)
+                                .stroke(egui::Stroke::NONE)
+                                .rounding(egui::Rounding::same(99.0))
+                                .min_size(egui::vec2(0.0, 26.0)),
+                            )
+                            .clicked()
+                        {
+                            self.start_quick_pass();
+                        }
+                    });
+                });
+            });
+
+        egui::SidePanel::left("khc_boot_sidebar")
+            .resizable(false)
+            .exact_width(226.0)
+            .frame(
+                egui::Frame::side_top_panel(&ctx.style())
+                    .fill(p.sidebar_bg)
+                    .stroke(p.card_stroke)
+                    .inner_margin(egui::Margin::symmetric(10.0, 10.0)),
+            )
+            .show(ctx, |ui| {
+                let nav_groups: [(&str, &[(Tab, &str)]); 3] = [
+                    (
+                        "TỔNG QUAN",
+                        &[
+                            (Tab::Launcher, "Bảng điều khiển"),
+                            (Tab::WinPeShell, "WinPE Shell & Tệp"),
+                            (Tab::Report, "Xuất Biên bản"),
+                        ],
+                    ),
+                    (
+                        "PHẦN CỨNG & HIỆU NĂNG",
+                        &[
+                            (Tab::ProDiag, "MAIN · VGA · PSU · Tản"),
+                            (Tab::Hardware, "Thông số Phần cứng"),
+                            (Tab::Stress, "Stress CPU & RAM"),
+                            (Tab::Disk, "Đo tốc độ SSD"),
+                            (Tab::Peripherals, "Màn · Phím · Chuột · Loa"),
+                        ],
+                    ),
+                    (
+                        "CÀI ĐẶT & CỨU HỘ",
+                        &[
+                            (Tab::NetDeploy, "Cài Win & WinTune Pro"),
+                            (Tab::Forensics, "Cứu Dữ Liệu & Vault"),
+                            (Tab::Partition, "Phân Vùng & Clone OS"),
+                            (Tab::OfflineWin, "BitLocker · BCD · WIM"),
+                            (Tab::UsbBoot, "Tạo USB Boot"),
+                            (Tab::Downloader, "Tải ISO Chính Chủ"),
+                            (Tab::Rescue, "Cứu Hộ & Sửa Boot"),
+                        ],
+                    ),
+                ];
+
+                let nav_h = (ui.available_height() - 68.0).max(200.0);
+                egui::ScrollArea::vertical()
+                    .id_salt("sidebar_nav_scroll")
+                    .max_height(nav_h)
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        ui.with_layout(egui::Layout::top_down_justified(egui::Align::LEFT), |ui| {
+                            ui.spacing_mut().item_spacing.y = 2.0;
+                            for (g_idx, (group_title, items)) in nav_groups.iter().enumerate() {
+                                if g_idx > 0 {
+                                    ui.add_space(10.0);
+                                }
+                                ui.label(
+                                    egui::RichText::new(*group_title).size(10.0).strong().weak(),
+                                );
+                                ui.add_space(2.0);
+                                for &(tab, label) in *items {
+                                    let selected = self.active_tab == tab;
+                                    let btn = egui::Button::new(
+                                        egui::RichText::new(format!("  {label}")).size(12.8).color(
+                                            if selected {
+                                                egui::Color32::WHITE
+                                            } else {
+                                                ui.visuals().text_color()
+                                            },
+                                        ),
+                                    )
+                                    .min_size(egui::vec2(198.0, 27.0))
+                                    .rounding(egui::Rounding::same(7.5))
+                                    .stroke(egui::Stroke::NONE)
+                                    .fill(if selected {
+                                        p.blue
+                                    } else {
+                                        egui::Color32::TRANSPARENT
+                                    });
+                                    if ui.add(btn).clicked() {
+                                        self.active_tab = tab;
+                                    }
+                                }
+                            }
+                        });
+                    });
+
+                ui.separator();
+                let s = &self.probe.snapshot;
+                ui.horizontal(|ui| {
+                    ui.label(
+                        egui::RichText::new(format!(
+                            "CPU {:.0}% · RAM {:.0}/{:.0} GB",
+                            s.cpu_usage_pct, s.ram_used_gb, s.ram_total_gb
+                        ))
+                        .size(11.0)
+                        .weak(),
+                    );
+                });
+                ui.checkbox(&mut self.auto_update, "Tự cập nhật App & USB");
+            });
+
+        egui::CentralPanel::default()
+            .frame(
+                egui::Frame::central_panel(&ctx.style())
+                    .inner_margin(egui::Margin::symmetric(20.0, 14.0)),
+            )
+            .show(ctx, |ui| {
+                ui::theme::paint_liquid_glass_ambient(ui, self.dark_mode);
+                // Apple macOS Sequoia floating toast banner (auto-dismisses after 4s)
+                if let Some((ref msg, since)) = self.toast_msg.clone() {
+                    if since.elapsed() < Duration::from_secs(4) {
+                        ui::theme::status_banner(ui, msg, p.green);
+                        ui.add_space(6.0);
+                    } else {
+                        self.toast_msg = None;
+                    }
+                }
+                egui::ScrollArea::vertical()
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        egui::Frame::none()
+                            .inner_margin(egui::Margin {
+                                left: 0.0,
+                                right: 12.0,
+                                top: 0.0,
+                                bottom: 18.0,
+                            })
+                            .show(ui, |ui| match self.active_tab {
+                                Tab::Launcher => self.ui_launcher(ui),
+                                Tab::WinPeShell => self.ui_winpe_shell(ui),
+                                Tab::ProDiag => self.ui_pro_diag(ctx, ui),
+                                Tab::Downloader => self.ui_downloader(ui),
+                                Tab::UsbBoot => self.ui_usb_boot(ui),
+                                Tab::NetDeploy => self.ui_net_deploy(ui),
+                                Tab::Hardware => self.ui_hardware(ui),
+                                Tab::Stress => self.ui_stress(ui),
+                                Tab::Disk => self.ui_disk(ui),
+                                Tab::Peripherals => self.ui_peripherals(ctx, ui),
+                                Tab::Report => self.ui_report(ui),
+                                Tab::Rescue => self.ui_rescue(ui),
+                                Tab::Forensics => self.ui_forensics(ui),
+                                Tab::OfflineWin => self.ui_offline_win(ui),
+                                Tab::Partition => self.ui_partition(ui),
+                            });
+                    });
+            });
+
+        if self.cmd_palette_open {
+            self.render_command_palette(ctx);
+        }
+    }
+
+    #[cfg_attr(coverage_nightly, coverage(off))]
+    fn render_command_palette(&mut self, ctx: &egui::Context) {
+        let p = palette(self.dark_mode);
+        let entries: &[(&str, &str, Option<Tab>)] = &[
+            (
+                "Bảng điều khiển (Dashboard)",
+                "trang chu launcher",
+                Some(Tab::Launcher),
+            ),
+            (
+                "WinPE Shell · Wi-Fi · Quản lý Tệp",
+                "wifi file explorer",
+                Some(Tab::WinPeShell),
+            ),
+            (
+                "Xuất Biên bản A4 / PDF / JSON",
+                "report bien ban",
+                Some(Tab::Report),
+            ),
+            (
+                "Chẩn đoán MAIN · VGA · PSU · SMART · Pin",
+                "pro diag smart pin",
+                Some(Tab::ProDiag),
+            ),
+            (
+                "Thông số Phần cứng chi tiết",
+                "hardware cpu ram",
+                Some(Tab::Hardware),
+            ),
+            (
+                "Stress CPU & Quét RAM 3 vòng",
+                "stress ram cpu",
+                Some(Tab::Stress),
+            ),
+            (
+                "Đo tốc độ SSD thật (Direct I/O 4K QD8)",
+                "disk bench ssd",
+                Some(Tab::Disk),
+            ),
+            (
+                "Test Màn hình · Phím · Chuột · Loa",
+                "peripherals screen",
+                Some(Tab::Peripherals),
+            ),
+            (
+                "Phân Vùng · Resize NTFS · MBR2GPT · Clone OS",
+                "partition mbr2gpt clone",
+                Some(Tab::Partition),
+            ),
+            (
+                "Cứu Dữ Liệu · Bad Sector · .khcimg LZ4 · GPT · Hex",
+                "forensics recovery gpt hex lz4",
+                Some(Tab::Forensics),
+            ),
+            (
+                "BitLocker · BCD · UEFI Boot · WIM · Driver",
+                "offline win bitlocker uefi bcd",
+                Some(Tab::OfflineWin),
+            ),
+            (
+                "Cài Win Online · HTTP Range · PXE TFTP",
+                "net deploy pxe http",
+                Some(Tab::NetDeploy),
+            ),
+            (
+                "Tải Hệ điều hành & RustDesk WinPE",
+                "download iso rustdesk",
+                Some(Tab::Downloader),
+            ),
+            (
+                "Quản lý & Tạo USB Boot 1 Chạm",
+                "usb boot iso",
+                Some(Tab::UsbBoot),
+            ),
+            (
+                "Cứu hộ · Sao lưu · Key OEM · DISM/SFC",
+                "rescue key dism sfc",
+                Some(Tab::Rescue),
+            ),
+            (
+                "⚡ Chạy Kiểm tra 1 chạm (Quick Pass)",
+                "quick pass test all",
+                None,
+            ),
+            (
+                "◐ Chuyển giao diện Sáng / Tối (Dark / Light)",
+                "theme dark light",
+                None,
+            ),
+        ];
+        let q = self.cmd_palette_query.trim().to_ascii_lowercase();
+        let filtered: Vec<(usize, &str, Option<Tab>)> = entries
+            .iter()
+            .enumerate()
+            .filter(|(_, (title, keys, _))| {
+                q.is_empty() || title.to_ascii_lowercase().contains(&q) || keys.contains(&q)
+            })
+            .map(|(idx, (title, _, tab_opt))| (idx, *title, *tab_opt))
+            .collect();
+        if self.cmd_palette_idx >= filtered.len() {
+            self.cmd_palette_idx = 0;
+        }
+        let (go_down, go_up, hit_enter) = ctx.input(|i| {
+            (
+                i.key_pressed(egui::Key::ArrowDown),
+                i.key_pressed(egui::Key::ArrowUp),
+                i.key_pressed(egui::Key::Enter),
+            )
+        });
+        if go_down && !filtered.is_empty() {
+            self.cmd_palette_idx = (self.cmd_palette_idx + 1) % filtered.len();
+        } else if go_up && !filtered.is_empty() {
+            self.cmd_palette_idx = (self.cmd_palette_idx + filtered.len() - 1) % filtered.len();
+        }
+        let mut chosen: Option<(usize, Option<Tab>)> = if hit_enter {
+            filtered.get(self.cmd_palette_idx).map(|(i, _, t)| (*i, *t))
+        } else {
+            None
+        };
+        let mut close = false;
+        let palette_title = if cfg!(target_os = "macos") {
+            "⌕  Spotlight · Tìm nhanh lệnh (⌘K)"
+        } else {
+            "⌕  Spotlight · Tìm nhanh lệnh (Ctrl+K)"
+        };
+        egui::Window::new(palette_title)
+            .collapsible(false)
+            .resizable(false)
+            .anchor(egui::Align2::CENTER_TOP, [0.0, 56.0])
+            .max_width(480.0)
+            .show(ctx, |ui| {
+                let resp = ui.add_sized(
+                    [456.0, 28.0],
+                    egui::TextEdit::singleline(&mut self.cmd_palette_query)
+                        .hint_text("Gõ tên công cụ: raid, apfs, gpt, lz4, bitlocker, ssd, wifi..."),
+                );
+                resp.request_focus();
+                ui.add_space(6.0);
+                egui::ScrollArea::vertical()
+                    .max_height(320.0)
+                    .show(ui, |ui| {
+                        for (pos, &(idx, title, tab_opt)) in filtered.iter().enumerate() {
+                            let is_sel = pos == self.cmd_palette_idx;
+                            let btn = egui::Button::new(
+                                egui::RichText::new(title).size(13.0).color(if is_sel {
+                                    egui::Color32::WHITE
+                                } else {
+                                    ui.visuals().text_color()
+                                }),
+                            )
+                            .rounding(egui::Rounding::same(6.0))
+                            .fill(if is_sel {
+                                p.blue
+                            } else {
+                                egui::Color32::TRANSPARENT
+                            });
+                            if ui.add_sized([448.0, 28.0], btn).clicked() {
+                                chosen = Some((idx, tab_opt));
+                            }
+                        }
+                    });
+                ui.add_space(4.0);
+                ui.horizontal(|ui| {
+                    ui.label(
+                        egui::RichText::new("↑↓ Chọn · Enter mở ngay · Esc đóng")
+                            .small()
+                            .color(p.blue),
+                    );
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui.button("Đóng").clicked() {
+                            close = true;
+                        }
+                    });
+                });
+            });
+        if let Some((idx, tab_opt)) = chosen {
+            if let Some(t) = tab_opt {
+                self.active_tab = t;
+            } else if idx == entries.len() - 2 {
+                self.start_quick_pass();
+            } else {
+                self.dark_mode = !self.dark_mode;
+                apply_app_style(ctx, self.dark_mode);
+                self.toast_msg = Some((
+                    if self.dark_mode {
+                        "Đã chuyển sang giao diện Tối (Apple Dark)".to_string()
+                    } else {
+                        "Đã chuyển sang giao diện Sáng (Apple Light)".to_string()
+                    },
+                    Instant::now(),
+                ));
+            }
+            close = true;
+        }
+        if close {
+            self.cmd_palette_open = false;
+        }
+    }
+}

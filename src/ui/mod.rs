@@ -1,3 +1,4 @@
+pub mod shell;
 pub mod tabs_core;
 pub mod tabs_deploy;
 pub mod tabs_diag;

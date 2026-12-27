@@ -123,11 +123,12 @@ pub fn json_get_f32(json: &str, key: &str) -> Option<f32> {
 }
 
 /// Safely cleans leftover KHC Boot temporary files (`khc_*`, `khc-boot-*`, `KHC_Slim_*`, `.khc-boot_dl_*`)
-/// in `dir` across Windows (`%TEMP%`), macOS (`$TMPDIR`) & Linux (`/tmp`) without touching user files.
-pub fn cleanup_khc_temp_junk_in(dir: &Path) -> usize {
+/// in `dir` older than `min_age` across Windows (`%TEMP%`), macOS (`$TMPDIR`) & Linux (`/tmp`).
+pub fn cleanup_khc_temp_junk_in_older_than(dir: &Path, min_age: std::time::Duration) -> usize {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return 0;
     };
+    let now = std::time::SystemTime::now();
     let mut removed = 0usize;
     for ent in entries.flatten() {
         let name = ent.file_name().to_string_lossy().into_owned();
@@ -136,6 +137,18 @@ pub fn cleanup_khc_temp_junk_in(dir: &Path) -> usize {
             || name.starts_with("KHC_Slim_")
             || name.starts_with(".khc-boot_dl_")
         {
+            if !min_age.is_zero() {
+                let stale = ent
+                    .metadata()
+                    .ok()
+                    .and_then(|m| m.modified().ok())
+                    .and_then(|t| now.duration_since(t).ok())
+                    .map(|age| age >= min_age)
+                    .unwrap_or(false);
+                if !stale {
+                    continue;
+                }
+            }
             let p = ent.path();
             let ok = if p.is_dir() {
                 std::fs::remove_dir_all(&p).is_ok()
@@ -150,10 +163,14 @@ pub fn cleanup_khc_temp_junk_in(dir: &Path) -> usize {
     removed
 }
 
-/// Cleans KHC Boot temp junk in OS temp dir (Windows/macOS/Linux) + stale `.old` / `.khc-boot_dl_*` next to binary.
+/// Cleans stale KHC Boot temp junk (>10 min old so active sibling instances/jobs are untouched)
+/// in OS temp dir (Windows/macOS/Linux) + stale `.old` / `.khc-boot_dl_*` next to binary.
 #[cfg_attr(coverage_nightly, coverage(off))]
 pub fn cleanup_khc_temp_junk() {
-    let _ = cleanup_khc_temp_junk_in(&std::env::temp_dir());
+    let _ = cleanup_khc_temp_junk_in_older_than(
+        &std::env::temp_dir(),
+        std::time::Duration::from_secs(600),
+    );
     if let Ok(exe) = std::env::current_exe() {
         for suffix in ["exe.old", "old"] {
             let old = exe.with_extension(suffix);
@@ -216,7 +233,12 @@ pub fn sync_windows_titlebar_theme(dark: bool) {
 /// Zero-dependency native OS file picker dialog (Win32 `GetOpenFileNameW` / macOS `osascript` / Linux `zenity`).
 #[cfg_attr(coverage_nightly, coverage(off))]
 pub fn pick_file_dialog(title: &str) -> Option<String> {
-    #[cfg(target_os = "windows")]
+    #[cfg(test)]
+    {
+        let _ = title;
+        None
+    }
+    #[cfg(all(not(test), target_os = "windows"))]
     {
         #[repr(C)]
         struct OpenFileNameW {
@@ -287,7 +309,7 @@ pub fn pick_file_dialog(title: &str) -> Option<String> {
         }
         None
     }
-    #[cfg(target_os = "macos")]
+    #[cfg(all(not(test), target_os = "macos"))]
     {
         let mut c = silent_cmd("osascript");
         let esc = title.replace('"', "'");
@@ -295,7 +317,7 @@ pub fn pick_file_dialog(title: &str) -> Option<String> {
             "-e",
             &format!("POSIX path of (choose file with prompt \"{esc}\")"),
         ]);
-        let out = run_cmd_with_timeout(c, Duration::from_secs(120)).ok()?;
+        let out = run_cmd_with_timeout(c, std::time::Duration::from_secs(120)).ok()?;
         let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
         if out.status.success() && !s.is_empty() {
             Some(s)
@@ -303,11 +325,11 @@ pub fn pick_file_dialog(title: &str) -> Option<String> {
             None
         }
     }
-    #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
+    #[cfg(all(not(test), not(target_os = "windows"), not(target_os = "macos")))]
     {
         let mut c = silent_cmd("zenity");
         c.args(["--file-selection", &format!("--title={title}")]);
-        let out = run_cmd_with_timeout(c, Duration::from_secs(120)).ok()?;
+        let out = run_cmd_with_timeout(c, std::time::Duration::from_secs(120)).ok()?;
         let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
         if out.status.success() && !s.is_empty() {
             Some(s)
@@ -1062,7 +1084,12 @@ mod tests {
         std::fs::write(dir.join(".khc-boot_dl_99.tmp"), b"2").unwrap();
         let _ = std::fs::create_dir_all(dir.join("KHC_Slim_99"));
         std::fs::write(dir.join("keep_user_doc.txt"), b"safe").unwrap();
-        let n = cleanup_khc_temp_junk_in(&dir);
+        // Fresh entries must be preserved when min_age > 0 (prevents clobbering active sibling instances/tests)
+        assert_eq!(
+            cleanup_khc_temp_junk_in_older_than(&dir, std::time::Duration::from_secs(600)),
+            0
+        );
+        let n = cleanup_khc_temp_junk_in_older_than(&dir, std::time::Duration::ZERO);
         assert_eq!(n, 3);
         assert!(dir.join("keep_user_doc.txt").is_file());
         let _ = std::fs::remove_dir_all(&dir);

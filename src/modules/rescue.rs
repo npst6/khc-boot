@@ -605,7 +605,7 @@ Set-ItemProperty -Path $adv -Name "HideFileExt" -Value 0 -Type DWord
 $desk = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\HideDesktopIcons\NewStartPanel"
 if (!(Test-Path $desk)) { New-Item -Path $desk -Force | Out-Null }
 Set-ItemProperty -Path $desk -Name "{20D04FE0-3AEA-1069-A2D8-08002B30309D}" -Value 0 -Type DWord
-Remove-Item "$env:TEMP\*" -Recurse -Force -ErrorAction SilentlyContinue
+Get-ChildItem $env:TEMP -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -lt (Get-Date).AddHours(-1) } | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
 Write-Output "HOAN TAT TOI UU SAU CAI WIN: Hieu nang cao (Desktop + S0ix) · Mui gio VN · Hien This PC · Hien duoi file · Don Temp!"
 "#;
         match run_out("powershell", &["-NoProfile", "-Command", script], 60) {

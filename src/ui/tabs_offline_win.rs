@@ -1,6 +1,6 @@
 use crate::ui::theme::{
-    apple_button, apple_button_enabled, apple_page_header, copyable_log, labeled_input,
-    labeled_input_hint, palette, show_card, small_btn,
+    apple_button, apple_button_enabled, apple_page_header, apple_segmented_bar, copyable_log,
+    labeled_input, labeled_input_hint, palette, show_card, small_btn,
 };
 use crate::KhcBootApp;
 use eframe::egui;
@@ -25,546 +25,577 @@ impl KhcBootApp {
             pill,
         );
 
+        apple_segmented_bar(
+            ui,
+            self.dark_mode,
+            &mut self.offline_subtab,
+            &[
+                "BitLocker & Boot/BCD",
+                "WIM/ESD & Driver",
+                "Live OS & Offline",
+            ],
+        );
+
         // 1) BitLocker / FileVault / LUKS Inspector & 48-Digit Unlocker
-        show_card(ui, self.dark_mode, &mut |ui| {
-            ui.strong("1. Kiểm tra Mã hóa Ổ đĩa (BitLocker / FileVault / LUKS) & Mở khóa Recovery Key 48 số");
-            ui.add_space(4.0);
-            ui.horizontal_wrapped(|ui| {
-                if !self.offline_win.is_busy()
-                    && ui.button("Kiểm tra trạng thái BitLocker").clicked()
-                {
-                    self.offline_win.check_bitlocker_status_async();
-                }
-                labeled_input(ui, "Ổ khóa:", &mut self.offline_win.bitlocker_drive, 36.0);
-                ui.label("Recovery Key (48 số):");
-                ui.add_sized(
-                    [260.0, 24.0],
-                    egui::TextEdit::singleline(&mut self.offline_win.recovery_key).password(true),
-                );
-                if !self.offline_win.is_busy()
-                    && apple_button(ui, "Mở khóa BitLocker", p.blue).clicked()
-                {
-                    self.offline_win.unlock_bitlocker_async();
-                }
-                if !self.offline_win.is_busy()
-                    && small_btn(
-                        ui,
-                        self.offline_win.confirm_dangerous_op,
-                        "Tắt hẳn BitLocker (-off)",
-                    )
-                {
-                    self.offline_win.turn_off_bitlocker_async();
-                }
-            });
-        });
-
-        ui.add_space(8.0);
-
-        // 2) BCD Boot Manager, BootRepair & UEFI Firmware Setup (BootICE / EasyUEFI replacement)
-        show_card(ui, self.dark_mode, &mut |ui| {
-            ui.strong("2. Sửa Boot Windows 1 Chạm & Quản Lý UEFI/BCD (Thay BootICE · EasyUEFI)");
-            ui.add_space(4.0);
-            ui.horizontal_wrapped(|ui| {
-                if !self.offline_win.is_busy()
-                    && ui.button("Xem danh sách Boot (BCD/UEFI)").clicked()
-                {
-                    self.offline_win.list_bcd_entries_async();
-                }
-                labeled_input(
-                    ui,
-                    "Tệp sao lưu BCD:",
-                    &mut self.offline_win.bcd_backup_path,
-                    180.0,
-                );
-                if !self.offline_win.is_busy() {
-                    if ui.button("Sao lưu BCD").clicked() {
-                        self.offline_win.backup_bcd_async();
-                    }
-                    if small_btn(ui, self.offline_win.confirm_dangerous_op, "Khôi phục BCD") {
-                        self.offline_win.restore_bcd_async();
-                    }
-                }
-            });
-            ui.add_space(4.0);
-            ui.horizontal_wrapped(|ui| {
-                labeled_input(
-                    ui,
-                    "Ổ Windows:",
-                    &mut self.offline_win.boot_repair_win_drive,
-                    34.0,
-                );
-                labeled_input(
-                    ui,
-                    "Ổ EFI/Boot (trống=tự động):",
-                    &mut self.offline_win.boot_repair_efi_drive,
-                    34.0,
-                );
-                for m in ["ALL", "UEFI", "BIOS"] {
-                    ui.radio_value(&mut self.offline_win.boot_repair_mode, m.to_string(), m);
-                }
-                if !self.offline_win.is_busy() {
-                    let ok = self.offline_win.confirm_dangerous_op;
-                    if apple_button_enabled(ui, ok, "Sửa Boot Windows (1 chạm)", p.blue).clicked()
+        if self.offline_subtab == 0 {
+            show_card(ui, self.dark_mode, &mut |ui| {
+                ui.strong("1. Kiểm tra Mã hóa Ổ đĩa (BitLocker / FileVault / LUKS) & Mở khóa Recovery Key 48 số");
+                ui.add_space(4.0);
+                ui.horizontal_wrapped(|ui| {
+                    if !self.offline_win.is_busy()
+                        && ui.button("Kiểm tra trạng thái BitLocker").clicked()
                     {
-                        self.offline_win.repair_windows_boot_async();
+                        self.offline_win.check_bitlocker_status_async();
                     }
-                    if apple_button_enabled(ui, ok, "Sửa Boot Pro (+ Bơm Driver VMD/NVMe)", p.green)
-                        .clicked()
+                    labeled_input(ui, "Ổ khóa:", &mut self.offline_win.bitlocker_drive, 36.0);
+                    ui.label("Recovery Key (48 số):");
+                    ui.add_sized(
+                        [260.0, 24.0],
+                        egui::TextEdit::singleline(&mut self.offline_win.recovery_key)
+                            .password(true),
+                    );
+                    if !self.offline_win.is_busy()
+                        && apple_button(ui, "Mở khóa BitLocker", p.blue).clicked()
                     {
-                        self.offline_win.repair_boot_pro_with_drivers_async();
+                        self.offline_win.unlock_bitlocker_async();
+                    }
+                    if !self.offline_win.is_busy()
+                        && small_btn(
+                            ui,
+                            self.offline_win.confirm_dangerous_op,
+                            "Tắt hẳn BitLocker (-off)",
+                        )
+                    {
+                        self.offline_win.turn_off_bitlocker_async();
+                    }
+                });
+            });
+
+            ui.add_space(8.0);
+
+            // 2) BCD Boot Manager, BootRepair & UEFI Firmware Setup (BootICE / EasyUEFI replacement)
+            show_card(ui, self.dark_mode, &mut |ui| {
+                ui.strong(
+                    "2. Sửa Boot Windows 1 Chạm & Quản Lý UEFI/BCD (Thay BootICE · EasyUEFI)",
+                );
+                ui.add_space(4.0);
+                ui.horizontal_wrapped(|ui| {
+                    if !self.offline_win.is_busy()
+                        && ui.button("Xem danh sách Boot (BCD/UEFI)").clicked()
+                    {
+                        self.offline_win.list_bcd_entries_async();
                     }
                     labeled_input(
                         ui,
-                        "BootNext:",
-                        &mut self.offline_win.uefi_bootnext_hex,
-                        52.0,
+                        "Tệp sao lưu BCD:",
+                        &mut self.offline_win.bcd_backup_path,
+                        180.0,
                     );
-                    if ui.button("Đặt BootNext").clicked() {
-                        self.offline_win.set_uefi_bootnext_async();
-                    }
-                    if small_btn(ui, ok, "Vào BIOS/UEFI ngay") {
-                        self.offline_win.reboot_to_firmware_async();
-                    }
-                    if ui.button("Quét Mục UEFI Firmware").clicked() {
-                        self.offline_win.refresh_uefi_entries_async();
-                    }
-                }
-            });
-            ui.add_space(4.0);
-            ui.horizontal_wrapped(|ui| {
-                ui.strong("HDD Boot (Chạy WinPE không cần USB):");
-                labeled_input(ui, "Ổ:", &mut self.offline_win.hdd_boot_drive, 30.0);
-                labeled_input(ui, "WIM:", &mut self.offline_win.hdd_boot_wim, 150.0);
-                labeled_input(ui, "SDI:", &mut self.offline_win.hdd_boot_sdi, 140.0);
-                if !self.offline_win.is_busy() {
-                    if ui.button("Mô phỏng HDD Boot").clicked() {
-                        self.offline_win.install_hdd_boot_async(true);
-                    }
-                    if small_btn(ui, self.offline_win.confirm_dangerous_op, "Cài HDD Boot") {
-                        self.offline_win.install_hdd_boot_async(false);
-                    }
-                }
-            });
-            let uefi_list = self.offline_win.uefi_entries_snapshot();
-            if !uefi_list.is_empty() {
-                ui.add_space(6.0);
-                for entry in uefi_list.iter().take(12) {
-                    ui.horizontal_wrapped(|ui| {
-                        ui.monospace(format!("{} · {}", entry.id, entry.description));
-                        if !entry.path.is_empty() {
-                            ui.label(egui::RichText::new(&entry.path).small().weak());
+                    if !self.offline_win.is_busy() {
+                        if ui.button("Sao lưu BCD").clicked() {
+                            self.offline_win.backup_bcd_async();
                         }
-                        if !self.offline_win.is_busy() {
-                            let ok = self.offline_win.confirm_dangerous_op;
-                            if small_btn(ui, ok, "Boot kế tiếp") {
-                                self.offline_win
-                                    .set_uefi_entry_target_async(&entry.id, true);
+                        if small_btn(ui, self.offline_win.confirm_dangerous_op, "Khôi phục BCD")
+                        {
+                            self.offline_win.restore_bcd_async();
+                        }
+                    }
+                });
+                ui.add_space(4.0);
+                ui.horizontal_wrapped(|ui| {
+                    labeled_input(
+                        ui,
+                        "Ổ Windows:",
+                        &mut self.offline_win.boot_repair_win_drive,
+                        34.0,
+                    );
+                    labeled_input(
+                        ui,
+                        "Ổ EFI/Boot (trống=tự động):",
+                        &mut self.offline_win.boot_repair_efi_drive,
+                        34.0,
+                    );
+                    for m in ["ALL", "UEFI", "BIOS"] {
+                        ui.radio_value(&mut self.offline_win.boot_repair_mode, m.to_string(), m);
+                    }
+                    if !self.offline_win.is_busy() {
+                        let ok = self.offline_win.confirm_dangerous_op;
+                        if apple_button_enabled(ui, ok, "Sửa Boot Windows (1 chạm)", p.blue)
+                            .clicked()
+                        {
+                            self.offline_win.repair_windows_boot_async();
+                        }
+                        if apple_button_enabled(
+                            ui,
+                            ok,
+                            "Sửa Boot Pro (+ Bơm Driver VMD/NVMe)",
+                            p.green,
+                        )
+                        .clicked()
+                        {
+                            self.offline_win.repair_boot_pro_with_drivers_async();
+                        }
+                        labeled_input(
+                            ui,
+                            "BootNext:",
+                            &mut self.offline_win.uefi_bootnext_hex,
+                            52.0,
+                        );
+                        if ui.button("Đặt BootNext").clicked() {
+                            self.offline_win.set_uefi_bootnext_async();
+                        }
+                        if small_btn(ui, ok, "Vào BIOS/UEFI ngay") {
+                            self.offline_win.reboot_to_firmware_async();
+                        }
+                        if ui.button("Quét Mục UEFI Firmware").clicked() {
+                            self.offline_win.refresh_uefi_entries_async();
+                        }
+                    }
+                });
+                ui.add_space(4.0);
+                ui.horizontal_wrapped(|ui| {
+                    ui.strong("HDD Boot (Chạy WinPE không cần USB):");
+                    labeled_input(ui, "Ổ:", &mut self.offline_win.hdd_boot_drive, 30.0);
+                    labeled_input(ui, "WIM:", &mut self.offline_win.hdd_boot_wim, 150.0);
+                    labeled_input(ui, "SDI:", &mut self.offline_win.hdd_boot_sdi, 140.0);
+                    if !self.offline_win.is_busy() {
+                        if ui.button("Mô phỏng HDD Boot").clicked() {
+                            self.offline_win.install_hdd_boot_async(true);
+                        }
+                        if small_btn(ui, self.offline_win.confirm_dangerous_op, "Cài HDD Boot") {
+                            self.offline_win.install_hdd_boot_async(false);
+                        }
+                    }
+                });
+                let uefi_list = self.offline_win.uefi_entries_snapshot();
+                if !uefi_list.is_empty() {
+                    ui.add_space(6.0);
+                    for entry in uefi_list.iter().take(12) {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.monospace(format!("{} · {}", entry.id, entry.description));
+                            if !entry.path.is_empty() {
+                                ui.label(egui::RichText::new(&entry.path).small().weak());
                             }
-                            if small_btn(ui, ok, "Đặt mặc định") {
-                                self.offline_win
-                                    .set_uefi_entry_target_async(&entry.id, false);
+                            if !self.offline_win.is_busy() {
+                                let ok = self.offline_win.confirm_dangerous_op;
+                                if small_btn(ui, ok, "Boot kế tiếp") {
+                                    self.offline_win
+                                        .set_uefi_entry_target_async(&entry.id, true);
+                                }
+                                if small_btn(ui, ok, "Đặt mặc định") {
+                                    self.offline_win
+                                        .set_uefi_entry_target_async(&entry.id, false);
+                                }
+                            }
+                        });
+                    }
+                }
+            });
+        } // end subtab 0
+
+        // 3) WinDeploy (.WIM/.ESD Installer) & DISM System Partition Backup (WinNTSetup / DISM++ replacement)
+        if self.offline_subtab == 1 {
+            show_card(ui, self.dark_mode, &mut |ui| {
+                ui.strong("3. Cài Windows Trực Tiếp (.WIM/.ESD) & Sao Lưu Hệ Thống (Thay WinNTSetup · DISM++)");
+                ui.add_space(4.0);
+                ui.horizontal_wrapped(|ui| {
+                    labeled_input(
+                        ui,
+                        "Ổ nguồn:",
+                        &mut self.offline_win.wim_capture_drive,
+                        34.0,
+                    );
+                    labeled_input(
+                        ui,
+                        "Tệp .WIM/.ESD:",
+                        &mut self.offline_win.wim_file_path,
+                        230.0,
+                    );
+                    if !self.offline_win.is_busy() && ui.button("Đọc bản Win (Index)").clicked()
+                    {
+                        self.offline_win.inspect_wim_editions_async();
+                    }
+                    if !self.offline_win.is_busy()
+                        && ui.button("Đọc OEM BIOS & Chọn bản Win").clicked()
+                    {
+                        self.offline_win.detect_oem_edition_async();
+                    }
+                    labeled_input(
+                        ui,
+                        "Ổ cài/bung:",
+                        &mut self.offline_win.wim_apply_drive,
+                        34.0,
+                    );
+                });
+                let editions = self.offline_win.wim_editions();
+                if !editions.is_empty() {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label("Chọn bản Windows:");
+                        for ed in editions {
+                            ui.radio_value(
+                                &mut self.offline_win.wim_selected_index,
+                                ed.index,
+                                format!("[{}] {}", ed.index, ed.name),
+                            );
+                        }
+                    });
+                }
+                ui.horizontal_wrapped(|ui| {
+                    ui.checkbox(
+                        &mut self.offline_win.wim_bypass_win11,
+                        "Bypass TPM 2.0 / RAM / Secure Boot + Bỏ qua TK Microsoft (Win11)",
+                    );
+                    ui.checkbox(
+                        &mut self.offline_win.wim_inject_drivers,
+                        "Tự bơm thư mục Driver (mục 4) vào Windows mới",
+                    );
+                });
+                ui.horizontal_wrapped(|ui| {
+                    ui.checkbox(
+                        &mut self.offline_win.confirm_dangerous_op,
+                        "Xác nhận cho phép Cài Win / Sửa Boot / Khôi phục BCD / Xóa pass SAM",
+                    );
+                    if !self.offline_win.is_busy() {
+                        let ok = self.offline_win.confirm_dangerous_op;
+                        if apple_button_enabled(ui, ok, "Cài Windows (.WIM/.ESD) + Boot", p.blue)
+                            .clicked()
+                        {
+                            self.offline_win.deploy_windows_wim_async();
+                        }
+                        if apple_button(ui, "Sao lưu phân vùng -> .WIM", p.green).clicked() {
+                            self.offline_win.capture_wim_backup_async();
+                        }
+                        if apple_button_enabled(ui, ok, "Bung .WIM (Index 1)", p.red).clicked() {
+                            self.offline_win.apply_wim_restore_async();
+                        }
+                    }
+                });
+            });
+
+            ui.add_space(8.0);
+
+            // 4) Driver Harvester + Local Account Audit
+            show_card(ui, self.dark_mode, &mut |ui| {
+                ui.strong(
+                    "4. Trích Xuất Toàn Bộ Driver Chính Chủ Ra USB & Kiểm Tra Tài Khoản Cục Bộ",
+                );
+                ui.add_space(4.0);
+                ui.horizontal_wrapped(|ui| {
+                    labeled_input(
+                        ui,
+                        "Thư mục xuất Driver:",
+                        &mut self.offline_win.driver_export_dir,
+                        210.0,
+                    );
+                    labeled_input(
+                        ui,
+                        "Ổ Win offline:",
+                        &mut self.offline_win.offline_win_drive,
+                        36.0,
+                    );
+                    if !self.offline_win.is_busy() {
+                        if ui.button("Xuất Driver máy đang chạy").clicked() {
+                            self.offline_win.export_drivers_async(false);
+                        }
+                        if ui.button("Xuất Driver Windows Offline").clicked() {
+                            self.offline_win.export_drivers_async(true);
+                        }
+                        if ui.button("Xem tài khoản cục bộ").clicked() {
+                            self.offline_win.list_local_accounts_async();
+                        }
+                    }
+                });
+            });
+        } // end subtab 1
+
+        // 5) 1-Click Rescue OS GUI Wrappers (chntpw, dislocker, ddrescue — zero CLI typing!)
+        if self.offline_subtab == 2 {
+            show_card(ui, self.dark_mode, &mut |ui| {
+                ui.strong("5. Cứu Hộ 1 Chạm Trong KHC Boot Live OS (Không Cần Gõ Lệnh: Auto-Mount · Phá Pass Win · BitLocker Linux · ddrescue)");
+                ui.add_space(4.0);
+                ui.horizontal_wrapped(|ui| {
+                    if !self.offline_win.is_busy() {
+                        if ui.button("Quét phân vùng /dev/...").clicked() {
+                            self.offline_win.refresh_linux_partitions();
+                        }
+                        if ui.button("Tự dò & Mount ổ Windows → /mnt/win").clicked() {
+                            self.offline_win.auto_mount_windows_ntfs_async();
+                        }
+                    }
+                });
+                if !self.offline_win.detected_linux_parts.is_empty() {
+                    let parts = self.offline_win.detected_linux_parts.clone();
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label("Chọn nhanh:");
+                        for line in parts.iter().take(12) {
+                            if let Some(dev) = line.split_whitespace().next() {
+                                if ui.small_button(line).clicked() {
+                                    self.offline_win.linux_bl_dev = dev.to_string();
+                                    self.offline_win.ddrescue_src = dev.to_string();
+                                }
                             }
                         }
                     });
                 }
-            }
-        });
-
-        ui.add_space(8.0);
-
-        // 3) WinDeploy (.WIM/.ESD Installer) & DISM System Partition Backup (WinNTSetup / DISM++ replacement)
-        show_card(ui, self.dark_mode, &mut |ui| {
-            ui.strong("3. Cài Windows Trực Tiếp (.WIM/.ESD) & Sao Lưu Hệ Thống (Thay WinNTSetup · DISM++)");
-            ui.add_space(4.0);
-            ui.horizontal_wrapped(|ui| {
-                labeled_input(
-                    ui,
-                    "Ổ nguồn:",
-                    &mut self.offline_win.wim_capture_drive,
-                    34.0,
-                );
-                labeled_input(
-                    ui,
-                    "Tệp .WIM/.ESD:",
-                    &mut self.offline_win.wim_file_path,
-                    230.0,
-                );
-                if !self.offline_win.is_busy() && ui.button("Đọc bản Win (Index)").clicked() {
-                    self.offline_win.inspect_wim_editions_async();
-                }
-                if !self.offline_win.is_busy() && ui.button("Đọc OEM BIOS & Chọn bản Win").clicked()
-                {
-                    self.offline_win.detect_oem_edition_async();
-                }
-                labeled_input(
-                    ui,
-                    "Ổ cài/bung:",
-                    &mut self.offline_win.wim_apply_drive,
-                    34.0,
-                );
-            });
-            let editions = self.offline_win.wim_editions();
-            if !editions.is_empty() {
                 ui.horizontal_wrapped(|ui| {
-                    ui.label("Chọn bản Windows:");
-                    for ed in editions {
-                        ui.radio_value(
-                            &mut self.offline_win.wim_selected_index,
-                            ed.index,
-                            format!("[{}] {}", ed.index, ed.name),
-                        );
-                    }
-                });
-            }
-            ui.horizontal_wrapped(|ui| {
-                ui.checkbox(
-                    &mut self.offline_win.wim_bypass_win11,
-                    "Bypass TPM 2.0 / RAM / Secure Boot + Bỏ qua TK Microsoft (Win11)",
-                );
-                ui.checkbox(
-                    &mut self.offline_win.wim_inject_drivers,
-                    "Tự bơm thư mục Driver (mục 4) vào Windows mới",
-                );
-            });
-            ui.horizontal_wrapped(|ui| {
-                ui.checkbox(
-                    &mut self.offline_win.confirm_dangerous_op,
-                    "Xác nhận cho phép Cài Win / Sửa Boot / Khôi phục BCD / Xóa pass SAM",
-                );
-                if !self.offline_win.is_busy() {
-                    let ok = self.offline_win.confirm_dangerous_op;
-                    if apple_button_enabled(ui, ok, "Cài Windows (.WIM/.ESD) + Boot", p.blue)
+                    labeled_input(
+                        ui,
+                        "Mount Win:",
+                        &mut self.offline_win.linux_win_mount,
+                        110.0,
+                    );
+                    labeled_input(ui, "Tài khoản:", &mut self.offline_win.sam_username, 120.0);
+                    if !self.offline_win.is_busy()
+                        && apple_button_enabled(
+                            ui,
+                            self.offline_win.confirm_dangerous_op,
+                            "Xóa Pass & Mở Khóa SAM (chntpw)",
+                            p.orange,
+                        )
                         .clicked()
                     {
-                        self.offline_win.deploy_windows_wim_async();
-                    }
-                    if apple_button(ui, "Sao lưu phân vùng -> .WIM", p.green).clicked() {
-                        self.offline_win.capture_wim_backup_async();
-                    }
-                    if apple_button_enabled(ui, ok, "Bung .WIM (Index 1)", p.red).clicked() {
-                        self.offline_win.apply_wim_restore_async();
-                    }
-                }
-            });
-        });
-
-        ui.add_space(8.0);
-
-        // 4) Driver Harvester + Local Account Audit
-        show_card(ui, self.dark_mode, &mut |ui| {
-            ui.strong("4. Trích Xuất Toàn Bộ Driver Chính Chủ Ra USB & Kiểm Tra Tài Khoản Cục Bộ");
-            ui.add_space(4.0);
-            ui.horizontal_wrapped(|ui| {
-                labeled_input(
-                    ui,
-                    "Thư mục xuất Driver:",
-                    &mut self.offline_win.driver_export_dir,
-                    210.0,
-                );
-                labeled_input(
-                    ui,
-                    "Ổ Win offline:",
-                    &mut self.offline_win.offline_win_drive,
-                    36.0,
-                );
-                if !self.offline_win.is_busy() {
-                    if ui.button("Xuất Driver máy đang chạy").clicked() {
-                        self.offline_win.export_drivers_async(false);
-                    }
-                    if ui.button("Xuất Driver Windows Offline").clicked() {
-                        self.offline_win.export_drivers_async(true);
-                    }
-                    if ui.button("Xem tài khoản cục bộ").clicked() {
-                        self.offline_win.list_local_accounts_async();
-                    }
-                }
-            });
-        });
-
-        ui.add_space(8.0);
-
-        // 5) 1-Click Rescue OS GUI Wrappers (chntpw, dislocker, ddrescue — zero CLI typing!)
-        show_card(ui, self.dark_mode, &mut |ui| {
-            ui.strong("5. Cứu Hộ 1 Chạm Trong KHC Boot Live OS (Không Cần Gõ Lệnh: Auto-Mount · Phá Pass Win · BitLocker Linux · ddrescue)");
-            ui.add_space(4.0);
-            ui.horizontal_wrapped(|ui| {
-                if !self.offline_win.is_busy() {
-                    if ui.button("Quét phân vùng /dev/...").clicked() {
-                        self.offline_win.refresh_linux_partitions();
-                    }
-                    if ui.button("Tự dò & Mount ổ Windows → /mnt/win").clicked() {
-                        self.offline_win.auto_mount_windows_ntfs_async();
-                    }
-                }
-            });
-            if !self.offline_win.detected_linux_parts.is_empty() {
-                let parts = self.offline_win.detected_linux_parts.clone();
-                ui.horizontal_wrapped(|ui| {
-                    ui.label("Chọn nhanh:");
-                    for line in parts.iter().take(12) {
-                        if let Some(dev) = line.split_whitespace().next() {
-                            if ui.small_button(line).clicked() {
-                                self.offline_win.linux_bl_dev = dev.to_string();
-                                self.offline_win.ddrescue_src = dev.to_string();
-                            }
-                        }
+                        self.offline_win.start_chntpw_unlock_async();
                     }
                 });
-            }
-            ui.horizontal_wrapped(|ui| {
-                labeled_input(
-                    ui,
-                    "Mount Win:",
-                    &mut self.offline_win.linux_win_mount,
-                    110.0,
-                );
-                labeled_input(ui, "Tài khoản:", &mut self.offline_win.sam_username, 120.0);
-                if !self.offline_win.is_busy()
-                    && apple_button_enabled(
+                ui.horizontal_wrapped(|ui| {
+                    labeled_input(
                         ui,
-                        self.offline_win.confirm_dangerous_op,
-                        "Xóa Pass & Mở Khóa SAM (chntpw)",
-                        p.orange,
-                    )
-                    .clicked()
-                {
-                    self.offline_win.start_chntpw_unlock_async();
-                }
-            });
-            ui.horizontal_wrapped(|ui| {
-                labeled_input(
-                    ui,
-                    "Ổ BitLocker (/dev/...):",
-                    &mut self.offline_win.linux_bl_dev,
-                    130.0,
-                );
-                if !self.offline_win.is_busy()
-                    && apple_button(ui, "Mở & Mount BitLocker (dislocker)", p.blue).clicked()
-                {
-                    self.offline_win.start_dislocker_mount_async();
-                }
-            });
-            ui.horizontal_wrapped(|ui| {
-                labeled_input(
-                    ui,
-                    "ddrescue Nguồn:",
-                    &mut self.offline_win.ddrescue_src,
-                    120.0,
-                );
-                labeled_input(
-                    ui,
-                    "Đích (.img):",
-                    &mut self.offline_win.ddrescue_dst,
-                    190.0,
-                );
-                if !self.offline_win.is_busy()
-                    && apple_button_enabled(
+                        "Ổ BitLocker (/dev/...):",
+                        &mut self.offline_win.linux_bl_dev,
+                        130.0,
+                    );
+                    if !self.offline_win.is_busy()
+                        && apple_button(ui, "Mở & Mount BitLocker (dislocker)", p.blue).clicked()
+                    {
+                        self.offline_win.start_dislocker_mount_async();
+                    }
+                });
+                ui.horizontal_wrapped(|ui| {
+                    labeled_input(
                         ui,
-                        self.offline_win.confirm_dangerous_op,
-                        "Cứu Bad Sector (ddrescue)",
-                        p.purple,
-                    )
-                    .clicked()
-                {
-                    self.offline_win.start_ddrescue_clone_async();
-                }
+                        "ddrescue Nguồn:",
+                        &mut self.offline_win.ddrescue_src,
+                        120.0,
+                    );
+                    labeled_input(
+                        ui,
+                        "Đích (.img):",
+                        &mut self.offline_win.ddrescue_dst,
+                        190.0,
+                    );
+                    if !self.offline_win.is_busy()
+                        && apple_button_enabled(
+                            ui,
+                            self.offline_win.confirm_dangerous_op,
+                            "Cứu Bad Sector (ddrescue)",
+                            p.purple,
+                        )
+                        .clicked()
+                    {
+                        self.offline_win.start_ddrescue_clone_async();
+                    }
+                });
             });
-        });
 
-        ui.add_space(8.0);
-        show_card(ui, self.dark_mode, &mut |ui| {
-            ui.strong(
+            ui.add_space(8.0);
+            show_card(ui, self.dark_mode, &mut |ui| {
+                ui.strong(
                 "4b. Sửa Registry Offline · Tắt Driver/Service gây BSOD (Không vào được Windows)",
             );
-            ui.label(
+                ui.label(
                 egui::RichText::new(
                     "Nạp tệp Windows\\System32\\config\\SYSTEM của ổ Windows bị lỗi để liệt kê & tắt nhanh driver/service gây màn hình xanh (Start=4).",
                 )
                 .size(12.0)
                 .weak(),
             );
-            ui.horizontal_wrapped(|ui| {
-                labeled_input(
-                    ui,
-                    "Ổ Windows:",
-                    &mut self.offline_win.offline_win_drive,
-                    40.0,
-                );
-                labeled_input_hint(
-                    ui,
-                    "Tên Service/Driver:",
-                    &mut self.offline_win.offline_reg_service,
-                    150.0,
-                    "vd: nvlddmkm",
-                );
-                if !self.offline_win.is_busy() {
-                    let ok = self.offline_win.confirm_dangerous_op;
-                    if apple_button(ui, "Tự chẩn đoán lỗi Win", p.blue).clicked() {
-                        self.offline_win.auto_diagnose_windows_async();
-                    }
-                    if ui.button("Liệt kê Boot Drivers").clicked() {
-                        self.offline_win.list_offline_boot_drivers_async();
-                    }
-                    if ui.button("Xem Startup Offline").clicked() {
-                        self.offline_win.list_offline_startup_async();
-                    }
-                    if ui.button("Kiểm tra RegBack").clicked() {
-                        self.offline_win.inspect_regback_async();
-                    }
-                    if ui.button("Mô phỏng cứu RegBack").clicked() {
-                        self.offline_win.restore_regback_async(true);
-                    }
-                    if small_btn(ui, ok, "Khôi phục RegBack") {
-                        self.offline_win.restore_regback_async(false);
-                    }
-                    if apple_button_enabled(ui, ok, "Tắt Service/Driver (Start=4)", p.red).clicked()
-                    {
-                        self.offline_win.disable_offline_service_async();
-                    }
-                }
-            });
-            ui.add_space(4.0);
-            ui.horizontal_wrapped(|ui| {
-                labeled_input_hint(
-                    ui,
-                    "Xóa Startup Offline:",
-                    &mut self.offline_win.offline_startup_name,
-                    140.0,
-                    "Tên mục Run",
-                );
-                let ok = self.offline_win.confirm_dangerous_op;
-                if !self.offline_win.is_busy() && small_btn(ui, ok, "Xóa mục Startup") {
-                    self.offline_win.delete_offline_startup_async();
-                }
-                labeled_input(
-                    ui,
-                    "Tài khoản SAM (WinPE):",
-                    &mut self.offline_win.offline_sam_user,
-                    125.0,
-                );
-                if !self.offline_win.is_busy() {
-                    if ui.button("Quét User SAM").clicked() {
-                        self.offline_win.list_offline_sam_users_async();
-                    }
-                    if apple_button_enabled(ui, ok, "Mở khóa User SAM", p.orange).clicked() {
-                        self.offline_win.unlock_offline_sam_user_async();
-                    }
-                    if apple_button_enabled(ui, ok, "Xóa Pass SAM (WinPE)", p.red).clicked() {
-                        self.offline_win.blank_offline_sam_password_async();
-                    }
-                    if apple_button_enabled(ui, ok, "Bật Admin Ẩn (MS Account)", p.blue).clicked()
-                    {
-                        self.offline_win.enable_builtin_admin_sam_async();
-                    }
-                    if apple_button_enabled(ui, ok, "Gỡ khóa PIN / Hello (Win 10/11)", p.orange)
-                        .clicked()
-                    {
-                        self.offline_win.disable_hello_pin_offline_async();
-                    }
-                    if apple_button_enabled(ui, ok, "Hoàn tác SAM & PIN", p.green).clicked() {
-                        self.offline_win.restore_account_pin_backup_async();
-                    }
-                    if apple_button_enabled(ui, ok, "Bật Server/Domain Shell (Win+U)", p.purple)
-                        .clicked()
-                    {
-                        self.offline_win.domain_rescue_shell_async(false);
-                    }
-                    if small_btn(ui, ok, "Hoàn tác Server Shell") {
-                        self.offline_win.domain_rescue_shell_async(true);
-                    }
-                }
-            });
-            ui.add_space(4.0);
-            ui.horizontal_wrapped(|ui| {
-                labeled_input_hint(
-                    ui,
-                    "Gắn ảnh ảo (.vhd/.vhdx/.iso):",
-                    &mut self.offline_win.virtual_image_path,
-                    260.0,
-                    "vd: D:\\Backup\\WindowsImage.vhdx",
-                );
-                if !self.offline_win.is_busy() {
-                    if ui.button("Gắn (Mount)").clicked() {
-                        self.offline_win.mount_virtual_image_async(false);
-                    }
-                    if ui.button("Gỡ (Unmount)").clicked() {
-                        self.offline_win.mount_virtual_image_async(true);
-                    }
-                }
-            });
-            ui.add_space(4.0);
-            ui.horizontal_wrapped(|ui| {
-                labeled_input_hint(
-                    ui,
-                    "Gói Update lỗi (KB):",
-                    &mut self.offline_win.offline_update_pkg,
-                    220.0,
-                    "Package_for_RollupFix~...",
-                );
-                if !self.offline_win.is_busy() {
-                    let ok = self.offline_win.confirm_dangerous_op;
-                    if ui.button("Xem gói Update").clicked() {
-                        self.offline_win.list_offline_updates_async();
-                    }
-                    if small_btn(ui, ok, "Gỡ gói Update") {
-                        self.offline_win.remove_offline_update_async();
-                    }
-                    if small_btn(ui, ok, "SFC + DISM Offline") {
-                        self.offline_win.run_offline_sfc_dism_async();
-                    }
-                    if small_btn(ui, ok, "Sửa NTFS (chkdsk)") {
-                        self.offline_win.run_offline_chkdsk_async();
-                    }
-                    if small_btn(ui, ok, "Sửa BSOD 7B (AHCI/VMD)") {
-                        self.offline_win.fix_bsod_7b_storage_async();
-                    }
-                    if small_btn(ui, ok, "Khôi phục Shell/Userinit") {
-                        self.offline_win.repair_winlogon_shell_async();
-                    }
-                    if ui.button("Quét Virus Offline (Defender)").clicked() {
-                        self.offline_win.run_offline_defender_scan_async();
-                    }
-                    if ui.button("Tính rác ổ C (Dry-Run)").clicked() {
-                        self.offline_win.reclaim_offline_c_space_async(true);
-                    }
-                    if small_btn(ui, ok, "Giải phóng ổ C Offline") {
-                        self.offline_win.reclaim_offline_c_space_async(false);
-                    }
-                }
-            });
-            ui.add_space(4.0);
-            ui.horizontal_wrapped(|ui| {
-                labeled_input(
-                    ui,
-                    "UEFI .efi (cứu GRUB2/Dual-Boot):",
-                    &mut self.offline_win.uefi_efi_path,
-                    210.0,
-                );
-                if !self.offline_win.is_busy() {
-                    if ui.button("Xem UEFI Entries").clicked() {
-                        self.offline_win.list_uefi_firmware_entries_async();
-                    }
-                    if small_btn(ui, self.offline_win.confirm_dangerous_op, "Đặt Boot .efi") {
-                        self.offline_win.set_uefi_boot_path_async();
-                    }
-                }
-                ui.label("· Ổ trắng Disk #:");
-                ui.add(
-                    egui::DragValue::new(&mut self.offline_win.prep_blank_disk_num).range(0..=32),
-                );
-                if !self.offline_win.is_busy()
-                    && apple_button_enabled(
+                ui.horizontal_wrapped(|ui| {
+                    labeled_input(
                         ui,
-                        self.offline_win.confirm_dangerous_op,
-                        "Chia ổ trắng UEFI (S:+W:)",
-                        p.orange,
-                    )
-                    .clicked()
-                {
-                    self.offline_win.prep_uefi_blank_disk_async();
-                }
+                        "Ổ Windows:",
+                        &mut self.offline_win.offline_win_drive,
+                        40.0,
+                    );
+                    labeled_input_hint(
+                        ui,
+                        "Tên Service/Driver:",
+                        &mut self.offline_win.offline_reg_service,
+                        150.0,
+                        "vd: nvlddmkm",
+                    );
+                    if !self.offline_win.is_busy() {
+                        let ok = self.offline_win.confirm_dangerous_op;
+                        if apple_button(ui, "Tự chẩn đoán lỗi Win", p.blue).clicked() {
+                            self.offline_win.auto_diagnose_windows_async();
+                        }
+                        if ui.button("Liệt kê Boot Drivers").clicked() {
+                            self.offline_win.list_offline_boot_drivers_async();
+                        }
+                        if ui.button("Xem Startup Offline").clicked() {
+                            self.offline_win.list_offline_startup_async();
+                        }
+                        if ui.button("Kiểm tra RegBack").clicked() {
+                            self.offline_win.inspect_regback_async();
+                        }
+                        if ui.button("Mô phỏng cứu RegBack").clicked() {
+                            self.offline_win.restore_regback_async(true);
+                        }
+                        if small_btn(ui, ok, "Khôi phục RegBack") {
+                            self.offline_win.restore_regback_async(false);
+                        }
+                        if apple_button_enabled(ui, ok, "Tắt Service/Driver (Start=4)", p.red)
+                            .clicked()
+                        {
+                            self.offline_win.disable_offline_service_async();
+                        }
+                    }
+                });
+                ui.add_space(4.0);
+                ui.horizontal_wrapped(|ui| {
+                    labeled_input_hint(
+                        ui,
+                        "Xóa Startup Offline:",
+                        &mut self.offline_win.offline_startup_name,
+                        140.0,
+                        "Tên mục Run",
+                    );
+                    let ok = self.offline_win.confirm_dangerous_op;
+                    if !self.offline_win.is_busy() && small_btn(ui, ok, "Xóa mục Startup") {
+                        self.offline_win.delete_offline_startup_async();
+                    }
+                    labeled_input(
+                        ui,
+                        "Tài khoản SAM (WinPE):",
+                        &mut self.offline_win.offline_sam_user,
+                        125.0,
+                    );
+                    if !self.offline_win.is_busy() {
+                        if ui.button("Quét User SAM").clicked() {
+                            self.offline_win.list_offline_sam_users_async();
+                        }
+                        if apple_button_enabled(ui, ok, "Mở khóa User SAM", p.orange).clicked() {
+                            self.offline_win.unlock_offline_sam_user_async();
+                        }
+                        if apple_button_enabled(ui, ok, "Xóa Pass SAM (WinPE)", p.red).clicked() {
+                            self.offline_win.blank_offline_sam_password_async();
+                        }
+                        if apple_button_enabled(ui, ok, "Bật Admin Ẩn (MS Account)", p.blue)
+                            .clicked()
+                        {
+                            self.offline_win.enable_builtin_admin_sam_async();
+                        }
+                        if apple_button_enabled(ui, ok, "Gỡ khóa PIN / Hello (Win 10/11)", p.orange)
+                            .clicked()
+                        {
+                            self.offline_win.disable_hello_pin_offline_async();
+                        }
+                        if apple_button_enabled(ui, ok, "Hoàn tác SAM & PIN", p.green).clicked() {
+                            self.offline_win.restore_account_pin_backup_async();
+                        }
+                        if apple_button_enabled(ui, ok, "Bật Server/Domain Shell (Win+U)", p.purple)
+                            .clicked()
+                        {
+                            self.offline_win.domain_rescue_shell_async(false);
+                        }
+                        if small_btn(ui, ok, "Hoàn tác Server Shell") {
+                            self.offline_win.domain_rescue_shell_async(true);
+                        }
+                    }
+                });
+                ui.add_space(4.0);
+                ui.horizontal_wrapped(|ui| {
+                    labeled_input_hint(
+                        ui,
+                        "Gắn ảnh ảo (.vhd/.vhdx/.iso):",
+                        &mut self.offline_win.virtual_image_path,
+                        260.0,
+                        "vd: D:\\Backup\\WindowsImage.vhdx",
+                    );
+                    if !self.offline_win.is_busy() {
+                        if ui.button("Gắn (Mount)").clicked() {
+                            self.offline_win.mount_virtual_image_async(false);
+                        }
+                        if ui.button("Gỡ (Unmount)").clicked() {
+                            self.offline_win.mount_virtual_image_async(true);
+                        }
+                    }
+                });
+                ui.add_space(4.0);
+                ui.horizontal_wrapped(|ui| {
+                    labeled_input_hint(
+                        ui,
+                        "Gói Update lỗi (KB):",
+                        &mut self.offline_win.offline_update_pkg,
+                        220.0,
+                        "Package_for_RollupFix~...",
+                    );
+                    if !self.offline_win.is_busy() {
+                        let ok = self.offline_win.confirm_dangerous_op;
+                        if ui.button("Xem gói Update").clicked() {
+                            self.offline_win.list_offline_updates_async();
+                        }
+                        if small_btn(ui, ok, "Gỡ gói Update") {
+                            self.offline_win.remove_offline_update_async();
+                        }
+                        if small_btn(ui, ok, "SFC + DISM Offline") {
+                            self.offline_win.run_offline_sfc_dism_async();
+                        }
+                        if small_btn(ui, ok, "Sửa NTFS (chkdsk)") {
+                            self.offline_win.run_offline_chkdsk_async();
+                        }
+                        if small_btn(ui, ok, "Sửa BSOD 7B (AHCI/VMD)") {
+                            self.offline_win.fix_bsod_7b_storage_async();
+                        }
+                        if small_btn(ui, ok, "Khôi phục Shell/Userinit") {
+                            self.offline_win.repair_winlogon_shell_async();
+                        }
+                        if ui.button("Quét Virus Offline (Defender)").clicked() {
+                            self.offline_win.run_offline_defender_scan_async();
+                        }
+                        if ui.button("Tính rác ổ C (Dry-Run)").clicked() {
+                            self.offline_win.reclaim_offline_c_space_async(true);
+                        }
+                        if small_btn(ui, ok, "Giải phóng ổ C Offline") {
+                            self.offline_win.reclaim_offline_c_space_async(false);
+                        }
+                    }
+                });
+                ui.add_space(4.0);
+                ui.horizontal_wrapped(|ui| {
+                    labeled_input(
+                        ui,
+                        "UEFI .efi (cứu GRUB2/Dual-Boot):",
+                        &mut self.offline_win.uefi_efi_path,
+                        210.0,
+                    );
+                    if !self.offline_win.is_busy() {
+                        if ui.button("Xem UEFI Entries").clicked() {
+                            self.offline_win.list_uefi_firmware_entries_async();
+                        }
+                        if small_btn(ui, self.offline_win.confirm_dangerous_op, "Đặt Boot .efi")
+                        {
+                            self.offline_win.set_uefi_boot_path_async();
+                        }
+                    }
+                    ui.label("· Ổ trắng Disk #:");
+                    ui.add(
+                        egui::DragValue::new(&mut self.offline_win.prep_blank_disk_num)
+                            .range(0..=32),
+                    );
+                    if !self.offline_win.is_busy()
+                        && apple_button_enabled(
+                            ui,
+                            self.offline_win.confirm_dangerous_op,
+                            "Chia ổ trắng UEFI (S:+W:)",
+                            p.orange,
+                        )
+                        .clicked()
+                    {
+                        self.offline_win.prep_uefi_blank_disk_async();
+                    }
+                });
             });
-        });
+        } // end subtab 2
 
         ui.add_space(8.0);
         if self.offline_win.is_busy() {
