@@ -34,6 +34,7 @@ use std::io::{Read, Seek, SeekFrom};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+#[cfg(test)]
 use std::thread;
 use std::time::Instant;
 
@@ -460,7 +461,7 @@ impl DiskForensicsState {
             g.status = format!("Đang quét FAT32/exFAT {vol} (tối đa {limit_mb} MB)...");
         }
         let shared = Arc::clone(&self.shared);
-        thread::spawn(move || {
+        crate::modules::platform::spawn_bg(Box::new(move || {
             let res = run_fat_exfat_undelete(&vol, &dest, limit_mb, write_files);
             let mut g = lock_mut(&shared);
             g.busy = false;
@@ -478,7 +479,7 @@ impl DiskForensicsState {
                 }
                 Err(e) => g.status = format!("Lỗi quét FAT32/exFAT: {e}"),
             }
-        });
+        }));
     }
 
     pub fn start_lost_partition_scan(&self) {
@@ -496,7 +497,7 @@ impl DiskForensicsState {
                 format!("Đang quét tìm phân vùng bị xóa (GPT/NTFS/FAT32/exFAT/ext4) trên {src}...");
         }
         let shared = Arc::clone(&self.shared);
-        thread::spawn(move || {
+        crate::modules::platform::spawn_bg(Box::new(move || {
             let res = run_lost_partition_scan(&src, limit_mb);
             let mut g = lock_mut(&shared);
             g.busy = false;
@@ -511,7 +512,7 @@ impl DiskForensicsState {
                 }
                 Err(e) => g.status = format!("Lỗi quét phân vùng: {e}"),
             }
-        });
+        }));
     }
 
     pub fn mft_snapshot(&self) -> Vec<MftDeletedEntry> {
@@ -553,7 +554,7 @@ impl DiskForensicsState {
         self.cancel.store(false, Ordering::Relaxed);
         let cancel = Arc::clone(&self.cancel);
         let shared = Arc::clone(&self.shared);
-        thread::spawn(move || {
+        crate::modules::platform::spawn_bg(Box::new(move || {
             let msg =
                 run_ntfs_mft_undelete(&vol, &dest, max_rec, &filter, dry_run, &cancel, &shared);
             {
@@ -562,7 +563,7 @@ impl DiskForensicsState {
                 g.progress_pct = 100.0;
                 g.status = msg;
             }
-        });
+        }));
     }
 
     /// Preview the first 256 bytes of a recovered/resident MFT entry (or saved file) in the status/hex panel.
@@ -633,14 +634,14 @@ impl DiskForensicsState {
         self.cancel.store(false, Ordering::Relaxed);
         let shared = Arc::clone(&self.shared);
         let cancel = Arc::clone(&self.cancel);
-        thread::spawn(move || {
+        crate::modules::platform::spawn_bg(Box::new(move || {
             let msg = run_surface_scan(&source, limit_mb, &cancel, &shared);
             {
                 let mut g = lock_mut(&shared);
                 g.busy = false;
                 g.status = msg;
             }
-        });
+        }));
     }
 
     /// 2) Signature-based Deleted File Carver (JPG / PNG / PDF / ZIP-Office / GIF / MP4).
@@ -672,7 +673,7 @@ impl DiskForensicsState {
         self.cancel.store(false, Ordering::Relaxed);
         let shared = Arc::clone(&self.shared);
         let cancel = Arc::clone(&self.cancel);
-        thread::spawn(move || {
+        crate::modules::platform::spawn_bg(Box::new(move || {
             let out_opt = if extract_files {
                 Some(dest.as_path())
             } else {
@@ -697,7 +698,7 @@ impl DiskForensicsState {
                     Err(e) => g.status = format!("Lỗi quét Carving: {e}"),
                 }
             }
-        });
+        }));
     }
 
     /// 3) Verified Raw Disk/Partition Imaging (.img + streaming SHA-256 sidecar).
@@ -732,7 +733,7 @@ impl DiskForensicsState {
         self.cancel.store(false, Ordering::Relaxed);
         let shared = Arc::clone(&self.shared);
         let cancel = Arc::clone(&self.cancel);
-        thread::spawn(move || {
+        crate::modules::platform::spawn_bg(Box::new(move || {
             let res = create_verified_image(&source, &dest, limit_mb, &cancel, |pct| {
                 let mut g = lock_mut(&shared);
                 g.progress_pct = pct;
@@ -753,7 +754,7 @@ impl DiskForensicsState {
                     Err(e) => g.status = format!("Lỗi sao ảnh ổ đĩa: {e}"),
                 }
             }
-        });
+        }));
     }
 
     /// 3b) Compressed Streaming Disk Image (.khcimg: sparse zero-skip + RLE + SHA-256).
@@ -785,7 +786,7 @@ impl DiskForensicsState {
         self.cancel.store(false, Ordering::Relaxed);
         let shared = Arc::clone(&self.shared);
         let cancel = Arc::clone(&self.cancel);
-        thread::spawn(move || {
+        crate::modules::platform::spawn_bg(Box::new(move || {
             let mut on_prog = |pct: f32| {
                 lock_mut(&shared).progress_pct = pct;
             };
@@ -810,7 +811,7 @@ impl DiskForensicsState {
                 }
                 Err(e) => g.status = format!("Lỗi sao ảnh nén: {e}"),
             }
-        });
+        }));
     }
 
     /// 3c) Verify or Restore a `.khcimg` archive with fail-closed SHA-256 check.
@@ -838,7 +839,7 @@ impl DiskForensicsState {
             g.status = format!("Đang duyệt phân vùng Linux ext4 ({src})...");
         }
         let shared = Arc::clone(&self.shared);
-        thread::spawn(move || {
+        crate::modules::platform::spawn_bg(Box::new(move || {
             let res = browse_ext4_files(&src, off, &flt, 500);
             let mut g = lock_mut(&shared);
             g.busy = false;
@@ -850,7 +851,7 @@ impl DiskForensicsState {
                 }
                 Err(e) => g.status = format!("Lỗi đọc Linux ext4: {e}"),
             }
-        });
+        }));
     }
 
     /// Extracts a single file from a Linux ext2/ext3/ext4 partition into `khc_extract_dest`.
@@ -871,7 +872,7 @@ impl DiskForensicsState {
             e
         };
         let shared = Arc::clone(&self.shared);
-        thread::spawn(move || {
+        crate::modules::platform::spawn_bg(Box::new(move || {
             let res = extract_ext4_file(&src, off, &entry, &dest_dir);
             let mut g = lock_mut(&shared);
             g.busy = false;
@@ -879,7 +880,7 @@ impl DiskForensicsState {
                 Ok(p) => format!("TRÍCH XUẤT EXT4 THÀNH CÔNG: {}", p.display()),
                 Err(e) => format!("Trích xuất ext4 thất bại: {e}"),
             };
-        });
+        }));
     }
 
     /// Reassembles a 2-disk Software RAID-0 array into a single flat `.img` for recovery.
@@ -998,7 +999,7 @@ impl DiskForensicsState {
         self.cancel.store(false, Ordering::Relaxed);
         let cancel = Arc::clone(&self.cancel);
         let shared = Arc::clone(&self.shared);
-        thread::spawn(move || {
+        crate::modules::platform::spawn_bg(Box::new(move || {
             let res = rescue_bad_disk_multipass(&src, &dst, &map, limit_mb, &cancel);
             let mut g = lock_mut(&shared);
             g.busy = false;
@@ -1014,7 +1015,7 @@ impl DiskForensicsState {
                 ),
                 Err(e) => format!("Lỗi cứu ổ bad sector Multi-Pass: {e}"),
             };
-        });
+        }));
     }
 
     pub fn apple_files_snapshot(&self) -> Vec<AppleFsEntry> {
@@ -1041,7 +1042,7 @@ impl DiskForensicsState {
             g.status = format!("Đang quét macOS APFS / HFS+ ({src})...");
         }
         let shared = Arc::clone(&self.shared);
-        thread::spawn(move || {
+        crate::modules::platform::spawn_bg(Box::new(move || {
             let res = browse_apple_fs(&src, off, &flt, 500);
             let mut g = lock_mut(&shared);
             g.busy = false;
@@ -1052,7 +1053,7 @@ impl DiskForensicsState {
                 }
                 Err(e) => g.status = format!("Lỗi đọc macOS APFS/HFS+: {e}"),
             }
-        });
+        }));
     }
 
     /// Extracts a single file from a macOS APFS / HFS+ partition into `khc_extract_dest`.
@@ -1072,7 +1073,7 @@ impl DiskForensicsState {
             e
         };
         let shared = Arc::clone(&self.shared);
-        thread::spawn(move || {
+        crate::modules::platform::spawn_bg(Box::new(move || {
             let res = extract_apple_fs_file(&src, &entry, &dest_dir);
             let mut g = lock_mut(&shared);
             g.busy = false;
@@ -1080,7 +1081,7 @@ impl DiskForensicsState {
                 Ok(p) => format!("TRÍCH XUẤT MACOS THÀNH CÔNG: {}", p.display()),
                 Err(e) => format!("Trích xuất macOS thất bại: {e}"),
             };
-        });
+        }));
     }
 
     pub fn khc_browse_snapshot(&self) -> Vec<KhcImageFileEntry> {
@@ -1108,7 +1109,7 @@ impl DiskForensicsState {
             g.status = format!("Đang mở mục lục & duyệt tệp trong {}...", src.display());
         }
         let shared = Arc::clone(&self.shared);
-        thread::spawn(move || {
+        crate::modules::platform::spawn_bg(Box::new(move || {
             let base_opt = (!base_trimmed.is_empty()).then(|| PathBuf::from(&base_trimmed));
             let res = browse_khc_image_files(&src, base_opt.as_deref(), &filter, 20_000);
             let mut g = lock_mut(&shared);
@@ -1126,7 +1127,7 @@ impl DiskForensicsState {
                     g.status = format!("Không duyệt được ảnh .khcimg: {e}");
                 }
             }
-        });
+        }));
     }
 
     /// Extracts a single selected file from `.khcimg` directly to `khc_extract_dest`.
@@ -1152,7 +1153,7 @@ impl DiskForensicsState {
             e
         };
         let shared = Arc::clone(&self.shared);
-        thread::spawn(move || {
+        crate::modules::platform::spawn_bg(Box::new(move || {
             let base_opt = (!base_trimmed.is_empty()).then(|| PathBuf::from(&base_trimmed));
             let res = extract_khc_image_file(&src, base_opt.as_deref(), &entry, &dest_dir);
             let mut g = lock_mut(&shared);
@@ -1166,7 +1167,7 @@ impl DiskForensicsState {
                     g.status = format!("Trích xuất tệp thất bại: {e}");
                 }
             }
-        });
+        }));
     }
 
     pub fn start_restore_khc_image(&self, verify_only: bool) {
@@ -1200,7 +1201,7 @@ impl DiskForensicsState {
         self.cancel.store(false, Ordering::Relaxed);
         let shared = Arc::clone(&self.shared);
         let cancel = Arc::clone(&self.cancel);
-        thread::spawn(move || {
+        crate::modules::platform::spawn_bg(Box::new(move || {
             let mut on_prog = |pct: f32| {
                 lock_mut(&shared).progress_pct = pct;
             };
@@ -1234,7 +1235,7 @@ impl DiskForensicsState {
                 }
                 Err(e) => g.status = format!("Lỗi ảnh nén .khcimg: {e}"),
             }
-        });
+        }));
     }
 
     /// Shared non-blocking worker launcher for simple status-reporting forensics tasks.
@@ -1255,13 +1256,13 @@ impl DiskForensicsState {
             g.status = start_msg;
         }
         let shared = Arc::clone(&self.shared);
-        thread::spawn(move || {
+        crate::modules::platform::spawn_bg(Box::new(move || {
             let msg = work();
             let mut g = lock_mut(&shared);
             g.busy = false;
             g.progress_pct = 100.0;
             g.status = msg;
-        });
+        }));
     }
 
     /// 6b) Inspect Primary & Backup GPT Headers (CRC32 verification).
@@ -1411,7 +1412,7 @@ impl DiskForensicsState {
             );
         }
         let shared = Arc::clone(&self.shared);
-        thread::spawn(move || {
+        crate::modules::platform::spawn_bg(Box::new(move || {
             let res = read_sector_hex(&src, lba, sectors);
             let mut g = lock_mut(&shared);
             g.busy = false;
@@ -1429,7 +1430,7 @@ impl DiskForensicsState {
                     g.status = format!("Lỗi đọc Hex Sector: {e}");
                 }
             }
-        });
+        }));
     }
 
     /// 7b) Quick read-only container/format identifier for `.khcimg`, `.wim`, `.vhdx`, `.vhd`, `.iso`, `.qcow2`, `.vmdk`, raw disks.
@@ -1448,7 +1449,7 @@ impl DiskForensicsState {
             g.status = format!("Đang nhận diện định dạng ảnh/ổ {}...", src.display());
         }
         let shared = Arc::clone(&self.shared);
-        thread::spawn(move || {
+        crate::modules::platform::spawn_bg(Box::new(move || {
             let res = inspect_image_container(&src);
             let mut g = lock_mut(&shared);
             g.busy = false;
@@ -1457,7 +1458,7 @@ impl DiskForensicsState {
                 Ok(msg) => msg,
                 Err(e) => format!("Lỗi nhận diện tệp ảnh: {e}"),
             };
-        });
+        }));
     }
 }
 

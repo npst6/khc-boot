@@ -294,7 +294,7 @@ impl UsbBootState {
     #[cfg_attr(coverage_nightly, coverage(off))]
     pub fn pick_iso_file_async(&self) {
         let shared = Arc::clone(&self.shared);
-        thread::spawn(move || {
+        crate::modules::platform::spawn_bg(Box::new(move || {
             let picked = pick_native_iso_file();
             if let Some(path) = picked {
                 {
@@ -303,7 +303,7 @@ impl UsbBootState {
                     g.status = format!("Đã chọn tệp ISO: {path}");
                 }
             }
-        });
+        }));
     }
 
     pub fn sync_downloaded_iso_path(&mut self) {
@@ -347,7 +347,7 @@ impl UsbBootState {
         }
 
         let shared = Arc::clone(&self.shared);
-        thread::spawn(move || {
+        crate::modules::platform::spawn_bg(Box::new(move || {
             let _ = fs::create_dir_all(&dest_dir);
             let _ = fs::remove_file(&dest_path);
             #[cfg(target_os = "windows")]
@@ -461,7 +461,7 @@ impl UsbBootState {
                     g.downloaded_iso = Some(p);
                 }
             }
-        });
+        }));
     }
 
     /// Builds a clean, Microsoft-signed WinPE/WinRE rescue environment directly from the
@@ -511,7 +511,7 @@ impl UsbBootState {
             };
         }
         let shared = Arc::clone(&self.shared);
-        thread::spawn(move || {
+        crate::modules::platform::spawn_bg(Box::new(move || {
             crate::modules::platform::append_app_log(
                 "ZERO_ADK_WINPE",
                 &format!(
@@ -524,7 +524,7 @@ impl UsbBootState {
             g.running = false;
             g.progress = None;
             g.status = msg;
-        });
+        }));
     }
 
     pub fn refresh_all(&mut self) {
@@ -596,7 +596,7 @@ impl UsbBootState {
             };
         }
         let shared = Arc::clone(&self.shared);
-        thread::spawn(move || {
+        crate::modules::platform::spawn_bg(Box::new(move || {
             let msg = {
                 crate::modules::platform::append_app_log(
                     "USB_READONLY",
@@ -702,7 +702,7 @@ impl UsbBootState {
             let mut g = lock_mut(&shared);
             g.running = false;
             g.status = msg;
-        });
+        }));
     }
 
     pub fn create_bootable_usb_async(&mut self) {
@@ -761,7 +761,7 @@ impl UsbBootState {
         let shared = Arc::clone(&self.shared);
         let iso_kind = detect_iso_boot_kind(&iso_path);
         let flash_mode = self.creator_flash_mode;
-        thread::spawn(move || {
+        crate::modules::platform::spawn_bg(Box::new(move || {
             let msg = match flash_mode {
                 UsbFlashMode::HybridRawDd => run_flash_hybrid_raw_iso(&disk, &iso_path, &shared),
                 UsbFlashMode::MultibootHiddenBoot => {
@@ -787,7 +787,7 @@ impl UsbBootState {
                 g.progress = None;
                 g.status = msg;
             }
-        });
+        }));
     }
 
     pub fn refresh_usb_isos(&mut self) {
@@ -845,7 +845,7 @@ impl UsbBootState {
         }
 
         let shared = Arc::clone(&self.shared);
-        thread::spawn(move || {
+        crate::modules::platform::spawn_bg(Box::new(move || {
             let root = usb_root_path(&usb.letter);
             let iso_sub = root.join("ISO");
             let dst_dir = if iso_sub.is_dir() { iso_sub } else { root };
@@ -862,7 +862,7 @@ impl UsbBootState {
                 g.running = false;
                 g.status = msg;
             }
-        });
+        }));
     }
 
     pub fn delete_usb_iso(&mut self, usb_iso_idx: usize) {

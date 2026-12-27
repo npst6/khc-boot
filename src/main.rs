@@ -95,12 +95,14 @@ fn save_settings(s: &AppSettings) {
         s.auto_update,
         s.ui_zoom
     );
-    if std::fs::write(&path, json).is_ok() {
+    let tmp = path.with_extension("json.tmp");
+    if std::fs::write(&tmp, json).is_ok() {
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
+            let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600));
         }
+        let _ = std::fs::rename(&tmp, &path);
     }
 }
 

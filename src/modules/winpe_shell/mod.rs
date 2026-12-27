@@ -12,7 +12,6 @@ use net_drivers::{
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::thread;
 
 #[derive(Debug, Clone)]
 pub struct FileEntry {
@@ -342,7 +341,7 @@ impl WinPeShellState {
             g.status = format!("Đang gắn ổ mạng SMB {drv}: -> {unc}...");
         }
         let shared = Arc::clone(&self.shared);
-        thread::spawn(move || {
+        crate::modules::platform::spawn_bg(Box::new(move || {
             let msg = {
                 #[cfg(target_os = "windows")]
                 {
@@ -380,7 +379,7 @@ impl WinPeShellState {
             g.busy = false;
             g.status = msg;
             g.needs_dir_refresh = true;
-        });
+        }));
     }
 
     /// Configure static IPv4 or restore DHCP on a network adapter (`netsh interface ip set address`).
@@ -423,7 +422,7 @@ impl WinPeShellState {
             };
         }
         let shared = Arc::clone(&self.shared);
-        thread::spawn(move || {
+        crate::modules::platform::spawn_bg(Box::new(move || {
             let msg = {
                 #[cfg(target_os = "windows")]
                 {
@@ -472,7 +471,7 @@ impl WinPeShellState {
             let mut g = lock_mut(&shared);
             g.busy = false;
             g.status = msg;
-        });
+        }));
     }
 
     /// Copies the selected file/folder into `current_dir` on a background thread (never freezes UI)
@@ -510,7 +509,7 @@ impl WinPeShellState {
             );
         }
         let shared = Arc::clone(&self.shared);
-        thread::spawn(move || {
+        crate::modules::platform::spawn_bg(Box::new(move || {
             let msg = if src.is_file() {
                 match fs::copy(&src, &dst) {
                     Ok(bytes) => format!(
@@ -545,7 +544,7 @@ impl WinPeShellState {
                 g.status = msg;
                 g.needs_dir_refresh = true;
             }
-        });
+        }));
     }
 
     pub fn open_entry(&mut self, entry: &FileEntry) {
@@ -573,7 +572,7 @@ impl WinPeShellState {
             g.status = "Đang quét mạng Wi-Fi xung quanh...".to_string();
         }
         let shared = Arc::clone(&self.shared);
-        thread::spawn(move || {
+        crate::modules::platform::spawn_bg(Box::new(move || {
             let nets = scan_wifi_networks();
             {
                 let mut g = lock_mut(&shared);
@@ -587,56 +586,48 @@ impl WinPeShellState {
                     format!("Đã tìm thấy {count} mạng Wi-Fi.")
                 };
             }
-        });
+        }));
+    }
+
+    #[inline(never)]
+    fn spawn_status_job(&self, start_msg: String, work: Box<dyn FnOnce() -> String + Send>) {
+        {
+            let mut g = lock_mut(&self.shared);
+            if g.busy {
+                return;
+            }
+            g.busy = true;
+            g.status = start_msg;
+        }
+        let shared = Arc::clone(&self.shared);
+        crate::modules::platform::spawn_bg(Box::new(move || {
+            let msg = work();
+            let mut g = lock_mut(&shared);
+            g.busy = false;
+            g.status = msg;
+        }));
     }
 
     pub fn connect_wifi_async(&mut self) {
         let ssid = self.selected_ssid.trim().to_string();
         let pass = std::mem::take(&mut self.wifi_password); // Clear plaintext password from UI memory immediately
         if ssid.is_empty() {
-            {
-                let mut g = lock_mut(&self.shared);
-                g.status = "Hãy chọn hoặc nhập tên Wi-Fi (SSID) trước khi kết nối.".to_string();
-            }
+            lock_mut(&self.shared).status =
+                "Hãy chọn hoặc nhập tên Wi-Fi (SSID) trước khi kết nối.".to_string();
             return;
         }
-        {
-            let mut g = lock_mut(&self.shared);
-            if g.busy {
-                return;
-            }
-            g.busy = true;
-            g.status = format!("Đang kết nối Wi-Fi '{ssid}'...");
-        }
-        let shared = Arc::clone(&self.shared);
-        thread::spawn(move || {
-            let msg = connect_windows_wifi(&ssid, &pass);
-            {
-                let mut g = lock_mut(&shared);
-                g.busy = false;
-                g.status = msg;
-            }
-        });
+        let start_msg = format!("Đang kết nối Wi-Fi '{ssid}'...");
+        self.spawn_status_job(
+            start_msg,
+            Box::new(move || connect_windows_wifi(&ssid, &pass)),
+        );
     }
 
     pub fn hot_load_usb_drivers_async(&self) {
-        {
-            let mut g = lock_mut(&self.shared);
-            if g.busy {
-                return;
-            }
-            g.busy = true;
-            g.status = "Đang quét & nạp nóng toàn bộ driver từ USB:\\Drivers...".to_string();
-        }
-        let shared = Arc::clone(&self.shared);
-        thread::spawn(move || {
-            let msg = run_hot_load_drivers();
-            {
-                let mut g = lock_mut(&shared);
-                g.busy = false;
-                g.status = msg;
-            }
-        });
+        self.spawn_status_job(
+            "Đang quét & nạp nóng toàn bộ driver từ USB:\\Drivers...".to_string(),
+            Box::new(run_hot_load_drivers),
+        );
     }
 
     #[cfg_attr(coverage_nightly, coverage(off))]
@@ -666,7 +657,7 @@ impl WinPeShellState {
             };
         }
         let shared = Arc::clone(&self.shared);
-        thread::spawn(move || {
+        crate::modules::platform::spawn_bg(Box::new(move || {
             let mut found = Vec::new();
             let mut truncated = false;
             collect_important_files(&root, 0, 8, 50_000, &mut found, &mut truncated);
@@ -705,7 +696,7 @@ impl WinPeShellState {
                     )
                 };
             }
-        });
+        }));
     }
 
     pub fn power_action(&self, reboot: bool) {
@@ -727,41 +718,19 @@ impl WinPeShellState {
 
     /// 1-click USB Tethering (RNDIS mobile data sharing over USB cable in WinPE/Windows).
     pub fn enable_usb_tethering_async(&self) {
-        {
-            let mut g = lock_mut(&self.shared);
-            if g.busy {
-                return;
-            }
-            g.busy = true;
-            g.status = "Đang kích hoạt USB Tethering (RNDIS) & xin cấp IPv4...".to_string();
-        }
-        let shared = Arc::clone(&self.shared);
-        thread::spawn(move || {
-            let msg = run_enable_usb_tethering();
-            let mut g = lock_mut(&shared);
-            g.busy = false;
-            g.status = msg;
-        });
+        self.spawn_status_job(
+            "Đang kích hoạt USB Tethering (RNDIS) & xin cấp IPv4...".to_string(),
+            Box::new(run_enable_usb_tethering),
+        );
     }
 
     /// 1-click Remote Support (RustDesk open-source): launches local/USB `rustdesk.exe` if found,
     /// otherwise downloads the latest official release directly via GitHub API + `curl` (works in WinPE without a browser).
     pub fn launch_or_download_remote_support_async(&self) {
-        {
-            let mut g = lock_mut(&self.shared);
-            if g.busy {
-                return;
-            }
-            g.busy = true;
-            g.status = "Đang tìm hoặc tải RustDesk Portable (Hỗ trợ từ xa 1 chạm)...".to_string();
-        }
-        let shared = Arc::clone(&self.shared);
-        thread::spawn(move || {
-            let msg = run_launch_or_download_rustdesk();
-            let mut g = lock_mut(&shared);
-            g.busy = false;
-            g.status = msg;
-        });
+        self.spawn_status_job(
+            "Đang tìm hoặc tải RustDesk Portable (Hỗ trợ từ xa 1 chạm)...".to_string(),
+            Box::new(run_launch_or_download_rustdesk),
+        );
     }
 
     pub fn disk_usage_snapshot(&self) -> (u64, Vec<rust_tools::DirUsageItem>) {
@@ -789,7 +758,7 @@ impl WinPeShellState {
             );
         }
         let shared = Arc::clone(&self.shared);
-        thread::spawn(move || {
+        crate::modules::platform::spawn_bg(Box::new(move || {
             let (total, top, engine) = rust_tools::scan_disk_usage_smart(&root, 40_000, 12);
             let mut g = lock_mut(&shared);
             g.busy = false;
@@ -800,7 +769,7 @@ impl WinPeShellState {
                 top.len()
             );
             g.disk_usage_top = top;
-        });
+        }));
     }
 
     /// Pure-Rust 3-stage duplicate file finder (inspired by `czkawka`: size -> head/tail -> SHA-256).
@@ -818,7 +787,7 @@ impl WinPeShellState {
             );
         }
         let shared = Arc::clone(&self.shared);
-        thread::spawn(move || {
+        crate::modules::platform::spawn_bg(Box::new(move || {
             let (reclaim, groups) = rust_tools::find_duplicate_files(&root, 4096, 30_000);
             let mut g = lock_mut(&shared);
             g.busy = false;
@@ -829,7 +798,7 @@ impl WinPeShellState {
                 rust_tools::fmt_bytes_short(reclaim)
             );
             g.dup_groups = groups;
-        });
+        }));
     }
 }
 

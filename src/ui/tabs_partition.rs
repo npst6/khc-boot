@@ -41,7 +41,7 @@ impl KhcBootApp {
         ui.add_space(8.0);
 
         // Legend pills
-        ui.horizontal_wrapped(|ui| {
+        crate::ui::theme::hwrap(ui, &mut |ui| {
             status_pill(ui, "OS / Windows", p.blue);
             status_pill(ui, "Dữ liệu (Data)", p.green);
             status_pill(ui, "EFI System", p.purple);
@@ -58,7 +58,7 @@ impl KhcBootApp {
         } else {
             for (d_idx, disk) in disks.iter().enumerate() {
                 show_card(ui, self.dark_mode, &mut |ui| {
-                    ui.horizontal_wrapped(|ui| {
+                    crate::ui::theme::hwrap(ui, &mut |ui| {
                         let sel_disk = self.partition_pro.selected_disk_idx == d_idx;
                         if ui
                             .selectable_label(
@@ -218,7 +218,7 @@ impl KhcBootApp {
                 }
             }
             ui.separator();
-            ui.horizontal_wrapped(|ui| {
+            crate::ui::theme::hwrap(ui, &mut |ui| {
                 labeled_input(
                     ui,
                     "Tạo phân vùng mới từ vùng trống Disk đang chọn — Chữ cái:",
@@ -247,7 +247,7 @@ impl KhcBootApp {
         show_card(ui, self.dark_mode, &mut |ui| {
             ui.strong("3. Chuyển Windows Sang SSD Mới 1 Chạm (OS Migration · Tự Nạp Boot UEFI · Hỗ Trợ SSD Nhỏ Hơn)");
             ui.add_space(4.0);
-            ui.horizontal_wrapped(|ui| {
+            crate::ui::theme::hwrap(ui, &mut |ui| {
                 labeled_input(
                     ui,
                     "Phân vùng Windows nguồn:",
@@ -292,7 +292,7 @@ impl KhcBootApp {
         show_card(ui, self.dark_mode, &mut |ui| {
             ui.strong("5. Chuyển Đổi MBR → GPT Không Mất Dữ Liệu (Chuẩn Microsoft mbr2gpt · Hỗ Trợ Lên Windows 11 UEFI)");
             ui.add_space(4.0);
-            ui.horizontal_wrapped(|ui| {
+            crate::ui::theme::hwrap(ui, &mut |ui| {
                 if !self.partition_pro.is_busy() {
                     if ui.button("Kiểm tra điều kiện (/validate)").clicked() {
                         self.partition_pro.convert_selected_mbr_to_gpt_async(true);
@@ -319,7 +319,7 @@ impl KhcBootApp {
             ui.add_space(6.0);
             ui.separator();
             ui.strong("Đổi / Gán / Gỡ Ký Tự Ổ Đĩa (Mount phân vùng EFI S: / Recovery trong WinPE)");
-            ui.horizontal_wrapped(|ui| {
+            crate::ui::theme::hwrap(ui, &mut |ui| {
                 ui.label("Volume #:");
                 ui.add(egui::DragValue::new(&mut self.partition_pro.vol_letter_num).range(0..=64));
                 ui.label("Ký tự (A-Z):");
@@ -392,7 +392,7 @@ impl KhcBootApp {
         show_card(ui, self.dark_mode, &mut |ui| {
             ui.strong("4. Sao Lưu Phân Vùng Nén Thông Minh (Partclone + zstd + SHA-256 · Chỉ Chép Block Có Dữ Liệu)");
             ui.add_space(4.0);
-            ui.horizontal_wrapped(|ui| {
+            crate::ui::theme::hwrap(ui, &mut |ui| {
                 labeled_input(
                     ui,
                     "Thiết bị:",

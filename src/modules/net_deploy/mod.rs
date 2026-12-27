@@ -14,6 +14,7 @@ use std::net::{TcpListener, TcpStream, UdpSocket};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
+#[cfg(test)]
 use std::thread;
 use std::time::Duration;
 
@@ -126,13 +127,13 @@ impl Default for NetDeployState {
         let ips_arc = Arc::new(Mutex::new(vec![fast_ip.clone()]));
         let ips_bg = Arc::clone(&ips_arc);
         // Non-blocking background enumeration of all LAN + Wi-Fi IPv4s (0ms startup delay)
-        thread::spawn(move || {
+        crate::modules::platform::spawn_bg(Box::new(move || {
             let all = detect_local_ipv4s();
             {
                 let mut g = lock_mut(&ips_bg);
                 *g = all;
             }
-        });
+        }));
 
         let default_drv_dir = default_winpe_drivers_dir();
 
@@ -304,7 +305,7 @@ impl NetDeployState {
             let mut g = lock_mut(&shared);
             g.status = "Đang quét danh sách ổ cứng vật lý...".to_string();
         }
-        thread::spawn(move || {
+        crate::modules::platform::spawn_bg(Box::new(move || {
             let disks = query_physical_disks();
             {
                 let mut g = lock_mut(&shared);
@@ -312,7 +313,7 @@ impl NetDeployState {
                 g.disks = disks;
                 g.status = format!("Đã quét thấy {count} ổ cứng vật lý.");
             }
-        });
+        }));
     }
 
     /// Reads Edition Index list from a local .wim/.esd/.iso using `dism /Get-WimInfo`
@@ -330,7 +331,7 @@ impl NetDeployState {
             g.log_text = Arc::default();
             g.status = format!("Đang đọc danh sách Edition Index từ {source}...");
         }
-        thread::spawn(move || {
+        crate::modules::platform::spawn_bg(Box::new(move || {
             let msg = inspect_wim_editions(&source);
             {
                 let mut g = lock_mut(&shared);
@@ -342,7 +343,7 @@ impl NetDeployState {
                 }
                 g.log_text = Arc::from(g.log.join("\n"));
             }
-        });
+        }));
     }
 
     /// Exports customized `autounattend.xml` + `KHC-Debloat-Apps.ps1` directly to a folder
@@ -418,7 +419,7 @@ impl NetDeployState {
             g.status =
                 "Đang khởi chạy Windows Setup trực tiếp từ ISO (0 USB · 0 WinPE)...".to_string();
         }
-        thread::spawn(move || {
+        crate::modules::platform::spawn_bg(Box::new(move || {
             if write_xml {
                 let _ = fs::write(&xml_path, unattend_body);
             }
@@ -453,7 +454,7 @@ impl NetDeployState {
                 .unwrap_or("Cài Win trực tiếp")
                 .to_string();
             g.log_text = Arc::from(msg);
-        });
+        }));
     }
 
     /// Runs KHC WinTune Pro (100% Offline, reversible with Restore Point) or SlimISO WIM-to-ESD Trimmer.
@@ -493,7 +494,7 @@ impl NetDeployState {
             g.running = true;
             g.status = format!("Đang chạy {label}...");
         }
-        thread::spawn(move || {
+        crate::modules::platform::spawn_bg(Box::new(move || {
             let tmp = std::env::temp_dir().join(if is_slim {
                 "khc_slim_wim.ps1"
             } else {
@@ -528,7 +529,7 @@ impl NetDeployState {
             g.running = false;
             g.status = msg.lines().next().unwrap_or(label).to_string();
             g.log_text = Arc::from(msg);
-        });
+        }));
     }
 
     /// 1-Click Zero-Touch Windows Auto-Install: automatically discovers target internal SSD,
@@ -564,7 +565,7 @@ impl NetDeployState {
         let auto_reboot = self.magic_auto_reboot;
         let shared = Arc::clone(&self.deploy_shared);
 
-        thread::spawn(move || {
+        crate::modules::platform::spawn_bg(Box::new(move || {
             let push_log = |msg: String| {
                 let mut g = lock_mut(&shared);
                 g.log.push(msg);
@@ -638,7 +639,7 @@ impl NetDeployState {
                     Err(e) => format!("Cài Windows tự động thất bại: {e}"),
                 };
             }
-        });
+        }));
     }
 
     #[cfg_attr(coverage_nightly, coverage(off))]
@@ -693,7 +694,7 @@ impl NetDeployState {
         let pro_opts = self.pro_opts.clone();
         let shared = Arc::clone(&self.deploy_shared);
 
-        thread::spawn(move || {
+        crate::modules::platform::spawn_bg(Box::new(move || {
             let push_log = |msg: String| {
                 let mut g = lock_mut(&shared);
                 g.log.push(msg);
@@ -830,7 +831,7 @@ impl NetDeployState {
                     }
                 }
             }
-        });
+        }));
     }
 
     #[cfg_attr(coverage_nightly, coverage(off))]
@@ -902,9 +903,9 @@ impl NetDeployState {
                         root.display()
                     );
                 }
-                thread::spawn(move || {
+                crate::modules::platform::spawn_bg(Box::new(move || {
                     run_http_loop(listener, root, running, hits, status);
-                });
+                }));
             }
             Err(e) => {
                 let mut s = lock_mut(&status);
@@ -955,9 +956,9 @@ impl NetDeployState {
                     let mut s = lock_mut(&status);
                     *s = format!("ĐANG CHẠY PXE TFTP (UDP {port}) — gốc: {}", root.display());
                 }
-                thread::spawn(move || {
+                crate::modules::platform::spawn_bg(Box::new(move || {
                     run_tftp_loop(socket, root, running, hits, status);
-                });
+                }));
             }
             Err(e) => {
                 let mut s = lock_mut(&status);

@@ -475,7 +475,7 @@ impl ProDiagState {
         self.last_thermal_poll = Instant::now();
         let shared = Arc::clone(&self.shared);
         let busy_flag = Arc::clone(&self.thermal_polling);
-        thread::spawn(move || {
+        crate::modules::platform::spawn_bg(Box::new(move || {
             let reading = read_system_temp_celsius();
             let gpu = query_nvidia_smi();
             {
@@ -510,7 +510,7 @@ impl ProDiagState {
                 }
             }
             busy_flag.store(false, Ordering::SeqCst);
-        });
+        }));
     }
 
     pub fn gpu_telemetry(&self) -> GpuTelemetry {
@@ -576,14 +576,14 @@ impl ProDiagState {
                 Arc::from("Đang đọc thông số Pin Laptop (Design vs Full Charge & Cycle Count)...");
         }
         let shared = Arc::clone(&self.shared);
-        thread::spawn(move || {
+        crate::modules::platform::spawn_bg(Box::new(move || {
             let report = query_battery_health();
             {
                 let mut g = lock_mut(&shared);
                 g.scanning_battery = false;
                 g.battery_report = Arc::from(report);
             }
-        });
+        }));
     }
 
     pub fn is_scanning_net(&self) -> bool {
@@ -625,7 +625,7 @@ impl ProDiagState {
             g.net_report = Arc::from(format!("Đang vẽ biểu đồ Ping (Rust gping) tới {target}..."));
         }
         let shared = Arc::clone(&self.shared);
-        thread::spawn(move || {
+        crate::modules::platform::spawn_bg(Box::new(move || {
             let mut ok_ms: Vec<f32> = Vec::new();
             let count = if cfg!(test) { 2 } else { 12 };
             for i in 0..count {
@@ -670,7 +670,7 @@ impl ProDiagState {
             let mut g = lock_mut(&shared);
             g.scanning_net = false;
             g.net_report = Arc::from(summary);
-        });
+        }));
     }
 
     pub fn is_benching_cpu_ram(&self) -> bool {
@@ -714,14 +714,14 @@ impl ProDiagState {
                     .to_string();
         }
         let shared = Arc::clone(&self.shared);
-        thread::spawn(move || {
+        crate::modules::platform::spawn_bg(Box::new(move || {
             let msg = run_auto_install_missing_drivers();
             {
                 let mut g = lock_mut(&shared);
                 g.installing_drivers = false;
                 g.driver_install_status = msg;
             }
-        });
+        }));
     }
 
     pub fn start_main_driver_scan(&self) {
@@ -736,14 +736,14 @@ impl ProDiagState {
             );
         }
         let shared = Arc::clone(&self.shared);
-        thread::spawn(move || {
+        crate::modules::platform::spawn_bg(Box::new(move || {
             let txt = query_main_and_drivers();
             {
                 let mut g = lock_mut(&shared);
                 g.scanning_main = false;
                 g.main_report = Arc::from(txt);
             }
-        });
+        }));
     }
 
     pub fn start_smart_scan(&self) {
@@ -758,7 +758,7 @@ impl ProDiagState {
             );
         }
         let shared = Arc::clone(&self.shared);
-        thread::spawn(move || {
+        crate::modules::platform::spawn_bg(Box::new(move || {
             let txt = query_ssd_smart();
             let cards = parse_smart_cards(&txt);
             {
@@ -767,7 +767,7 @@ impl ProDiagState {
                 g.smart_cards = cards;
                 g.smart_report = Arc::from(txt);
             }
-        });
+        }));
     }
 
     pub fn start_network_test(&self) {
@@ -782,14 +782,14 @@ impl ProDiagState {
             );
         }
         let shared = Arc::clone(&self.shared);
-        thread::spawn(move || {
+        crate::modules::platform::spawn_bg(Box::new(move || {
             let txt = query_network_diag();
             {
                 let mut g = lock_mut(&shared);
                 g.scanning_net = false;
                 g.net_report = Arc::from(txt);
             }
-        });
+        }));
     }
 
     pub fn start_cpu_ram_bench(&self, threads: usize) {
@@ -804,7 +804,7 @@ impl ProDiagState {
         }
         let shared = Arc::clone(&self.shared);
         let n_threads = threads.max(1);
-        thread::spawn(move || {
+        crate::modules::platform::spawn_bg(Box::new(move || {
             let res = run_cpu_ram_benchmark(n_threads);
             {
                 let mut g = lock_mut(&shared);
@@ -819,7 +819,7 @@ impl ProDiagState {
                 );
                 g.bench_result = Some(res);
             }
-        });
+        }));
     }
 }
 

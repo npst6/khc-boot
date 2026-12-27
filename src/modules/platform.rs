@@ -339,6 +339,12 @@ pub fn pick_file_dialog(title: &str) -> Option<String> {
     }
 }
 
+/// Non-generic background thread spawner to avoid monomorphizing `std::thread::spawn` across 50+ call sites.
+#[inline(never)]
+pub fn spawn_bg(work: Box<dyn FnOnce() + Send>) {
+    let _ = std::thread::spawn(work);
+}
+
 /// Creates a Command that NEVER flashes a black console window on Windows GUI builds.
 pub fn silent_cmd(program: &str) -> Command {
     #[allow(unused_mut)]

@@ -33,7 +33,7 @@ impl KhcBootApp {
 
         // Live progress & status bar
         if self.forensics.is_busy() {
-            ui.horizontal_wrapped(|ui| {
+            crate::ui::theme::hwrap(ui, &mut |ui| {
                 ui.spinner();
                 ui.add(
                     egui::ProgressBar::new((self.forensics.progress_pct() / 100.0).clamp(0.0, 1.0))
@@ -64,7 +64,7 @@ impl KhcBootApp {
                     "1. Quét Bề Mặt Ổ Đĩa & Bản Đồ Bad Sector (Chỉ đọc · An toàn cho HDD/SSD yếu)",
                 );
                 ui.add_space(4.0);
-                ui.horizontal_wrapped(|ui| {
+                crate::ui::theme::hwrap(ui, &mut |ui| {
                     labeled_input(ui, "Ổ / Tệp ảnh:", &mut self.forensics.scan_source, 210.0);
                     let presets: &[&str] = if cfg!(target_os = "windows") {
                         &[
@@ -83,7 +83,7 @@ impl KhcBootApp {
                         }
                     }
                 });
-                ui.horizontal_wrapped(|ui| {
+                crate::ui::theme::hwrap(ui, &mut |ui| {
                     ui.label("Giới hạn quét (MB):");
                     ui.add(
                         egui::DragValue::new(&mut self.forensics.scan_limit_mb)
@@ -106,7 +106,7 @@ impl KhcBootApp {
 
                 // Clinical Latency Legend Pills
                 ui.add_space(6.0);
-                ui.horizontal_wrapped(|ui| {
+                crate::ui::theme::hwrap(ui, &mut |ui| {
                     status_pill(ui, &format!("<5ms: {}", surf.fast), p.green);
                     status_pill(ui, &format!("<20ms: {}", surf.good), p.teal);
                     status_pill(ui, &format!("<50ms: {}", surf.normal), p.blue);
@@ -157,11 +157,11 @@ impl KhcBootApp {
             show_card(ui, self.dark_mode, &mut |ui| {
                 ui.strong("2. Khôi Phục Tệp Đã Xóa / Format Nhầm / Ổ RAW (Carving: JPG · PNG · PDF · ZIP/Office · GIF · MP4)");
                 ui.add_space(4.0);
-                ui.horizontal_wrapped(|ui| {
+                crate::ui::theme::hwrap(ui, &mut |ui| {
                     labeled_input(ui, "Nguồn ổ/ảnh:", &mut self.forensics.carve_source, 190.0);
                     labeled_input(ui, "Lưu về:", &mut self.forensics.carve_dest, 200.0);
                 });
-                ui.horizontal_wrapped(|ui| {
+                crate::ui::theme::hwrap(ui, &mut |ui| {
                     ui.label("Quét tối đa:");
                     ui.add(
                         egui::DragValue::new(&mut self.forensics.carve_limit_mb)
@@ -213,7 +213,7 @@ impl KhcBootApp {
             show_card(ui, self.dark_mode, &mut |ui| {
                 ui.strong("3. Sao Ảnh & Khôi Phục Ổ Đĩa (.img Nguyên Khối / .khcimg Nén Bỏ Vùng Trống + SHA-256)");
                 ui.add_space(4.0);
-                ui.horizontal_wrapped(|ui| {
+                crate::ui::theme::hwrap(ui, &mut |ui| {
                     labeled_input(ui, "Nguồn:", &mut self.forensics.img_source, 170.0);
                     labeled_input(ui, "Tệp ảnh:", &mut self.forensics.img_dest, 210.0);
                     ui.add(
@@ -223,7 +223,7 @@ impl KhcBootApp {
                             .suffix(" MB"),
                     );
                 });
-                ui.horizontal_wrapped(|ui| {
+                crate::ui::theme::hwrap(ui, &mut |ui| {
                     labeled_input(
                         ui,
                         "Đích khôi phục (.khcimg):",
@@ -241,7 +241,7 @@ impl KhcBootApp {
                         "Xác nhận ghi ảnh / khôi phục",
                     );
                 });
-                ui.horizontal_wrapped(|ui| {
+                crate::ui::theme::hwrap(ui, &mut |ui| {
                     if !self.forensics.is_busy() {
                         let w_ok = self.forensics.confirm_img_write;
                         if apple_button_enabled(ui, w_ok, "Sao Ảnh Nén .khcimg", p.purple).clicked()
@@ -279,7 +279,7 @@ impl KhcBootApp {
                 }
                 ui.separator();
                 ui.strong("★ Duyệt & Trích Xuất File Lẻ Trong Ảnh .khcimg (Không cần bung cả ổ đĩa · 0 Driver)");
-                ui.horizontal_wrapped(|ui| {
+                crate::ui::theme::hwrap(ui, &mut |ui| {
                     labeled_input_hint(
                         ui,
                         "Lọc tên/đuôi:",
@@ -308,7 +308,7 @@ impl KhcBootApp {
                         .max_height(150.0)
                         .show(ui, |ui| {
                             for (idx, f) in khc_files.iter().take(60).enumerate() {
-                                ui.horizontal_wrapped(|ui| {
+                                crate::ui::theme::hwrap(ui, &mut |ui| {
                                     let state_tag = if f.is_deleted {
                                         "[ĐÃ XÓA]"
                                     } else {
@@ -340,7 +340,7 @@ impl KhcBootApp {
             show_card(ui, self.dark_mode, &mut |ui| {
                 ui.strong("4. Khôi Phục Tệp Đã Xóa Giữ Nguyên Tên Gốc (NTFS $MFT Read-Only · Không Giới Hạn Số Tệp)");
                 ui.add_space(4.0);
-                ui.horizontal_wrapped(|ui| {
+                crate::ui::theme::hwrap(ui, &mut |ui| {
                     labeled_input(ui, "Phân vùng NTFS:", &mut self.forensics.mft_volume, 110.0);
                     labeled_input(ui, "Lưu ra:", &mut self.forensics.mft_dest, 190.0);
                     labeled_input_hint(
@@ -380,7 +380,7 @@ impl KhcBootApp {
                         .color(p.green),
                     );
                     for (idx, e) in mft_list.iter().take(15).enumerate() {
-                        ui.horizontal_wrapped(|ui| {
+                        crate::ui::theme::hwrap(ui, &mut |ui| {
                             ui.label(
                                 egui::RichText::new(format!(
                                     "• #{} {} ({:.1} KB)",
@@ -403,7 +403,7 @@ impl KhcBootApp {
             show_card(ui, self.dark_mode, &mut |ui| {
                 ui.strong("5. Khôi Phục Tệp Đã Xóa Trên USB / Thẻ Nhớ (FAT32 & exFAT Read-Only)");
                 ui.add_space(4.0);
-                ui.horizontal_wrapped(|ui| {
+                crate::ui::theme::hwrap(ui, &mut |ui| {
                     labeled_input(ui, "Ổ FAT32/exFAT:", &mut self.forensics.fat_volume, 130.0);
                     labeled_input(ui, "Lưu ra:", &mut self.forensics.fat_dest, 200.0);
                     ui.add(
@@ -445,7 +445,7 @@ impl KhcBootApp {
                 "6. Tìm Phân Vùng Bị Xóa / Hỏng Bảng Phân Vùng (GPT · NTFS · FAT32 · exFAT · ext4)",
             );
                 ui.add_space(4.0);
-                ui.horizontal_wrapped(|ui| {
+                crate::ui::theme::hwrap(ui, &mut |ui| {
                     labeled_input(
                         ui,
                         "Ổ đĩa / Tệp ảnh:",
@@ -470,7 +470,7 @@ impl KhcBootApp {
                         }
                     }
                 });
-                ui.horizontal_wrapped(|ui| {
+                crate::ui::theme::hwrap(ui, &mut |ui| {
                     ui.checkbox(
                         &mut self.forensics.confirm_gpt_write,
                         "Xác nhận ghi khôi phục GPT chính (LBA 1) / MBR (LBA 0)",
@@ -491,7 +491,7 @@ impl KhcBootApp {
                         }
                     }
                 });
-                ui.horizontal_wrapped(|ui| {
+                crate::ui::theme::hwrap(ui, &mut |ui| {
                     labeled_input(
                         ui,
                         "Tệp sao lưu MBR:",
@@ -534,7 +534,7 @@ impl KhcBootApp {
             show_card(ui, self.dark_mode, &mut |ui| {
                 ui.strong("7. Soi Hex Sector & Chữ Ký Boot (LBA 0 MBR · LBA 1 GPT · NTFS/FAT32/exFAT VBR · Chỉ Đọc)");
                 ui.add_space(4.0);
-                ui.horizontal_wrapped(|ui| {
+                crate::ui::theme::hwrap(ui, &mut |ui| {
                     labeled_input(ui, "Ổ / Tệp ảnh:", &mut self.forensics.hex_source, 200.0);
                     ui.label("LBA:");
                     ui.add(egui::DragValue::new(&mut self.forensics.hex_lba).speed(1));
@@ -573,7 +573,7 @@ impl KhcBootApp {
             show_card(ui, self.dark_mode, &mut |ui| {
                 ui.strong("8. Đọc & Cứu File Linux ext2/ext3/ext4 Ngay Trong WinPE + Ghép Ảo RAID-0 (0 Driver)");
                 ui.add_space(4.0);
-                ui.horizontal_wrapped(|ui| {
+                crate::ui::theme::hwrap(ui, &mut |ui| {
                     labeled_input_hint(
                         ui,
                         "Nguồn ext4:",
@@ -598,7 +598,7 @@ impl KhcBootApp {
                         .max_height(120.0)
                         .show(ui, |ui| {
                             for (idx, f) in ext4_list.iter().take(50).enumerate() {
-                                ui.horizontal_wrapped(|ui| {
+                                crate::ui::theme::hwrap(ui, &mut |ui| {
                                     ui.monospace(format!(
                                         "• [ext4 #{}] {} ({:.1} KB)",
                                         f.inode,
@@ -619,7 +619,7 @@ impl KhcBootApp {
                 }
                 ui.separator();
                 ui.strong("★ Đọc & Cứu File macOS APFS / HFS+ Ngay Trong WinPE (0 Driver)");
-                ui.horizontal_wrapped(|ui| {
+                crate::ui::theme::hwrap(ui, &mut |ui| {
                     labeled_input_hint(
                         ui,
                         "Nguồn macOS:",
@@ -644,7 +644,7 @@ impl KhcBootApp {
                         .max_height(120.0)
                         .show(ui, |ui| {
                             for (idx, f) in apple_list.iter().take(50).enumerate() {
-                                ui.horizontal_wrapped(|ui| {
+                                crate::ui::theme::hwrap(ui, &mut |ui| {
                                     ui.monospace(format!(
                                         "• [{} #{}] {} ({:.1} KB)",
                                         f.fs_kind,
@@ -665,7 +665,7 @@ impl KhcBootApp {
                     }
                 }
                 ui.separator();
-                ui.horizontal_wrapped(|ui| {
+                crate::ui::theme::hwrap(ui, &mut |ui| {
                     ui.strong("Ghép ảo RAID-0 / RAID-5 (XOR Parity — để trống 1 đĩa nếu chết):");
                     ui.add_sized(
                         [115.0, 22.0],
@@ -707,7 +707,7 @@ impl KhcBootApp {
                 });
                 ui.separator();
                 ui.strong("★ KHC Crypto Vault — Mã Hóa / Giải Mã Tệp & Ảnh .khcenc (ChaCha20-Poly1305 AEAD · PBKDF2-SHA256)");
-                ui.horizontal_wrapped(|ui| {
+                crate::ui::theme::hwrap(ui, &mut |ui| {
                     if file_input_browse(
                         ui,
                         "Nguồn:",

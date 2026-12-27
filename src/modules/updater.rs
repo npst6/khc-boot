@@ -6,6 +6,7 @@ use std::fs::{self, File};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+#[cfg(test)]
 use std::thread;
 use std::time::Duration;
 
@@ -116,7 +117,7 @@ impl SelfUpdater {
             }
         }
         let shared = Arc::clone(&self.shared);
-        thread::spawn(move || {
+        crate::modules::platform::spawn_bg(Box::new(move || {
             let result = run_auto_sync_all(&usb_roots, silent_if_current);
             let mut g = lock_mut(&shared);
             g.busy = false;
@@ -124,7 +125,7 @@ impl SelfUpdater {
                 g.status = msg.clone();
                 g.toast_pending = Some(msg);
             }
-        });
+        }));
     }
 
     pub fn check_and_download_async(&self) {
@@ -137,14 +138,14 @@ impl SelfUpdater {
             g.status = "Đang kiểm tra bản mới từ GitHub (npst6/khc-boot)...".to_string();
         }
         let shared = Arc::clone(&self.shared);
-        thread::spawn(move || {
+        crate::modules::platform::spawn_bg(Box::new(move || {
             let msg = run_self_update();
             {
                 let mut g = lock_mut(&shared);
                 g.busy = false;
                 g.status = msg;
             }
-        });
+        }));
     }
 
     /// Downloads the latest `KHC-Boot-Live.iso` + verifies `SHA256SUMS.txt` fail-closed
@@ -162,14 +163,14 @@ impl SelfUpdater {
             );
         }
         let shared = Arc::clone(&self.shared);
-        thread::spawn(move || {
+        crate::modules::platform::spawn_bg(Box::new(move || {
             let msg = run_usb_iso_update(&usb_root);
             {
                 let mut g = lock_mut(&shared);
                 g.busy = false;
                 g.status = msg;
             }
-        });
+        }));
     }
 }
 

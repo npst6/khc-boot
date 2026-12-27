@@ -1,6 +1,7 @@
 use crate::modules::platform::{default_user_dir, lock_mut, open_target, silent_cmd};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
+#[cfg(test)]
 use std::thread;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -166,7 +167,11 @@ pub fn build_install_local_folder_script(installers_dir: &str) -> Result<String,
            $ext=$f.Extension.ToLower()\r\n\
            if($ext -eq '.msi'){{ Start-Process msiexec.exe -Wait -ArgumentList @('/i',\"`\"$($f.FullName)`\"\",'/qn','/norestart'); $ok++ }}\r\n\
            elseif($ext -eq '.msix' -or $ext -eq '.msixbundle'){{ Add-AppxPackage -Path $f.FullName -ErrorAction SilentlyContinue; $ok++ }}\r\n\
-           else{{ Start-Process -FilePath $f.FullName -Wait -ArgumentList '/VERYSILENT /NORESTART /S'; $ok++ }}\r\n\
+           else{{\r\n\
+             $hdr=[System.Text.Encoding]::ASCII.GetString([System.IO.File]::ReadAllBytes($f.FullName)[0..([Math]::Min(131071,($f.Length-1)))])\r\n\
+             $arg = if($hdr -match 'Inno Setup'){{ '/VERYSILENT /NORESTART' }} elseif($hdr -match 'Nullsoft'){{ '/S' }} elseif($hdr -match 'WiX|Burn'){{ '/quiet /norestart' }} else{{ '/S' }}\r\n\
+             Start-Process -FilePath $f.FullName -Wait -ArgumentList $arg; $ok++\r\n\
+           }}\r\n\
          }}\r\n\
          Write-Output \"HOAN TAT: Da xu ly $ok bo cai trong $dir\"\r\n"
     ))
@@ -186,6 +191,7 @@ pub fn build_upgrade_all_apps_script() -> String {
 }
 
 /// Maps selected `winget` package IDs to native macOS (`brew`) or Linux (`apt`/`pacman`/`dnf`) commands.
+#[cfg(any(not(target_os = "windows"), test))]
 pub fn build_unix_batch_install_sh(ids: &[&str], is_macos: bool) -> String {
     let mut pkgs: Vec<&str> = Vec::new();
     for &id in ids {
@@ -640,7 +646,7 @@ impl DownloaderState {
             g.status = start_msg;
         }
         let shared = Arc::clone(&self.shared);
-        thread::spawn(move || {
+        crate::modules::platform::spawn_bg(Box::new(move || {
             let msg = if cfg!(target_os = "windows") {
                 let ps_path =
                     std::env::temp_dir().join(format!("khc_toolbox_{}.ps1", std::process::id()));
@@ -683,26 +689,27 @@ impl DownloaderState {
             let mut g = lock_mut(&shared);
             g.running = false;
             g.status = msg;
-        });
+        }));
     }
 
     /// Launches a self-elevating (UAC) PowerShell script that ensures `winget` is installed
     /// and silently downloads + installs the latest official version of every selected app.
     pub fn start_batch_silent_install_async(&self) {
         let ids = self.collect_selected_winget_ids();
-        if cfg!(target_os = "windows") {
-            match build_silent_winget_script(&ids) {
-                Ok(script) => self.run_ps_job_async(
-                    format!(
-                        "Đang tự cấp quyền Admin & cài im lặng {} ứng dụng bản mới nhất...",
-                        ids.len()
-                    ),
-                    script,
-                    format!("HOÀN TẤT ({} app):", ids.len()),
+        #[cfg(target_os = "windows")]
+        match build_silent_winget_script(&ids) {
+            Ok(script) => self.run_ps_job_async(
+                format!(
+                    "Đang tự cấp quyền Admin & cài im lặng {} ứng dụng bản mới nhất...",
+                    ids.len()
                 ),
-                Err(e) => lock_mut(&self.shared).status = e,
-            }
-        } else {
+                script,
+                format!("HOÀN TẤT ({} app):", ids.len()),
+            ),
+            Err(e) => lock_mut(&self.shared).status = e,
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
             let sh = build_unix_batch_install_sh(&ids, cfg!(target_os = "macos"));
             self.run_unix_sh_job_async(
                 format!(
@@ -751,6 +758,7 @@ impl DownloaderState {
         }
     }
 
+    #[cfg(not(target_os = "windows"))]
     #[inline(never)]
     fn run_unix_sh_job_async(&self, start_msg: String, sh_cmd: String, ok_label: String) {
         {
@@ -762,7 +770,7 @@ impl DownloaderState {
             g.status = start_msg;
         }
         let shared = Arc::clone(&self.shared);
-        thread::spawn(move || {
+        crate::modules::platform::spawn_bg(Box::new(move || {
             let mut c = silent_cmd("sh");
             c.args(["-c", &sh_cmd]);
             let msg = match crate::modules::platform::run_cmd_with_timeout(
@@ -787,30 +795,29 @@ impl DownloaderState {
             let mut g = lock_mut(&shared);
             g.running = false;
             g.status = msg;
-        });
+        }));
     }
 
     pub fn start_upgrade_all_apps_async(&self) {
-        if cfg!(target_os = "windows") {
-            self.run_ps_job_async(
-                "Đang nâng quyền & cập nhật toàn bộ ứng dụng trên máy (winget upgrade --all)..."
-                    .to_string(),
-                build_upgrade_all_apps_script(),
-                "CẬP NHẬT XONG:".to_string(),
-            );
-        } else if cfg!(target_os = "macos") {
-            self.run_unix_sh_job_async(
-                "Đang cập nhật toàn bộ ứng dụng macOS (brew upgrade)...".to_string(),
-                "brew update && brew upgrade".to_string(),
-                "CẬP NHẬT MACOS XONG:".to_string(),
-            );
-        } else {
-            self.run_unix_sh_job_async(
-                "Đang cập nhật toàn bộ gói Linux (apt/dnf/pacman)...".to_string(),
-                "if command -v apt-get >/dev/null; then pkexec sh -c 'apt-get update && apt-get upgrade -y'; elif command -v dnf >/dev/null; then pkexec dnf upgrade -y; elif command -v pacman >/dev/null; then pkexec pacman -Syu --noconfirm; fi".to_string(),
-                "CẬP NHẬT LINUX XONG:".to_string(),
-            );
-        }
+        #[cfg(target_os = "windows")]
+        self.run_ps_job_async(
+            "Đang nâng quyền & cập nhật toàn bộ ứng dụng trên máy (winget upgrade --all)..."
+                .to_string(),
+            build_upgrade_all_apps_script(),
+            "CẬP NHẬT XONG:".to_string(),
+        );
+        #[cfg(target_os = "macos")]
+        self.run_unix_sh_job_async(
+            "Đang cập nhật toàn bộ ứng dụng macOS (brew upgrade)...".to_string(),
+            "brew update && brew upgrade".to_string(),
+            "CẬP NHẬT MACOS XONG:".to_string(),
+        );
+        #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
+        self.run_unix_sh_job_async(
+            "Đang cập nhật toàn bộ gói Linux (apt/dnf/pacman)...".to_string(),
+            "if command -v apt-get >/dev/null; then pkexec sh -c 'apt-get update && apt-get upgrade -y'; elif command -v dnf >/dev/null; then pkexec dnf upgrade -y; elif command -v pacman >/dev/null; then pkexec pacman -Syu --noconfirm; fi".to_string(),
+            "CẬP NHẬT LINUX XONG:".to_string(),
+        );
     }
 
     pub fn init_khc_toolbox(&self) {
@@ -863,7 +870,7 @@ impl DownloaderState {
 
         let save_dir = self.save_dir.clone();
         let shared = Arc::clone(&self.shared);
-        thread::spawn(move || {
+        crate::modules::platform::spawn_bg(Box::new(move || {
             let dir = PathBuf::from(&save_dir);
             let msg = if let Err(e) = std::fs::create_dir_all(&dir) {
                 format!("Không tạo được thư mục đích {save_dir}: {e}")
@@ -875,7 +882,7 @@ impl DownloaderState {
             let mut g = lock_mut(&shared);
             g.running = false;
             g.status = msg;
-        });
+        }));
     }
 
     /// Downloads any user-provided direct `.iso` / `.esd` / `.wim` URL via `curl -fSL -C -`
@@ -931,7 +938,7 @@ impl DownloaderState {
         }
         let save_dir = self.save_dir.clone();
         let shared = Arc::clone(&self.shared);
-        thread::spawn(move || {
+        crate::modules::platform::spawn_bg(Box::new(move || {
             let dir = PathBuf::from(&save_dir);
             let msg = if let Err(e) = std::fs::create_dir_all(&dir) {
                 format!("Không tạo được thư mục đích {save_dir}: {e}")
@@ -941,7 +948,7 @@ impl DownloaderState {
             let mut g = lock_mut(&shared);
             g.running = false;
             g.status = msg;
-        });
+        }));
     }
 }
 

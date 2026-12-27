@@ -41,7 +41,7 @@ impl KhcBootApp {
             show_card(ui, self.dark_mode, &mut |ui| {
                 ui.strong("1. Kiểm tra Mã hóa Ổ đĩa (BitLocker / FileVault / LUKS) & Mở khóa Recovery Key 48 số");
                 ui.add_space(4.0);
-                ui.horizontal_wrapped(|ui| {
+                crate::ui::theme::hwrap(ui, &mut |ui| {
                     if !self.offline_win.is_busy()
                         && ui.button("Kiểm tra trạng thái BitLocker").clicked()
                     {
@@ -79,7 +79,7 @@ impl KhcBootApp {
                     "2. Sửa Boot Windows 1 Chạm & Quản Lý UEFI/BCD (Thay BootICE · EasyUEFI)",
                 );
                 ui.add_space(4.0);
-                ui.horizontal_wrapped(|ui| {
+                crate::ui::theme::hwrap(ui, &mut |ui| {
                     if !self.offline_win.is_busy()
                         && ui.button("Xem danh sách Boot (BCD/UEFI)").clicked()
                     {
@@ -102,7 +102,7 @@ impl KhcBootApp {
                     }
                 });
                 ui.add_space(4.0);
-                ui.horizontal_wrapped(|ui| {
+                crate::ui::theme::hwrap(ui, &mut |ui| {
                     labeled_input(
                         ui,
                         "Ổ Windows:",
@@ -153,7 +153,7 @@ impl KhcBootApp {
                     }
                 });
                 ui.add_space(4.0);
-                ui.horizontal_wrapped(|ui| {
+                crate::ui::theme::hwrap(ui, &mut |ui| {
                     ui.strong("HDD Boot (Chạy WinPE không cần USB):");
                     labeled_input(ui, "Ổ:", &mut self.offline_win.hdd_boot_drive, 30.0);
                     labeled_input(ui, "WIM:", &mut self.offline_win.hdd_boot_wim, 150.0);
@@ -171,7 +171,7 @@ impl KhcBootApp {
                 if !uefi_list.is_empty() {
                     ui.add_space(6.0);
                     for entry in uefi_list.iter().take(12) {
-                        ui.horizontal_wrapped(|ui| {
+                        crate::ui::theme::hwrap(ui, &mut |ui| {
                             ui.monospace(format!("{} · {}", entry.id, entry.description));
                             if !entry.path.is_empty() {
                                 ui.label(egui::RichText::new(&entry.path).small().weak());
@@ -198,7 +198,7 @@ impl KhcBootApp {
             show_card(ui, self.dark_mode, &mut |ui| {
                 ui.strong("3. Cài Windows Trực Tiếp (.WIM/.ESD) & Sao Lưu Hệ Thống (Thay WinNTSetup · DISM++)");
                 ui.add_space(4.0);
-                ui.horizontal_wrapped(|ui| {
+                crate::ui::theme::hwrap(ui, &mut |ui| {
                     labeled_input(
                         ui,
                         "Ổ nguồn:",
@@ -229,9 +229,9 @@ impl KhcBootApp {
                 });
                 let editions = self.offline_win.wim_editions();
                 if !editions.is_empty() {
-                    ui.horizontal_wrapped(|ui| {
+                    crate::ui::theme::hwrap(ui, &mut |ui| {
                         ui.label("Chọn bản Windows:");
-                        for ed in editions {
+                        for ed in &editions {
                             ui.radio_value(
                                 &mut self.offline_win.wim_selected_index,
                                 ed.index,
@@ -240,7 +240,7 @@ impl KhcBootApp {
                         }
                     });
                 }
-                ui.horizontal_wrapped(|ui| {
+                crate::ui::theme::hwrap(ui, &mut |ui| {
                     ui.checkbox(
                         &mut self.offline_win.wim_bypass_win11,
                         "Bypass TPM 2.0 / RAM / Secure Boot + Bỏ qua TK Microsoft (Win11)",
@@ -250,7 +250,7 @@ impl KhcBootApp {
                         "Tự bơm thư mục Driver (mục 4) vào Windows mới",
                     );
                 });
-                ui.horizontal_wrapped(|ui| {
+                crate::ui::theme::hwrap(ui, &mut |ui| {
                     ui.checkbox(
                         &mut self.offline_win.confirm_dangerous_op,
                         "Xác nhận cho phép Cài Win / Sửa Boot / Khôi phục BCD / Xóa pass SAM",
@@ -280,7 +280,7 @@ impl KhcBootApp {
                     "4. Trích Xuất Toàn Bộ Driver Chính Chủ Ra USB & Kiểm Tra Tài Khoản Cục Bộ",
                 );
                 ui.add_space(4.0);
-                ui.horizontal_wrapped(|ui| {
+                crate::ui::theme::hwrap(ui, &mut |ui| {
                     labeled_input(
                         ui,
                         "Thư mục xuất Driver:",
@@ -313,7 +313,7 @@ impl KhcBootApp {
             show_card(ui, self.dark_mode, &mut |ui| {
                 ui.strong("5. Cứu Hộ 1 Chạm Trong KHC Boot Live OS (Không Cần Gõ Lệnh: Auto-Mount · Phá Pass Win · BitLocker Linux · ddrescue)");
                 ui.add_space(4.0);
-                ui.horizontal_wrapped(|ui| {
+                crate::ui::theme::hwrap(ui, &mut |ui| {
                     if !self.offline_win.is_busy() {
                         if ui.button("Quét phân vùng /dev/...").clicked() {
                             self.offline_win.refresh_linux_partitions();
@@ -325,7 +325,7 @@ impl KhcBootApp {
                 });
                 if !self.offline_win.detected_linux_parts.is_empty() {
                     let parts = self.offline_win.detected_linux_parts.clone();
-                    ui.horizontal_wrapped(|ui| {
+                    crate::ui::theme::hwrap(ui, &mut |ui| {
                         ui.label("Chọn nhanh:");
                         for line in parts.iter().take(12) {
                             if let Some(dev) = line.split_whitespace().next() {
@@ -337,7 +337,7 @@ impl KhcBootApp {
                         }
                     });
                 }
-                ui.horizontal_wrapped(|ui| {
+                crate::ui::theme::hwrap(ui, &mut |ui| {
                     labeled_input(
                         ui,
                         "Mount Win:",
@@ -357,7 +357,7 @@ impl KhcBootApp {
                         self.offline_win.start_chntpw_unlock_async();
                     }
                 });
-                ui.horizontal_wrapped(|ui| {
+                crate::ui::theme::hwrap(ui, &mut |ui| {
                     labeled_input(
                         ui,
                         "Ổ BitLocker (/dev/...):",
@@ -370,7 +370,7 @@ impl KhcBootApp {
                         self.offline_win.start_dislocker_mount_async();
                     }
                 });
-                ui.horizontal_wrapped(|ui| {
+                crate::ui::theme::hwrap(ui, &mut |ui| {
                     labeled_input(
                         ui,
                         "ddrescue Nguồn:",
@@ -409,7 +409,7 @@ impl KhcBootApp {
                 .size(12.0)
                 .weak(),
             );
-                ui.horizontal_wrapped(|ui| {
+                crate::ui::theme::hwrap(ui, &mut |ui| {
                     labeled_input(
                         ui,
                         "Ổ Windows:",
@@ -451,7 +451,7 @@ impl KhcBootApp {
                     }
                 });
                 ui.add_space(4.0);
-                ui.horizontal_wrapped(|ui| {
+                crate::ui::theme::hwrap(ui, &mut |ui| {
                     labeled_input_hint(
                         ui,
                         "Xóa Startup Offline:",
@@ -503,7 +503,7 @@ impl KhcBootApp {
                     }
                 });
                 ui.add_space(4.0);
-                ui.horizontal_wrapped(|ui| {
+                crate::ui::theme::hwrap(ui, &mut |ui| {
                     labeled_input_hint(
                         ui,
                         "Gắn ảnh ảo (.vhd/.vhdx/.iso):",
@@ -521,7 +521,7 @@ impl KhcBootApp {
                     }
                 });
                 ui.add_space(4.0);
-                ui.horizontal_wrapped(|ui| {
+                crate::ui::theme::hwrap(ui, &mut |ui| {
                     labeled_input_hint(
                         ui,
                         "Gói Update lỗi (KB):",
@@ -561,7 +561,7 @@ impl KhcBootApp {
                     }
                 });
                 ui.add_space(4.0);
-                ui.horizontal_wrapped(|ui| {
+                crate::ui::theme::hwrap(ui, &mut |ui| {
                     labeled_input(
                         ui,
                         "UEFI .efi (cứu GRUB2/Dual-Boot):",

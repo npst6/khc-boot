@@ -3,7 +3,7 @@
 **Bộ công cụ Cứu hộ Máy tính, Cài Windows 1 Nút Bấm & Chẩn đoán Phần cứng 100% thuần Rust (MIT License)** — 1 tệp thực thi duy nhất **`< 2.50 MB`**, chỉ **2 dependency trực tiếp** (`eframe` + `sysinfo`), giao diện **Apple Liquid Glass (macOS Tahoe)**, chạy mượt trên **Windows 10/11, WinPE, Linux và macOS (Apple Silicon & Intel)**.
 
 <!-- AUTO:META:START -->
-**Version:** `v3.5.1` · **Binary:** `~2.0 MB` · **Tests:** `120` unit tests · **Modules:** `19` Rust modules
+**Version:** `v3.5.1` · **Binary:** `2.68 MB` · **Tests:** `120` unit tests · **Modules:** `19` Rust modules
 <!-- AUTO:META:END -->
 
 > 🌐 **Website giới thiệu & hướng dẫn trực quan:** https://npst6.github.io/khc-boot/  
@@ -29,7 +29,7 @@
 | **Chẩn Đoán Phần Cứng & Biên Bản** | Stress CPU đa luồng, Quét RAM 3 vòng khóa trang vật lý, Stress GPU OpenGL 3.3 GLSL 60 FPS, đo SSD Unbuffered thật (Seq + 4K QD8), đọc SMART NVMe/SATA, test Màn/Phím/Chuột/Loa → xuất biên bản bàn giao HTML (in PDF) & JSON. |
 
 <p align="center">
-  <img src="website/assets/win11-25h2-auto-desktop.png" alt="Kiểm chứng cài thật Windows 11 25H2 Pro tự động vào thẳng Desktop" width="85%" />
+  <img src="website/assets/win11-25h2-auto-desktop.jpg" alt="Kiểm chứng cài thật Windows 11 25H2 Pro tự động vào thẳng Desktop" width="85%" />
   <br />
   <sub><em>Kiểm chứng thực tế: KHC Boot tự động cài Windows 11 25H2 Pro trên QEMU UEFI không TPM → bỏ qua OOBE, tự đăng nhập thẳng màn hình Desktop (0 lỗi).</em></sub>
 </p>

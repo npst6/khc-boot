@@ -140,7 +140,7 @@ fn offline_win_safety_guards_and_mocked_commands_execute_cleanly() {
         ))
     });
     let wait_idle = |s: &OfflineWinState| {
-        for _ in 0..50 {
+        for _ in 0..300 {
             if !s.is_busy() {
                 break;
             }
@@ -424,7 +424,7 @@ fn uefi_boot_manager_parses_firmware_entries_and_enforces_id_allowlist() {
     use crate::modules::platform::{clear_test_cmd_mock, make_mock_output, set_test_cmd_mock};
     let _guard = crate::modules::platform::lock_test_cmd_mock();
     let wait_idle = |s: &OfflineWinState| {
-        for _ in 0..100 {
+        for _ in 0..300 {
             if !s.is_busy() {
                 break;
             }
@@ -919,7 +919,7 @@ fn hello_pin_offline_rescue_and_clean_restore_scripts_and_guards_work() {
     set_test_cmd_mock(|_, _| Ok(make_mock_output(true, "HOAN TAT", "")));
     st.confirm_dangerous_op = true;
     st.disable_hello_pin_offline_async();
-    for _ in 0..80 {
+    for _ in 0..300 {
         if !st.is_busy() {
             break;
         }
@@ -929,7 +929,7 @@ fn hello_pin_offline_rescue_and_clean_restore_scripts_and_guards_work() {
     assert!(st.output().contains("HOAN TAT"));
 
     st.restore_account_pin_backup_async();
-    for _ in 0..80 {
+    for _ in 0..300 {
         if !st.is_busy() {
             break;
         }

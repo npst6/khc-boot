@@ -123,7 +123,14 @@ pub fn show_card(ui: &mut egui::Ui, dark: bool, add_contents: &mut dyn FnMut(&mu
     );
 }
 
+/// Non-generic wrapper around `ui.horizontal_wrapped` to eliminate 120+ monomorphized layout copies.
+#[inline(never)]
+pub fn hwrap(ui: &mut egui::Ui, add_contents: &mut dyn FnMut(&mut egui::Ui)) {
+    ui.horizontal_wrapped(|ui| add_contents(ui));
+}
+
 /// Translucent Apple HIG pill badge (e.g. "HEALTHY", "BAD: 2", "BITLOCKER").
+#[inline(never)]
 pub fn status_pill(ui: &mut egui::Ui, text: &str, color: egui::Color32) {
     let bg = egui::Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), 36);
     let border = egui::Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), 95);
@@ -138,6 +145,7 @@ pub fn status_pill(ui: &mut egui::Ui, text: &str, color: egui::Color32) {
 }
 
 /// Apple macOS Sequoia hero page header with tinted squircle icon badge, title, subtitle & optional pill.
+#[inline(never)]
 pub fn apple_page_header(
     ui: &mut egui::Ui,
     icon: &str,
@@ -176,6 +184,7 @@ pub fn apple_page_header(
 }
 
 /// Apple macOS Sequoia Metric Tile (clean dot accent, large crisp value, zero garish stripes).
+#[inline(never)]
 pub fn metric_tile(
     ui: &mut egui::Ui,
     dark: bool,
@@ -329,6 +338,7 @@ pub fn file_input_browse(
 }
 
 /// Translucent macOS notification / status banner.
+#[inline(never)]
 pub fn status_banner(ui: &mut egui::Ui, text: &str, color: egui::Color32) {
     if text.trim().is_empty() {
         return;
@@ -347,6 +357,7 @@ pub fn status_banner(ui: &mut egui::Ui, text: &str, color: egui::Color32) {
 }
 
 /// Renders a monospace diagnostic block with a 1-click Copy button and 2-second "Đã sao chép ✓" toast.
+#[inline(never)]
 pub fn copyable_log(ui: &mut egui::Ui, id_salt: &str, text: &str) {
     if text.trim().is_empty() {
         return;
