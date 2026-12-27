@@ -42,7 +42,7 @@ pub const POST_INSTALL_APPS: &[(&str, &str, u8)] = &[
     ("SumatraPDF (Đọc PDF 0.1s)", "SumatraPDF.SumatraPDF", 3),
     ("qView (Thay Photos nhẹ)", "jurplel.qView", 3),
     ("Google Chrome", "Google.Chrome", 1),
-    ("RustDesk (Hỗ trợ từ xa)", "RustDesk.RustDesk", 1),
+    ("Zalo PC (Nhắn tin · Gửi file VN)", "VNGCorp.Zalo", 1),
     ("LocalSend (AirDrop Wi-Fi)", "LocalSend.LocalSend", 3),
     ("mpv.net (Thay VLC 4K/HDR)", "mpv.net", 2),
     ("ShareX (Chụp & Quay màn hình)", "ShareX.ShareX", 2),
@@ -54,7 +54,7 @@ pub const POST_INSTALL_APPS: &[(&str, &str, u8)] = &[
     ("Microsoft PowerToys", "Microsoft.PowerToys", 2),
     ("HWiNFO64 (Cảm biến chính xác)", "REALiX.HWiNFO", 2),
     ("Fan Control (Thay Fan Xpert)", "Rem0o.FanControl", 2),
-    ("OpenRGB (Thay AURA/RGB nặng)", "CalcProgrammer1.OpenRGB", 2),
+    ("OpenRGB (Thay AURA/RGB nặng)", "OpenRGB.OpenRGB", 2),
     ("Git for Windows", "Git.Git", 4),
     ("VS Code", "Microsoft.VisualStudioCode", 4),
     ("Zed Editor (Thuần Rust)", "ZedIndustries.Zed", 4),
@@ -78,7 +78,7 @@ pub const POST_INSTALL_APPS: &[(&str, &str, u8)] = &[
 pub const VN_PRO_CATALOG: &[(&str, &str, &str)] = &[
     (
         "Zalo PC (Nhắn tin · Gửi file VN)",
-        "VNG.Zalo",
+        "VNGCorp.Zalo",
         "vn zalo chat nhan tin van phong ke toan",
     ),
     (
