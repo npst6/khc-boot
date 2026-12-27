@@ -188,6 +188,18 @@ impl KhcBootApp {
                         self.cmd_palette_open = true;
                         self.cmd_palette_query.clear();
                     }
+                    if ui
+                        .add_sized(
+                            [102.0, 28.0],
+                            egui::Button::new(
+                                egui::RichText::new("? Hướng dẫn").size(11.5).color(p.blue),
+                            )
+                            .rounding(egui::Rounding::same(99.0)),
+                        )
+                        .clicked()
+                    {
+                        self.help_guide_open = !self.help_guide_open;
+                    }
 
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         // Apple Segmented Control (Sáng | Tối)
@@ -460,6 +472,134 @@ impl KhcBootApp {
         if self.cmd_palette_open {
             self.render_command_palette(ctx);
         }
+        if self.help_guide_open {
+            self.render_help_guide_modal(ctx);
+        }
+    }
+
+    #[cfg_attr(coverage_nightly, coverage(off))]
+    fn render_help_guide_modal(&mut self, ctx: &egui::Context) {
+        let p = palette(self.dark_mode);
+        let items: &[(&str, &str, Tab, u8)] = &[
+            (
+                "Cài lại / Sửa Windows KHÔNG cần USB",
+                "Chọn file .iso Windows → bấm Sửa lỗi (giữ dữ liệu) hoặc Cài mới sạch.",
+                Tab::NetDeploy,
+                0,
+            ),
+            (
+                "Cài Windows 1 nút bấm bằng USB vào thẳng Desktop",
+                "Nhập tên user → tick xác nhận → bấm nút xanh Cài Windows Tự Động.",
+                Tab::NetDeploy,
+                0,
+            ),
+            (
+                "Cài xong Win: Tự tải & cài đủ phần mềm mới nhất",
+                "Chọn Gói Máy Khách (hoặc tick app) → bấm Tự Tải & Cài Im Lặng.",
+                Tab::Downloader,
+                0,
+            ),
+            (
+                "Làm Windows nhẹ, mượt, ít tốn pin (có hoàn tác)",
+                "Chọn Standard An Toàn (hoặc Hoàn tác mặc định) → bấm Chạy WinTune Pro.",
+                Tab::NetDeploy,
+                1,
+            ),
+            (
+                "Ổ C đầy đỏ / Tìm thư mục nặng & File trùng lặp",
+                "Bấm Quét Dung Lượng (WizTree $MFT) hoặc Tìm File Trùng (SHA-256).",
+                Tab::WinPeShell,
+                0,
+            ),
+            (
+                "Quên mật khẩu Windows / Kẹt mã PIN",
+                "Nhập ổ Windows → Quét User SAM → chọn tài khoản → Xóa Pass SAM.",
+                Tab::OfflineWin,
+                2,
+            ),
+            (
+                "Lỡ xóa nhầm ảnh, tài liệu Word / Excel / PDF",
+                "Chọn ổ mất file → gõ .jpg,.docx,.pdf → bấm Quét & Cứu File (chỉ đọc).",
+                Tab::Forensics,
+                0,
+            ),
+            (
+                "Khóa mật khẩu bảo vệ file riêng tư (.khcenc)",
+                "Kéo-thả file vào app → đặt mật khẩu → bấm Mã hóa .khcenc (AEAD).",
+                Tab::Forensics,
+                2,
+            ),
+            (
+                "Nhờ người thân / kỹ thuật viên sửa máy từ xa",
+                "Bấm Hỗ trợ từ xa (RustDesk 1 chạm) → gửi dãy số ID cho người hỗ trợ.",
+                Tab::WinPeShell,
+                0,
+            ),
+            (
+                "Tạo USB cứu hộ 1 chạm (không cần tải ADK 10 GB)",
+                "Chọn đúng ổ USB → tick xác nhận → bấm Dựng WinPE Zero-ADK & Tạo USB.",
+                Tab::UsbBoot,
+                0,
+            ),
+        ];
+
+        let mut close = false;
+        let mut jump: Option<(Tab, u8)> = None;
+        egui::Window::new("Hướng Dẫn Nhanh 30 Giây (100% Offline · F1)")
+            .collapsible(false)
+            .resizable(false)
+            .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
+            .fixed_size(egui::vec2(640.0, 470.0))
+            .show(ctx, |ui| {
+                ui.label(
+                    egui::RichText::new(
+                        "Không cần biết kỹ thuật — chỉ cần chọn đúng việc bạn muốn làm rồi bấm 'Mở ngay →' (hoặc bấm Ctrl+K để tìm nhanh).",
+                    )
+                    .small()
+                    .weak(),
+                );
+                ui.separator();
+                egui::ScrollArea::vertical().max_height(370.0).show(ui, |ui| {
+                    for &(title, steps, tab, sub) in items {
+                        ui.horizontal(|ui| {
+                            ui.vertical(|ui| {
+                                ui.strong(title);
+                                ui.label(egui::RichText::new(steps).small().weak());
+                            });
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    if ui
+                                        .button(egui::RichText::new("Mở ngay →").color(p.blue))
+                                        .clicked()
+                                    {
+                                        jump = Some((tab, sub));
+                                    }
+                                },
+                            );
+                        });
+                        ui.separator();
+                    }
+                });
+                ui.horizontal(|ui| {
+                    if ui.button("Đóng (Esc)").clicked() {
+                        close = true;
+                    }
+                });
+            });
+        if let Some((tab, sub)) = jump {
+            self.active_tab = tab;
+            match tab {
+                Tab::NetDeploy => self.deploy_subtab = sub,
+                Tab::Forensics => self.forensics_subtab = sub,
+                Tab::OfflineWin => self.offline_subtab = sub,
+                _ => {}
+            }
+            close = true;
+        }
+        if close {
+            self.help_guide_open = false;
+        }
     }
 
     #[cfg_attr(coverage_nightly, coverage(off))]
@@ -472,8 +612,8 @@ impl KhcBootApp {
                 Some(Tab::Launcher),
             ),
             (
-                "WinPE Shell · Wi-Fi · Quản lý Tệp",
-                "wifi file explorer",
+                "WinPE Shell · Wi-Fi · Quản lý Tệp · Quét ổ đầy",
+                "wifi file explorer o c day dung luong wiztree dust file trung czkawka tu xa rustdesk",
                 Some(Tab::WinPeShell),
             ),
             (
@@ -482,8 +622,8 @@ impl KhcBootApp {
                 Some(Tab::Report),
             ),
             (
-                "Chẩn đoán MAIN · VGA · PSU · SMART · Pin",
-                "pro diag smart pin",
+                "Chẩn đoán MAIN · VGA · PSU · SMART · Pin · gping",
+                "pro diag smart pin mang lag ping gping driver loi",
                 Some(Tab::ProDiag),
             ),
             (
@@ -512,23 +652,23 @@ impl KhcBootApp {
                 Some(Tab::Partition),
             ),
             (
-                "Cứu Dữ Liệu · Bad Sector · .khcimg LZ4 · GPT · Hex",
-                "forensics recovery gpt hex lz4",
+                "Cứu Dữ Liệu · Bad Sector · .khcimg · Mã hóa Vault",
+                "forensics recovery gpt hex lz4 mat anh mat file cuu file khoa file ma hoa vault khcenc",
                 Some(Tab::Forensics),
             ),
             (
-                "BitLocker · BCD · UEFI Boot · WIM · Driver",
-                "offline win bitlocker uefi bcd",
+                "BitLocker · BCD · Xóa Pass · UEFI Boot · WIM",
+                "offline win bitlocker uefi bcd quen pass xoa mat khau pin hello khong vao win",
                 Some(Tab::OfflineWin),
             ),
             (
-                "Cài Win Online · HTTP Range · PXE TFTP",
-                "net deploy pxe http",
+                "Cài Win 1 Nút · 0-USB · WinTune · SlimISO · LAN",
+                "net deploy pxe http cai win khong can usb sua win nhe may toi uu wintune slimiso",
                 Some(Tab::NetDeploy),
             ),
             (
-                "Tải Hệ điều hành & RustDesk WinPE",
-                "download iso rustdesk",
+                "Tải OS & Cài App Tự Động (KHC-Toolbox)",
+                "download iso rustdesk cai app phan mem toolbox winget brew cap nhat",
                 Some(Tab::Downloader),
             ),
             (

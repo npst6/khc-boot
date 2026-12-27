@@ -114,6 +114,7 @@ pub struct KhcBootApp {
     pub is_admin: bool,
     winpe_maximize_pending: bool,
     pub cmd_palette_open: bool,
+    pub help_guide_open: bool,
     pub cmd_palette_query: String,
     pub(crate) cmd_palette_idx: usize,
     pub(crate) toast_msg: Option<(String, Instant)>,
@@ -214,6 +215,7 @@ impl KhcBootApp {
             winpe_maximize_pending: cfg!(target_os = "windows")
                 && std::path::Path::new("X:\\Windows\\System32").exists(),
             cmd_palette_open: false,
+            help_guide_open: false,
             cmd_palette_query: String::new(),
             cmd_palette_idx: 0,
             toast_msg: None,
@@ -374,18 +376,22 @@ impl KhcBootApp {
     }
 
     pub(crate) fn handle_shortcuts_and_drops(&mut self, ctx: &egui::Context) {
-        // 1) Keyboard shortcuts: Ctrl/Cmd + K opens Command Palette; Ctrl/Cmd + 1..9 switch primary tabs
-        let (toggle_palette, esc_palette) = ctx.input(|i| {
+        // 1) Keyboard shortcuts: Ctrl/Cmd + K opens Command Palette; F1 opens Offline Guide; Ctrl/Cmd + 1..9 switch tabs
+        let (toggle_palette, toggle_help, esc_key) = ctx.input(|i| {
             (
                 i.modifiers.command && i.key_pressed(egui::Key::K),
+                i.key_pressed(egui::Key::F1),
                 i.key_pressed(egui::Key::Escape),
             )
         });
         if toggle_palette {
             self.cmd_palette_open = !self.cmd_palette_open;
             self.cmd_palette_query.clear();
-        } else if esc_palette && self.cmd_palette_open {
+        } else if toggle_help {
+            self.help_guide_open = !self.help_guide_open;
+        } else if esc_key {
             self.cmd_palette_open = false;
+            self.help_guide_open = false;
         }
         ctx.input(|i| {
             if i.modifiers.command {

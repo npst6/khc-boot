@@ -100,13 +100,23 @@ impl ToolLauncher {
     }
 }
 
-/// Creates the unified 1-folder `KHC-Toolbox\{Portable,Installers,Drivers,ISO}` layout under `base`.
+/// Creates the unified 1-folder `KHC-Toolbox\{Portable,Installers,Drivers,ISO}` layout under `base`
+/// and writes a concise offline Vietnamese quick-start guide `HUONG-DAN-NHANH.txt`.
 pub fn init_khc_toolbox_dirs(base: &Path) -> Result<PathBuf, String> {
     let root = base.join("KHC-Toolbox");
     for sub in ["Portable", "Installers", "Drivers", "ISO"] {
         fs::create_dir_all(root.join(sub))
             .map_err(|e| format!("Không tạo được thư mục {sub}: {e}"))?;
     }
+    let guide = "\
+KHC-Toolbox — Hướng dẫn nhanh 30 giây (100% Offline)\r\n\
+=====================================================\r\n\
+- Portable\\   : Thả phần mềm chạy ngay (.exe/.app) -> KHC Boot tự hiện nút mở nhanh.\r\n\
+- Installers\\ : Kho bộ cài offline (.msi/.exe) -> Vào 'Tải OS & Cài App' bấm 'Cài kho Installers\\'.\r\n\
+- Drivers\\    : Thả driver .inf -> Tự động bơm khi cài Windows / WinPE.\r\n\
+- ISO\\        : Chép file Windows .iso/.wim/.esd -> Vào 'Cài Win Online' bấm 1 nút.\r\n\r\n\
+Mẹo: Mở KHC Boot, bấm phím F1 (hoặc nút '? Hướng dẫn') để xem hướng dẫn chi tiết từng bước, hoặc bấm Ctrl+K để tìm nhanh bằng tiếng Việt!\r\n";
+    let _ = fs::write(root.join("HUONG-DAN-NHANH.txt"), guide);
     Ok(root)
 }
 
