@@ -122,8 +122,8 @@ pub fn json_get_f32(json: &str, key: &str) -> Option<f32> {
     v[..end].parse().ok()
 }
 
-/// Safely cleans leftover KHC Boot temporary files (`khc_*`, `khc-boot-*`, `KHC_Slim_*`) in `dir`
-/// without ever touching unrelated user files.
+/// Safely cleans leftover KHC Boot temporary files (`khc_*`, `khc-boot-*`, `KHC_Slim_*`, `.khc-boot_dl_*`)
+/// in `dir` across Windows (`%TEMP%`), macOS (`$TMPDIR`) & Linux (`/tmp`) without touching user files.
 pub fn cleanup_khc_temp_junk_in(dir: &Path) -> usize {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return 0;
@@ -134,6 +134,7 @@ pub fn cleanup_khc_temp_junk_in(dir: &Path) -> usize {
         if name.starts_with("khc_")
             || name.starts_with("khc-boot-")
             || name.starts_with("KHC_Slim_")
+            || name.starts_with(".khc-boot_dl_")
         {
             let p = ent.path();
             let ok = if p.is_dir() {
@@ -149,14 +150,26 @@ pub fn cleanup_khc_temp_junk_in(dir: &Path) -> usize {
     removed
 }
 
-/// Cleans KHC Boot temp junk in OS temp dir + any leftover `.old` self-update binary.
+/// Cleans KHC Boot temp junk in OS temp dir (Windows/macOS/Linux) + stale `.old` / `.khc-boot_dl_*` next to binary.
 #[cfg_attr(coverage_nightly, coverage(off))]
 pub fn cleanup_khc_temp_junk() {
     let _ = cleanup_khc_temp_junk_in(&std::env::temp_dir());
     if let Ok(exe) = std::env::current_exe() {
-        let old = exe.with_extension("exe.old");
-        if old.is_file() {
-            let _ = std::fs::remove_file(&old);
+        for suffix in ["exe.old", "old"] {
+            let old = exe.with_extension(suffix);
+            if old.is_file() {
+                let _ = std::fs::remove_file(&old);
+            }
+        }
+        if let Some(parent) = exe.parent() {
+            if let Ok(entries) = std::fs::read_dir(parent) {
+                for ent in entries.flatten() {
+                    let name = ent.file_name().to_string_lossy().into_owned();
+                    if name.starts_with(".khc-boot_dl_") && name.ends_with(".tmp") {
+                        let _ = std::fs::remove_file(ent.path());
+                    }
+                }
+            }
         }
     }
 }
@@ -1046,10 +1059,11 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("cleanup_guard_test_{}", std::process::id()));
         let _ = std::fs::create_dir_all(&dir);
         std::fs::write(dir.join("khc_tmp_1.ps1"), b"1").unwrap();
+        std::fs::write(dir.join(".khc-boot_dl_99.tmp"), b"2").unwrap();
         let _ = std::fs::create_dir_all(dir.join("KHC_Slim_99"));
         std::fs::write(dir.join("keep_user_doc.txt"), b"safe").unwrap();
         let n = cleanup_khc_temp_junk_in(&dir);
-        assert_eq!(n, 2);
+        assert_eq!(n, 3);
         assert!(dir.join("keep_user_doc.txt").is_file());
         let _ = std::fs::remove_dir_all(&dir);
     }
