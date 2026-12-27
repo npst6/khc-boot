@@ -65,6 +65,9 @@ pub struct NetDeployState {
     pub wintune_update: wintune_slim::UpdatePolicy,
     pub wintune_dns_cf: bool,
     pub slim_opts: wintune_slim::SlimIsoOptions,
+    pub direct_iso_path: String,
+    pub direct_iso_mode: wintune_slim::DirectIsoInstallMode,
+    pub direct_iso_confirm: bool,
     deploy_shared: Arc<Mutex<SharedDeploy>>,
 
     // LAN HTTP ISO/Image Server
@@ -152,6 +155,9 @@ impl Default for NetDeployState {
             wintune_update: wintune_slim::UpdatePolicy::SecurityOnly,
             wintune_dns_cf: true,
             slim_opts: wintune_slim::SlimIsoOptions::default(),
+            direct_iso_path: String::new(),
+            direct_iso_mode: wintune_slim::DirectIsoInstallMode::InPlaceRepairKeepApps,
+            direct_iso_confirm: false,
             deploy_shared: Arc::new(Mutex::new(SharedDeploy {
                 running: false,
                 status:
@@ -369,6 +375,85 @@ impl NetDeployState {
             xml_path.display(),
             ps1_path.display()
         );
+    }
+
+    /// Runs Zero-USB, Zero-WinPE Direct-ISO Windows Repair (keep files/apps) or Clean Reinstall right on this PC.
+    pub fn run_direct_iso_reinstall_async(&mut self, dry_run: bool) {
+        if self.is_deploy_running() {
+            return;
+        }
+        let xml_path = std::env::temp_dir().join("khc_direct_unattend.xml");
+        let xml_str = xml_path.to_string_lossy().into_owned();
+        let unattend_opt =
+            if self.direct_iso_mode == wintune_slim::DirectIsoInstallMode::CleanReinstallNoUsb {
+                Some(xml_str.as_str())
+            } else {
+                None
+            };
+        let script = match wintune_slim::build_direct_iso_reinstall_script(
+            &self.direct_iso_path,
+            self.direct_iso_mode,
+            unattend_opt,
+        ) {
+            Ok(s) => s,
+            Err(e) => {
+                lock_mut(&self.deploy_shared).status = e;
+                return;
+            }
+        };
+        let shared = Arc::clone(&self.deploy_shared);
+        if dry_run {
+            let mut g = lock_mut(&shared);
+            g.status = "Dry-Run Cài/Sửa Windows trực tiếp (0 USB · 0 WinPE) — kịch bản hợp lệ."
+                .to_string();
+            g.log_text = Arc::from(script);
+            return;
+        }
+        let unattend_body = generate_pro_unattend_xml(&self.computer_name, &self.pro_opts);
+        let write_xml =
+            self.direct_iso_mode == wintune_slim::DirectIsoInstallMode::CleanReinstallNoUsb;
+        {
+            let mut g = lock_mut(&shared);
+            g.running = true;
+            g.status =
+                "Đang khởi chạy Windows Setup trực tiếp từ ISO (0 USB · 0 WinPE)...".to_string();
+        }
+        thread::spawn(move || {
+            if write_xml {
+                let _ = fs::write(&xml_path, unattend_body);
+            }
+            let tmp = std::env::temp_dir().join("khc_direct_iso_install.ps1");
+            let msg = match fs::write(&tmp, &script) {
+                Err(e) => format!("Lỗi ghi script: {e}"),
+                Ok(()) => {
+                    let mut cmd = silent_cmd("powershell");
+                    cmd.args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"]);
+                    cmd.arg(&tmp);
+                    let res = run_cmd_with_timeout(cmd, Duration::from_secs(1800));
+                    let _ = fs::remove_file(&tmp);
+                    match res {
+                        Ok(o) => {
+                            let out = String::from_utf8_lossy(&o.stdout).trim().to_string();
+                            let err = String::from_utf8_lossy(&o.stderr).trim().to_string();
+                            if o.status.success() {
+                                format!("HOÀN TẤT KHỞI CHẠY CÀI WIN TRỰC TIẾP!\n{out}")
+                            } else {
+                                format!("LỖI CÀI WIN TRỰC TIẾP: {err}\n{out}")
+                            }
+                        }
+                        Err(e) => format!("Lỗi thực thi: {e}"),
+                    }
+                }
+            };
+            let mut g = lock_mut(&shared);
+            g.running = false;
+            g.status = msg
+                .lines()
+                .next()
+                .unwrap_or("Cài Win trực tiếp")
+                .to_string();
+            g.log_text = Arc::from(msg);
+        });
     }
 
     /// Runs KHC WinTune Pro (100% Offline, reversible with Restore Point) or SlimISO WIM-to-ESD Trimmer.

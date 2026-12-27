@@ -18,6 +18,14 @@ pub enum UpdatePolicy {
     PauseUpdates,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DirectIsoInstallMode {
+    /// Keep all personal files & installed apps while replacing broken Windows core (In-Place Repair).
+    InPlaceRepairKeepApps,
+    /// Clean reinstall Windows directly on this PC without USB or WinPE (uses setupprep /product server + Unattend).
+    CleanReinstallNoUsb,
+}
+
 #[derive(Debug, Clone)]
 pub struct SlimIsoOptions {
     pub source_wim_or_iso: String,
@@ -199,9 +207,90 @@ pub fn build_slim_wim_script(opts: &SlimIsoOptions) -> Result<String, String> {
     Ok(s)
 }
 
+/// Generates a Zero-USB, Zero-WinPE PowerShell launcher to repair or cleanly reinstall Windows
+/// directly from a local `.iso` using Microsoft's `setupprep.exe /product server` (bypasses TPM/RAM/SB on Win11 24H2/25H2).
+pub fn build_direct_iso_reinstall_script(
+    iso_path: &str,
+    mode: DirectIsoInstallMode,
+    unattend_xml_path: Option<&str>,
+) -> Result<String, String> {
+    let iso = iso_path.trim();
+    if iso.is_empty() || !iso.to_ascii_lowercase().ends_with(".iso") {
+        return Err("Hãy chọn tệp .iso Windows 10/11 hợp lệ trước khi chạy.".into());
+    }
+    let iso_q = ps_escape_single_quoted(iso);
+    let mut args = match mode {
+        DirectIsoInstallMode::InPlaceRepairKeepApps => {
+            "/auto upgrade /migratedrivers all /dynamicupdate disable /eula accept".to_string()
+        }
+        DirectIsoInstallMode::CleanReinstallNoUsb => {
+            "/auto clean /migratedrivers all /dynamicupdate disable /eula accept".to_string()
+        }
+    };
+    if mode == DirectIsoInstallMode::CleanReinstallNoUsb {
+        if let Some(xml) = unattend_xml_path.filter(|s| !s.trim().is_empty()) {
+            let xml_q = ps_escape_single_quoted(xml.trim());
+            args.push_str(&format!(" /unattend:'{xml_q}'"));
+        }
+    }
+    Ok(format!(
+        "$ErrorActionPreference='Stop'\r\n\
+         $iso='{iso_q}'\r\n\
+         Write-Output \"[KHC Direct Install] Dang mount ISO: $iso ...\"\r\n\
+         $img = Mount-DiskImage -ImagePath $iso -PassThru\r\n\
+         Start-Sleep -Seconds 1\r\n\
+         $drv = ($img | Get-Volume | Select-Object -First 1).DriveLetter\r\n\
+         if (-not $drv) {{ throw 'Khong lay duoc ky tu o ISO sau khi mount.' }}\r\n\
+         $prep = \"${{drv}}:\\sources\\setupprep.exe\"\r\n\
+         if (Test-Path $prep) {{\r\n\
+           Write-Output \"[KHC Direct Install] Khoi chay $prep /product server {args}\"\r\n\
+           Start-Process -FilePath $prep -ArgumentList \"/product server {args}\" -Wait\r\n\
+         }} else {{\r\n\
+           $setup = \"${{drv}}:\\setup.exe\"\r\n\
+           Write-Output \"[KHC Direct Install] Khoi chay $setup {args}\"\r\n\
+           Start-Process -FilePath $setup -ArgumentList \"{args}\" -Wait\r\n\
+         }}\r\n"
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn direct_iso_reinstall_supports_repair_and_clean_with_win11_bypass() {
+        assert!(build_direct_iso_reinstall_script(
+            "",
+            DirectIsoInstallMode::InPlaceRepairKeepApps,
+            None
+        )
+        .is_err());
+        assert!(build_direct_iso_reinstall_script(
+            "D:\\win.wim",
+            DirectIsoInstallMode::CleanReinstallNoUsb,
+            None
+        )
+        .is_err());
+
+        let rep = build_direct_iso_reinstall_script(
+            "D:\\Win11_25H2.iso",
+            DirectIsoInstallMode::InPlaceRepairKeepApps,
+            None,
+        )
+        .unwrap();
+        assert!(rep.contains("setupprep.exe") && rep.contains("/product server"));
+        assert!(rep.contains("/auto upgrade"));
+
+        let clean = build_direct_iso_reinstall_script(
+            "D:\\Win11_25H2.iso",
+            DirectIsoInstallMode::CleanReinstallNoUsb,
+            Some("C:\\Temp\\unattend.xml"),
+        )
+        .unwrap();
+        assert!(
+            clean.contains("/auto clean") && clean.contains("/unattend:'C:\\Temp\\unattend.xml'")
+        );
+    }
 
     #[test]
     fn wintune_presets_undo_and_slim_wim_scripts_are_safe_and_complete() {

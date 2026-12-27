@@ -751,6 +751,74 @@ impl KhcBootApp {
                     ui.label(egui::RichText::new(st).color(p.blue));
                 }
             });
+
+            ui.add_space(10.0);
+            show_card(ui, self.dark_mode, &mut |ui| {
+                use crate::modules::net_deploy::wintune_slim::DirectIsoInstallMode;
+                ui.strong("★ Cài / Sửa Windows trực tiếp trên máy này (0 cần USB · 0 cần WinPE)");
+                ui.label(
+                    egui::RichText::new(
+                        "Chạy thẳng từ file .iso Windows 10/11 qua setupprep.exe /product server (tự Bypass TPM/RAM/SecureBoot trên Win 11 24H2/25H2).",
+                    )
+                    .small()
+                    .weak(),
+                );
+                ui.add_space(4.0);
+                ui.horizontal_wrapped(|ui| {
+                    file_input_browse(
+                        ui,
+                        "File .iso Windows:",
+                        &mut self.net_deploy.direct_iso_path,
+                        280.0,
+                        "Chọn Win11_25H2.iso trên ổ D:/E:/T5",
+                    );
+                });
+                ui.horizontal_wrapped(|ui| {
+                    for (m, lbl) in [
+                        (
+                            DirectIsoInstallMode::InPlaceRepairKeepApps,
+                            "Sửa lỗi / Nâng cấp (Giữ nguyên 100% file & app)",
+                        ),
+                        (
+                            DirectIsoInstallMode::CleanReinstallNoUsb,
+                            "Cài mới sạch Windows (Bỏ OOBE · 0 cần USB)",
+                        ),
+                    ] {
+                        if ui
+                            .radio(self.net_deploy.direct_iso_mode == m, lbl)
+                            .clicked()
+                        {
+                            self.net_deploy.direct_iso_mode = m;
+                        }
+                    }
+                });
+                ui.horizontal_wrapped(|ui| {
+                    ui.checkbox(
+                        &mut self.net_deploy.direct_iso_confirm,
+                        "Xác nhận chạy Windows Setup trực tiếp trên máy này",
+                    );
+                    if !self.net_deploy.is_deploy_running() {
+                        if ui.button("Xem lệnh (Dry-Run)").clicked() {
+                            self.net_deploy.run_direct_iso_reinstall_async(true);
+                        }
+                        if apple_button_enabled(
+                            ui,
+                            self.net_deploy.direct_iso_confirm,
+                            "Chạy Cài / Sửa Win Ngay",
+                            p.blue,
+                        )
+                        .clicked()
+                        {
+                            self.net_deploy.run_direct_iso_reinstall_async(false);
+                        }
+                    }
+                });
+                let log_text = self.net_deploy.deploy_log_text();
+                if !log_text.is_empty() {
+                    ui.separator();
+                    copyable_log(ui, "direct_iso_log", &log_text);
+                }
+            });
         }
 
         if self.deploy_subtab == 3 {
