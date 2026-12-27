@@ -26,6 +26,8 @@ pub struct ZeroAdkConfig {
     pub flash_to_selected_usb: bool,
     /// Hide the FAT32 EFI/Boot partition on USB >= 6 GB to shield boot files from malware.
     pub hide_boot_partition: bool,
+    /// UI toggle for progressive disclosure of advanced Winre/Driver/USB options.
+    pub show_advanced: bool,
 }
 
 impl ZeroAdkConfig {
@@ -44,6 +46,7 @@ impl ZeroAdkConfig {
             compress_max: true,
             flash_to_selected_usb: false,
             hide_boot_partition: true,
+            show_advanced: false,
         }
     }
 }
@@ -286,11 +289,55 @@ Write-Host "HOÀN TẤT ZERO-ADK WINPE! USB Disk $diskNum đã sẵn sàng boot 
         )
     } else {
         r#"
-Write-Host "[6/6] HOÀN TẤT ZERO-ADK WINPE (không cần Windows ADK 10 GB)!"
-Write-Host "  + Thư mục Media UEFI+Legacy: $mediaDir"
-Write-Host "  + Tệp boot.wim: $bootWim"
-Write-Host "  + Tệp boot.sdi: $bootSdi"
-Write-Host "  + Bạn có thể dùng ngay với 'Cài Boot WinPE vào Ổ cứng (HDD Boot)' hoặc chép toàn bộ thư mục media vào phân vùng FAT32 USB."
+$isoPath = Join-Path $outDir "KHC-Boot-WinPE-ZeroADK.iso"
+Write-Host "[6/6] Đang đóng gói file bootable ISO: $isoPath ..."
+$oscdimg = "C:\Program Files (x86)\Windows Kits\10\Assessment and Deployment Kit\Deployment Tools\amd64\Oscdimg\oscdimg.exe"
+$efiBin = @("C:\Windows\Boot\DVD\EFI\en-US\efisys_noprompt.bin","C:\Windows\Boot\DVD\EFI\en-US\efisys.bin") | Where-Object { Test-Path $_ } | Select-Object -First 1
+if (-not $efiBin) { $efiBin = (Get-ChildItem "C:\Windows\Boot\DVD\EFI" -Recurse -Filter "efisys*.bin" -ErrorAction SilentlyContinue | Select-Object -First 1).FullName }
+if ((Test-Path $oscdimg) -and $efiBin) {
+  $etfs = "C:\Windows\Boot\DVD\PCAT\etfsboot.com"
+  if (Test-Path $etfs) {
+    & $oscdimg -m -o -u2 -udfver102 -bootdata:"2#p0,e,b$etfs#pEF,e,b$efiBin" "$mediaDir" "$isoPath" | Out-Null
+  } else {
+    & $oscdimg -m -o -u2 -udfver102 -bootdata:"1#pEF,e,b$efiBin" "$mediaDir" "$isoPath" | Out-Null
+  }
+} else {
+  $fsi = New-Object -ComObject IMAPI2FS.MsftFileSystemImage
+  $fsi.FileSystemsToCreate = 4
+  $fsi.VolumeName = "KHC_BOOT_WINPE"
+  $fsi.FreeMediaBlocks = 0
+  if ($efiBin) {
+    $boot = New-Object -ComObject IMAPI2FS.BootOptions
+    $boot.PlatformId = 0xEF
+    $boot.Emulation = 0
+    $adodb = New-Object -ComObject ADODB.Stream
+    $adodb.Type = 1
+    $adodb.Open()
+    $adodb.LoadFromFile($efiBin)
+    $boot.AssignBootImage($adodb)
+    $fsi.BootImageOptions = $boot
+  }
+  $fsi.Root.AddTree($mediaDir, $false)
+  $res = $fsi.CreateResultImage()
+  if (-not ([System.Management.Automation.PSTypeName]'KhcIsoWriter').Type) {
+    Add-Type -TypeDefinition @"
+using System;using System.IO;using System.Runtime.InteropServices;using System.Runtime.InteropServices.ComTypes;
+public static class KhcIsoWriter {
+  public static void Save(object s, string p) {
+    var src = (IStream)s; var buf = new byte[1048576]; var ptr = Marshal.AllocCoTaskMem(4);
+    try { using (var fs = File.Create(p)) { while (true) { src.Read(buf, buf.Length, ptr); int n = Marshal.ReadInt32(ptr); if (n <= 0) break; fs.Write(buf, 0, n); } } }
+    finally { Marshal.FreeCoTaskMem(ptr); }
+  }
+}
+"@
+  }
+  [KhcIsoWriter]::Save($res.ImageStream, $isoPath)
+  if ($adodb) { $adodb.Close() }
+}
+if (-not (Test-Path $isoPath)) { throw "Không tạo được file ISO tại $isoPath!" }
+$isoMb = [math]::Round((Get-Item $isoPath).Length / 1MB, 1)
+Write-Host "HOÀN TẤT ZERO-ADK WINPE! Đã tạo file ISO ($isoMb MB): $isoPath"
+Write-Host "  + Copy thẳng file .iso này vào USB Ventoy hoặc dùng nút 'Tạo USB Boot ngay' ở trên!"
 "#
         .to_string()
     };

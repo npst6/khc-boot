@@ -423,62 +423,74 @@ impl KhcBootApp {
 
         ui.add_space(8.0);
         show_card(ui, self.dark_mode, &mut |ui| {
-            ui.strong("★ Dựng WinPE 1 Chạm (Zero-ADK — Không cần tải Windows ADK 10 GB)");
+            ui.strong("★ Tạo WinPE ISO 1 Chạm (Zero-ADK — Copy vào Ventoy dùng ngay)");
             ui.label(
                 egui::RichText::new(
-                    "Tận dụng trực tiếp Winre.wim & Bootloader UEFI/Legacy chính chủ trên máy Windows 10/11 đang chạy, tự nhúng KHC Boot + Font tiếng Việt + Driver máy chủ trong ~2 phút.",
+                    "Tự đóng gói KHC-Boot-WinPE-ZeroADK.iso trực tiếp từ Windows đang chạy (không cần tải ADK 10 GB), tích hợp sẵn KHC Boot, Font tiếng Việt & Driver máy.",
                 )
                 .small()
                 .weak(),
             );
-            ui.add_space(4.0);
+            ui.add_space(6.0);
             crate::ui::theme::hwrap(ui, &mut |ui| {
-                labeled_input(
+                dir_input_browse(
                     ui,
-                    "Thư mục xuất Media:",
+                    "Thư mục xuất ISO:",
                     &mut self.usb_boot.zero_adk.out_dir,
-                    340.0,
+                    320.0,
+                    "Thư mục lưu KHC-Boot-WinPE-ZeroADK.iso",
                 );
-            });
-            crate::ui::theme::hwrap(ui, &mut |ui| {
-                labeled_input_hint(
-                    ui,
-                    "Winre.wim nguồn (tùy chọn):",
-                    &mut self.usb_boot.zero_adk.source_wim,
-                    300.0,
-                    "Để trống = tự tìm Winre.wim qua Windows Recovery",
-                );
-            });
-            crate::ui::theme::hwrap(ui, &mut |ui| {
-                labeled_input_hint(
-                    ui,
-                    "Thư mục Driver ngoài (tùy chọn):",
-                    &mut self.usb_boot.zero_adk.driver_dir,
-                    280.0,
-                    "NVMe / VMD / Wi-Fi / Touchpad (.inf)",
-                );
-            });
-            crate::ui::theme::hwrap(ui, &mut |ui| {
-                ui.checkbox(
-                    &mut self.usb_boot.zero_adk.export_host_drivers,
-                    "Tự trích xuất & nhúng Driver máy hiện tại",
-                );
-                ui.checkbox(
-                    &mut self.usb_boot.zero_adk.compress_max,
-                    "Nén tối đa boot.wim (LZX)",
-                );
-                ui.checkbox(
-                    &mut self.usb_boot.zero_adk.flash_to_selected_usb,
-                    "Nạp thẳng lên USB đã chọn ở trên (UEFI+Legacy)",
-                );
-                if self.usb_boot.zero_adk.flash_to_selected_usb {
-                    ui.checkbox(
-                        &mut self.usb_boot.zero_adk.hide_boot_partition,
-                        "Ẩn phân vùng Boot (USB ≥ 6 GB)",
-                    );
-                }
             });
             ui.add_space(4.0);
+            let adv_lbl = if self.usb_boot.zero_adk.show_advanced {
+                "▾ Ẩn tùy chọn nâng cao (Winre.wim · Driver · Nạp USB)"
+            } else {
+                "▸ Tùy chọn nâng cao (Winre.wim · Driver · Nạp USB)"
+            };
+            if ui.small_button(adv_lbl).clicked() {
+                self.usb_boot.zero_adk.show_advanced = !self.usb_boot.zero_adk.show_advanced;
+            }
+            if self.usb_boot.zero_adk.show_advanced {
+                crate::ui::theme::hwrap(ui, &mut |ui| {
+                    labeled_input_hint(
+                        ui,
+                        "Winre.wim nguồn:",
+                        &mut self.usb_boot.zero_adk.source_wim,
+                        280.0,
+                        "Để trống = tự tìm Winre.wim",
+                    );
+                });
+                crate::ui::theme::hwrap(ui, &mut |ui| {
+                    dir_input_browse(
+                        ui,
+                        "Thư mục Driver ngoài:",
+                        &mut self.usb_boot.zero_adk.driver_dir,
+                        260.0,
+                        "NVMe / VMD / Wi-Fi (.inf)",
+                    );
+                });
+                crate::ui::theme::hwrap(ui, &mut |ui| {
+                    ui.checkbox(
+                        &mut self.usb_boot.zero_adk.export_host_drivers,
+                        "Nhúng Driver máy hiện tại",
+                    );
+                    ui.checkbox(
+                        &mut self.usb_boot.zero_adk.compress_max,
+                        "Nén tối đa boot.wim (LZX)",
+                    );
+                    ui.checkbox(
+                        &mut self.usb_boot.zero_adk.flash_to_selected_usb,
+                        "Nạp thẳng lên USB đã chọn ở trên",
+                    );
+                    if self.usb_boot.zero_adk.flash_to_selected_usb {
+                        ui.checkbox(
+                            &mut self.usb_boot.zero_adk.hide_boot_partition,
+                            "Ẩn phân vùng Boot (USB ≥ 6 GB)",
+                        );
+                    }
+                });
+            }
+            ui.add_space(6.0);
             crate::ui::theme::hwrap(ui, &mut |ui| {
                 let can_build = !self.usb_boot.is_running()
                     && !self.usb_boot.zero_adk.out_dir.trim().is_empty()
@@ -486,22 +498,29 @@ impl KhcBootApp {
                         || (!self.usb_boot.physical_usbs.is_empty()
                             && self.usb_boot.creator_confirm_wipe));
                 let btn_text = if self.usb_boot.zero_adk.flash_to_selected_usb {
-                    "Dựng WinPE Zero-ADK & Tạo USB ngay"
+                    "Tạo WinPE & Nạp USB ngay"
                 } else {
-                    "Dựng WinPE Zero-ADK ngay (0 MB ADK)"
+                    "Tạo file WinPE ISO ngay (Zero-ADK)"
                 };
                 if apple_button_enabled(ui, can_build, btn_text, p.blue).clicked() {
                     self.usb_boot.build_zero_adk_winpe_async();
+                }
+                if ui.button("Mở thư mục ISO").clicked() {
+                    let dir = self.usb_boot.zero_adk.out_dir.trim();
+                    if !dir.is_empty() {
+                        let _ = crate::modules::platform::open_target(dir);
+                    }
+                }
+                if self.usb_boot.is_running() {
+                    ui.spinner();
                 }
                 if self.usb_boot.zero_adk.flash_to_selected_usb
                     && !self.usb_boot.creator_confirm_wipe
                 {
                     ui.label(
-                        egui::RichText::new(
-                            "↑ Tích xác nhận XÓA SẠCH USB ở khung trên để bật nút nạp USB",
-                        )
-                        .small()
-                        .color(p.orange),
+                        egui::RichText::new("↑ Tích xác nhận XÓA SẠCH USB ở trên trước")
+                            .small()
+                            .color(p.orange),
                     );
                 }
             });

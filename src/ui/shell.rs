@@ -175,11 +175,11 @@ impl KhcBootApp {
                     let search_lbl = if cfg!(target_os = "macos") {
                         "⌕  Tìm công cụ...  ⌘K"
                     } else {
-                        "⌕  Tìm công cụ...  Ctrl+K"
+                        "⌕  Tìm...  Ctrl+K"
                     };
                     if ui
                         .add_sized(
-                            [210.0, 28.0],
+                            [168.0, 28.0],
                             egui::Button::new(egui::RichText::new(search_lbl).size(12.0).weak())
                                 .rounding(egui::Rounding::same(99.0)),
                         )
@@ -188,34 +188,38 @@ impl KhcBootApp {
                         self.cmd_palette_open = true;
                         self.cmd_palette_query.clear();
                     }
-                    if ui
-                        .add_sized(
-                            [102.0, 28.0],
-                            egui::Button::new(
-                                egui::RichText::new("? Hướng dẫn").size(11.5).color(p.blue),
-                            )
-                            .rounding(egui::Rounding::same(99.0)),
-                        )
-                        .clicked()
-                    {
-                        self.help_guide_open = !self.help_guide_open;
-                    }
-                    if ui
-                        .add_sized(
-                            [30.0, 28.0],
-                            egui::Button::new(egui::RichText::new("⚙").size(13.0))
-                                .rounding(egui::Rounding::same(99.0)),
-                        )
-                        .on_hover_text("Cài đặt & Xem Nhật ký (Log)")
-                        .clicked()
-                    {
-                        self.settings_open = !self.settings_open;
-                        if self.settings_open {
-                            self.settings_log_cache = modules::platform::read_recent_app_log(80);
-                        }
-                    }
 
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        // Compact circular Apple toolbar icons (Settings + Help)
+                        if ui
+                            .add_sized(
+                                [28.0, 28.0],
+                                egui::Button::new(egui::RichText::new("⚙").size(13.0))
+                                    .rounding(egui::Rounding::same(99.0)),
+                            )
+                            .on_hover_text("Cài đặt, Cập nhật & Nhật ký")
+                            .clicked()
+                        {
+                            self.settings_open = !self.settings_open;
+                            if self.settings_open {
+                                self.settings_log_cache =
+                                    modules::platform::read_recent_app_log(80);
+                            }
+                        }
+                        if ui
+                            .add_sized(
+                                [28.0, 28.0],
+                                egui::Button::new(
+                                    egui::RichText::new("?").size(12.5).strong().color(p.blue),
+                                )
+                                .rounding(egui::Rounding::same(99.0)),
+                            )
+                            .on_hover_text("Hướng dẫn nhanh (theo tác vụ)")
+                            .clicked()
+                        {
+                            self.help_guide_open = !self.help_guide_open;
+                        }
+
                         // Apple Segmented Control (Sáng | Tối)
                         let seg_track = if self.dark_mode {
                             egui::Color32::from_rgb(36, 36, 42)
@@ -245,7 +249,7 @@ impl KhcBootApp {
                                             .rounding(egui::Rounding::same(99.0))
                                             .stroke(egui::Stroke::NONE)
                                             .fill(d_bg)
-                                            .min_size(egui::vec2(56.0, 22.0)),
+                                            .min_size(egui::vec2(54.0, 22.0)),
                                         )
                                         .clicked()
                                         && !self.dark_mode
@@ -270,7 +274,7 @@ impl KhcBootApp {
                                             .rounding(egui::Rounding::same(99.0))
                                             .stroke(egui::Stroke::NONE)
                                             .fill(l_bg)
-                                            .min_size(egui::vec2(62.0, 22.0)),
+                                            .min_size(egui::vec2(58.0, 22.0)),
                                         )
                                         .clicked()
                                         && self.dark_mode
@@ -281,36 +285,6 @@ impl KhcBootApp {
                                     }
                                 });
                             });
-
-                        // Compact Zoom pill
-                        if ui.small_button("+").clicked() {
-                            self.ui_zoom = (self.ui_zoom + 0.125).clamp(0.75, 1.75);
-                            ctx.set_pixels_per_point(self.ui_zoom);
-                        }
-                        if ui
-                            .small_button(format!("{}%", (self.ui_zoom * 100.0).round() as u32))
-                            .clicked()
-                        {
-                            self.ui_zoom = 1.0;
-                            ctx.set_pixels_per_point(1.0);
-                        }
-                        if ui.small_button("−").clicked() {
-                            self.ui_zoom = (self.ui_zoom - 0.125).clamp(0.75, 1.75);
-                            ctx.set_pixels_per_point(self.ui_zoom);
-                        }
-
-                        // Update button
-                        if self.updater.is_busy() {
-                            ui.spinner();
-                        } else if ui
-                            .add(
-                                egui::Button::new(egui::RichText::new("↓ Cập nhật").size(11.5))
-                                    .rounding(egui::Rounding::same(7.0)),
-                            )
-                            .clicked()
-                        {
-                            self.updater.check_and_download_async();
-                        }
 
                         // 1-Click Quick Pass CTA pill
                         if self.quick_pass == QuickPassStage::RunningAll {
@@ -379,7 +353,7 @@ impl KhcBootApp {
                     ),
                 ];
 
-                let nav_h = (ui.available_height() - 68.0).max(200.0);
+                let nav_h = (ui.available_height() - 40.0).max(200.0);
                 egui::ScrollArea::vertical()
                     .id_salt("sidebar_nav_scroll")
                     .max_height(nav_h)
@@ -434,7 +408,6 @@ impl KhcBootApp {
                         .weak(),
                     );
                 });
-                ui.checkbox(&mut self.auto_update, "Tự cập nhật App & USB");
             });
 
         egui::CentralPanel::default()
@@ -539,18 +512,37 @@ impl KhcBootApp {
                     "Thư mục ISO...",
                 );
                 ui.horizontal(|ui| {
-                    ui.checkbox(&mut self.auto_update, "Tự kiểm tra cập nhật App & USB");
+                    ui.checkbox(&mut self.auto_update, "Tự cập nhật âm thầm App & USB");
                     ui.label("Cỡ chữ:");
-                    if ui.small_button("-").clicked() {
-                        self.ui_zoom = (self.ui_zoom - 0.05).max(0.85);
+                    if ui.small_button("−").clicked() {
+                        self.ui_zoom = (self.ui_zoom - 0.1).clamp(0.80, 1.50);
+                        ctx.set_pixels_per_point(self.ui_zoom);
                     }
-                    ui.label(format!("{:.0}%", self.ui_zoom * 100.0));
+                    if ui
+                        .small_button(format!("{:.0}%", self.ui_zoom * 100.0))
+                        .clicked()
+                    {
+                        self.ui_zoom = 1.0;
+                        ctx.set_pixels_per_point(1.0);
+                    }
                     if ui.small_button("+").clicked() {
-                        self.ui_zoom = (self.ui_zoom + 0.05).min(1.40);
+                        self.ui_zoom = (self.ui_zoom + 0.1).clamp(0.80, 1.50);
+                        ctx.set_pixels_per_point(self.ui_zoom);
                     }
+                });
+                ui.horizontal(|ui| {
                     if ui::theme::apple_button(ui, "Lưu cài đặt", p.green).clicked() {
                         self.persist_settings();
                         self.toast_msg = Some(("Đã lưu cấu hình KHC Boot!".into(), Instant::now()));
+                    }
+                    if self.updater.is_busy() {
+                        ui.spinner();
+                    } else if ui.button("Kiểm tra cập nhật ngay").clicked() {
+                        self.updater.check_and_download_async();
+                    }
+                    let up_st = self.updater.status();
+                    if !up_st.is_empty() {
+                        ui.label(egui::RichText::new(up_st).small().weak());
                     }
                 });
                 ui.separator();
