@@ -279,7 +279,7 @@ pub fn apple_page_header(
     subtitle: &str,
     pill: Option<(&str, egui::Color32)>,
 ) {
-    ui.horizontal_centered(|ui| {
+    ui.horizontal(|ui| {
         vector_icon_badge(ui, icon_from_glyph(icon), accent, 38.0);
         ui.add_space(6.0);
         ui.vertical(|ui| {
@@ -393,7 +393,7 @@ pub fn small_btn(ui: &mut egui::Ui, enabled: bool, label: &str) -> bool {
 #[inline(never)]
 pub fn apple_toggle(ui: &mut egui::Ui, on: &mut bool, label: &str) -> bool {
     let mut changed = false;
-    ui.horizontal_centered(|ui| {
+    ui.horizontal(|ui| {
         let (rect, mut resp) = ui.allocate_exact_size(egui::vec2(36.0, 20.0), egui::Sense::click());
         if resp.clicked() {
             *on = !*on;
@@ -441,7 +441,7 @@ pub fn empty_state(ui: &mut egui::Ui, icon: UiIcon, title: &str, subtitle: &str)
 #[inline(never)]
 pub fn apple_progress(ui: &mut egui::Ui, frac: f32, color: egui::Color32, label: Option<&str>) {
     let f = frac.clamp(0.0, 1.0);
-    ui.horizontal_centered(|ui| {
+    ui.horizontal(|ui| {
         let lbl_w = if label.is_some() { 52.0 } else { 0.0 };
         let bar_w = (ui.available_width() - lbl_w).max(80.0);
         let (rect, _) = ui.allocate_exact_size(egui::vec2(bar_w, 8.0), egui::Sense::hover());
@@ -474,7 +474,7 @@ pub fn setting_row(
     divider: bool,
     add_right: &mut dyn FnMut(&mut egui::Ui),
 ) {
-    ui.horizontal_centered(|ui| {
+    ui.horizontal(|ui| {
         ui.set_min_height(32.0);
         ui.label(egui::RichText::new(label).size(13.0));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -512,7 +512,7 @@ pub fn apple_hud_toast(ctx: &egui::Context, dark: bool, msg: &str) {
                 .rounding(egui::Rounding::same(99.0))
                 .inner_margin(egui::Margin::symmetric(16.0, 8.0))
                 .show(ui, |ui| {
-                    ui.horizontal_centered(|ui| {
+                    ui.horizontal(|ui| {
                         let (dot_r, _) =
                             ui.allocate_exact_size(egui::vec2(8.0, 8.0), egui::Sense::hover());
                         ui.painter().circle_filled(dot_r.center(), 4.0, p.green);
@@ -947,20 +947,30 @@ mod tests {
             let p = palette(dark);
             let _ = ctx.run(raw.clone(), |ctx| {
                 egui::CentralPanel::default().show(ctx, |ui| {
+                    let y0 = ui.cursor().min.y;
                     apple_page_header(ui, "★", p.blue, "Title", "Sub", Some(("OK", p.green)));
+                    assert!(
+                        ui.cursor().min.y - y0 < 120.0,
+                        "apple_page_header must not expand to full panel height"
+                    );
                     apple_page_header(ui, "★", p.blue, "NoPill", "Sub", None);
                     status_banner(ui, "   ", p.blue);
                     status_banner(ui, "Status line", p.blue);
                     apple_card(dark).show(ui, |ui| {
                         let _ = apple_button(ui, "Primary", p.blue);
                         let _ = apple_button(ui, "Disabled", p.red);
+                        let y1 = ui.cursor().min.y;
                         let mut tog = dark;
                         let _ = apple_toggle(ui, &mut tog, "Toggle");
-                        empty_state(ui, UiIcon::Usb, "Empty", "Hint");
                         apple_progress(ui, 0.65, p.blue, Some("65%"));
                         setting_row(ui, "Setting", true, &mut |ui| {
                             let _ = small_btn(ui, true, "OK");
                         });
+                        assert!(
+                            ui.cursor().min.y - y1 < 200.0,
+                            "apple_toggle/apple_progress/setting_row must stay compact vertically"
+                        );
+                        empty_state(ui, UiIcon::Usb, "Empty", "Hint");
                         apple_hud_toast(ctx, dark, "Saved");
                         copyable_log(ui, "empty_log", "   ");
                         let top = ui.cursor().min;

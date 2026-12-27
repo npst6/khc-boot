@@ -620,7 +620,7 @@ impl KhcBootApp {
                     });
                 });
                 ui.add_space(8.0);
-                ui.horizontal_centered(|ui| {
+                ui.horizontal(|ui| {
                     if ui::theme::apple_button(ui, "Lưu cài đặt", p.green).clicked() {
                         self.persist_settings();
                         self.toast_msg = Some(("Đã lưu cấu hình KHC Boot!".into(), Instant::now()));
@@ -636,7 +636,7 @@ impl KhcBootApp {
                     }
                 });
                 ui.add_space(8.0);
-                ui.horizontal_centered(|ui| {
+                ui.horizontal(|ui| {
                     ui.strong("Nhật ký hoạt động (~/.khc-boot/khc-boot.log)");
                     if ui::theme::small_btn(ui, true, "Làm mới") {
                         self.settings_log_cache = modules::platform::read_recent_app_log(80);

@@ -340,7 +340,7 @@ impl KhcBootApp {
                     } else {
                         0.0
                     };
-                    ui.horizontal_centered(|ui| {
+                    ui.horizontal(|ui| {
                         let tag = if item.is_dir { "[DIR]" } else { "[FILE]" };
                         ui.allocate_ui(egui::vec2(190.0, 18.0), |ui| {
                             apple_progress(
