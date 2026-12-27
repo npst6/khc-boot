@@ -227,60 +227,61 @@ impl KhcBootApp {
         };
 
         let mut trigger_idx: Option<usize> = None;
-        let avail_w = ui.available_width();
-        let cols = if avail_w < 580.0 { 1 } else { 2 };
-        let card_w = if cols == 2 {
-            ((avail_w - 16.0) / 2.0).max(260.0)
-        } else {
-            (avail_w - 8.0).max(260.0)
-        };
+        let cols = if ui.available_width() < 620.0 { 1 } else { 2 };
         for &cat in cats {
             ui.label(egui::RichText::new(cat).strong().size(14.5));
-            ui.add_space(4.0);
-            egui::Grid::new(format!("dl_{cat}"))
-                .num_columns(cols)
-                .spacing([10.0, 8.0])
-                .show(ui, |ui| {
-                    let mut col = 0;
-                    for (idx, item) in self.downloader.items.iter().enumerate() {
-                        if item.category != cat {
-                            continue;
-                        }
-                        show_card(ui, self.dark_mode, &mut |ui| {
-                            ui.set_min_size(egui::vec2(card_w - 28.0, 72.0));
-                            ui.set_max_width(card_w - 28.0);
-                            ui.label(egui::RichText::new(item.name).strong().size(13.0));
-                            ui.label(egui::RichText::new(item.desc).small().weak());
-                            ui.add_space(4.0);
-                            ui.with_layout(
-                                egui::Layout::right_to_left(egui::Align::Center),
-                                |ui| {
-                                    let (btn_lbl, btn_fill) = match item.kind {
-                                        DownloadKind::OpenBrowser => ("Mở trang ↗", p.blue),
-                                        DownloadKind::MsCatalogEsd => ("Tải ESD", p.green),
-                                        DownloadKind::DirectUrl => ("Tải trực tiếp", p.blue),
-                                    };
-                                    if apple_button_enabled(
-                                        ui,
-                                        !self.downloader.is_running()
-                                            || item.kind == DownloadKind::OpenBrowser,
-                                        btn_lbl,
-                                        btn_fill,
-                                    )
-                                    .clicked()
-                                    {
-                                        trigger_idx = Some(idx);
-                                    }
-                                },
+            ui.add_space(6.0);
+            let cat_items: Vec<usize> = self
+                .downloader
+                .items
+                .iter()
+                .enumerate()
+                .filter(|(_, it)| it.category == cat)
+                .map(|(i, _)| i)
+                .collect();
+            for row in cat_items.chunks(cols) {
+                ui.columns(cols, |columns| {
+                    for (c, &idx) in row.iter().enumerate() {
+                        let item = &self.downloader.items[idx];
+                        let (btn_lbl, btn_fill) = match item.kind {
+                            DownloadKind::OpenBrowser => ("Mở trang ↗", p.blue),
+                            DownloadKind::MsCatalogEsd => ("Tải ESD", p.green),
+                            DownloadKind::DirectUrl => ("Tải trực tiếp", p.blue),
+                        };
+                        let enabled =
+                            !self.downloader.is_running() || item.kind == DownloadKind::OpenBrowser;
+                        show_card(&mut columns[c], self.dark_mode, &mut |ui| {
+                            ui.set_width(ui.available_width());
+                            ui.set_min_height(82.0);
+                            ui.add(
+                                egui::Label::new(
+                                    egui::RichText::new(item.name).strong().size(13.0),
+                                )
+                                .wrap(),
                             );
+                            ui.add(
+                                egui::Label::new(egui::RichText::new(item.desc).size(11.5).weak())
+                                    .wrap(),
+                            );
+                            ui.add_space(6.0);
+                            ui.horizontal(|ui| {
+                                ui.with_layout(
+                                    egui::Layout::right_to_left(egui::Align::Center),
+                                    |ui| {
+                                        if apple_button_enabled(ui, enabled, btn_lbl, btn_fill)
+                                            .clicked()
+                                        {
+                                            trigger_idx = Some(idx);
+                                        }
+                                    },
+                                );
+                            });
                         });
-                        col += 1;
-                        if cols == 1 || col % 2 == 0 {
-                            ui.end_row();
-                        }
                     }
                 });
-            ui.add_space(8.0);
+                ui.add_space(8.0);
+            }
+            ui.add_space(4.0);
         }
         if let Some(idx) = trigger_idx {
             self.downloader.trigger_item(idx);
