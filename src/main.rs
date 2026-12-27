@@ -948,23 +948,34 @@ impl KhcBootApp {
                         self.toast_msg = None;
                     }
                 }
-                egui::ScrollArea::vertical().show(ui, |ui| match self.active_tab {
-                    Tab::Launcher => self.ui_launcher(ui),
-                    Tab::WinPeShell => self.ui_winpe_shell(ui),
-                    Tab::ProDiag => self.ui_pro_diag(ctx, ui),
-                    Tab::Downloader => self.ui_downloader(ui),
-                    Tab::UsbBoot => self.ui_usb_boot(ui),
-                    Tab::NetDeploy => self.ui_net_deploy(ui),
-                    Tab::Hardware => self.ui_hardware(ui),
-                    Tab::Stress => self.ui_stress(ui),
-                    Tab::Disk => self.ui_disk(ui),
-                    Tab::Peripherals => self.ui_peripherals(ctx, ui),
-                    Tab::Report => self.ui_report(ui),
-                    Tab::Rescue => self.ui_rescue(ui),
-                    Tab::Forensics => self.ui_forensics(ui),
-                    Tab::OfflineWin => self.ui_offline_win(ui),
-                    Tab::Partition => self.ui_partition(ui),
-                });
+                egui::ScrollArea::vertical()
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        egui::Frame::none()
+                            .inner_margin(egui::Margin {
+                                left: 0.0,
+                                right: 12.0,
+                                top: 0.0,
+                                bottom: 18.0,
+                            })
+                            .show(ui, |ui| match self.active_tab {
+                                Tab::Launcher => self.ui_launcher(ui),
+                                Tab::WinPeShell => self.ui_winpe_shell(ui),
+                                Tab::ProDiag => self.ui_pro_diag(ctx, ui),
+                                Tab::Downloader => self.ui_downloader(ui),
+                                Tab::UsbBoot => self.ui_usb_boot(ui),
+                                Tab::NetDeploy => self.ui_net_deploy(ui),
+                                Tab::Hardware => self.ui_hardware(ui),
+                                Tab::Stress => self.ui_stress(ui),
+                                Tab::Disk => self.ui_disk(ui),
+                                Tab::Peripherals => self.ui_peripherals(ctx, ui),
+                                Tab::Report => self.ui_report(ui),
+                                Tab::Rescue => self.ui_rescue(ui),
+                                Tab::Forensics => self.ui_forensics(ui),
+                                Tab::OfflineWin => self.ui_offline_win(ui),
+                                Tab::Partition => self.ui_partition(ui),
+                            });
+                    });
             });
 
         if self.cmd_palette_open {

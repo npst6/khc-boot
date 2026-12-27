@@ -71,7 +71,7 @@ impl KhcBootApp {
 
         show_card(ui, self.dark_mode, &mut |ui| {
             ui.strong("2. Kết nối Wi-Fi trực quan (Windows · WinPE · Linux · macOS)");
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 if self.winpe_shell.is_busy() {
                     ui.spinner();
                 } else if ui.button("Quét Wi-Fi").clicked() {
@@ -145,7 +145,7 @@ impl KhcBootApp {
 
         show_card(ui, self.dark_mode, &mut |ui| {
             ui.strong("3. Quét & Cứu nhanh Tài liệu / Ảnh khách hàng (.docx · .xlsx · .pdf · .jpg · .mp4)");
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 labeled_input(ui, "Quét từ:", &mut self.winpe_shell.scan_root, 180.0);
                 labeled_input(
                     ui,
@@ -184,7 +184,7 @@ impl KhcBootApp {
 
         show_card(ui, self.dark_mode, &mut |ui| {
             ui.strong("4. Trình quản lý Tệp (Thuần Rust – Chép/Dán chạy nền không treo UI)");
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 let quick_roots: Vec<String> = if cfg!(target_os = "windows") {
                     let mut roots: Vec<String> = self
                         .probe
@@ -230,7 +230,7 @@ impl KhcBootApp {
                     self.winpe_shell.paste_copied_here();
                 }
             });
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 labeled_input(
                     ui,
                     "Tạo thư mục mới:",
@@ -274,7 +274,7 @@ impl KhcBootApp {
                 .max_height(210.0)
                 .show(ui, |ui| {
                     for ent in entries.iter().take(200) {
-                        ui.horizontal(|ui| {
+                        ui.horizontal_wrapped(|ui| {
                             let tag = if ent.is_dir { "[DIR]" } else { "[FILE]" };
                             let size_str = if ent.is_dir {
                                 String::new()
@@ -314,7 +314,7 @@ impl KhcBootApp {
         show_card(ui, self.dark_mode, &mut |ui| {
             ui.strong("1. Test Nguồn (PSU) & Tản Nhiệt Tổng Lực (CPU 100% + VGA 3D + RAM)");
             let th = self.pro_diag.thermal_snapshot();
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 if self.pro_diag.psu_combo_active {
                     let stop_btn = egui::Button::new(
                         egui::RichText::new(format!(
@@ -391,7 +391,7 @@ impl KhcBootApp {
                     .color(if gt.temp_c >= 85.0 { p.red } else { p.blue }),
                 );
             }
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 let lbl = if self.pro_diag.gpu_stress_active {
                     format!("Dừng VGA Stress ({}s)", self.pro_diag.gpu_elapsed_secs())
                 } else {
@@ -473,7 +473,7 @@ impl KhcBootApp {
 
         show_card(ui, self.dark_mode, &mut |ui| {
             ui.strong("3. Chấm Điểm Hiệu Năng CPU (Đơn nhân / Đa nhân) & Băng thông RAM (GB/s)");
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 if self.pro_diag.is_benching_cpu_ram() {
                     ui.spinner();
                     ui.label("Đang chấm điểm...");
@@ -489,7 +489,7 @@ impl KhcBootApp {
 
         show_card(ui, self.dark_mode, &mut |ui| {
             ui.strong("4. Kiểm tra MAIN · BIOS · TPM 2.0 · Secure Boot · Lỗi Driver (Code 43/28) · USB · Camera/Mic");
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 if self.pro_diag.is_scanning_main() {
                     ui.spinner();
                     ui.label("Đang quét...");
@@ -560,7 +560,7 @@ impl KhcBootApp {
             });
             apple_card(self.dark_mode).show(&mut cols[1], |ui| {
                 ui.strong("6. Test Mạng LAN / Wi-Fi & Sức khỏe Pin Laptop (Độ chai · Chu kỳ sạc)");
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     if self.pro_diag.is_scanning_net() {
                         ui.spinner();
                     } else if ui.button("Kiểm tra Mạng LAN/Wi-Fi").clicked() {

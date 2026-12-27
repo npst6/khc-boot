@@ -33,7 +33,7 @@ impl KhcBootApp {
 
         // Live progress & status bar
         if self.forensics.is_busy() {
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 ui.spinner();
                 ui.add(
                     egui::ProgressBar::new((self.forensics.progress_pct() / 100.0).clamp(0.0, 1.0))
@@ -73,7 +73,7 @@ impl KhcBootApp {
                     }
                 }
             });
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 ui.label("Giới hạn quét (MB):");
                 ui.add(
                     egui::DragValue::new(&mut self.forensics.scan_limit_mb)
@@ -147,11 +147,11 @@ impl KhcBootApp {
         show_card(ui, self.dark_mode, &mut |ui| {
             ui.strong("2. Khôi Phục Tệp Đã Xóa / Format Nhầm / Ổ RAW (Carving: JPG · PNG · PDF · ZIP/Office · GIF · MP4)");
             ui.add_space(4.0);
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 labeled_input(ui, "Nguồn ổ/ảnh:", &mut self.forensics.carve_source, 190.0);
                 labeled_input(ui, "Lưu về:", &mut self.forensics.carve_dest, 200.0);
             });
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 ui.label("Quét tối đa:");
                 ui.add(
                     egui::DragValue::new(&mut self.forensics.carve_limit_mb)
@@ -290,7 +290,7 @@ impl KhcBootApp {
                     .max_height(150.0)
                     .show(ui, |ui| {
                         for (idx, f) in khc_files.iter().take(60).enumerate() {
-                            ui.horizontal(|ui| {
+                            ui.horizontal_wrapped(|ui| {
                                 let state_tag = if f.is_deleted {
                                     "[ĐÃ XÓA]"
                                 } else {
@@ -360,7 +360,7 @@ impl KhcBootApp {
                     .color(p.green),
                 );
                 for (idx, e) in mft_list.iter().take(15).enumerate() {
-                    ui.horizontal(|ui| {
+                    ui.horizontal_wrapped(|ui| {
                         ui.label(
                             egui::RichText::new(format!(
                                 "• #{} {} ({:.1} KB)",
@@ -575,7 +575,7 @@ impl KhcBootApp {
                     .max_height(120.0)
                     .show(ui, |ui| {
                         for (idx, f) in ext4_list.iter().take(50).enumerate() {
-                            ui.horizontal(|ui| {
+                            ui.horizontal_wrapped(|ui| {
                                 ui.monospace(format!(
                                     "• [ext4 #{}] {} ({:.1} KB)",
                                     f.inode,
@@ -621,7 +621,7 @@ impl KhcBootApp {
                     .max_height(120.0)
                     .show(ui, |ui| {
                         for (idx, f) in apple_list.iter().take(50).enumerate() {
-                            ui.horizontal(|ui| {
+                            ui.horizontal_wrapped(|ui| {
                                 ui.monospace(format!(
                                     "• [{} #{}] {} ({:.1} KB)",
                                     f.fs_kind,

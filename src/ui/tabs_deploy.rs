@@ -19,7 +19,7 @@ impl KhcBootApp {
             "Tải trực tiếp Windows 10/11, Office, Ubuntu, Fedora & bản KHC Boot đa nền tảng",
             Some(("OFFICIAL", p.green)),
         );
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.label("Thư mục lưu file tải về:");
             ui.text_edit_singleline(&mut self.downloader.save_dir);
             if self.downloader.is_running() {
@@ -31,7 +31,7 @@ impl KhcBootApp {
         ui.add_space(6.0);
         show_card(ui, self.dark_mode, &mut |ui| {
             ui.strong("★ Tải thẳng tệp ISO / ESD / WIM từ URL (Chạy ngay trong WinPE — Không cần trình duyệt, hỗ trợ Resume)");
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 labeled_input_hint(
                     ui,
                     "URL trực tiếp:",
@@ -202,7 +202,7 @@ impl KhcBootApp {
                 }
             }
             ui.add_space(4.0);
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 labeled_input_hint(
                     ui,
                     "Link tải Rescue/WinPE ISO:",
@@ -216,7 +216,7 @@ impl KhcBootApp {
                     self.usb_boot.download_rescue_iso_async();
                 }
             });
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 labeled_input_hint(
                     ui,
                     "SHA-256 (tùy chọn):",
@@ -226,7 +226,7 @@ impl KhcBootApp {
                 );
             });
             ui.add_space(4.0);
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 labeled_input_hint(
                     ui,
                     "Tệp ISO sẽ nạp:",
@@ -261,7 +261,7 @@ impl KhcBootApp {
                     "Raw DD (UEFI + Legacy BIOS 100%)",
                 );
             });
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 ui.checkbox(
                     &mut self.usb_boot.creator_confirm_wipe,
                     "Tôi xác nhận XÓA SẠCH ổ USB đã chọn để tạo USB Boot",
@@ -300,7 +300,7 @@ impl KhcBootApp {
                 .weak(),
             );
             ui.add_space(4.0);
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 labeled_input(
                     ui,
                     "Thư mục xuất Media:",
@@ -308,7 +308,7 @@ impl KhcBootApp {
                     340.0,
                 );
             });
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 labeled_input_hint(
                     ui,
                     "Winre.wim nguồn (tùy chọn):",
@@ -317,7 +317,7 @@ impl KhcBootApp {
                     "Để trống = tự tìm Winre.wim qua Windows Recovery",
                 );
             });
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 labeled_input_hint(
                     ui,
                     "Thư mục Driver ngoài (tùy chọn):",
@@ -347,7 +347,7 @@ impl KhcBootApp {
                 }
             });
             ui.add_space(4.0);
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 let can_build = !self.usb_boot.is_running()
                     && !self.usb_boot.zero_adk.out_dir.trim().is_empty()
                     && (!self.usb_boot.zero_adk.flash_to_selected_usb
@@ -435,7 +435,7 @@ impl KhcBootApp {
                 ui.label("Chưa có file .iso/.wim nào trên gốc USB này.");
             } else {
                 for (i, iso) in self.usb_boot.usb_isos.iter().enumerate() {
-                    ui.horizontal(|ui| {
+                    ui.horizontal_wrapped(|ui| {
                         ui.label(format!("• {} ({:.2} GB)", iso.name, iso.size_gb));
                         if self.usb_boot.pending_delete_idx == Some(i) {
                             if apple_button(ui, "Xác nhận XÓA", p.red).clicked() {
@@ -463,7 +463,7 @@ impl KhcBootApp {
 
         ui.add_space(8.0);
         show_card(ui, self.dark_mode, &mut |ui| {
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 ui.strong("3. Kho ISO trên máy:");
                 ui.text_edit_singleline(&mut self.usb_boot.iso_repo_dir);
                 if ui.button("Quét kho").clicked() {
@@ -475,7 +475,7 @@ impl KhcBootApp {
                 ui.label("Không tìm thấy file .iso nào trong thư mục này.");
             } else {
                 for (i, iso) in self.usb_boot.repo_isos.iter().enumerate() {
-                    ui.horizontal(|ui| {
+                    ui.horizontal_wrapped(|ui| {
                         ui.label(format!("• {} ({:.2} GB)", iso.name, iso.size_gb));
                         if ui
                             .add_enabled(
@@ -508,7 +508,7 @@ impl KhcBootApp {
 
         show_card(ui, self.dark_mode, &mut |ui| {
             ui.strong("1. Sao lưu dữ liệu khách & Lấy Key OEM Mainboard + Mật khẩu Wi-Fi đã lưu");
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 labeled_input(
                     ui,
                     "Thư mục đích (USB/ổ ngoài):",
@@ -538,7 +538,7 @@ impl KhcBootApp {
             ui.strong(
                 "2. Sửa lỗi không vào được Win (Boot Repair UEFI/Legacy · DISM · SFC Online/WinPE)",
             );
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 labeled_input(ui, "Ổ Windows:", &mut self.rescue.boot_win_drive, 36.0);
                 labeled_input(
                     ui,
@@ -561,7 +561,7 @@ impl KhcBootApp {
 
         show_card(ui, self.dark_mode, &mut |ui| {
             ui.strong("3. Quản lý Phân vùng · Chuyển MBR → GPT (0 mất dữ liệu) · Format nhanh");
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 if !self.rescue.is_running() && ui.button("Quét Ổ đĩa & Phân vùng").clicked()
                 {
                     self.rescue.start_list_partitions_async();
@@ -583,7 +583,7 @@ impl KhcBootApp {
                     }
                 }
             });
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 labeled_input(
                     ui,
                     "Format ổ (trừ C:):",
@@ -744,7 +744,7 @@ impl KhcBootApp {
         show_card(ui, self.dark_mode, &mut |ui| {
             ui.strong("1. Máy chủ LAN (Phát ISO/WinPE cho máy khác tải hoặc boot qua dây mạng)");
             ui.add_space(6.0);
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 labeled_input(
                     ui,
                     "Thư mục chia sẻ HTTP:",
@@ -770,7 +770,7 @@ impl KhcBootApp {
             ));
 
             ui.add_space(6.0);
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 labeled_input(
                     ui,
                     "Thư mục PXE TFTP:",
@@ -826,7 +826,7 @@ impl KhcBootApp {
         show_card(ui, self.dark_mode, &mut |ui| {
             ui.strong("2. Cài Windows Online trực tiếp lên ổ cứng (Chạy trong WinPE Pro)");
             ui.add_space(6.0);
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 file_input_browse(
                     ui,
                     "Nguồn ảnh (URL hoặc .iso/.esd/.wim):",
@@ -840,7 +840,7 @@ impl KhcBootApp {
                     self.net_deploy.inspect_editions_async();
                 }
             });
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 ui.label("Ổ đĩa đích (Disk #):");
                 ui.add(egui::DragValue::new(&mut self.net_deploy.target_disk).range(0..=32));
                 ui.label("Edition Index:");
@@ -850,7 +850,7 @@ impl KhcBootApp {
                     self.net_deploy.scan_disks_async();
                 }
             });
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 labeled_input(
                     ui,
                     "Thư mục Driver offline (tùy chọn, VD X:\\KHC_Boot\\Drivers):",
@@ -993,7 +993,7 @@ impl KhcBootApp {
             }
 
             ui.add_space(6.0);
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 if self.net_deploy.is_deploy_running() {
                     ui.spinner();
                     ui.strong("Đang triển khai Windows...");

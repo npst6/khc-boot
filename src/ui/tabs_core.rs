@@ -346,7 +346,7 @@ impl KhcBootApp {
         });
 
         ui.add_space(12.0);
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             if self.probe.is_wmi_running() {
                 ui.spinner();
                 ui.label("Đang quét sâu phần cứng trên luồng nền...");
@@ -370,21 +370,21 @@ impl KhcBootApp {
 
         show_card(ui, self.dark_mode, &mut |ui| {
             ui.strong("1. CPU Stress Test (có hẹn giờ tự dừng an toàn)");
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 ui.label("Số luồng CPU:");
                 ui.add(egui::Slider::new(
                     &mut self.stress.target_threads,
                     1..=self.probe.snapshot.cpu_threads.max(1),
                 ));
             });
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 ui.label("Hẹn giờ tự dừng:");
                 ui.selectable_value(&mut self.stress.duration_limit_secs, 15, "15 giây");
                 ui.selectable_value(&mut self.stress.duration_limit_secs, 60, "60 giây");
                 ui.selectable_value(&mut self.stress.duration_limit_secs, 300, "5 phút");
                 ui.selectable_value(&mut self.stress.duration_limit_secs, 0, "Không giới hạn");
             });
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 if !self.stress.is_running() {
                     if apple_button(ui, "Bắt đầu Stress CPU", p.blue).clicked() {
                         self.stress.start_cpu();
@@ -436,7 +436,7 @@ impl KhcBootApp {
         ui.add_space(10.0);
         show_card(ui, self.dark_mode, &mut |ui| {
             ui.strong("2. Kiểm tra bộ nhớ RAM 3 vòng (0xAA/0x55 · Address-XOR · Bit-Flip · Khóa RAM thật)");
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 ui.label("Dung lượng test (MB):");
                 ui.add(egui::Slider::new(&mut self.stress.ram_test_mb, 64..=2048));
                 if self.stress.is_ram_running() {
@@ -461,11 +461,11 @@ impl KhcBootApp {
         ui.heading("Đo tốc độ Ổ đĩa thật (Unbuffered Direct I/O + Random 4K QD8)");
         ui.add_space(8.0);
         show_card(ui, self.dark_mode, &mut |ui| {
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 ui.label("Thư mục / ổ đĩa:");
                 ui.text_edit_singleline(&mut self.disk_bench.target_dir);
             });
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 ui.label("Kích thước tệp thử (MB):");
                 ui.add(egui::Slider::new(&mut self.disk_bench.size_mb, 32..=512));
                 if self.disk_bench.is_running() {
@@ -524,7 +524,7 @@ impl KhcBootApp {
                     self.peripherals.record_key("Cmd".to_string());
                 }
             });
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 ui.label(format!(
                     "Phím vừa bấm: {}  |  Tổng phím đã test: {}",
                     self.peripherals.last_key,
@@ -727,7 +727,7 @@ impl KhcBootApp {
             if resp.middle_clicked() {
                 self.peripherals.record_middle_click();
             }
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 ui.label(format!(
                     "Trái: {} · Phải: {} · Giữa: {} · Cuộn: {} · Polling: {} Hz (Đỉnh: {} Hz) · Lỗi double-click: {}",
                     self.peripherals.mouse_left,
@@ -747,7 +747,7 @@ impl KhcBootApp {
         ui.add_space(8.0);
         show_card(ui, self.dark_mode, &mut |ui| {
             ui.strong("4. Test Loa (Trái / Phải / Stereo – 100% Offline, chạy cả trên WinPE Lite)");
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 if ui.button("Loa TRÁI (Left)").clicked() {
                     self.peripherals.play_stereo_tone(-1);
                 }
