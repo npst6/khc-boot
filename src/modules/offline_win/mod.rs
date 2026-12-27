@@ -503,6 +503,11 @@ impl OfflineWinState {
     where
         F: FnOnce() -> String + Send + 'static,
     {
+        self.spawn_task_boxed(start_msg, Box::new(task));
+    }
+
+    #[inline(never)]
+    fn spawn_task_boxed(&self, start_msg: String, task: Box<dyn FnOnce() -> String + Send>) {
         {
             let mut g = lock_mut(&self.shared);
             if g.busy {

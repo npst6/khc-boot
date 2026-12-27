@@ -322,6 +322,15 @@ impl PartitionProState {
     where
         F: FnOnce() -> (String, Vec<String>) + Send + 'static,
     {
+        self.spawn_op_boxed(start_msg, Box::new(op));
+    }
+
+    #[inline(never)]
+    fn spawn_op_boxed(
+        &self,
+        start_msg: String,
+        op: Box<dyn FnOnce() -> (String, Vec<String>) + Send>,
+    ) {
         {
             let mut g = lock_mut(&self.shared);
             if g.busy {

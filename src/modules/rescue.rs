@@ -75,6 +75,11 @@ impl RescueState {
     where
         F: FnOnce() -> String + Send + 'static,
     {
+        self.spawn_job_boxed(start_msg, Box::new(job));
+    }
+
+    #[inline(never)]
+    fn spawn_job_boxed(&self, start_msg: String, job: Box<dyn FnOnce() -> String + Send>) {
         {
             let mut g = lock_mut(&self.shared);
             if g.running {
