@@ -422,7 +422,7 @@ impl NetDeployState {
                     cmd.arg(&tmp);
                     let res = run_cmd_with_timeout(
                         cmd,
-                        Duration::from_secs(if is_slim { 1800 } else { 180 }),
+                        Duration::from_secs(if is_slim { 3600 } else { 180 }),
                     );
                     let _ = fs::remove_file(&tmp);
                     match res {
