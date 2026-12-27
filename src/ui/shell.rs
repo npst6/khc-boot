@@ -126,27 +126,48 @@ impl KhcBootApp {
                         .show(ui, |ui| {
                             ui.label(egui::RichText::new(badge).size(10.0).strong().color(col));
                         });
-                    if cfg!(target_os = "windows")
-                        && !self.is_admin
+                    let elev_lbl = if cfg!(target_os = "windows") {
+                        "↑ Nâng quyền Admin"
+                    } else {
+                        "↑ Nâng quyền Root"
+                    };
+                    if !self.is_admin
                         && ui
-                            .small_button(
-                                egui::RichText::new("↑ Nâng quyền Admin")
-                                    .size(10.5)
-                                    .color(p.orange),
-                            )
+                            .small_button(egui::RichText::new(elev_lbl).size(10.5).color(p.orange))
                             .clicked()
                         && !cfg!(test)
                     {
                         if let Ok(exe) = std::env::current_exe() {
-                            let eq =
-                                modules::platform::ps_escape_single_quoted(&exe.to_string_lossy());
-                            let mut c = modules::platform::silent_cmd("powershell");
-                            c.args([
-                                "-NoProfile",
-                                "-Command",
-                                &format!("Start-Process -FilePath '{eq}' -Verb RunAs"),
-                            ]);
-                            let _ = c.spawn();
+                            let exe_s = exe.to_string_lossy().into_owned();
+                            #[cfg(target_os = "windows")]
+                            {
+                                let eq = modules::platform::ps_escape_single_quoted(&exe_s);
+                                let mut c = modules::platform::silent_cmd("powershell");
+                                c.args([
+                                    "-NoProfile",
+                                    "-Command",
+                                    &format!("Start-Process -FilePath '{eq}' -Verb RunAs"),
+                                ]);
+                                let _ = c.spawn();
+                            }
+                            #[cfg(target_os = "macos")]
+                            {
+                                let eq = exe_s.replace('\\', "\\\\").replace('"', "\\\"");
+                                let mut c = modules::platform::silent_cmd("osascript");
+                                c.args([
+                                    "-e",
+                                    &format!(
+                                        "do shell script \"\\\"{eq}\\\" >/dev/null 2>&1 &\" with administrator privileges"
+                                    ),
+                                ]);
+                                let _ = c.spawn();
+                            }
+                            #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
+                            {
+                                let mut c = modules::platform::silent_cmd("pkexec");
+                                c.arg(&exe_s);
+                                let _ = c.spawn();
+                            }
                             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                         }
                     }

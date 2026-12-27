@@ -6,6 +6,7 @@ on:
     paths:
       - 'website/**'
       - 'Cargo.toml'
+      - 'README.md'
       - '.github/workflows/deploy-pages.yml'
   release:
     types: [published]

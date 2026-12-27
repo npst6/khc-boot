@@ -3,7 +3,7 @@
 **Bộ công cụ Cứu hộ Máy tính, Cài Windows 1 Nút Bấm & Chẩn đoán Phần cứng 100% thuần Rust (MIT License)** — 1 tệp thực thi duy nhất **`< 2.50 MB`**, chỉ **2 dependency trực tiếp** (`eframe` + `sysinfo`), giao diện **Apple Liquid Glass (macOS Tahoe)**, chạy mượt trên **Windows 10/11, WinPE, Linux và macOS (Apple Silicon & Intel)**.
 
 <!-- AUTO:META:START -->
-**Version:** `v3.5.1` · **Binary:** `~2.0 MB` · **Tests:** `120` unit tests · **Modules:** `19` Rust modules
+**Version:** `v3.5.1` · **Binary:** `2.70 MB` · **Tests:** `120` unit tests · **Modules:** `19` Rust modules
 <!-- AUTO:META:END -->
 
 > 🌐 **Website giới thiệu & hướng dẫn trực quan:** https://npst6.github.io/khc-boot/  
@@ -19,10 +19,11 @@
 
 | Nhóm tính năng | Khả năng thực chiến |
 | :--- | :--- |
-| **Giao diện Apple Liquid Glass** | Nền Aurora GPU Mesh mượt (Tối OLED & Sáng Apple Light), thẻ kính mờ bán trong suốt có viền phản quang `1 px`, đồng bộ thanh tiêu đề Windows 11 (DWM), `4x MSAA`, font tĩnh sắc nét, `Ctrl+K` / `⌘K` Spotlight, hộp thoại chọn tệp native (`Chọn...`). |
-| **Cài Windows 1 Nút Bấm (Zero-Touch)** | Tự chọn SSD nội bộ (khóa bảo vệ USB), tự tìm/kiểm tra ISO chuẩn Microsoft, chia GPT UEFI, Bypass TPM/RAM/SecureBoot, tắt BitLocker 24H2+, bỏ qua OOBE 100% & tự đăng nhập thẳng Desktop (**đã kiểm chứng thực tế trên QEMU UEFI Windows 11 25H2 Pro không TPM**). |
-| **KHC WinTune Pro & SlimISO** | **WinTune Pro (100% Offline):** 3 preset (Standard / Laptop / Gaming) + **Hoàn tác mặc định Microsoft** (System Restore Point) + Windows Update chỉ Security. **SlimISO (0 cần ADK):** cắt bloat trong `install.wim` → nén LZMS `.esd`, **giữ nguyên 100% Windows Update**. |
-| **KHC Crypto Vault (`.khcenc`)** | Mã hóa / giải mã streaming từng khối 64 KiB thuần Rust chuẩn **ChaCha20-Poly1305 AEAD (RFC 8439) + PBKDF2-HMAC-SHA256 (100.000 vòng)** + CSPRNG của OS (`BCryptGenRandom` / `/dev/urandom`), chống sửa đổi dù chỉ 1 bit. |
+| **Giao diện Apple Liquid Glass** | Nền Aurora GPU Mesh mượt (Tối OLED & Sáng Apple Light), thẻ kính mờ bán trong suốt viền phản quang `1 px`, Segmented Sub-Tabs đồng bộ mọi tab dài, đồng bộ thanh tiêu đề Windows 11 (DWM), `4x MSAA`, `Ctrl+K` / `⌘K` Spotlight, nút **↑ Nâng quyền Admin/Root 1 chạm** (Win/macOS/Linux), kéo-thả native. |
+| **Cài Windows 1 Nút & 0-USB** | **Zero-Touch 1 nút** (tự chọn SSD, check ISO, Bypass TPM/RAM/SB, tắt BitLocker 24H2+, bỏ OOBE vào thẳng Desktop — đã kiểm chứng thật QEMU UEFI Win11 25H2 Pro) + **Direct-ISO 0 cần USB/WinPE** (`setupprep /product server` sửa lỗi giữ dữ liệu hoặc cài sạch). |
+| **KHC WinTune Pro & SlimISO** | **WinTune Pro (100% Offline):** 3 preset (Standard / Laptop / Gaming) + **Hoàn tác mặc định Microsoft** (System Restore Point). **SlimISO (0 cần ADK):** cắt bloat trong `install.wim` → nén nhanh **LZX (~5p)** hoặc siêu gọn **LZMS (~35p)**, **giữ nguyên 100% Windows Update**. |
+| **KHC-Toolbox (1 Thư Mục) & Cài App 1 Chạm** | Gom gọn vào 1 thư mục `KHC-Toolbox\{Portable, Installers, Drivers, ISO}`: **tick chọn & tự tải mới nhất + cài im lặng** (`winget` / `brew` / `apt`·`dnf`·`pacman`), **tải Offline vào `Installers\`**, cài hàng loạt `.msi`/`.msix`/`.exe` & **cập nhật mọi app 1 chạm**. |
+| **Bộ Công Cụ Thuần Rust (0 Dependency)** | **Quét dung lượng NTFS `$MFT` siêu tốc kiểu WizTree** (fallback `dust`), **Tìm file trùng 3 tầng SHA-256 kiểu `czkawka`**, **Biểu đồ Ping thời gian thực kiểu `gping`**, và **KHC Crypto Vault `.khcenc`** chuẩn ChaCha20-Poly1305 AEAD (RFC 8439) + PBKDF2-SHA256. |
 | **Cứu Dữ Liệu & Sao Ảnh `.khcimg`** | Quét Bad Sector heatmap, NTFS `$MFT` 2-pass, RAW Carver 26 định dạng, sao ảnh nén LZ4 `.khcimg` (duyệt & trích xuất file lẻ 0 driver + SHA-256), **RAID-5 XOR Parity** (chết 1 đĩa), **cứu ổ chết cơ 2-Pass + `.mapfile`**, đọc **macOS APFS/HFS+** & **Linux ext4** ngay trong WinPE. |
 | **WinPE Pro / Zero-ADK & 314+ Driver** | Nạp 100% vào RAM `X:\` (**rút USB vẫn chạy bình thường**), 314+ driver ký số Microsoft WHQL (Dell/HP/Intel VMD Gen 8–15/AMD/Wi-Fi 6E-7), dọn `WinSxS` `/ResetBase` không mất tính năng, tự cập nhật khi mở app hoặc cắm USB, tự dọn rác tạm đa nền tảng. |
 | **Chẩn Đoán Phần Cứng & Biên Bản** | Stress CPU đa luồng, Quét RAM 3 vòng khóa trang vật lý, Stress GPU OpenGL 3.3 GLSL 60 FPS, đo SSD Unbuffered thật (Seq + 4K QD8), đọc SMART NVMe/SATA, test Màn/Phím/Chuột/Loa → xuất biên bản bàn giao HTML (in PDF) & JSON. |

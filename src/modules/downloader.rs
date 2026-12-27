@@ -185,6 +185,48 @@ pub fn build_upgrade_all_apps_script() -> String {
         .to_string()
 }
 
+/// Maps selected `winget` package IDs to native macOS (`brew`) or Linux (`apt`/`pacman`/`dnf`) commands.
+pub fn build_unix_batch_install_sh(ids: &[&str], is_macos: bool) -> String {
+    let mut pkgs: Vec<&str> = Vec::new();
+    for &id in ids {
+        let mapped = match (is_macos, id) {
+            (true, "Google.Chrome") => Some("--cask google-chrome"),
+            (true, "RustDesk.RustDesk") => Some("--cask rustdesk"),
+            (true, "LocalSend.LocalSend") => Some("--cask localsend"),
+            (true, "Microsoft.VisualStudioCode") => Some("--cask visual-studio-code"),
+            (true, "ZedIndustries.Zed") => Some("--cask zed"),
+            (true, "jurplel.qView") => Some("--cask qview"),
+            (true, "mpv.net") => Some("mpv"),
+            (_, "Git.Git") => Some("git"),
+            (_, "BurntSushi.ripgrep.MSVC") => Some("ripgrep"),
+            (_, "sharkdp.fd") => Some("fd"),
+            (_, "sharkdp.bat") => Some("bat"),
+            (_, "eza-community.eza") => Some("eza"),
+            (_, "sxyazi.yazi") => Some("yazi"),
+            (_, "Starship.Starship") => Some("starship"),
+            (false, "mpv.net") => Some("mpv"),
+            _ => None,
+        };
+        if let Some(m) = mapped {
+            pkgs.push(m);
+        }
+    }
+    if pkgs.is_empty() {
+        return "echo 'Khong co goi tuong duong tren he dieu hanh nay.'".to_string();
+    }
+    if is_macos {
+        format!("brew install {}", pkgs.join(" "))
+    } else {
+        let joined = pkgs.join(" ");
+        format!(
+            "if command -v apt-get >/dev/null; then pkexec sh -c 'apt-get update && apt-get install -y {joined}'; \
+             elif command -v dnf >/dev/null; then pkexec dnf install -y {joined}; \
+             elif command -v pacman >/dev/null; then pkexec pacman -S --noconfirm {joined}; \
+             else echo 'Hay cai thu cong: {joined}'; fi"
+        )
+    }
+}
+
 /// Detects whether a destination path points inside the 512 MB WinPE RAM disk (`X:\`).
 pub fn is_winpe_ramdisk_path(path: &str) -> bool {
     let t = path.trim();
@@ -648,16 +690,28 @@ impl DownloaderState {
     /// and silently downloads + installs the latest official version of every selected app.
     pub fn start_batch_silent_install_async(&self) {
         let ids = self.collect_selected_winget_ids();
-        match build_silent_winget_script(&ids) {
-            Ok(script) => self.run_ps_job_async(
+        if cfg!(target_os = "windows") {
+            match build_silent_winget_script(&ids) {
+                Ok(script) => self.run_ps_job_async(
+                    format!(
+                        "Đang tự cấp quyền Admin & cài im lặng {} ứng dụng bản mới nhất...",
+                        ids.len()
+                    ),
+                    script,
+                    format!("HOÀN TẤT ({} app):", ids.len()),
+                ),
+                Err(e) => lock_mut(&self.shared).status = e,
+            }
+        } else {
+            let sh = build_unix_batch_install_sh(&ids, cfg!(target_os = "macos"));
+            self.run_unix_sh_job_async(
                 format!(
-                    "Đang tự cấp quyền Admin & cài im lặng {} ứng dụng bản mới nhất...",
+                    "Đang cài {} gói bản mới nhất qua trình quản lý gói OS...",
                     ids.len()
                 ),
-                script,
-                format!("HOÀN TẤT ({} app):", ids.len()),
-            ),
-            Err(e) => lock_mut(&self.shared).status = e,
+                sh,
+                "HOÀN TẤT CÀI APP:".to_string(),
+            );
         }
     }
 
@@ -697,13 +751,66 @@ impl DownloaderState {
         }
     }
 
+    #[inline(never)]
+    fn run_unix_sh_job_async(&self, start_msg: String, sh_cmd: String, ok_label: String) {
+        {
+            let mut g = lock_mut(&self.shared);
+            if g.running {
+                return;
+            }
+            g.running = true;
+            g.status = start_msg;
+        }
+        let shared = Arc::clone(&self.shared);
+        thread::spawn(move || {
+            let mut c = silent_cmd("sh");
+            c.args(["-c", &sh_cmd]);
+            let msg = match crate::modules::platform::run_cmd_with_timeout(
+                c,
+                std::time::Duration::from_secs(900),
+            ) {
+                Ok(o) if o.status.success() => format!(
+                    "{ok_label} {}",
+                    String::from_utf8_lossy(&o.stdout)
+                        .lines()
+                        .last()
+                        .unwrap_or("OK")
+                        .trim()
+                ),
+                Ok(o) => format!(
+                    "Hoàn tất có cảnh báo ({}): {}",
+                    o.status,
+                    String::from_utf8_lossy(&o.stderr).trim()
+                ),
+                Err(e) => format!("Lỗi thực thi: {e}"),
+            };
+            let mut g = lock_mut(&shared);
+            g.running = false;
+            g.status = msg;
+        });
+    }
+
     pub fn start_upgrade_all_apps_async(&self) {
-        self.run_ps_job_async(
-            "Đang nâng quyền & cập nhật toàn bộ ứng dụng trên máy (winget upgrade --all)..."
-                .to_string(),
-            build_upgrade_all_apps_script(),
-            "CẬP NHẬT XONG:".to_string(),
-        );
+        if cfg!(target_os = "windows") {
+            self.run_ps_job_async(
+                "Đang nâng quyền & cập nhật toàn bộ ứng dụng trên máy (winget upgrade --all)..."
+                    .to_string(),
+                build_upgrade_all_apps_script(),
+                "CẬP NHẬT XONG:".to_string(),
+            );
+        } else if cfg!(target_os = "macos") {
+            self.run_unix_sh_job_async(
+                "Đang cập nhật toàn bộ ứng dụng macOS (brew upgrade)...".to_string(),
+                "brew update && brew upgrade".to_string(),
+                "CẬP NHẬT MACOS XONG:".to_string(),
+            );
+        } else {
+            self.run_unix_sh_job_async(
+                "Đang cập nhật toàn bộ gói Linux (apt/dnf/pacman)...".to_string(),
+                "if command -v apt-get >/dev/null; then pkexec sh -c 'apt-get update && apt-get upgrade -y'; elif command -v dnf >/dev/null; then pkexec dnf upgrade -y; elif command -v pacman >/dev/null; then pkexec pacman -Syu --noconfirm; fi".to_string(),
+                "CẬP NHẬT LINUX XONG:".to_string(),
+            );
+        }
     }
 
     pub fn init_khc_toolbox(&self) {
@@ -1240,5 +1347,13 @@ mod tests {
         let loc = build_install_local_folder_script("D:\\KHC-Toolbox\\Installers").unwrap();
         assert!(loc.contains("msiexec.exe") && loc.contains("Add-AppxPackage"));
         assert!(build_upgrade_all_apps_script().contains("winget upgrade --all --silent"));
+        assert!(
+            build_unix_batch_install_sh(&["ZedIndustries.Zed", "Git.Git"], true)
+                .contains("brew install --cask zed git")
+        );
+        assert!(
+            build_unix_batch_install_sh(&["Git.Git", "sharkdp.fd"], false)
+                .contains("apt-get install -y git fd")
+        );
     }
 }

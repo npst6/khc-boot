@@ -35,15 +35,17 @@
         <div class="hero-copy">
           <div class="pill-row">
             <span class="pill pill-green">● Mã nguồn mở MIT · 0đ</span>
-            <span class="pill pill-blue">Apple Retina UI · 4x MSAA</span>
+            <span class="pill pill-blue">Apple Liquid Glass · 4x MSAA</span>
             <span class="pill pill-purple">ChaCha20-Poly1305 AEAD</span>
-            <span class="pill pill-blue">314+ Driver WHQL</span>
+            <span class="pill pill-blue">Win · WinPE · Linux · macOS</span>
           </div>
-          <h1>Bộ cứu hộ máy tính &amp; chẩn đoán phần cứng thế hệ mới — <span>100% thuần Rust</span>.</h1>
+          <h1>Bộ cứu hộ máy tính, cài Win &amp; KHC-Toolbox đa nền tảng — <span>100% thuần Rust</span>.</h1>
           <p class="lead">
-            Một ứng dụng duy nhất <strong>&lt; 2.50 MB</strong> gói gọn toàn bộ quy trình của kỹ thuật viên:
-            tạo USB Boot <strong>Zero-ADK</strong> 1 chạm, <strong>cài Windows 11 25H2 tự động 1 nút bấm vào thẳng Desktop</strong> (kèm <strong>KHC WinTune Pro Offline</strong> có hoàn tác &amp; <strong>KHC SlimISO</strong> cắt bloat giữ Windows Update),
-            mã hóa tệp/ảnh <strong>ChaCha20-Poly1305 AEAD (<code>.khcenc</code>)</strong>, sửa Boot UEFI/Legacy, cứu dữ liệu <strong>RAID-5 XOR · 2-Pass Bad Sector · macOS APFS/HFS+ · Linux ext4</strong> &amp; xuất biên bản kiểm tra phần cứng.
+            Một tệp thực thi duy nhất <strong>&lt; 2.50 MB</strong> đồng bộ giao diện <strong>Apple Liquid Glass</strong> trên <strong>Windows 10/11, WinPE, Linux &amp; macOS</strong>:
+            cài <strong>Windows 11 25H2 tự động 1 nút bấm vào thẳng Desktop</strong> &amp; <strong>Direct-ISO 0 cần USB</strong>,
+            <strong>KHC-Toolbox 1 thư mục</strong> tự tải mới nhất &amp; cài app im lặng (<code>winget</code>/<code>brew</code>/<code>apt</code>),
+            <strong>KHC WinTune Pro</strong> có hoàn tác, <strong>SlimISO (LZX ~5p / LZMS)</strong>,
+            quét dung lượng <strong>NTFS <code>$MFT</code> kiểu WizTree</strong>, tìm file trùng <strong>SHA-256</strong>, biểu đồ <strong><code>gping</code></strong>, mã hóa <strong><code>.khcenc</code></strong> &amp; cứu dữ liệu <strong>RAID-5 · APFS · ext4</strong>.
           </p>
           <div class="cta-row">
             <a class="btn btn-primary btn-lg" href="#phien-ban">⬇ Tải KHC Boot v3.5.1</a>
@@ -124,21 +126,21 @@
 
           <article class="card">
             <div class="card-icon green">▤</div>
-            <h3>Cài Win 1 Nút · WinTune Pro · SlimISO</h3>
+            <h3>Cài Win 1 Nút · 0-USB · WinTune &amp; SlimISO</h3>
             <ul>
-              <li><strong>Cài Windows 11 25H2 1 chạm:</strong> Tự chia GPT UEFI, Bypass TPM/RAM/SecureBoot, bỏ qua OOBE &amp; tự đăng nhập thẳng Desktop (đã kiểm chứng thực tế trên QEMU UEFI).</li>
+              <li><strong>Cài Win 11 25H2 1 nút &amp; Direct-ISO (0 cần USB):</strong> Tự chia GPT UEFI, Bypass TPM/RAM/SB, bỏ OOBE vào thẳng Desktop hoặc sửa/cài mới trực tiếp từ file <code>.iso</code> (<code>setupprep /product server</code>).</li>
               <li><strong>KHC WinTune Pro (100% Offline):</strong> 3 preset (Standard / Laptop / Gaming) + <strong>Hoàn tác mặc định</strong> (System Restore Point) + Windows Update chỉ Security.</li>
-              <li><strong>KHC SlimISO (0 cần ADK):</strong> Cắt bloat trực tiếp trong <code>install.wim</code> → nén LZMS <code>.esd</code> siêu gọn, <strong>giữ nguyên 100% Windows Update</strong>.</li>
+              <li><strong>KHC SlimISO (0 cần ADK):</strong> Chọn nén nhanh <strong>LZX (~5p)</strong> hoặc siêu gọn <strong>LZMS (~35p)</strong>, cắt bloat nhưng <strong>giữ nguyên 100% Windows Update</strong>.</li>
             </ul>
           </article>
 
           <article class="card">
             <div class="card-icon teal">🔬</div>
-            <h3>Kiểm Tra Phần Cứng &amp; Xuất Biên Bản</h3>
+            <h3>Phần Cứng · WizTree <code>$MFT</code> · <code>gping</code> &amp; KHC-Toolbox</h3>
             <ul>
-              <li><strong>Stress CPU đa luồng</strong>, <strong>Quét RAM 3 vòng khóa trang vật lý</strong>, <strong>Stress GPU OpenGL</strong> (60 FPS realtime).</li>
-              <li>Đo tốc độ SSD Unbuffered thật, đọc <strong>SMART NVMe/SATA</strong>, đo độ chai Pin.</li>
-              <li>Test Màn hình 6 màu, Phím 104, Chuột (Hz + phát hiện Double-click), Loa trái/phải, Mic dBFS, Webcam → <strong>xuất biên bản HTML bàn giao khách</strong>.</li>
+              <li><strong>KHC-Toolbox 1 thư mục (Win · macOS · Linux):</strong> Tick chọn &amp; tự tải mới nhất + cài im lặng, tải Offline vào <code>Installers\</code>, cài hàng loạt <code>.msi/.exe</code> &amp; cập nhật mọi app 1 chạm.</li>
+              <li><strong>Thuần Rust siêu tốc:</strong> Quét dung lượng <strong>NTFS <code>$MFT</code> kiểu WizTree</strong> (fallback <code>dust</code>), tìm file trùng <strong>SHA-256 (<code>czkawka</code>)</strong> &amp; biểu đồ độ trễ <strong><code>gping</code></strong> realtime.</li>
+              <li><strong>Stress &amp; Biên bản:</strong> CPU đa luồng, RAM 3 vòng, GPU OpenGL 3.3, SSD Unbuffered, SMART, Pin, Màn/Phím/Chuột/Loa → xuất biên bản HTML bàn giao khách.</li>
             </ul>
           </article>
 
