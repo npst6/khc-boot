@@ -150,6 +150,7 @@ pub struct KhcBootApp {
 impl KhcBootApp {
     #[cfg_attr(coverage_nightly, coverage(off))]
     fn new(cc: &eframe::CreationContext<'_>) -> Self {
+        modules::platform::cleanup_khc_temp_junk();
         let saved = load_settings();
         let dark_mode = saved.as_ref().map(|s| s.dark_mode).unwrap_or(true);
         load_vietnamese_fonts(&cc.egui_ctx);
@@ -490,6 +491,7 @@ pub fn longest_matching_disk_free_gb(
 impl eframe::App for KhcBootApp {
     #[cfg_attr(coverage_nightly, coverage(off))]
     fn on_exit(&mut self, gl: Option<&eframe::glow::Context>) {
+        modules::platform::cleanup_khc_temp_junk();
         save_settings(&AppSettings {
             dark_mode: self.dark_mode,
             technician_name: self.technician_name.clone(),
