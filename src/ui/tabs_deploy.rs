@@ -3,7 +3,8 @@ use crate::modules::usb_boot::UsbFlashMode;
 use crate::ui::theme::{
     apple_button, apple_button_enabled, apple_page_header, apple_progress, apple_segmented_bar,
     apple_toggle, copyable_log, dir_input_browse, empty_state, file_input_browse, labeled_input,
-    labeled_input_hint, palette, setting_row, show_card, small_btn, status_banner, UiIcon,
+    labeled_input_hint, palette, setting_row, show_card, show_hover_card, small_btn, status_banner,
+    vector_icon_badge, UiIcon,
 };
 use crate::KhcBootApp;
 use eframe::egui;
@@ -118,9 +119,10 @@ impl KhcBootApp {
             ui.add_space(8.0);
             show_card(ui, self.dark_mode, &mut |ui| {
                 use crate::modules::downloader::POST_INSTALL_APPS;
-                ui.strong("Gói Cài Nhanh Sau Cài Win (Im lặng · Tự nâng quyền)");
-                ui.add_space(4.0);
+                crate::ui::theme::strong(ui, "Gói Cài Nhanh Sau Cài Win (Im lặng · Tự nâng quyền)");
+                ui.add_space(6.0);
                 crate::ui::theme::hwrap(ui, &mut |ui| {
+                    ui.label(egui::RichText::new("Gói mẫu:").size(12.0).weak());
                     if small_btn(ui, true, "Máy Khách") {
                         self.downloader.apply_app_preset(1);
                     }
@@ -133,6 +135,9 @@ impl KhcBootApp {
                     if small_btn(ui, true, "Bỏ chọn") {
                         self.downloader.apply_app_preset(0);
                     }
+                });
+                ui.add_space(6.0);
+                crate::ui::theme::hwrap(ui, &mut |ui| {
                     let picked = self.downloader.app_selected.iter().filter(|&&b| b).count();
                     if !self.downloader.is_running() {
                         if apple_button_enabled(
@@ -160,11 +165,14 @@ impl KhcBootApp {
                         }
                     }
                 });
+                ui.add_space(8.0);
+                ui.separator();
                 ui.add_space(6.0);
                 let cols = 3usize;
                 let per_col = POST_INSTALL_APPS.len().div_ceil(cols);
                 ui.columns(cols, |columns| {
                     for (c, col_ui) in columns.iter_mut().enumerate() {
+                        col_ui.spacing_mut().item_spacing.y = 5.0;
                         let start = c * per_col;
                         let end = (start + per_col).min(POST_INSTALL_APPS.len());
                         for (i, &(label, _, _)) in
@@ -182,7 +190,10 @@ impl KhcBootApp {
 
         if self.dl_subtab == 1 {
             show_card(ui, self.dark_mode, &mut |ui| {
-                ui.strong("Tải thẳng ISO / ESD / WIM từ URL (Hỗ trợ WinPE & Resume)");
+                crate::ui::theme::strong(
+                    ui,
+                    "Tải thẳng ISO / ESD / WIM từ URL (Hỗ trợ WinPE & Resume)",
+                );
                 ui.add_space(4.0);
                 crate::ui::theme::hwrap(ui, &mut |ui| {
                     labeled_input_hint(
@@ -226,19 +237,71 @@ impl KhcBootApp {
             &["Ứng dụng Mã nguồn mở (GitHub Stars)"]
         };
 
+        if self.dl_subtab == 2 {
+            crate::ui::theme::hwrap(ui, &mut |ui| {
+                labeled_input_hint(
+                    ui,
+                    "Lọc nhanh:",
+                    &mut self.downloader.app_search_query,
+                    280.0,
+                    "gõ tên app: rustdesk, tailscale, share, pdf, zip...",
+                );
+                if !self.downloader.app_search_query.is_empty() && small_btn(ui, true, "✕ Xóa lọc")
+                {
+                    self.downloader.app_search_query.clear();
+                }
+            });
+            ui.add_space(6.0);
+        }
+
+        let filter_q = if self.dl_subtab == 2 {
+            self.downloader.app_search_query.trim().to_ascii_lowercase()
+        } else {
+            String::new()
+        };
         let mut trigger_idx: Option<usize> = None;
         let cols = if ui.available_width() < 620.0 { 1 } else { 2 };
         for &cat in cats {
-            ui.label(egui::RichText::new(cat).strong().size(14.5));
-            ui.add_space(6.0);
+            let (cat_icon, cat_accent) = if cat.contains("Windows") {
+                (UiIcon::Window, p.blue)
+            } else if cat.contains("Linux") {
+                (UiIcon::Disk, p.orange)
+            } else if cat.contains("Driver") || cat.contains("công cụ") {
+                (UiIcon::Gear, p.teal)
+            } else {
+                (UiIcon::Download, p.purple)
+            };
             let cat_items: Vec<usize> = self
                 .downloader
                 .items
                 .iter()
                 .enumerate()
-                .filter(|(_, it)| it.category == cat)
+                .filter(|(_, it)| {
+                    it.category == cat
+                        && (filter_q.is_empty()
+                            || it.name.to_ascii_lowercase().contains(&filter_q)
+                            || it.desc.to_ascii_lowercase().contains(&filter_q))
+                })
                 .map(|(i, _)| i)
                 .collect();
+            ui.horizontal(|ui| {
+                ui.label(egui::RichText::new(cat).strong().size(14.5));
+                ui.label(
+                    egui::RichText::new(format!("({})", cat_items.len()))
+                        .size(12.5)
+                        .weak(),
+                );
+            });
+            ui.add_space(6.0);
+            if cat_items.is_empty() {
+                empty_state(
+                    ui,
+                    UiIcon::Search,
+                    "Không tìm thấy ứng dụng phù hợp",
+                    "Thử từ khóa khác hoặc bấm Xóa lọc để hiện toàn bộ danh sách.",
+                );
+                continue;
+            }
             for row in cat_items.chunks(cols) {
                 ui.columns(cols, |columns| {
                     for (c, &idx) in row.iter().enumerate() {
@@ -250,19 +313,28 @@ impl KhcBootApp {
                         };
                         let enabled =
                             !self.downloader.is_running() || item.kind == DownloadKind::OpenBrowser;
-                        show_card(&mut columns[c], self.dark_mode, &mut |ui| {
+                        show_hover_card(&mut columns[c], self.dark_mode, cat_accent, &mut |ui| {
                             ui.set_width(ui.available_width());
-                            ui.set_min_height(82.0);
-                            ui.add(
-                                egui::Label::new(
-                                    egui::RichText::new(item.name).strong().size(13.0),
-                                )
-                                .wrap(),
-                            );
-                            ui.add(
-                                egui::Label::new(egui::RichText::new(item.desc).size(11.5).weak())
-                                    .wrap(),
-                            );
+                            ui.set_min_height(84.0);
+                            ui.horizontal(|ui| {
+                                vector_icon_badge(ui, cat_icon, cat_accent, 32.0);
+                                ui.add_space(4.0);
+                                ui.vertical(|ui| {
+                                    ui.spacing_mut().item_spacing.y = 2.0;
+                                    ui.add(
+                                        egui::Label::new(
+                                            egui::RichText::new(item.name).strong().size(13.0),
+                                        )
+                                        .wrap(),
+                                    );
+                                    ui.add(
+                                        egui::Label::new(
+                                            egui::RichText::new(item.desc).size(11.5).weak(),
+                                        )
+                                        .wrap(),
+                                    );
+                                });
+                            });
                             ui.add_space(6.0);
                             ui.horizontal(|ui| {
                                 ui.with_layout(
@@ -340,7 +412,10 @@ impl KhcBootApp {
                 ui.add_space(6.0);
             }
             show_card(ui, self.dark_mode, &mut |ui| {
-                ui.strong("Tạo file WinPE ISO 1 chạm (Zero-ADK · Copy vào Ventoy dùng ngay)");
+                crate::ui::theme::strong(
+                    ui,
+                    "Tạo file WinPE ISO 1 chạm (Zero-ADK · Copy vào Ventoy dùng ngay)",
+                );
                 ui.label(
                     egui::RichText::new(
                         "Bước 1: Chọn thư mục lưu  →  Bước 2: Bấm 'Tạo file WinPE ISO ngay'  →  Bước 3: Bấm 'Mở thư mục ISO' và copy file KHC-Boot-WinPE-ZeroADK.iso vào USB Ventoy.",
@@ -571,7 +646,7 @@ impl KhcBootApp {
 
         ui.add_space(8.0);
         show_card(ui, self.dark_mode, &mut |ui| {
-            ui.strong("1. Ổ USB đang cắm trên máy (quản lý file ISO):");
+            crate::ui::theme::strong(ui, "1. Ổ USB đang cắm trên máy (quản lý file ISO):");
             if self.usb_boot.usb_drives.is_empty() {
                 empty_state(
                     ui,
@@ -626,7 +701,7 @@ impl KhcBootApp {
 
         ui.add_space(8.0);
         show_card(ui, self.dark_mode, &mut |ui| {
-            ui.strong("2. File ISO hiện đang có trên USB:");
+            crate::ui::theme::strong(ui, "2. File ISO hiện đang có trên USB:");
             let mut confirm_del_idx: Option<usize> = None;
             let mut ask_del_idx: Option<usize> = None;
             let mut cancel_del = false;
@@ -663,7 +738,7 @@ impl KhcBootApp {
         ui.add_space(8.0);
         show_card(ui, self.dark_mode, &mut |ui| {
             crate::ui::theme::hwrap(ui, &mut |ui| {
-                ui.strong("3. Kho ISO trên máy:");
+                crate::ui::theme::strong(ui, "3. Kho ISO trên máy:");
                 if dir_input_browse(
                     ui,
                     "",
@@ -712,7 +787,10 @@ impl KhcBootApp {
         );
 
         show_card(ui, self.dark_mode, &mut |ui| {
-            ui.strong("1. Sao lưu dữ liệu khách & Lấy Key OEM Mainboard + Mật khẩu Wi-Fi đã lưu");
+            crate::ui::theme::strong(
+                ui,
+                "1. Sao lưu dữ liệu khách & Lấy Key OEM Mainboard + Mật khẩu Wi-Fi đã lưu",
+            );
             crate::ui::theme::hwrap(ui, &mut |ui| {
                 labeled_input(
                     ui,
@@ -765,7 +843,10 @@ impl KhcBootApp {
         ui.add_space(8.0);
 
         show_card(ui, self.dark_mode, &mut |ui| {
-            ui.strong("3. Quản lý Phân vùng · Chuyển MBR → GPT (0 mất dữ liệu) · Format nhanh");
+            crate::ui::theme::strong(
+                ui,
+                "3. Quản lý Phân vùng · Chuyển MBR → GPT (0 mất dữ liệu) · Format nhanh",
+            );
             crate::ui::theme::hwrap(ui, &mut |ui| {
                 if !self.rescue.is_running() && crate::ui::theme::btn(ui, "Quét Ổ đĩa & Phân vùng")
                 {
@@ -821,7 +902,7 @@ impl KhcBootApp {
         ui.add_space(8.0);
 
         show_card(ui, self.dark_mode, &mut |ui| {
-            ui.strong("4. Tối ưu 1 chạm sau cài Win & Lối tắt quản trị");
+            crate::ui::theme::strong(ui, "4. Tối ưu 1 chạm sau cài Win & Lối tắt quản trị");
             crate::ui::theme::hwrap(ui, &mut |ui| {
                 if !self.rescue.is_running()
                     && apple_button(ui, "Tối ưu Windows sau cài (1 chạm)", p.green).clicked()
@@ -933,7 +1014,7 @@ impl KhcBootApp {
                 crate::ui::theme::hwrap(ui, &mut |ui| {
                     if self.net_deploy.is_deploy_running() {
                         ui.spinner();
-                        ui.strong("Đang tự động cài đặt & tối ưu Windows...");
+                        crate::ui::theme::strong(ui, "Đang tự động cài đặt & tối ưu Windows...");
                     } else {
                         if crate::ui::theme::btn(ui, "Quét & Kiểm tra sẵn sàng (An toàn)") {
                             self.net_deploy.start_one_click_magic_install(true);
@@ -960,7 +1041,10 @@ impl KhcBootApp {
             ui.add_space(10.0);
             show_card(ui, self.dark_mode, &mut |ui| {
                 use crate::modules::net_deploy::wintune_slim::DirectIsoInstallMode;
-                ui.strong("★ Cài / Sửa Windows trực tiếp trên máy này (0 cần USB · 0 cần WinPE)");
+                crate::ui::theme::strong(
+                    ui,
+                    "★ Cài / Sửa Windows trực tiếp trên máy này (0 cần USB · 0 cần WinPE)",
+                );
                 ui.label(
                     egui::RichText::new(
                         "Chạy thẳng từ file .iso Windows 10/11 qua setupprep.exe /product server (tự Bypass TPM/RAM/SecureBoot trên Win 11 24H2/25H2).",
@@ -1092,7 +1176,7 @@ impl KhcBootApp {
                 ));
 
                 ui.separator();
-                ui.strong("Clone hàng loạt qua mạng LAN (Multi-PC Streaming Partclone + zstd — Không tốn ổ tạm):");
+                crate::ui::theme::strong(ui, "Clone hàng loạt qua mạng LAN (Multi-PC Streaming Partclone + zstd — Không tốn ổ tạm):");
                 crate::ui::theme::hwrap(ui, &mut |ui| {
                     labeled_input(ui, "Tệp ảnh:", &mut self.net_deploy.lan_clone_image, 165.0);
                     ui.label("FS:");
@@ -1121,7 +1205,10 @@ impl KhcBootApp {
 
         if self.deploy_subtab == 2 {
             show_card(ui, self.dark_mode, &mut |ui| {
-                ui.strong("2. Cài Windows Online trực tiếp lên ổ cứng (Chạy trong WinPE Pro)");
+                crate::ui::theme::strong(
+                    ui,
+                    "2. Cài Windows Online trực tiếp lên ổ cứng (Chạy trong WinPE Pro)",
+                );
                 ui.add_space(6.0);
                 crate::ui::theme::hwrap(ui, &mut |ui| {
                     file_input_browse(
@@ -1243,7 +1330,7 @@ impl KhcBootApp {
                 });
                 ui.separator();
                 crate::ui::theme::hwrap(ui, &mut |ui| {
-                    ui.strong("★ Xuất gói tùy biến ISO gốc Microsoft:");
+                    crate::ui::theme::strong(ui, "★ Xuất gói tùy biến ISO gốc Microsoft:");
                     labeled_input(
                         ui,
                         "User:",
@@ -1292,7 +1379,7 @@ impl KhcBootApp {
                 crate::ui::theme::hwrap(ui, &mut |ui| {
                     if self.net_deploy.is_deploy_running() {
                         ui.spinner();
-                        ui.strong("Đang triển khai Windows...");
+                        crate::ui::theme::strong(ui, "Đang triển khai Windows...");
                     } else {
                         if crate::ui::theme::btn(ui, "Chạy thử kịch bản (Dry-Run an toàn)")
                         {
@@ -1324,7 +1411,10 @@ impl KhcBootApp {
             show_card(ui, self.dark_mode, &mut |ui| {
                 // 4) KHC WinTune Pro (100% Offline, Undoable) & KHC SlimISO / WIM-to-ESD Trimmer
                 use crate::modules::net_deploy::wintune_slim::{UpdatePolicy, WinTunePreset};
-                ui.strong("KHC WinTune Pro (Tối ưu Offline · Có Hoàn Tác) & KHC SlimISO Builder");
+                crate::ui::theme::strong(
+                    ui,
+                    "KHC WinTune Pro (Tối ưu Offline · Có Hoàn Tác) & KHC SlimISO Builder",
+                );
                 crate::ui::theme::hwrap(ui, &mut |ui| {
                     ui.label("Preset:");
                     for (v, lbl) in [

@@ -24,7 +24,10 @@ impl KhcBootApp {
         ui.add_space(6.0);
 
         show_card(ui, self.dark_mode, &mut |ui| {
-            ui.strong("1. Thanh tác vụ nhanh WinPE (Thay thế Start Menu & Taskbar)");
+            crate::ui::theme::strong(
+                ui,
+                "1. Thanh tác vụ nhanh WinPE (Thay thế Start Menu & Taskbar)",
+            );
             crate::ui::theme::hwrap(ui, &mut |ui| {
                 if !self.winpe_shell.is_busy()
                     && apple_button(ui, "Nạp nóng Driver từ USB", p.blue).clicked()
@@ -79,7 +82,10 @@ impl KhcBootApp {
         ui.add_space(8.0);
 
         show_card(ui, self.dark_mode, &mut |ui| {
-            ui.strong("2. Kết nối Wi-Fi trực quan (Windows · WinPE · Linux · macOS)");
+            crate::ui::theme::strong(
+                ui,
+                "2. Kết nối Wi-Fi trực quan (Windows · WinPE · Linux · macOS)",
+            );
             crate::ui::theme::hwrap(ui, &mut |ui| {
                 if self.winpe_shell.is_busy() {
                     ui.spinner();
@@ -153,7 +159,7 @@ impl KhcBootApp {
         ui.add_space(8.0);
 
         show_card(ui, self.dark_mode, &mut |ui| {
-            ui.strong("3. Quét & Cứu nhanh Tài liệu / Ảnh khách hàng (.docx · .xlsx · .pdf · .jpg · .mp4)");
+            crate::ui::theme::strong(ui, "3. Quét & Cứu nhanh Tài liệu / Ảnh khách hàng (.docx · .xlsx · .pdf · .jpg · .mp4)");
             crate::ui::theme::hwrap(ui, &mut |ui| {
                 dir_input_browse(
                     ui,
@@ -199,7 +205,10 @@ impl KhcBootApp {
         ui.add_space(8.0);
 
         show_card(ui, self.dark_mode, &mut |ui| {
-            ui.strong("4. Trình quản lý Tệp (Thuần Rust – Chép/Dán chạy nền không treo UI)");
+            crate::ui::theme::strong(
+                ui,
+                "4. Trình quản lý Tệp (Thuần Rust – Chép/Dán chạy nền không treo UI)",
+            );
             crate::ui::theme::hwrap(ui, &mut |ui| {
                 let quick_roots: Vec<String> = if cfg!(target_os = "windows") {
                     let mut roots: Vec<String> = self
@@ -318,7 +327,7 @@ impl KhcBootApp {
         ui.add_space(8.0);
         show_card(ui, self.dark_mode, &mut |ui| {
             use crate::modules::winpe_shell::rust_tools::fmt_bytes_short;
-            ui.strong("5. Phân Tích Dung Lượng (NTFS $MFT Siêu tốc kiểu WizTree / dust) & Tìm File Trùng SHA-256 (czkawka)");
+            crate::ui::theme::strong(ui, "5. Phân Tích Dung Lượng (NTFS $MFT Siêu tốc kiểu WizTree / dust) & Tìm File Trùng SHA-256 (czkawka)");
             crate::ui::theme::hwrap(ui, &mut |ui| {
                 if !self.winpe_shell.is_busy() {
                     if apple_button(ui, "Quét Dung Lượng Thư Mục Hiện Tại", p.blue).clicked()
@@ -389,7 +398,10 @@ impl KhcBootApp {
         ui.add_space(8.0);
 
         show_card(ui, self.dark_mode, &mut |ui| {
-            ui.strong("1. Test Nguồn (PSU) & Tản Nhiệt Tổng Lực (CPU 100% + VGA 3D + RAM)");
+            crate::ui::theme::strong(
+                ui,
+                "1. Test Nguồn (PSU) & Tản Nhiệt Tổng Lực (CPU 100% + VGA 3D + RAM)",
+            );
             let th = self.pro_diag.thermal_snapshot();
             crate::ui::theme::hwrap(ui, &mut |ui| {
                 if self.pro_diag.psu_combo_active {
@@ -549,7 +561,10 @@ impl KhcBootApp {
         ui.add_space(8.0);
 
         show_card(ui, self.dark_mode, &mut |ui| {
-            ui.strong("3. Chấm Điểm Hiệu Năng CPU (Đơn nhân / Đa nhân) & Băng thông RAM (GB/s)");
+            crate::ui::theme::strong(
+                ui,
+                "3. Chấm Điểm Hiệu Năng CPU (Đơn nhân / Đa nhân) & Băng thông RAM (GB/s)",
+            );
             crate::ui::theme::hwrap(ui, &mut |ui| {
                 if self.pro_diag.is_benching_cpu_ram() {
                     ui.spinner();
@@ -565,7 +580,7 @@ impl KhcBootApp {
         ui.add_space(8.0);
 
         show_card(ui, self.dark_mode, &mut |ui| {
-            ui.strong("4. Kiểm tra MAIN · BIOS · TPM 2.0 · Secure Boot · Lỗi Driver (Code 43/28) · USB · Camera/Mic");
+            crate::ui::theme::strong(ui, "4. Kiểm tra MAIN · BIOS · TPM 2.0 · Secure Boot · Lỗi Driver (Code 43/28) · USB · Camera/Mic");
             crate::ui::theme::hwrap(ui, &mut |ui| {
                 if self.pro_diag.is_scanning_main() {
                     ui.spinner();
@@ -642,7 +657,10 @@ impl KhcBootApp {
                 copyable_log(ui, "smart_log", &self.pro_diag.smart_report());
             });
             apple_card(self.dark_mode).show(&mut cols[1], |ui| {
-                ui.strong("6. Test Mạng LAN / Wi-Fi & Sức khỏe Pin Laptop (Độ chai · Chu kỳ sạc)");
+                crate::ui::theme::strong(
+                    ui,
+                    "6. Test Mạng LAN / Wi-Fi & Sức khỏe Pin Laptop (Độ chai · Chu kỳ sạc)",
+                );
                 crate::ui::theme::hwrap(ui, &mut |ui| {
                     if self.pro_diag.is_scanning_net() {
                         ui.spinner();
@@ -703,7 +721,10 @@ impl KhcBootApp {
         ui.add_space(8.0);
         // 7) Repair-Shop Screen Dead-Pixel (RGBW Fullscreen) & Interactive Keyboard Tester
         show_card(ui, self.dark_mode, &mut |ui| {
-            ui.strong("7. Test Phần Cứng Nhanh Tại Quầy (Điểm Chết Màn Hình RGBW · Liệt Phím)");
+            crate::ui::theme::strong(
+                ui,
+                "7. Test Phần Cứng Nhanh Tại Quầy (Điểm Chết Màn Hình RGBW · Liệt Phím)",
+            );
             ui.add_space(4.0);
             crate::ui::theme::hwrap(ui, &mut |ui| {
                 if ui

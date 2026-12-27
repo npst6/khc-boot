@@ -388,10 +388,25 @@ impl KhcBootApp {
                     ),
                 ];
 
-                ui.add_space(4.0);
+                ui.add_space(2.0);
                 ui.vertical(|ui| {
-                    ui.spacing_mut().item_spacing.y = 4.0;
-                    for &(primary_tab, icon, label, group_tabs) in &sidebar_items {
+                    ui.spacing_mut().item_spacing.y = 3.0;
+                    for (idx, &(primary_tab, icon, label, group_tabs)) in
+                        sidebar_items.iter().enumerate()
+                    {
+                        let section_hdr = match idx {
+                            0 => Some("TỔNG QUAN"),
+                            1 => Some("CÀI ĐẶT & KHỞI ĐỘNG"),
+                            4 => Some("CỨU HỘ & KIỂM TRA"),
+                            _ => None,
+                        };
+                        if let Some(hdr) = section_hdr {
+                            if idx > 0 {
+                                ui.add_space(8.0);
+                            }
+                            ui.label(egui::RichText::new(hdr).size(10.0).strong().weak());
+                            ui.add_space(1.0);
+                        }
                         let selected = group_tabs.contains(&self.active_tab);
                         let (row_r, resp) =
                             ui.allocate_exact_size(egui::vec2(204.0, 34.0), egui::Sense::click());
@@ -436,14 +451,35 @@ impl KhcBootApp {
 
                 ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT), |ui| {
                     let s = &self.probe.snapshot;
-                    ui.label(
-                        egui::RichText::new(format!(
-                            "CPU {:.0}% · RAM {:.0}/{:.0} GB",
-                            s.cpu_usage_pct, s.ram_used_gb, s.ram_total_gb
-                        ))
-                        .size(11.0)
-                        .weak(),
+                    let cpu_frac = (s.cpu_usage_pct / 100.0).clamp(0.0, 1.0);
+                    let ram_frac = if s.ram_total_gb > 0.0 {
+                        (s.ram_used_gb / s.ram_total_gb).clamp(0.0, 1.0) as f32
+                    } else {
+                        0.0
+                    };
+                    let meter_col = |f: f32| {
+                        if f > 0.85 {
+                            p.red
+                        } else if f > 0.65 {
+                            p.orange
+                        } else {
+                            p.green
+                        }
+                    };
+                    ui::theme::apple_progress(
+                        ui,
+                        ram_frac,
+                        meter_col(ram_frac),
+                        Some(&format!("{:.0}/{:.0}G", s.ram_used_gb, s.ram_total_gb)),
                     );
+                    ui.label(egui::RichText::new("RAM").size(10.5).weak());
+                    ui::theme::apple_progress(
+                        ui,
+                        cpu_frac,
+                        meter_col(cpu_frac),
+                        Some(&format!("{:.0}%", s.cpu_usage_pct)),
+                    );
+                    ui.label(egui::RichText::new("CPU").size(10.5).weak());
                     ui.separator();
                 });
             });
@@ -637,7 +673,7 @@ impl KhcBootApp {
                 });
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
-                    ui.strong("Nhật ký hoạt động (~/.khc-boot/khc-boot.log)");
+                    crate::ui::theme::strong(ui, "Nhật ký hoạt động (~/.khc-boot/khc-boot.log)");
                     if ui::theme::small_btn(ui, true, "Làm mới") {
                         self.settings_log_cache = modules::platform::read_recent_app_log(80);
                     }
@@ -922,20 +958,57 @@ impl KhcBootApp {
                 ui::theme::vscroll(ui, "khc_cmd_scroll", 320.0, &mut |ui| {
                     for (pos, &(idx, title, tab_opt)) in filtered.iter().enumerate() {
                         let is_sel = pos == self.cmd_palette_idx;
-                        let btn = egui::Button::new(egui::RichText::new(title).size(13.0).color(
-                            if is_sel {
-                                egui::Color32::WHITE
-                            } else {
-                                ui.visuals().text_color()
-                            },
-                        ))
-                        .rounding(egui::Rounding::same(6.0))
-                        .fill(if is_sel {
+                        let (r, resp) =
+                            ui.allocate_exact_size(egui::vec2(448.0, 30.0), egui::Sense::click());
+                        let bg = if is_sel {
                             p.blue
+                        } else if resp.hovered() {
+                            ui.visuals().widgets.hovered.weak_bg_fill
                         } else {
                             egui::Color32::TRANSPARENT
-                        });
-                        if ui.add_sized([448.0, 28.0], btn).clicked() {
+                        };
+                        if bg != egui::Color32::TRANSPARENT {
+                            ui.painter().rect_filled(r, egui::Rounding::same(8.0), bg);
+                        }
+                        let ic = match tab_opt {
+                            Some(Tab::Launcher) => UiIcon::Home,
+                            Some(Tab::NetDeploy) => UiIcon::Window,
+                            Some(Tab::Downloader) => UiIcon::Download,
+                            Some(Tab::UsbBoot) => UiIcon::Usb,
+                            Some(Tab::Forensics | Tab::Partition | Tab::Disk) => UiIcon::Disk,
+                            Some(Tab::OfflineWin | Tab::Rescue | Tab::WinPeShell) => UiIcon::Shield,
+                            Some(
+                                Tab::ProDiag
+                                | Tab::Hardware
+                                | Tab::Stress
+                                | Tab::Peripherals
+                                | Tab::Report,
+                            ) => UiIcon::Pulse,
+                            None => UiIcon::Gear,
+                        };
+                        let fg = if is_sel {
+                            egui::Color32::WHITE
+                        } else {
+                            ui.visuals().text_color()
+                        };
+                        let ic_col = if is_sel { egui::Color32::WHITE } else { p.blue };
+                        paint_icon(
+                            ui.painter(),
+                            egui::Rect::from_min_size(
+                                r.min + egui::vec2(8.0, 7.0),
+                                egui::vec2(16.0, 16.0),
+                            ),
+                            ic,
+                            ic_col,
+                        );
+                        ui.painter().text(
+                            r.min + egui::vec2(32.0, r.height() * 0.5),
+                            egui::Align2::LEFT_CENTER,
+                            title,
+                            egui::FontId::proportional(13.0),
+                            fg,
+                        );
+                        if resp.clicked() {
                             chosen = Some((idx, tab_opt));
                         }
                     }

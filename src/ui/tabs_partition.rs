@@ -245,7 +245,7 @@ impl KhcBootApp {
 
         // 3) 1-Click OS Migration (Clone Windows -> New SSD + Auto UEFI Boot)
         show_card(ui, self.dark_mode, &mut |ui| {
-            ui.strong("3. Chuyển Windows Sang SSD Mới 1 Chạm (OS Migration · Tự Nạp Boot UEFI · Hỗ Trợ SSD Nhỏ Hơn)");
+            crate::ui::theme::strong(ui, "3. Chuyển Windows Sang SSD Mới 1 Chạm (OS Migration · Tự Nạp Boot UEFI · Hỗ Trợ SSD Nhỏ Hơn)");
             ui.add_space(4.0);
             crate::ui::theme::hwrap(ui, &mut |ui| {
                 labeled_input(
@@ -291,7 +291,7 @@ impl KhcBootApp {
         ui.add_space(8.0);
         // 5) Lossless MBR -> GPT Conversion (mbr2gpt)
         show_card(ui, self.dark_mode, &mut |ui| {
-            ui.strong("5. Chuyển Đổi MBR → GPT Không Mất Dữ Liệu (Chuẩn Microsoft mbr2gpt · Hỗ Trợ Lên Windows 11 UEFI)");
+            crate::ui::theme::strong(ui, "5. Chuyển Đổi MBR → GPT Không Mất Dữ Liệu (Chuẩn Microsoft mbr2gpt · Hỗ Trợ Lên Windows 11 UEFI)");
             ui.add_space(4.0);
             crate::ui::theme::hwrap(ui, &mut |ui| {
                 if !self.partition_pro.is_busy() {
@@ -319,7 +319,10 @@ impl KhcBootApp {
             );
             ui.add_space(6.0);
             ui.separator();
-            ui.strong("Đổi / Gán / Gỡ Ký Tự Ổ Đĩa (Mount phân vùng EFI S: / Recovery trong WinPE)");
+            crate::ui::theme::strong(
+                ui,
+                "Đổi / Gán / Gỡ Ký Tự Ổ Đĩa (Mount phân vùng EFI S: / Recovery trong WinPE)",
+            );
             crate::ui::theme::hwrap(ui, &mut |ui| {
                 ui.label("Volume #:");
                 ui.add(egui::DragValue::new(&mut self.partition_pro.vol_letter_num).range(0..=64));
@@ -391,7 +394,7 @@ impl KhcBootApp {
         ui.add_space(8.0);
         // 4) Smart Block-Aware Partition Backup (Partclone + zstd + SHA-256 on Rescue OS)
         show_card(ui, self.dark_mode, &mut |ui| {
-            ui.strong("4. Sao Lưu Phân Vùng Nén Thông Minh (Partclone + zstd + SHA-256 · Chỉ Chép Block Có Dữ Liệu)");
+            crate::ui::theme::strong(ui, "4. Sao Lưu Phân Vùng Nén Thông Minh (Partclone + zstd + SHA-256 · Chỉ Chép Block Có Dữ Liệu)");
             ui.add_space(4.0);
             crate::ui::theme::hwrap(ui, &mut |ui| {
                 labeled_input(

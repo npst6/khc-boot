@@ -154,7 +154,7 @@ impl KhcBootApp {
 
             // 2) Deleted File Carver (Raw Signature Recovery)
             show_card(ui, self.dark_mode, &mut |ui| {
-                ui.strong("2. Khôi Phục Tệp Đã Xóa / Format Nhầm / Ổ RAW (Carving: JPG · PNG · PDF · ZIP/Office · GIF · MP4)");
+                crate::ui::theme::strong(ui, "2. Khôi Phục Tệp Đã Xóa / Format Nhầm / Ổ RAW (Carving: JPG · PNG · PDF · ZIP/Office · GIF · MP4)");
                 ui.add_space(4.0);
                 crate::ui::theme::hwrap(ui, &mut |ui| {
                     labeled_input(ui, "Nguồn ổ/ảnh:", &mut self.forensics.carve_source, 190.0);
@@ -207,7 +207,7 @@ impl KhcBootApp {
         // 3) Verified Raw / Compressed Disk Imaging (.img / .khcimg + SHA-256)
         if self.forensics_subtab == 1 {
             show_card(ui, self.dark_mode, &mut |ui| {
-                ui.strong("3. Sao Ảnh & Khôi Phục Ổ Đĩa (.img Nguyên Khối / .khcimg Nén Bỏ Vùng Trống + SHA-256)");
+                crate::ui::theme::strong(ui, "3. Sao Ảnh & Khôi Phục Ổ Đĩa (.img Nguyên Khối / .khcimg Nén Bỏ Vùng Trống + SHA-256)");
                 ui.add_space(4.0);
                 crate::ui::theme::hwrap(ui, &mut |ui| {
                     labeled_input(ui, "Nguồn:", &mut self.forensics.img_source, 170.0);
@@ -274,7 +274,7 @@ impl KhcBootApp {
                     copyable_log(ui, "img_sha_log", &format!("SHA-256: {sha}"));
                 }
                 ui.separator();
-                ui.strong("★ Duyệt & Trích Xuất File Lẻ Trong Ảnh .khcimg (Không cần bung cả ổ đĩa · 0 Driver)");
+                crate::ui::theme::strong(ui, "★ Duyệt & Trích Xuất File Lẻ Trong Ảnh .khcimg (Không cần bung cả ổ đĩa · 0 Driver)");
                 crate::ui::theme::hwrap(ui, &mut |ui| {
                     labeled_input_hint(
                         ui,
@@ -332,7 +332,7 @@ impl KhcBootApp {
         if self.forensics_subtab == 0 {
             ui.add_space(8.0);
             show_card(ui, self.dark_mode, &mut |ui| {
-                ui.strong("4. Khôi Phục Tệp Đã Xóa Giữ Nguyên Tên Gốc (NTFS $MFT Read-Only · Không Giới Hạn Số Tệp)");
+                crate::ui::theme::strong(ui, "4. Khôi Phục Tệp Đã Xóa Giữ Nguyên Tên Gốc (NTFS $MFT Read-Only · Không Giới Hạn Số Tệp)");
                 ui.add_space(4.0);
                 crate::ui::theme::hwrap(ui, &mut |ui| {
                     labeled_input(ui, "Phân vùng NTFS:", &mut self.forensics.mft_volume, 110.0);
@@ -401,7 +401,10 @@ impl KhcBootApp {
             ui.add_space(8.0);
             // 5) Read-Only FAT32 / exFAT Undelete (USB / SD Card / External Drives)
             show_card(ui, self.dark_mode, &mut |ui| {
-                ui.strong("5. Khôi Phục Tệp Đã Xóa Trên USB / Thẻ Nhớ (FAT32 & exFAT Read-Only)");
+                crate::ui::theme::strong(
+                    ui,
+                    "5. Khôi Phục Tệp Đã Xóa Trên USB / Thẻ Nhớ (FAT32 & exFAT Read-Only)",
+                );
                 ui.add_space(4.0);
                 crate::ui::theme::hwrap(ui, &mut |ui| {
                     labeled_input(ui, "Ổ FAT32/exFAT:", &mut self.forensics.fat_volume, 130.0);
@@ -532,7 +535,7 @@ impl KhcBootApp {
             ui.add_space(8.0);
             // 7) Read-Only Raw Sector Hex & Boot Signature Inspector
             show_card(ui, self.dark_mode, &mut |ui| {
-                ui.strong("7. Soi Hex Sector & Chữ Ký Boot (LBA 0 MBR · LBA 1 GPT · NTFS/FAT32/exFAT VBR · Chỉ Đọc)");
+                crate::ui::theme::strong(ui, "7. Soi Hex Sector & Chữ Ký Boot (LBA 0 MBR · LBA 1 GPT · NTFS/FAT32/exFAT VBR · Chỉ Đọc)");
                 ui.add_space(4.0);
                 crate::ui::theme::hwrap(ui, &mut |ui| {
                     labeled_input(ui, "Ổ / Tệp ảnh:", &mut self.forensics.hex_source, 200.0);
@@ -571,7 +574,7 @@ impl KhcBootApp {
         // 8) Pure-Rust Linux ext4 Reader (works directly in WinPE/Windows!) & RAID-0 Reassembler
         if self.forensics_subtab == 2 {
             show_card(ui, self.dark_mode, &mut |ui| {
-                ui.strong("8. Đọc & Cứu File Linux ext2/ext3/ext4 Ngay Trong WinPE + Ghép Ảo RAID-0 (0 Driver)");
+                crate::ui::theme::strong(ui, "8. Đọc & Cứu File Linux ext2/ext3/ext4 Ngay Trong WinPE + Ghép Ảo RAID-0 (0 Driver)");
                 ui.add_space(4.0);
                 crate::ui::theme::hwrap(ui, &mut |ui| {
                     labeled_input_hint(
@@ -615,7 +618,10 @@ impl KhcBootApp {
                     }
                 }
                 ui.separator();
-                ui.strong("★ Đọc & Cứu File macOS APFS / HFS+ Ngay Trong WinPE (0 Driver)");
+                crate::ui::theme::strong(
+                    ui,
+                    "★ Đọc & Cứu File macOS APFS / HFS+ Ngay Trong WinPE (0 Driver)",
+                );
                 crate::ui::theme::hwrap(ui, &mut |ui| {
                     labeled_input_hint(
                         ui,
@@ -660,7 +666,10 @@ impl KhcBootApp {
                 }
                 ui.separator();
                 crate::ui::theme::hwrap(ui, &mut |ui| {
-                    ui.strong("Ghép ảo RAID-0 / RAID-5 (XOR Parity — để trống 1 đĩa nếu chết):");
+                    crate::ui::theme::strong(
+                        ui,
+                        "Ghép ảo RAID-0 / RAID-5 (XOR Parity — để trống 1 đĩa nếu chết):",
+                    );
                     ui.add_sized(
                         [115.0, 22.0],
                         egui::TextEdit::singleline(&mut self.forensics.raid_disk0)
@@ -700,7 +709,7 @@ impl KhcBootApp {
                     }
                 });
                 ui.separator();
-                ui.strong("★ KHC Crypto Vault — Mã Hóa / Giải Mã Tệp & Ảnh .khcenc (ChaCha20-Poly1305 AEAD · PBKDF2-SHA256)");
+                crate::ui::theme::strong(ui, "★ KHC Crypto Vault — Mã Hóa / Giải Mã Tệp & Ảnh .khcenc (ChaCha20-Poly1305 AEAD · PBKDF2-SHA256)");
                 crate::ui::theme::hwrap(ui, &mut |ui| {
                     if file_input_browse(
                         ui,

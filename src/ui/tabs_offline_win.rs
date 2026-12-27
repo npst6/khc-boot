@@ -39,7 +39,7 @@ impl KhcBootApp {
         // 1) BitLocker / FileVault / LUKS Inspector & 48-Digit Unlocker
         if self.offline_subtab == 0 {
             show_card(ui, self.dark_mode, &mut |ui| {
-                ui.strong("1. Kiểm tra Mã hóa Ổ đĩa (BitLocker / FileVault / LUKS) & Mở khóa Recovery Key 48 số");
+                crate::ui::theme::strong(ui, "1. Kiểm tra Mã hóa Ổ đĩa (BitLocker / FileVault / LUKS) & Mở khóa Recovery Key 48 số");
                 ui.add_space(4.0);
                 crate::ui::theme::hwrap(ui, &mut |ui| {
                     if !self.offline_win.is_busy()
@@ -154,7 +154,7 @@ impl KhcBootApp {
                 });
                 ui.add_space(4.0);
                 crate::ui::theme::hwrap(ui, &mut |ui| {
-                    ui.strong("HDD Boot (Chạy WinPE không cần USB):");
+                    crate::ui::theme::strong(ui, "HDD Boot (Chạy WinPE không cần USB):");
                     labeled_input(ui, "Ổ:", &mut self.offline_win.hdd_boot_drive, 30.0);
                     labeled_input(ui, "WIM:", &mut self.offline_win.hdd_boot_wim, 150.0);
                     labeled_input(ui, "SDI:", &mut self.offline_win.hdd_boot_sdi, 140.0);
@@ -196,7 +196,7 @@ impl KhcBootApp {
         // 3) WinDeploy (.WIM/.ESD Installer) & DISM System Partition Backup (WinNTSetup / DISM++ replacement)
         if self.offline_subtab == 1 {
             show_card(ui, self.dark_mode, &mut |ui| {
-                ui.strong("3. Cài Windows Trực Tiếp (.WIM/.ESD) & Sao Lưu Hệ Thống (Thay WinNTSetup · DISM++)");
+                crate::ui::theme::strong(ui, "3. Cài Windows Trực Tiếp (.WIM/.ESD) & Sao Lưu Hệ Thống (Thay WinNTSetup · DISM++)");
                 ui.add_space(4.0);
                 crate::ui::theme::hwrap(ui, &mut |ui| {
                     labeled_input(
@@ -315,7 +315,7 @@ impl KhcBootApp {
         // 5) 1-Click Rescue OS GUI Wrappers (chntpw, dislocker, ddrescue — zero CLI typing!)
         if self.offline_subtab == 2 {
             show_card(ui, self.dark_mode, &mut |ui| {
-                ui.strong("5. Cứu Hộ 1 Chạm Trong KHC Boot Live OS (Không Cần Gõ Lệnh: Auto-Mount · Phá Pass Win · BitLocker Linux · ddrescue)");
+                crate::ui::theme::strong(ui, "5. Cứu Hộ 1 Chạm Trong KHC Boot Live OS (Không Cần Gõ Lệnh: Auto-Mount · Phá Pass Win · BitLocker Linux · ddrescue)");
                 ui.add_space(4.0);
                 crate::ui::theme::hwrap(ui, &mut |ui| {
                     if !self.offline_win.is_busy() {
@@ -605,7 +605,7 @@ impl KhcBootApp {
         if self.offline_win.is_busy() {
             ui.horizontal(|ui| {
                 ui.spinner();
-                ui.strong("Đang thực thi tác vụ hệ thống...");
+                crate::ui::theme::strong(ui, "Đang thực thi tác vụ hệ thống...");
             });
         }
         copyable_log(ui, "offline_win_log", &self.offline_win.output());

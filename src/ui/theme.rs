@@ -217,6 +217,25 @@ pub fn show_card(ui: &mut egui::Ui, dark: bool, add_contents: &mut dyn FnMut(&mu
     apple_card(dark).show(ui, |ui| add_contents(ui));
 }
 
+/// Apple macOS elevated card with crisp `1.5px` accent border highlight on hover.
+#[inline(never)]
+pub fn show_hover_card(
+    ui: &mut egui::Ui,
+    dark: bool,
+    accent: egui::Color32,
+    add_contents: &mut dyn FnMut(&mut egui::Ui),
+) {
+    let r = apple_card(dark).show(ui, |ui| add_contents(ui));
+    if r.response.hovered() {
+        let col = egui::Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 145);
+        ui.painter().rect_stroke(
+            r.response.rect,
+            egui::Rounding::same(12.0),
+            egui::Stroke::new(1.5_f32, col),
+        );
+    }
+}
+
 /// Non-generic wrapper around `ui.horizontal_wrapped` to eliminate 120+ monomorphized layout copies.
 #[inline(never)]
 pub fn hwrap(ui: &mut egui::Ui, add_contents: &mut dyn FnMut(&mut egui::Ui)) {
@@ -369,6 +388,12 @@ pub fn apple_button_enabled(
         .rounding(egui::Rounding::same(8.0))
         .min_size(egui::vec2(0.0, 28.0)),
     )
+}
+
+/// Non-generic strong section heading helper (eliminates 70+ inline `WidgetText::strong` copies).
+#[inline(never)]
+pub fn strong(ui: &mut egui::Ui, text: &str) {
+    ui.strong(text);
 }
 
 /// Secondary button (uniform 28px Apple height & 8px rounding; non-generic to keep binary lean).
@@ -637,6 +662,13 @@ pub fn copyable_log(ui: &mut egui::Ui, id_salt: &str, text: &str) {
     let now = ui.ctx().input(|i| i.time);
     let copied_until: f64 = ui.ctx().data(|d| d.get_temp::<f64>(id)).unwrap_or(0.0);
     let just_copied = now < copied_until;
+    let dark = ui.visuals().dark_mode;
+    let p = palette(dark);
+    let code_bg = if dark {
+        egui::Color32::from_rgb(24, 24, 29)
+    } else {
+        egui::Color32::from_rgb(239, 239, 244)
+    };
     ui.horizontal(|ui| {
         let lbl = if just_copied {
             "Đã sao chép ✓"
@@ -648,7 +680,16 @@ pub fn copyable_log(ui: &mut egui::Ui, id_salt: &str, text: &str) {
             ui.ctx().data_mut(|d| d.insert_temp(id, now + 2.0));
         }
     });
-    ui.monospace(text);
+    ui.add_space(4.0);
+    egui::Frame::none()
+        .fill(code_bg)
+        .stroke(p.card_stroke)
+        .rounding(egui::Rounding::same(8.0))
+        .inner_margin(egui::Margin::symmetric(10.0, 8.0))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.monospace(text);
+        });
 }
 
 pub fn load_vietnamese_fonts(ctx: &egui::Context) {

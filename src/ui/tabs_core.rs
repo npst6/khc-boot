@@ -2,8 +2,8 @@ use crate::modules::launcher::ToolLauncher;
 use crate::modules::platform::{now_timestamp, open_target};
 use crate::modules::report::{export_report, InspectionReport, ProDiagReportSummary};
 use crate::ui::theme::{
-    apple_button, apple_card, apple_page_header, apple_progress, copyable_log, palette, show_card,
-    small_btn, vector_icon_badge, UiIcon,
+    apple_button, apple_page_header, apple_progress, copyable_log, palette, show_card,
+    show_hover_card, small_btn, vector_icon_badge, UiIcon,
 };
 use crate::{KhcBootApp, Tab};
 use eframe::egui;
@@ -118,7 +118,7 @@ impl KhcBootApp {
         ui.columns(3, |cols| {
             for (idx, (tab, icon, accent, title, sub)) in quick_actions.iter().enumerate() {
                 let col = &mut cols[idx % 3];
-                let card_resp = apple_card(self.dark_mode).show(col, |ui| {
+                show_hover_card(col, self.dark_mode, *accent, &mut |ui| {
                     ui.set_min_height(88.0);
                     ui.horizontal(|ui| {
                         vector_icon_badge(ui, *icon, *accent, 34.0);
@@ -159,19 +159,6 @@ impl KhcBootApp {
                         });
                     });
                 });
-                if card_resp.response.hovered() {
-                    let stroke_col = egui::Color32::from_rgba_unmultiplied(
-                        accent.r(),
-                        accent.g(),
-                        accent.b(),
-                        145,
-                    );
-                    col.painter().rect_stroke(
-                        card_resp.response.rect,
-                        egui::Rounding::same(12.0),
-                        egui::Stroke::new(1.5_f32, stroke_col),
-                    );
-                }
                 col.add_space(8.0);
             }
         });
@@ -278,7 +265,7 @@ impl KhcBootApp {
         ui.add_space(12.0);
         ui.separator();
         ui.add_space(6.0);
-        ui.strong("Công cụ mở rộng (tự quét từ thư mục Tools):");
+        crate::ui::theme::strong(ui, "Công cụ mở rộng (tự quét từ thư mục Tools):");
         ui.label(
             egui::RichText::new(&self.launcher.last_status)
                 .small()
@@ -334,12 +321,12 @@ impl KhcBootApp {
         });
 
         ui.add_space(10.0);
-        ui.strong("Danh sách ổ đĩa:");
+        crate::ui::theme::strong(ui, "Danh sách ổ đĩa:");
         egui::Grid::new("disk_grid").striped(true).show(ui, |ui| {
-            ui.strong("Ổ");
-            ui.strong("Loại");
-            ui.strong("FS");
-            ui.strong("Trống / Tổng");
+            crate::ui::theme::strong(ui, "Ổ");
+            crate::ui::theme::strong(ui, "Loại");
+            crate::ui::theme::strong(ui, "FS");
+            crate::ui::theme::strong(ui, "Trống / Tổng");
             ui.end_row();
             for d in &s.disks {
                 ui.label(&d.mount_point);
@@ -374,7 +361,7 @@ impl KhcBootApp {
         ui.add_space(8.0);
 
         show_card(ui, self.dark_mode, &mut |ui| {
-            ui.strong("1. CPU Stress Test (có hẹn giờ tự dừng an toàn)");
+            crate::ui::theme::strong(ui, "1. CPU Stress Test (có hẹn giờ tự dừng an toàn)");
             crate::ui::theme::hwrap(ui, &mut |ui| {
                 ui.label("Số luồng CPU:");
                 ui.add(egui::Slider::new(
@@ -440,7 +427,7 @@ impl KhcBootApp {
 
         ui.add_space(10.0);
         show_card(ui, self.dark_mode, &mut |ui| {
-            ui.strong("2. Kiểm tra bộ nhớ RAM 3 vòng (0xAA/0x55 · Address-XOR · Bit-Flip · Khóa RAM thật)");
+            crate::ui::theme::strong(ui, "2. Kiểm tra bộ nhớ RAM 3 vòng (0xAA/0x55 · Address-XOR · Bit-Flip · Khóa RAM thật)");
             crate::ui::theme::hwrap(ui, &mut |ui| {
                 ui.label("Dung lượng test (MB):");
                 ui.add(egui::Slider::new(&mut self.stress.ram_test_mb, 64..=2048));
@@ -497,7 +484,7 @@ impl KhcBootApp {
         ui.add_space(8.0);
 
         show_card(ui, self.dark_mode, &mut |ui| {
-            ui.strong("1. Test Màn hình (6 màu đơn sắc · Gradient 256 Banding · Thanh Ghosting 144Hz–360Hz)");
+            crate::ui::theme::strong(ui, "1. Test Màn hình (6 màu đơn sắc · Gradient 256 Banding · Thanh Ghosting 144Hz–360Hz)");
             if ui
                 .button("Mở Full-Screen Test (Click/Space đổi 8 chế độ, ESC thoát)")
                 .clicked()
@@ -510,7 +497,7 @@ impl KhcBootApp {
 
         ui.add_space(8.0);
         show_card(ui, self.dark_mode, &mut |ui| {
-            ui.strong("2. Test Bàn phím (Bấm phím bất kỳ để ghi nhận)");
+            crate::ui::theme::strong(ui, "2. Test Bàn phím (Bấm phím bất kỳ để ghi nhận)");
             ctx.input(|i| {
                 for ev in &i.events {
                     if let egui::Event::Key {
@@ -755,7 +742,10 @@ impl KhcBootApp {
 
         ui.add_space(8.0);
         show_card(ui, self.dark_mode, &mut |ui| {
-            ui.strong("4. Test Loa (Trái / Phải / Stereo – 100% Offline, chạy cả trên WinPE Lite)");
+            crate::ui::theme::strong(
+                ui,
+                "4. Test Loa (Trái / Phải / Stereo – 100% Offline, chạy cả trên WinPE Lite)",
+            );
             crate::ui::theme::hwrap(ui, &mut |ui| {
                 if crate::ui::theme::btn(ui, "Loa TRÁI (Left)") {
                     self.peripherals.play_stereo_tone(-1);
@@ -771,7 +761,7 @@ impl KhcBootApp {
             ui.add_space(6.0);
             ui.separator();
             crate::ui::theme::hwrap(ui, &mut |ui| {
-                ui.strong("Microphone (dB) & Webcam:");
+                crate::ui::theme::strong(ui, "Microphone (dB) & Webcam:");
                 if crate::ui::theme::btn(ui, "Kiểm tra Mic & Webcam") {
                     self.peripherals.probe_mic_and_webcam();
                 }
