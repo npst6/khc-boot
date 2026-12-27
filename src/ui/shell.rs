@@ -96,13 +96,13 @@ impl KhcBootApp {
 
         let p = palette(self.dark_mode);
 
-        // macOS Unified Top Toolbar (Search, Quick Pass, Zoom, Theme Segmented Control, Update)
+        // macOS Unified Top Toolbar (seamless with Windows DWM caption color, zero black top seam)
         egui::TopBottomPanel::top("khc_macos_toolbar")
             .exact_height(46.0)
+            .show_separator_line(true)
             .frame(
-                egui::Frame::side_top_panel(&ctx.style())
+                egui::Frame::none()
                     .fill(p.sidebar_bg)
-                    .stroke(p.card_stroke)
                     .inner_margin(egui::Margin::symmetric(14.0, 7.0)),
             )
             .show(ctx, |ui| {
@@ -268,6 +268,9 @@ impl KhcBootApp {
                                     {
                                         self.dark_mode = true;
                                         apply_app_style(ctx, true);
+                                        ctx.send_viewport_cmd(egui::ViewportCommand::SetTheme(
+                                            egui::SystemTheme::Dark,
+                                        ));
                                         modules::platform::sync_windows_titlebar_theme(true);
                                     }
                                     let (l_bg, l_fg) = if !self.dark_mode {
@@ -293,6 +296,9 @@ impl KhcBootApp {
                                     {
                                         self.dark_mode = false;
                                         apply_app_style(ctx, false);
+                                        ctx.send_viewport_cmd(egui::ViewportCommand::SetTheme(
+                                            egui::SystemTheme::Light,
+                                        ));
                                         modules::platform::sync_windows_titlebar_theme(false);
                                     }
                                 });

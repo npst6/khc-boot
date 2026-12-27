@@ -200,6 +200,15 @@ pub fn sync_windows_titlebar_theme(dark: bool) {
         extern "system" {
             fn GetActiveWindow() -> *mut core::ffi::c_void;
             fn GetForegroundWindow() -> *mut core::ffi::c_void;
+            fn SetWindowPos(
+                hwnd: *mut core::ffi::c_void,
+                insert_after: *mut core::ffi::c_void,
+                x: i32,
+                y: i32,
+                cx: i32,
+                cy: i32,
+                flags: u32,
+            ) -> i32;
         }
         #[link(name = "dwmapi")]
         extern "system" {
@@ -216,11 +225,18 @@ pub fn sync_windows_titlebar_theme(dark: bool) {
         }
         if !hwnd.is_null() {
             let dark_flag: i32 = i32::from(dark);
-            // COLORREF is 0x00BBGGRR: Dark=#161619, Light=#ECECF1
-            let caption_color: u32 = if dark { 0x0019_1616 } else { 0x00F1_ECEC };
+            // COLORREF is 0x00BBGGRR: match macOS toolbar (#1C1C20 Dark / #ECECF0 Light) seamlessly
+            let caption_color: u32 = if dark { 0x0020_1C1C } else { 0x00F0_ECEC };
+            let text_color: u32 = if dark { 0x00F7_F5F5 } else { 0x001F_1D1D };
+            let border_color: u32 = if dark { 0x003A_3434 } else { 0x00EA_E4E4 };
+            // SWP_NOSIZE(0x1)|SWP_NOMOVE(0x2)|SWP_NOZORDER(0x4)|SWP_NOACTIVATE(0x10)|SWP_FRAMECHANGED(0x20)
+            const SWP_REDRAW_FRAME: u32 = 0x0037;
             unsafe {
                 let _ = DwmSetWindowAttribute(hwnd, 20, &dark_flag as *const _ as _, 4);
+                let _ = DwmSetWindowAttribute(hwnd, 34, &border_color as *const _ as _, 4);
                 let _ = DwmSetWindowAttribute(hwnd, 35, &caption_color as *const _ as _, 4);
+                let _ = DwmSetWindowAttribute(hwnd, 36, &text_color as *const _ as _, 4);
+                let _ = SetWindowPos(hwnd, core::ptr::null_mut(), 0, 0, 0, 0, SWP_REDRAW_FRAME);
             }
         }
     }
