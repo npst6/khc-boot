@@ -403,16 +403,19 @@ impl KhcBootApp {
 
             ui.add_space(8.0);
             show_card(ui, self.dark_mode, &mut |ui| {
-                ui.strong(
-                "4b. Sửa Registry Offline · Tắt Driver/Service gây BSOD (Không vào được Windows)",
-            );
+                crate::ui::theme::strong(
+                    ui,
+                    "4b. Xóa Pass SAM / Gỡ PIN & Sửa Lỗi BSOD Registry Offline",
+                );
                 ui.label(
-                egui::RichText::new(
-                    "Nạp tệp Windows\\System32\\config\\SYSTEM của ổ Windows bị lỗi để liệt kê & tắt nhanh driver/service gây màn hình xanh (Start=4).",
-                )
-                .size(12.0)
-                .weak(),
-            );
+                    egui::RichText::new(
+                        "Chọn ổ Windows lỗi để xóa mật khẩu / gỡ PIN Hello, hoặc tự chẩn đoán & tắt driver/service gây màn hình xanh.",
+                    )
+                    .size(12.0)
+                    .weak(),
+                );
+                ui.add_space(6.0);
+                let ok = self.offline_win.confirm_dangerous_op;
                 crate::ui::theme::hwrap(ui, &mut |ui| {
                     labeled_input(
                         ui,
@@ -420,6 +423,30 @@ impl KhcBootApp {
                         &mut self.offline_win.offline_win_drive,
                         40.0,
                     );
+                    labeled_input(
+                        ui,
+                        "Tài khoản SAM:",
+                        &mut self.offline_win.offline_sam_user,
+                        125.0,
+                    );
+                    if !self.offline_win.is_busy() {
+                        if crate::ui::theme::btn(ui, "Quét User SAM") {
+                            self.offline_win.list_offline_sam_users_async();
+                        }
+                        if apple_button_enabled(ui, ok, "Xóa Pass SAM", p.red).clicked() {
+                            self.offline_win.blank_offline_sam_password_async();
+                        }
+                        if apple_button_enabled(ui, ok, "Gỡ khóa PIN / Hello", p.orange).clicked()
+                        {
+                            self.offline_win.disable_hello_pin_offline_async();
+                        }
+                        if apple_button_enabled(ui, ok, "Bật Admin Ẩn", p.blue).clicked() {
+                            self.offline_win.enable_builtin_admin_sam_async();
+                        }
+                    }
+                });
+                ui.add_space(4.0);
+                crate::ui::theme::hwrap(ui, &mut |ui| {
                     labeled_input_hint(
                         ui,
                         "Tên Service/Driver:",
@@ -428,24 +455,8 @@ impl KhcBootApp {
                         "vd: nvlddmkm",
                     );
                     if !self.offline_win.is_busy() {
-                        let ok = self.offline_win.confirm_dangerous_op;
                         if apple_button(ui, "Tự chẩn đoán lỗi Win", p.blue).clicked() {
                             self.offline_win.auto_diagnose_windows_async();
-                        }
-                        if crate::ui::theme::btn(ui, "Liệt kê Boot Drivers") {
-                            self.offline_win.list_offline_boot_drivers_async();
-                        }
-                        if crate::ui::theme::btn(ui, "Xem Startup Offline") {
-                            self.offline_win.list_offline_startup_async();
-                        }
-                        if crate::ui::theme::btn(ui, "Kiểm tra RegBack") {
-                            self.offline_win.inspect_regback_async();
-                        }
-                        if crate::ui::theme::btn(ui, "Mô phỏng cứu RegBack") {
-                            self.offline_win.restore_regback_async(true);
-                        }
-                        if small_btn(ui, ok, "Khôi phục RegBack") {
-                            self.offline_win.restore_regback_async(false);
                         }
                         if apple_button_enabled(ui, ok, "Tắt Service/Driver (Start=4)", p.red)
                             .clicked()
@@ -455,75 +466,82 @@ impl KhcBootApp {
                     }
                 });
                 ui.add_space(4.0);
-                crate::ui::theme::hwrap(ui, &mut |ui| {
-                    labeled_input_hint(
-                        ui,
-                        "Xóa Startup Offline:",
-                        &mut self.offline_win.offline_startup_name,
-                        140.0,
-                        "Tên mục Run",
-                    );
-                    let ok = self.offline_win.confirm_dangerous_op;
-                    if !self.offline_win.is_busy() && small_btn(ui, ok, "Xóa mục Startup") {
-                        self.offline_win.delete_offline_startup_async();
-                    }
-                    labeled_input(
-                        ui,
-                        "Tài khoản SAM (WinPE):",
-                        &mut self.offline_win.offline_sam_user,
-                        125.0,
-                    );
-                    if !self.offline_win.is_busy() {
-                        if crate::ui::theme::btn(ui, "Quét User SAM") {
-                            self.offline_win.list_offline_sam_users_async();
+                let adv_id = egui::Id::new("khc_offline_reg_adv");
+                let mut adv_open = ui
+                    .ctx()
+                    .data(|d| d.get_temp::<bool>(adv_id).unwrap_or(false));
+                let adv_lbl = if adv_open {
+                    "▾ Ẩn công cụ Registry · RegBack · Server Shell · VHDX nâng cao"
+                } else {
+                    "▸ Công cụ nâng cao (RegBack · Startup · Mở khóa SAM · Server Shell · Gắn VHDX)"
+                };
+                if small_btn(ui, true, adv_lbl) {
+                    adv_open = !adv_open;
+                    ui.ctx().data_mut(|d| d.insert_temp(adv_id, adv_open));
+                }
+                if adv_open {
+                    ui.add_space(4.0);
+                    crate::ui::theme::hwrap(ui, &mut |ui| {
+                        if !self.offline_win.is_busy() {
+                            if crate::ui::theme::btn(ui, "Liệt kê Boot Drivers") {
+                                self.offline_win.list_offline_boot_drivers_async();
+                            }
+                            if crate::ui::theme::btn(ui, "Xem Startup Offline") {
+                                self.offline_win.list_offline_startup_async();
+                            }
+                            if crate::ui::theme::btn(ui, "Kiểm tra RegBack") {
+                                self.offline_win.inspect_regback_async();
+                            }
+                            if crate::ui::theme::btn(ui, "Mô phỏng cứu RegBack") {
+                                self.offline_win.restore_regback_async(true);
+                            }
+                            if small_btn(ui, ok, "Khôi phục RegBack") {
+                                self.offline_win.restore_regback_async(false);
+                            }
+                            if small_btn(ui, ok, "Mở khóa User SAM") {
+                                self.offline_win.unlock_offline_sam_user_async();
+                            }
+                            if small_btn(ui, ok, "Hoàn tác SAM & PIN") {
+                                self.offline_win.restore_account_pin_backup_async();
+                            }
+                            if small_btn(ui, ok, "Bật Server/Domain Shell (Win+U)") {
+                                self.offline_win.domain_rescue_shell_async(false);
+                            }
+                            if small_btn(ui, ok, "Hoàn tác Server Shell") {
+                                self.offline_win.domain_rescue_shell_async(true);
+                            }
                         }
-                        if apple_button_enabled(ui, ok, "Mở khóa User SAM", p.orange).clicked() {
-                            self.offline_win.unlock_offline_sam_user_async();
+                    });
+                    crate::ui::theme::hwrap(ui, &mut |ui| {
+                        labeled_input_hint(
+                            ui,
+                            "Xóa Startup Offline:",
+                            &mut self.offline_win.offline_startup_name,
+                            140.0,
+                            "Tên mục Run",
+                        );
+                        if !self.offline_win.is_busy() && small_btn(ui, ok, "Xóa mục Startup") {
+                            self.offline_win.delete_offline_startup_async();
                         }
-                        if apple_button_enabled(ui, ok, "Xóa Pass SAM (WinPE)", p.red).clicked() {
-                            self.offline_win.blank_offline_sam_password_async();
+                    });
+                    crate::ui::theme::hwrap(ui, &mut |ui| {
+                        labeled_input_hint(
+                            ui,
+                            "Gắn ảnh ảo (.vhd/.vhdx/.iso):",
+                            &mut self.offline_win.virtual_image_path,
+                            260.0,
+                            "vd: D:\\Backup\\WindowsImage.vhdx",
+                        );
+                        if !self.offline_win.is_busy() {
+                            if crate::ui::theme::btn(ui, "Gắn (Mount)") {
+                                self.offline_win.mount_virtual_image_async(false);
+                            }
+                            if crate::ui::theme::btn(ui, "Gỡ (Unmount)") {
+                                self.offline_win.mount_virtual_image_async(true);
+                            }
                         }
-                        if apple_button_enabled(ui, ok, "Bật Admin Ẩn (MS Account)", p.blue)
-                            .clicked()
-                        {
-                            self.offline_win.enable_builtin_admin_sam_async();
-                        }
-                        if apple_button_enabled(ui, ok, "Gỡ khóa PIN / Hello (Win 10/11)", p.orange)
-                            .clicked()
-                        {
-                            self.offline_win.disable_hello_pin_offline_async();
-                        }
-                        if apple_button_enabled(ui, ok, "Hoàn tác SAM & PIN", p.green).clicked() {
-                            self.offline_win.restore_account_pin_backup_async();
-                        }
-                        if apple_button_enabled(ui, ok, "Bật Server/Domain Shell (Win+U)", p.purple)
-                            .clicked()
-                        {
-                            self.offline_win.domain_rescue_shell_async(false);
-                        }
-                        if small_btn(ui, ok, "Hoàn tác Server Shell") {
-                            self.offline_win.domain_rescue_shell_async(true);
-                        }
-                    }
-                });
-                ui.add_space(4.0);
-                crate::ui::theme::hwrap(ui, &mut |ui| {
-                    labeled_input_hint(
-                        ui,
-                        "Gắn ảnh ảo (.vhd/.vhdx/.iso):",
-                        &mut self.offline_win.virtual_image_path,
-                        260.0,
-                        "vd: D:\\Backup\\WindowsImage.vhdx",
-                    );
-                    if !self.offline_win.is_busy() {
-                        if crate::ui::theme::btn(ui, "Gắn (Mount)") {
-                            self.offline_win.mount_virtual_image_async(false);
-                        }
-                        if crate::ui::theme::btn(ui, "Gỡ (Unmount)") {
-                            self.offline_win.mount_virtual_image_async(true);
-                        }
-                    }
-                });
+                    });
+                }
                 ui.add_space(4.0);
                 crate::ui::theme::hwrap(ui, &mut |ui| {
                     labeled_input_hint(

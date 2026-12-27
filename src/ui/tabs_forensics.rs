@@ -1,8 +1,8 @@
 use crate::modules::disk_forensics::BlockGrade;
 use crate::ui::theme::{
     apple_button, apple_button_enabled, apple_page_header, apple_progress, apple_segmented_bar,
-    copyable_log, dir_input_browse, file_input_browse, labeled_input, labeled_input_hint, palette,
-    show_card, small_btn, status_pill,
+    apple_toggle, copyable_log, dir_input_browse, file_input_browse, labeled_input,
+    labeled_input_hint, palette, show_card, small_btn, status_pill,
 };
 use crate::KhcBootApp;
 use eframe::egui;
@@ -232,11 +232,15 @@ impl KhcBootApp {
                         &mut self.forensics.img_base_raw,
                         180.0,
                     );
-                    ui.checkbox(
+                    apple_toggle(
+                        ui,
                         &mut self.forensics.confirm_img_write,
                         "Xác nhận ghi ảnh / khôi phục",
                     );
                 });
+                ui.add_space(4.0);
+                ui.separator();
+                ui.add_space(4.0);
                 crate::ui::theme::hwrap(ui, &mut |ui| {
                     if !self.forensics.is_busy() {
                         let w_ok = self.forensics.confirm_img_write;
@@ -244,10 +248,7 @@ impl KhcBootApp {
                         {
                             self.forensics.start_compressed_imaging();
                         }
-                        if ui
-                            .add_enabled(w_ok, egui::Button::new("Sao Ảnh Thô .img"))
-                            .clicked()
-                        {
+                        if small_btn(ui, w_ok, "Sao Ảnh Thô .img") {
                             self.forensics.start_verified_imaging();
                         }
                         if apple_button_enabled(
