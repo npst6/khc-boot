@@ -172,20 +172,40 @@ impl KhcBootApp {
                             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                         }
                     }
-                    ui.add_space(8.0);
+                    ui.add_space(12.0);
                     let search_lbl = if cfg!(target_os = "macos") {
-                        "⌕  Tìm công cụ...  ⌘K"
+                        "Tìm công cụ...  ⌘K"
                     } else {
-                        "⌕  Tìm...  Ctrl+K"
+                        "Tìm công cụ...  Ctrl+K"
                     };
-                    if ui
-                        .add_sized(
-                            [168.0, 28.0],
-                            egui::Button::new(egui::RichText::new(search_lbl).size(12.0).weak())
-                                .rounding(egui::Rounding::same(99.0)),
-                        )
-                        .clicked()
-                    {
+                    let (s_rect, s_resp) =
+                        ui.allocate_exact_size(egui::vec2(220.0, 28.0), egui::Sense::click());
+                    let s_bg = if s_resp.hovered() {
+                        ui.visuals().widgets.hovered.bg_fill
+                    } else {
+                        p.card_bg
+                    };
+                    ui.painter()
+                        .rect_filled(s_rect, egui::Rounding::same(99.0), s_bg);
+                    ui.painter()
+                        .rect_stroke(s_rect, egui::Rounding::same(99.0), p.card_stroke);
+                    paint_icon(
+                        ui.painter(),
+                        egui::Rect::from_min_size(
+                            s_rect.min + egui::vec2(10.0, 7.0),
+                            egui::vec2(14.0, 14.0),
+                        ),
+                        UiIcon::Search,
+                        ui.visuals().weak_text_color(),
+                    );
+                    ui.painter().text(
+                        s_rect.min + egui::vec2(30.0, s_rect.height() * 0.5),
+                        egui::Align2::LEFT_CENTER,
+                        search_lbl,
+                        egui::FontId::proportional(12.0),
+                        ui.visuals().weak_text_color(),
+                    );
+                    if s_resp.clicked() {
                         self.cmd_palette_open = true;
                         self.cmd_palette_query.clear();
                     }

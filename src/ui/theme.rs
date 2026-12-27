@@ -918,30 +918,33 @@ pub fn apply_app_style(ctx: &egui::Context, dark: bool) {
         visuals.widgets.inactive.bg_fill = egui::Color32::from_rgb(42, 42, 48);
         visuals.widgets.inactive.weak_bg_fill = egui::Color32::from_rgb(38, 38, 44);
         visuals.widgets.inactive.bg_stroke =
-            egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(62, 62, 70));
-        visuals.widgets.hovered.bg_fill = egui::Color32::from_rgb(54, 54, 62);
-        visuals.widgets.hovered.weak_bg_fill = egui::Color32::from_rgb(54, 54, 62);
+            egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(60, 60, 68));
+        visuals.widgets.hovered.bg_fill = egui::Color32::from_rgb(52, 52, 60);
+        visuals.widgets.hovered.weak_bg_fill = egui::Color32::from_rgb(52, 52, 60);
         visuals.widgets.hovered.bg_stroke =
-            egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(86, 86, 98));
+            egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(84, 84, 96));
         visuals.widgets.active.bg_fill = p.blue;
+        visuals.widgets.active.fg_stroke = egui::Stroke::new(1.0_f32, egui::Color32::WHITE);
     } else {
         visuals.panel_fill = p.canvas_bg;
         visuals.window_fill = egui::Color32::WHITE;
         visuals.extreme_bg_color = egui::Color32::WHITE;
-        visuals.faint_bg_color = egui::Color32::from_rgb(235, 235, 240);
+        visuals.faint_bg_color = egui::Color32::from_rgb(238, 238, 243);
         visuals.override_text_color = Some(egui::Color32::from_rgb(18, 18, 22)); // Pure crisp ink (>17:1)
         visuals.widgets.noninteractive.bg_fill = p.card_bg;
         visuals.widgets.noninteractive.bg_stroke = p.card_stroke;
         visuals.widgets.noninteractive.fg_stroke =
             egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(78, 78, 88));
         visuals.widgets.inactive.bg_fill = egui::Color32::WHITE;
-        visuals.widgets.inactive.weak_bg_fill = egui::Color32::from_rgb(238, 238, 243);
+        visuals.widgets.inactive.weak_bg_fill = egui::Color32::from_rgb(240, 240, 245);
         visuals.widgets.inactive.bg_stroke =
-            egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(198, 198, 208));
-        visuals.widgets.hovered.bg_fill = egui::Color32::from_rgb(232, 236, 244);
-        visuals.widgets.hovered.weak_bg_fill = egui::Color32::from_rgb(228, 232, 240);
+            egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(210, 210, 220));
+        visuals.widgets.hovered.bg_fill = egui::Color32::from_rgb(238, 242, 248);
+        visuals.widgets.hovered.weak_bg_fill = egui::Color32::from_rgb(234, 238, 246);
         visuals.widgets.hovered.bg_stroke =
-            egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(160, 164, 178));
+            egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(176, 182, 196));
+        visuals.widgets.active.bg_fill = egui::Color32::from_rgb(220, 232, 248);
+        visuals.widgets.active.bg_stroke = egui::Stroke::new(1.0_f32, p.blue);
     }
     ctx.set_visuals(visuals);
 
@@ -956,7 +959,7 @@ pub fn apply_app_style(ctx: &egui::Context, dark: bool) {
     for (k, sz, fam) in [
         (
             egui::TextStyle::Heading,
-            20.5,
+            21.5,
             egui::FontFamily::Proportional,
         ),
         (egui::TextStyle::Body, 13.5, egui::FontFamily::Proportional),
@@ -975,9 +978,10 @@ pub fn apply_app_style(ctx: &egui::Context, dark: bool) {
         style.text_styles.insert(k, egui::FontId::new(sz, fam));
     }
     style.spacing.interact_size = egui::vec2(40.0, 28.0);
-    style.spacing.item_spacing = egui::vec2(8.0, 8.0);
-    style.spacing.button_padding = egui::vec2(12.0, 5.0);
+    style.spacing.item_spacing = egui::vec2(8.0, 9.0);
+    style.spacing.button_padding = egui::vec2(12.0, 5.5);
     style.spacing.window_margin = egui::Margin::same(16.0);
+    style.spacing.scroll = egui::style::ScrollStyle::floating();
     ctx.set_style(style);
 }
 
