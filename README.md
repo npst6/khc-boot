@@ -3,7 +3,7 @@
 **Bộ công cụ Cứu hộ Máy tính, Cài Windows 1 Nút Bấm & Chẩn đoán Phần cứng 100% thuần Rust (MIT License)** — 1 tệp thực thi duy nhất **`< 2.50 MB`**, chỉ **2 dependency trực tiếp** (`eframe` + `sysinfo`), giao diện **Apple Liquid Glass (macOS Tahoe)**, chạy mượt trên **Windows 10/11, WinPE, Linux và macOS (Apple Silicon & Intel)**.
 
 <!-- AUTO:META:START -->
-**Version:** `v3.5.1` · **Binary:** `2.68 MB` · **Tests:** `120` unit tests · **Modules:** `19` Rust modules
+**Version:** `v3.5.1` · **Binary:** `~2.0 MB` · **Tests:** `120` unit tests · **Modules:** `19` Rust modules
 <!-- AUTO:META:END -->
 
 > 🌐 **Website giới thiệu & hướng dẫn trực quan:** https://npst6.github.io/khc-boot/  
