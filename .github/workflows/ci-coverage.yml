@@ -1,16 +1,10 @@
-name: Coverage & Security
+name: Coverage (3-OS Nightly)
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'Cargo.toml'
-      - 'Cargo.lock'
-      - 'build.rs'
-      - 'src/**'
-      - '.github/workflows/ci-coverage.yml'
+  schedule:
+    - cron: '0 2 * * *'
   pull_request:
-    branches: [main]
+    types: [labeled]
   workflow_dispatch:
 
 concurrency:
@@ -23,6 +17,7 @@ env:
 
 jobs:
   coverage-matrix:
+    if: github.event_name != 'pull_request' || github.event.label.name == 'coverage'
     name: Coverage (${{ matrix.label }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
@@ -96,13 +91,3 @@ jobs:
           name: lcov-merged-3os
           path: lcov-merged-3os.info
           retention-days: 14
-
-  security-audit:
-    name: Security Audit (CVE)
-    runs-on: ubuntu-22.04
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@v7
-      - uses: taiki-e/install-action@cargo-audit
-      - name: Audit Cargo.lock for known CVEs
-        run: cargo audit

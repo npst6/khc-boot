@@ -1,14 +1,30 @@
-name: Unified CI Baseline
+name: Core CI (Staged)
 
 on:
   push:
     branches: [main]
+    paths:
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'build.rs'
+      - 'src/**'
+      - 'tests/**'
+      - 'scripts/pre_audit_rust.sh'
+      - '.github/workflows/ci.yml'
   pull_request:
     branches: [main]
+    paths:
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'build.rs'
+      - 'src/**'
+      - 'tests/**'
+      - 'scripts/pre_audit_rust.sh'
+      - '.github/workflows/ci.yml'
   workflow_dispatch:
 
 concurrency:
-  group: ci-unified-${{ github.ref }}
+  group: ci-core-${{ github.ref }}
   cancel-in-progress: true
 
 env:
@@ -16,28 +32,22 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  quality:
-    name: Format, Clippy, Test & Static Audit
+  # ─────────────────────────────────────────────────────────────
+  # STAGE 1: Fast Gate (~15-20s, zero Rust compile)
+  # Blocks expensive OS builds immediately on fmt/audit/secret errors.
+  # ─────────────────────────────────────────────────────────────
+  fast-gate:
+    name: "1. Fast Gate (fmt + static audit)"
     runs-on: ubuntu-22.04
-    timeout-minutes: 15
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
-          components: rustfmt, clippy
-      - uses: Swatinem/rust-cache@v2
-        with:
-          shared-key: khc-unified-ci
-          cache-on-failure: true
-      - name: Install Linux GUI dev libs
-        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends libgtk-3-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev libssl-dev
+          components: rustfmt
       - name: Check formatting (rustfmt)
         run: cargo fmt --all -- --check
-      - name: Clippy (-D warnings)
-        run: cargo clippy --locked --all-targets -- -D warnings
-      - name: Unit & Integration Tests
-        run: cargo test --locked --no-fail-fast -- --test-threads=1
-      - name: Static Pre-Audit (unsafe/FFI, panic/unwrap, raw disk/EFI)
+      - name: Static Pre-Audit (unsafe/FFI, raw disk/EFI)
         run: |
           chmod +x scripts/pre_audit_rust.sh
           set +e
@@ -51,7 +61,7 @@ jobs:
           echo "Static audit completed (exit $rc)"
 
   secrets:
-    name: Gitleaks Secret Scan
+    name: "1. Secrets (Gitleaks)"
     runs-on: ubuntu-22.04
     timeout-minutes: 5
     steps:
@@ -62,26 +72,143 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-  uefi-check:
-    name: Conditional UEFI no_std Check
+  security-audit:
+    name: "1. CVE Audit (Cargo.lock)"
     runs-on: ubuntu-22.04
-    timeout-minutes: 10
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
-      - name: Check if dedicated UEFI crate exists
-        id: detect
-        run: |
-          if [ -d "crates/uefi_bootloader" ] || [ -f "uefi/Cargo.toml" ]; then
-            echo "has_uefi=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "has_uefi=false" >> "$GITHUB_OUTPUT"
-            echo "No dedicated no_std UEFI crate in workspace yet; skipping x86_64-unknown-uefi clippy."
-          fi
+      - uses: taiki-e/install-action@cargo-audit
+      - name: Audit Cargo.lock for known CVEs
+        run: cargo audit
+
+  # ─────────────────────────────────────────────────────────────
+  # STAGE 2: Isolated Cross-Platform Lint & Test (parallel by OS)
+  # Each job fails independently so root cause is obvious at a glance.
+  # ─────────────────────────────────────────────────────────────
+  linux-lint:
+    name: "2. Linux Clippy"
+    needs: [fast-gate]
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
-        if: steps.detect.outputs.has_uefi == 'true'
         with:
-          targets: x86_64-unknown-uefi
           components: clippy
-      - name: Clippy UEFI target
-        if: steps.detect.outputs.has_uefi == 'true'
-        run: cargo clippy -p uefi_bootloader --target x86_64-unknown-uefi -- -D warnings
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: khc-linux-debug
+          cache-on-failure: true
+      - name: Install Linux GUI dev libs
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends libgtk-3-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev libssl-dev
+      - run: cargo clippy --locked --all-targets -- -D warnings
+
+  linux-test:
+    name: "2. Linux Test & Smoke"
+    needs: [fast-gate]
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: taiki-e/install-action@nextest
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: khc-linux-debug
+          cache-on-failure: true
+      - name: Install Linux GUI dev libs & lld
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends lld libgtk-3-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev libssl-dev
+      - name: Unit tests (nextest isolated parallel processes)
+        env:
+          RUSTFLAGS: "-C link-arg=-fuse-ld=lld"
+        run: cargo nextest run --locked --no-fail-fast --status-level fail
+      - name: Headless CLI smoke test
+        env:
+          RUSTFLAGS: "-C link-arg=-fuse-ld=lld"
+        run: cargo run --locked -- --self-test
+
+  windows-lint:
+    name: "2. Windows Clippy"
+    needs: [fast-gate]
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: khc-win-debug
+          cache-on-failure: true
+      - run: cargo clippy --locked --all-targets -- -D warnings
+
+  windows-test:
+    name: "2. Windows Test & Smoke"
+    needs: [fast-gate]
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: taiki-e/install-action@nextest
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: khc-win-debug
+          cache-on-failure: true
+      - name: Unit tests (nextest isolated parallel processes)
+        run: cargo nextest run --locked --no-fail-fast --status-level fail
+      - name: Headless CLI smoke test
+        run: cargo run --locked -- --self-test
+
+  macos-check:
+    name: "2. macOS Test · Clippy · Smoke"
+    needs: [fast-gate]
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: khc-macos-debug
+          cache-on-failure: true
+      - name: Unit tests
+        run: cargo test --locked --no-fail-fast -- --test-threads=1
+      - name: Clippy (-D warnings)
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - name: Headless CLI smoke test
+        run: cargo run --locked -- --self-test
+
+  # ─────────────────────────────────────────────────────────────
+  # STAGE 3: Release Size Gate (< 2.50 MB)
+  # Only runs AFTER Windows lint & tests pass (saves ~4 min on bad pushes).
+  # ─────────────────────────────────────────────────────────────
+  windows-release-gate:
+    name: "3. Windows Release Size Gate (< 2.50 MB)"
+    needs: [windows-lint, windows-test]
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: khc-win-release
+          cache-on-failure: true
+      - name: Build release & enforce < 2.50 MB budget
+        shell: pwsh
+        run: |
+          cargo build --release --locked
+          $bytes = (Get-Item target\release\khc-boot.exe).Length
+          $mb = [math]::Round($bytes / 1MB, 3)
+          Write-Host "Release khc-boot.exe = $bytes bytes ($mb MB)"
+          if ($bytes -ge 2621440) {
+            Write-Error "Binary size $mb MB exceeds 2.50 MB budget!"
+            exit 1
+          }
+          .\target\release\khc-boot.exe --version
+          .\target\release\khc-boot.exe --self-test

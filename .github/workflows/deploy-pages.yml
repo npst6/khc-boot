@@ -6,7 +6,6 @@ on:
     paths:
       - 'website/**'
       - 'Cargo.toml'
-      - 'src/**'
       - '.github/workflows/deploy-pages.yml'
   release:
     types: [published]
