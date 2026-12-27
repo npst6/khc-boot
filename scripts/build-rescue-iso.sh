@@ -61,7 +61,12 @@ rm -rf /usr/lib/modules/*/kernel/drivers/gpu/drm/amd \
        /usr/lib/modules/*/kernel/drivers/infiniband \
        /usr/lib/modules/*/kernel/drivers/isdn \
        /usr/lib/modules/*/kernel/drivers/bluetooth \
-       /usr/lib/firmware/amdgpu /usr/lib/firmware/nvidia /usr/lib/firmware/radeon /usr/lib/firmware/qcom 2>/dev/null || true
+       /usr/lib/firmware/amdgpu /usr/lib/firmware/nvidia /usr/lib/firmware/radeon /usr/lib/firmware/qcom \
+       /usr/share/icons/* 2>/dev/null || true
+# Keep software llvmpipe/virtio DRI for rescue GUI, strip unused desktop GPU DRI drivers (~35-50 MB saved)
+find /usr/lib/x86_64-linux-gnu/dri -maxdepth 1 -type f \
+  ! -name 'swrast_dri.so' ! -name 'kms_swrast_dri.so' ! -name 'virtio_gpu_dri.so' ! -name 'libgallium*' \
+  -delete 2>/dev/null || true
 echo "khc-boot-rescue" > /etc/hostname
 
 # Serial boot readiness marker (used by QEMU/OVMF automated CI boot verification)

@@ -98,6 +98,7 @@ const MAX_CONCURRENT_HTTP: usize = 32;
 pub(super) fn run_http_loop(
     listener: TcpListener,
     root: PathBuf,
+    pin: String,
     running: Arc<AtomicBool>,
     hits: Arc<AtomicU64>,
     status: Arc<Mutex<String>>,
@@ -118,9 +119,10 @@ pub(super) fn run_http_loop(
                 hits.fetch_add(1, Ordering::Relaxed);
                 active.fetch_add(1, Ordering::Relaxed);
                 let root_clone = root.clone();
+                let pin_clone = pin.clone();
                 let act_clone = Arc::clone(&active);
                 thread::spawn(move || {
-                    let _ = handle_http_client(stream, &root_clone);
+                    let _ = handle_http_client(stream, &root_clone, &pin_clone);
                     act_clone.fetch_sub(1, Ordering::Relaxed);
                 });
             }
@@ -174,7 +176,7 @@ fn write_short_http_response(stream: &mut TcpStream, resp: &str) -> std::io::Res
 }
 
 #[cfg_attr(coverage_nightly, coverage(off))]
-fn handle_http_client(mut stream: TcpStream, root: &Path) -> std::io::Result<()> {
+fn handle_http_client(mut stream: TcpStream, root: &Path, pin: &str) -> std::io::Result<()> {
     let _ = stream.set_nonblocking(false);
     let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(30)));
@@ -202,7 +204,24 @@ fn handle_http_client(mut stream: TcpStream, root: &Path) -> std::io::Result<()>
         return write_short_http_response(&mut stream, resp);
     }
 
-    let path_only = raw_path.split('?').next().unwrap_or("/");
+    let (path_only, query_str) = match raw_path.split_once('?') {
+        Some((p, q)) => (p, q),
+        None => (raw_path, ""),
+    };
+    if !pin.is_empty() {
+        let ok = query_str
+            .split('&')
+            .any(|kv| kv.strip_prefix("pin=").map(|v| v == pin).unwrap_or(false));
+        if !ok {
+            let body = "KHC Boot HTTP LAN: Can ma PIN (vd: /?pin=XXXX)";
+            let resp = format!(
+                "HTTP/1.1 401 Unauthorized\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            );
+            return write_short_http_response(&mut stream, &resp);
+        }
+    }
     let Some(target) = safe_join_rel(root, path_only) else {
         let resp = "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
         return write_short_http_response(&mut stream, resp);
@@ -230,10 +249,15 @@ fn handle_http_client(mut stream: TcpStream, root: &Path) -> std::io::Result<()>
                 let slash = if is_dir { "/" } else { "" };
                 let size_mb = (len as f64) / (1024.0 * 1024.0);
                 let enc_name = encode_uri_segment(&name);
-                let href = if path_only.ends_with('/') {
-                    format!("{path_only}{enc_name}{slash}")
+                let pin_q = if pin.is_empty() {
+                    String::new()
                 } else {
-                    format!("{path_only}/{enc_name}{slash}")
+                    format!("?pin={}", encode_uri_segment(pin))
+                };
+                let href = if path_only.ends_with('/') {
+                    format!("{path_only}{enc_name}{slash}{pin_q}")
+                } else {
+                    format!("{path_only}/{enc_name}{slash}{pin_q}")
                 };
                 let esc_href = escape_html(&href);
                 let esc_name = escape_html(&name);

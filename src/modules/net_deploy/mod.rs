@@ -75,6 +75,7 @@ pub struct NetDeployState {
     pub http_root: String,
     pub http_bind_ip: String,
     pub http_port: u16,
+    pub http_pin: String,
     http_wake_ip: Arc<Mutex<String>>,
     http_running: Arc<AtomicBool>,
     http_hits: Arc<AtomicU64>,
@@ -171,6 +172,7 @@ impl Default for NetDeployState {
             http_root: default_iso_dir,
             http_bind_ip: "0.0.0.0".to_string(),
             http_port: 8090,
+            http_pin: String::new(),
             http_wake_ip: Arc::new(Mutex::new("127.0.0.1".to_string())),
             http_running: Arc::new(AtomicBool::new(false)),
             http_hits: Arc::new(AtomicU64::new(0)),
@@ -894,17 +896,24 @@ impl NetDeployState {
                 };
                 *lock_mut(&self.http_wake_ip) = wake;
                 running.store(true, Ordering::SeqCst);
+                let pin = self.http_pin.trim().to_string();
+                let pin_hint = if pin.is_empty() {
+                    String::new()
+                } else {
+                    format!("?pin={pin}")
+                };
                 {
                     let mut s = lock_mut(&status);
                     *s = format!(
-                        "ĐANG CHẠY: http://{}:{}/  (chia sẻ {})",
+                        "ĐANG CHẠY: http://{}:{}/{}  (chia sẻ {})",
                         ip_hint,
                         port,
+                        pin_hint,
                         root.display()
                     );
                 }
                 crate::modules::platform::spawn_bg(Box::new(move || {
-                    run_http_loop(listener, root, running, hits, status);
+                    run_http_loop(listener, root, pin, running, hits, status);
                 }));
             }
             Err(e) => {

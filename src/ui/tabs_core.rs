@@ -491,10 +491,14 @@ impl KhcBootApp {
                 if self.disk_bench.is_running() {
                     ui.spinner();
                     ui.label("Đang đo trên luồng nền...");
-                } else if apple_button(ui, "Chạy đo tốc độ (Seq + 4K QD8)", p.blue).clicked()
-                {
-                    let free_hint = self.free_gb_for_path(&self.disk_bench.target_dir);
-                    self.disk_bench.start_async(free_hint);
+                } else {
+                    if apple_button(ui, "Chạy đo tốc độ (Seq + 4K QD8)", p.blue).clicked() {
+                        let free_hint = self.free_gb_for_path(&self.disk_bench.target_dir);
+                        self.disk_bench.start_async(free_hint);
+                    }
+                    if ui.button("Kiểm tra USB/SSD giả dung lượng").clicked() {
+                        self.disk_bench.start_capacity_verify_async();
+                    }
                 }
             });
             ui.add_space(6.0);

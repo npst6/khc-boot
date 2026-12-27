@@ -648,6 +648,46 @@ fn main() -> eframe::Result<()> {
             }
         }
     }
+    if let Some(pos) = args.iter().position(|a| a == "--diag-report") {
+        let out_dir = args
+            .get(pos + 1)
+            .cloned()
+            .unwrap_or_else(|| modules::platform::default_user_dir("KHC-Boot-Reports"));
+        let probe = HardwareProbe::new();
+        let rep = modules::report::InspectionReport {
+            created_at: modules::platform::now_timestamp(false),
+            customer_name: "CLI Auto".to_string(),
+            technician_name: "KHC Boot CLI".to_string(),
+            device_serial: "-".to_string(),
+            notes: "Automated headless diagnostic report".to_string(),
+            hardware: probe.snapshot.clone(),
+            ram_test_result: "Chưa chạy (CLI nhanh)".to_string(),
+            disk_bench: None,
+            peripherals: modules::peripherals::PeripheralSummary {
+                keys_tested: 0,
+                mouse_left: 0,
+                mouse_right: 0,
+                mouse_middle: 0,
+                double_click_faults: 0,
+                peak_polling_hz: 0,
+            },
+            pro_diag: Default::default(),
+        };
+        match modules::report::export_report(&out_dir, &rep) {
+            Ok((html, json)) => {
+                println!(
+                    "KHC BOOT DIAG REPORT OK | HTML: {} | JSON: {}",
+                    html.display(),
+                    json.display()
+                );
+                return Ok(());
+            }
+            Err(e) => {
+                eprintln!("KHC BOOT DIAG REPORT FAIL: {e}");
+                std::process::exit(1);
+            }
+        }
+    }
 
     let is_winpe_env =
         cfg!(target_os = "windows") && std::path::Path::new("X:\\Windows\\System32").exists();

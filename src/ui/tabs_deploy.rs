@@ -974,6 +974,13 @@ impl KhcBootApp {
                         220.0,
                     );
                     labeled_input(ui, "IP nghe:", &mut self.net_deploy.http_bind_ip, 105.0);
+                    labeled_input_hint(
+                        ui,
+                        "PIN (tùy chọn):",
+                        &mut self.net_deploy.http_pin,
+                        72.0,
+                        "trống=mở",
+                    );
                     ui.label("Cổng:");
                     ui.add(
                         egui::DragValue::new(&mut self.net_deploy.http_port).range(1024..=65535),

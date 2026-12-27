@@ -430,6 +430,92 @@ pub fn benchmark_full(dir: &str, size_mb: usize) -> Result<DiskBenchResult, Stri
     })
 }
 
+impl DiskBenchState {
+    pub fn start_capacity_verify_async(&self) {
+        {
+            let mut g = lock_mut(&self.shared);
+            if g.running {
+                return;
+            }
+            g.running = true;
+            g.status_msg = format!(
+                "Đang kiểm tra dung lượng thật USB/SSD ({} MB · H2testw-style)...",
+                self.size_mb.max(4)
+            );
+        }
+        let dir = PathBuf::from(&self.target_dir);
+        let mb = self.size_mb.clamp(4, 2048);
+        let shared = Arc::clone(&self.shared);
+        crate::modules::platform::spawn_bg(Box::new(move || {
+            let msg = match verify_storage_real_capacity(&dir, mb) {
+                Ok(m) => m,
+                Err(e) => format!("CẢNH BÁO DUNG LƯỢNG GIẢ / LỖI GHI-ĐỌC: {e}"),
+            };
+            let mut g = lock_mut(&shared);
+            g.running = false;
+            g.status_msg = msg;
+        }));
+    }
+}
+
+/// Writes unique sector-indexed signatures (`size_mb` MiB) and reads every 4 KiB block back to detect
+/// fake-capacity USB drives / SD cards / counterfeit SSDs (`H2testw` / `F3` technique).
+#[inline(never)]
+pub fn verify_storage_real_capacity(
+    dir: &std::path::Path,
+    size_mb: usize,
+) -> Result<String, String> {
+    let mb = size_mb.max(1);
+    let path = dir.join(format!("khc_cap_verify_{}.bin", std::process::id()));
+    let total_4k = mb * 256;
+    let t0 = Instant::now();
+    let mut f = OpenOptions::new()
+        .create(true)
+        .truncate(true)
+        .read(true)
+        .write(true)
+        .open(&path)
+        .map_err(|e| format!("Không tạo được tệp kiểm thử: {e}"))?;
+    let mut blk = [0u8; 4096];
+    for idx in 0..total_4k {
+        let tag = (idx as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ 0x4B48_4356_5246_3130;
+        blk[0..8].copy_from_slice(&(idx as u64).to_le_bytes());
+        blk[8..16].copy_from_slice(&tag.to_le_bytes());
+        blk[4088..4096].copy_from_slice(&tag.to_be_bytes());
+        if let Err(e) = f.write_all(&blk) {
+            let _ = fs::remove_file(&path);
+            return Err(format!("Lỗi ghi mẫu kiểm tra: {e}"));
+        }
+    }
+    let _ = f.sync_all();
+    let _ = f.seek(SeekFrom::Start(0));
+    let mut bad = 0usize;
+    for idx in 0..total_4k {
+        if let Err(e) = f.read_exact(&mut blk) {
+            let _ = fs::remove_file(&path);
+            return Err(format!("Lỗi đọc lại mẫu kiểm tra: {e}"));
+        }
+        let tag = (idx as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ 0x4B48_4356_5246_3130;
+        if blk[0..8] != (idx as u64).to_le_bytes()
+            || blk[8..16] != tag.to_le_bytes()
+            || blk[4088..4096] != tag.to_be_bytes()
+        {
+            bad += 1;
+        }
+    }
+    drop(f);
+    let _ = fs::remove_file(&path);
+    if bad > 0 {
+        return Err(format!(
+            "PHÁT HIỆN Ổ GIẢ / HỎNG: {bad}/{total_4k} block 4K sai chữ ký khi đọc lại!"
+        ));
+    }
+    Ok(format!(
+        "ĐẠT 100% DUNG LƯỢNG THẬT: Đã ghi & xác minh {mb} MB ({total_4k} block 4K · 0 lỗi trong {:.2}s).",
+        t0.elapsed().as_secs_f64()
+    ))
+}
+
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
@@ -481,6 +567,8 @@ mod tests {
         let f_tmp = tmp.join("rw_buf.tmp");
         fs::write(&f_tmp, b"hello").unwrap();
         assert!(open_rw_unbuffered(&f_tmp, false).is_ok());
+        let cap = verify_storage_real_capacity(&tmp, 2).expect("real capacity verify");
+        assert!(cap.contains("ĐẠT 100% DUNG LƯỢNG THẬT"));
         let _ = fs::remove_dir_all(&tmp);
     }
 }

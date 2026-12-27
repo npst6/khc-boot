@@ -62,7 +62,7 @@ fn http_server_serves_real_file_over_loopback() {
     let s2 = Arc::clone(&status);
     let d2 = dir.clone();
 
-    let handle = thread::spawn(move || run_http_loop(listener, d2, r2, h2, s2));
+    let handle = thread::spawn(move || run_http_loop(listener, d2, String::new(), r2, h2, s2));
     thread::sleep(Duration::from_millis(25));
 
     let mut resp = String::new();
@@ -197,7 +197,7 @@ fn http_server_handles_dir_listing_head_range_404_403_405_and_lan_clone_export()
             Arc::clone(&hits),
             Arc::clone(&status),
         );
-        move || run_http_loop(listener, d, r, h, s)
+        move || run_http_loop(listener, d, String::new(), r, h, s)
     });
     thread::sleep(Duration::from_millis(20));
 

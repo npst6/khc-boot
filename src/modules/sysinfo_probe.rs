@@ -46,11 +46,12 @@ pub struct HardwareProbe {
 impl HardwareProbe {
     pub fn new() -> Self {
         let sys = System::new_with_specifics(
-            RefreshKind::new()
+            RefreshKind::nothing()
                 .with_cpu(CpuRefreshKind::everything())
                 .with_memory(MemoryRefreshKind::everything()),
-        );
-        let disks = Disks::new_with_refreshed_list();
+        )
+        .expect("sysinfo System init");
+        let disks = Disks::new_with_refreshed_list().expect("sysinfo Disks init");
         let snapshot = build_snapshot(&sys, &disks, String::new());
         Self {
             sys,
@@ -79,13 +80,13 @@ impl HardwareProbe {
         self.snapshot.cpu_usage_pct = if cpus.is_empty() {
             0.0
         } else {
-            cpus.iter().map(|c| c.cpu_usage()).sum::<f32>() / (cpus.len() as f32)
+            cpus.iter().map(|c| c.usage()).sum::<f32>() / (cpus.len() as f32)
         };
         self.snapshot.ram_total_gb = bytes_to_gb(self.sys.total_memory());
         self.snapshot.ram_used_gb = bytes_to_gb(self.sys.used_memory());
-        self.snapshot.uptime_hours = (System::uptime() as f64) / 3600.0;
+        self.snapshot.uptime_hours = (System::uptime().unwrap_or(0) as f64) / 3600.0;
         if self.last_disk_refresh.elapsed() >= Duration::from_secs(10) {
-            self.disks.refresh_list();
+            self.disks.refresh(true);
             self.last_disk_refresh = Instant::now();
             self.snapshot.disks = collect_disks(&self.disks);
         }
@@ -140,11 +141,11 @@ fn build_snapshot(sys: &System, disks: &Disks, deep_wmi_report: String) -> Hardw
         .first()
         .map(|c| c.brand().trim().to_string())
         .unwrap_or_else(|| "Unknown CPU".to_string());
-    let cpu_freq_mhz = cpus.first().map(|c| c.frequency()).unwrap_or(0);
+    let cpu_freq_mhz = cpus.iter().map(|c| c.frequency()).max().unwrap_or(0);
     let cpu_usage_pct = if cpus.is_empty() {
         0.0
     } else {
-        cpus.iter().map(|c| c.cpu_usage()).sum::<f32>() / (cpus.len() as f32)
+        cpus.iter().map(|c| c.usage()).sum::<f32>() / (cpus.len() as f32)
     };
 
     let disk_list = collect_disks(disks);
@@ -153,7 +154,7 @@ fn build_snapshot(sys: &System, disks: &Disks, deep_wmi_report: String) -> Hardw
         host_name: System::host_name().unwrap_or(String::from("Unknown")),
         os_name: System::name().unwrap_or(String::from("Windows")),
         os_version: System::os_version().unwrap_or(String::from("-")),
-        uptime_hours: (System::uptime() as f64) / 3600.0,
+        uptime_hours: (System::uptime().unwrap_or(0) as f64) / 3600.0,
         cpu_brand,
         cpu_threads: cpus.len(),
         cpu_freq_mhz,
@@ -306,7 +307,11 @@ mod tests {
         lock_mut(&probe.wmi_shared).running = true;
         probe.start_deep_wmi_async();
         lock_mut(&probe.wmi_shared).running = false;
-        let empty_snap = build_snapshot(&System::new(), &Disks::new(), String::new());
+        let empty_snap = build_snapshot(
+            &System::new().expect("sys"),
+            &Disks::new().expect("disks"),
+            String::new(),
+        );
         assert_eq!(empty_snap.cpu_brand, "Unknown CPU");
         assert_eq!(empty_snap.cpu_usage_pct, 0.0);
         let cloned = probe.snapshot.clone();
