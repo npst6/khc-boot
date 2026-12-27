@@ -186,25 +186,22 @@ impl KhcBootApp {
                 let carved = self.forensics.carved_files();
                 if !carved.is_empty() {
                     ui.add_space(4.0);
-                    egui::ScrollArea::vertical()
-                        .id_salt("khc_carved_scroll")
-                        .max_height(130.0)
-                        .show(ui, |ui| {
-                            for (idx, cf) in carved.iter().take(80).enumerate() {
-                                let saved_txt = cf
-                                    .saved_path
-                                    .as_ref()
-                                    .map(|sp| format!(" -> {}", sp.display()))
-                                    .unwrap_or_default();
-                                ui.monospace(format!(
-                                    "#{:03} [{}] offset=0x{:X} · {:.1} KB{saved_txt}",
-                                    idx + 1,
-                                    cf.kind.to_uppercase(),
-                                    cf.offset,
-                                    (cf.size_bytes as f64) / 1024.0
-                                ));
-                            }
-                        });
+                    crate::ui::theme::vscroll(ui, "khc_carved_scroll", 130.0, &mut |ui| {
+                        for (idx, cf) in carved.iter().take(80).enumerate() {
+                            let saved_txt = cf
+                                .saved_path
+                                .as_ref()
+                                .map(|sp| format!(" -> {}", sp.display()))
+                                .unwrap_or_default();
+                            ui.monospace(format!(
+                                "#{:03} [{}] offset=0x{:X} · {:.1} KB{saved_txt}",
+                                idx + 1,
+                                cf.kind.to_uppercase(),
+                                cf.offset,
+                                (cf.size_bytes as f64) / 1024.0
+                            ));
+                        }
+                    });
                 }
             });
         } // end subtab 0 (Cards 1-2)
@@ -305,30 +302,27 @@ impl KhcBootApp {
                 if !khc_files.is_empty() {
                     ui.add_space(4.0);
                     let mut extract_idx: Option<usize> = None;
-                    egui::ScrollArea::vertical()
-                        .id_salt("khc_img_browse_scroll")
-                        .max_height(150.0)
-                        .show(ui, |ui| {
-                            for (idx, f) in khc_files.iter().take(60).enumerate() {
-                                crate::ui::theme::hwrap(ui, &mut |ui| {
-                                    let state_tag = if f.is_deleted {
-                                        "[ĐÃ XÓA]"
-                                    } else {
-                                        "[SỐNG]"
-                                    };
-                                    ui.monospace(format!(
-                                        "{state_tag} {} ({:.1} KB)",
-                                        f.rel_path,
-                                        (f.size_bytes as f64) / 1024.0
-                                    ));
-                                    if !self.forensics.is_busy()
-                                        && ui.small_button("Trích xuất").clicked()
-                                    {
-                                        extract_idx = Some(idx);
-                                    }
-                                });
-                            }
-                        });
+                    crate::ui::theme::vscroll(ui, "khc_img_browse_scroll", 150.0, &mut |ui| {
+                        for (idx, f) in khc_files.iter().take(60).enumerate() {
+                            crate::ui::theme::hwrap(ui, &mut |ui| {
+                                let state_tag = if f.is_deleted {
+                                    "[ĐÃ XÓA]"
+                                } else {
+                                    "[SỐNG]"
+                                };
+                                ui.monospace(format!(
+                                    "{state_tag} {} ({:.1} KB)",
+                                    f.rel_path,
+                                    (f.size_bytes as f64) / 1024.0
+                                ));
+                                if !self.forensics.is_busy()
+                                    && ui.small_button("Trích xuất").clicked()
+                                {
+                                    extract_idx = Some(idx);
+                                }
+                            });
+                        }
+                    });
                     if let Some(i) = extract_idx {
                         self.forensics.start_extract_khc_file(i);
                     }
@@ -601,26 +595,23 @@ impl KhcBootApp {
                 let ext4_list = self.forensics.ext4_files_snapshot();
                 if !ext4_list.is_empty() {
                     let mut ext_idx: Option<usize> = None;
-                    egui::ScrollArea::vertical()
-                        .id_salt("khc_ext4_scroll")
-                        .max_height(120.0)
-                        .show(ui, |ui| {
-                            for (idx, f) in ext4_list.iter().take(50).enumerate() {
-                                crate::ui::theme::hwrap(ui, &mut |ui| {
-                                    ui.monospace(format!(
-                                        "• [ext4 #{}] {} ({:.1} KB)",
-                                        f.inode,
-                                        f.path,
-                                        (f.size_bytes as f64) / 1024.0
-                                    ));
-                                    if !self.forensics.is_busy()
-                                        && ui.small_button("Trích xuất").clicked()
-                                    {
-                                        ext_idx = Some(idx);
-                                    }
-                                });
-                            }
-                        });
+                    crate::ui::theme::vscroll(ui, "khc_ext4_scroll", 120.0, &mut |ui| {
+                        for (idx, f) in ext4_list.iter().take(50).enumerate() {
+                            crate::ui::theme::hwrap(ui, &mut |ui| {
+                                ui.monospace(format!(
+                                    "• [ext4 #{}] {} ({:.1} KB)",
+                                    f.inode,
+                                    f.path,
+                                    (f.size_bytes as f64) / 1024.0
+                                ));
+                                if !self.forensics.is_busy()
+                                    && ui.small_button("Trích xuất").clicked()
+                                {
+                                    ext_idx = Some(idx);
+                                }
+                            });
+                        }
+                    });
                     if let Some(i) = ext_idx {
                         self.forensics.start_extract_ext4_file(i);
                     }
@@ -647,27 +638,24 @@ impl KhcBootApp {
                 let apple_list = self.forensics.apple_files_snapshot();
                 if !apple_list.is_empty() {
                     let mut app_idx: Option<usize> = None;
-                    egui::ScrollArea::vertical()
-                        .id_salt("khc_apple_scroll")
-                        .max_height(120.0)
-                        .show(ui, |ui| {
-                            for (idx, f) in apple_list.iter().take(50).enumerate() {
-                                crate::ui::theme::hwrap(ui, &mut |ui| {
-                                    ui.monospace(format!(
-                                        "• [{} #{}] {} ({:.1} KB)",
-                                        f.fs_kind,
-                                        f.id,
-                                        f.path,
-                                        (f.size_bytes as f64) / 1024.0
-                                    ));
-                                    if !self.forensics.is_busy()
-                                        && ui.small_button("Trích xuất").clicked()
-                                    {
-                                        app_idx = Some(idx);
-                                    }
-                                });
-                            }
-                        });
+                    crate::ui::theme::vscroll(ui, "khc_apple_scroll", 120.0, &mut |ui| {
+                        for (idx, f) in apple_list.iter().take(50).enumerate() {
+                            crate::ui::theme::hwrap(ui, &mut |ui| {
+                                ui.monospace(format!(
+                                    "• [{} #{}] {} ({:.1} KB)",
+                                    f.fs_kind,
+                                    f.id,
+                                    f.path,
+                                    (f.size_bytes as f64) / 1024.0
+                                ));
+                                if !self.forensics.is_busy()
+                                    && ui.small_button("Trích xuất").clicked()
+                                {
+                                    app_idx = Some(idx);
+                                }
+                            });
+                        }
+                    });
                     if let Some(i) = app_idx {
                         self.forensics.start_extract_apple_file(i);
                     }

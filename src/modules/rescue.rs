@@ -2,7 +2,6 @@ use crate::modules::platform::{default_user_dir, lock_mut, run_cmd_with_timeout,
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::thread;
 use std::time::Duration;
 
 fn run_out(prog: &str, args: &[&str], timeout_secs: u64) -> Result<std::process::Output, String> {
@@ -89,12 +88,12 @@ impl RescueState {
             g.last_output = Arc::from(start_msg);
         }
         let shared = Arc::clone(&self.shared);
-        thread::spawn(move || {
+        crate::modules::platform::spawn_bg(Box::new(move || {
             let result = job();
             let mut g = lock_mut(&shared);
             g.running = false;
             g.last_output = Arc::from(result);
-        });
+        }));
     }
 
     pub fn start_backup_async(&self) {
@@ -730,7 +729,7 @@ mod tests {
                 if !r.is_running() {
                     break;
                 }
-                thread::sleep(Duration::from_millis(10));
+                std::thread::sleep(Duration::from_millis(10));
             }
         };
         let tmp = std::env::temp_dir().join(format!("khc_resc_async_{}", std::process::id()));

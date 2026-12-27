@@ -184,7 +184,7 @@ fn partition_pro_async_dispatchers_run_cleanly_with_mocked_commands() {
             if !s.is_busy() {
                 break;
             }
-            thread::sleep(Duration::from_millis(10));
+            std::thread::sleep(Duration::from_millis(10));
         }
     };
     let st = PartitionProState {

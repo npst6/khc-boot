@@ -129,6 +129,20 @@ pub fn hwrap(ui: &mut egui::Ui, add_contents: &mut dyn FnMut(&mut egui::Ui)) {
     ui.horizontal_wrapped(|ui| add_contents(ui));
 }
 
+/// Non-generic wrapper around `egui::ScrollArea::vertical` to eliminate monomorphized scroll copies.
+#[inline(never)]
+pub fn vscroll(
+    ui: &mut egui::Ui,
+    id: &str,
+    max_h: f32,
+    add_contents: &mut dyn FnMut(&mut egui::Ui),
+) {
+    egui::ScrollArea::vertical()
+        .id_salt(id)
+        .max_height(max_h)
+        .show(ui, |ui| add_contents(ui));
+}
+
 /// Translucent Apple HIG pill badge (e.g. "HEALTHY", "BAD: 2", "BITLOCKER").
 #[inline(never)]
 pub fn status_pill(ui: &mut egui::Ui, text: &str, color: egui::Color32) {

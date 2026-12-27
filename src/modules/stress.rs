@@ -2,7 +2,6 @@ use crate::modules::platform::lock_mut;
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use std::thread;
 use std::time::Instant;
 
 struct SharedRamState {
@@ -131,7 +130,7 @@ impl StressController {
         for tid in 0..self.target_threads.max(1) {
             let flag = Arc::clone(&self.running);
             let counter = Arc::clone(&self.ops);
-            thread::spawn(move || {
+            crate::modules::platform::spawn_bg(Box::new(move || {
                 // Pure branchless 8-lane FMA (mul_add) kernel — saturates execution ports toward peak TDP
                 let mut v = [
                     1.000_001 + (tid as f64) * 0.013,
@@ -159,7 +158,7 @@ impl StressController {
                     counter.fetch_add(800_000, Ordering::Relaxed);
                 }
                 std::hint::black_box((v, scratch[0]));
-            });
+            }));
         }
     }
 
@@ -187,7 +186,7 @@ impl StressController {
         self.ram_cancel.store(false, Ordering::SeqCst);
         let shared = Arc::clone(&self.ram_shared);
         let cancel = Arc::clone(&self.ram_cancel);
-        thread::spawn(move || {
+        crate::modules::platform::spawn_bg(Box::new(move || {
             let t0 = Instant::now();
             let res = verify_ram_3pass_cancellable(mb, &cancel, |pct| {
                 lock_mut(&shared).progress_pct = pct;
@@ -196,7 +195,7 @@ impl StressController {
             let mut g = lock_mut(&shared);
             g.running = false;
             apply_ram_test_result(&mut g, res, mb, secs);
-        });
+        }));
     }
 }
 

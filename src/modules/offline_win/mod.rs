@@ -28,7 +28,6 @@ use commands::{
     run_wim_info, run_win_deploy,
 };
 use std::sync::{Arc, Mutex};
-use std::thread;
 #[cfg(target_os = "linux")]
 use std::time::Duration;
 
@@ -347,7 +346,7 @@ impl OfflineWinState {
             ));
         }
         let shared = Arc::clone(&self.shared);
-        thread::spawn(move || {
+        crate::modules::platform::spawn_bg(Box::new(move || {
             let raw = run_wim_info(&wim);
             let editions = parse_wim_editions(&raw);
             {
@@ -356,7 +355,7 @@ impl OfflineWinState {
                 g.wim_editions = editions;
                 g.output = Arc::from(raw);
             }
-        });
+        }));
     }
 
     pub fn repair_windows_boot_async(&self) {
@@ -517,14 +516,14 @@ impl OfflineWinState {
             g.output = Arc::from(start_msg);
         }
         let shared = Arc::clone(&self.shared);
-        thread::spawn(move || {
+        crate::modules::platform::spawn_bg(Box::new(move || {
             let out = task();
             {
                 let mut g = lock_mut(&shared);
                 g.busy = false;
                 g.output = Arc::from(out);
             }
-        });
+        }));
     }
 
     pub fn check_bitlocker_status_async(&self) {
@@ -820,7 +819,7 @@ impl OfflineWinState {
             g.output = Arc::from("Đang đọc danh sách mục khởi động UEFI Firmware...");
         }
         let shared = Arc::clone(&self.shared);
-        thread::spawn(move || {
+        crate::modules::platform::spawn_bg(Box::new(move || {
             let res = uefi_boot::list_uefi_boot_entries();
             let mut g = lock_mut(&shared);
             g.busy = false;
@@ -837,7 +836,7 @@ impl OfflineWinState {
                     g.output = Arc::from(format!("Lỗi đọc UEFI Firmware: {e}"));
                 }
             }
-        });
+        }));
     }
 
     /// Set a specific UEFI boot entry as one-shot BootNext or first default BootOrder.

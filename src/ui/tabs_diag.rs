@@ -276,37 +276,34 @@ impl KhcBootApp {
                     .weak(),
                 );
             }
-            egui::ScrollArea::vertical()
-                .id_salt("khc_fm_scroll")
-                .max_height(210.0)
-                .show(ui, |ui| {
-                    for ent in entries.iter().take(200) {
-                        crate::ui::theme::hwrap(ui, &mut |ui| {
-                            let tag = if ent.is_dir { "[DIR]" } else { "[FILE]" };
-                            let size_str = if ent.is_dir {
-                                String::new()
-                            } else {
-                                format!(" ({:.1} KB)", ent.size_bytes as f64 / 1024.0)
-                            };
-                            if ui.button(format!("{tag} {}{size_str}", ent.name)).clicked() {
-                                self.winpe_shell.open_entry(ent);
-                            }
-                            if ui.small_button("Chép").clicked() {
-                                self.winpe_shell.copy_source = Some(ent.path.clone());
-                            }
-                            if ui.small_button("Đổi tên").clicked() {
-                                self.winpe_shell.rename_entry(&ent.path);
-                            }
-                            if self.winpe_shell.confirm_delete
-                                && ui
-                                    .small_button(egui::RichText::new("Xóa").color(p.red))
-                                    .clicked()
-                            {
-                                self.winpe_shell.delete_entry(&ent.path);
-                            }
-                        });
-                    }
-                });
+            crate::ui::theme::vscroll(ui, "khc_fm_scroll", 210.0, &mut |ui| {
+                for ent in entries.iter().take(200) {
+                    crate::ui::theme::hwrap(ui, &mut |ui| {
+                        let tag = if ent.is_dir { "[DIR]" } else { "[FILE]" };
+                        let size_str = if ent.is_dir {
+                            String::new()
+                        } else {
+                            format!(" ({:.1} KB)", ent.size_bytes as f64 / 1024.0)
+                        };
+                        if ui.button(format!("{tag} {}{size_str}", ent.name)).clicked() {
+                            self.winpe_shell.open_entry(ent);
+                        }
+                        if ui.small_button("Chép").clicked() {
+                            self.winpe_shell.copy_source = Some(ent.path.clone());
+                        }
+                        if ui.small_button("Đổi tên").clicked() {
+                            self.winpe_shell.rename_entry(&ent.path);
+                        }
+                        if self.winpe_shell.confirm_delete
+                            && ui
+                                .small_button(egui::RichText::new("Xóa").color(p.red))
+                                .clicked()
+                        {
+                            self.winpe_shell.delete_entry(&ent.path);
+                        }
+                    });
+                }
+            });
         });
 
         ui.add_space(8.0);

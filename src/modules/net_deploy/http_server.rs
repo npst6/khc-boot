@@ -121,10 +121,10 @@ pub(super) fn run_http_loop(
                 let root_clone = root.clone();
                 let pin_clone = pin.clone();
                 let act_clone = Arc::clone(&active);
-                thread::spawn(move || {
+                crate::modules::platform::spawn_bg(Box::new(move || {
                     let _ = handle_http_client(stream, &root_clone, &pin_clone);
                     act_clone.fetch_sub(1, Ordering::Relaxed);
-                });
+                }));
             }
             Err(_) => break,
         }

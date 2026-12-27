@@ -144,7 +144,7 @@ fn offline_win_safety_guards_and_mocked_commands_execute_cleanly() {
             if !s.is_busy() {
                 break;
             }
-            thread::sleep(Duration::from_millis(10));
+            std::thread::sleep(Duration::from_millis(10));
         }
     };
     let tmp_w = std::env::temp_dir().join(format!("khc_ow_async_{}.wim", std::process::id()));

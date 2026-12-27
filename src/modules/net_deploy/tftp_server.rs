@@ -6,7 +6,6 @@ use std::net::UdpSocket;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use std::thread;
 use std::time::Duration;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -96,10 +95,10 @@ pub(super) fn run_tftp_loop(
                             hits.fetch_add(1, Ordering::Relaxed);
                             active.fetch_add(1, Ordering::Relaxed);
                             let act = Arc::clone(&active);
-                            thread::spawn(move || {
+                            crate::modules::platform::spawn_bg(Box::new(move || {
                                 let _ = serve_tftp_file(path, peer, req.blksize, req.want_tsize);
                                 act.fetch_sub(1, Ordering::Relaxed);
-                            });
+                            }));
                         }
                         _ => send_tftp_error(&socket, peer, 1, "File not found"),
                     }

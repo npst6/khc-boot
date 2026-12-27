@@ -1,6 +1,5 @@
 use crate::modules::platform::{lock_mut, run_cmd_with_timeout, silent_cmd};
 use std::sync::{Arc, Mutex};
-use std::thread;
 use std::time::{Duration, Instant};
 use sysinfo::{CpuRefreshKind, Disks, MemoryRefreshKind, RefreshKind, System};
 
@@ -108,12 +107,12 @@ impl HardwareProbe {
                     .to_string();
         }
         let shared = Arc::clone(&self.wmi_shared);
-        thread::spawn(move || {
+        crate::modules::platform::spawn_bg(Box::new(move || {
             let text = query_windows_wmi_summary();
             let mut g = lock_mut(&shared);
             g.running = false;
             g.report = text;
-        });
+        }));
     }
 }
 
@@ -292,7 +291,7 @@ mod tests {
             if !probe.is_wmi_running() {
                 break;
             }
-            thread::sleep(Duration::from_millis(15));
+            std::thread::sleep(Duration::from_millis(15));
         }
         probe.refresh_fast();
         assert!(!probe.snapshot.deep_wmi_report.is_empty());

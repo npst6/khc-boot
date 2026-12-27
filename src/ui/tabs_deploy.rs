@@ -128,37 +128,33 @@ impl KhcBootApp {
             if !found.is_empty() {
                 ui.add_space(4.0);
                 let mut install_req: Option<(String, bool)> = None;
-                egui::ScrollArea::vertical()
-                    .id_salt("khc_app_search_scroll")
-                    .max_height(175.0)
-                    .show(ui, |ui| {
-                        for app in &found {
-                            crate::ui::theme::hwrap(ui, &mut |ui| {
-                                ui.strong(&app.name);
-                                if !app.id.starts_with("https://") {
-                                    ui.monospace(&app.id);
-                                }
-                                if !app.version.is_empty() {
-                                    ui.small(&app.version);
-                                }
-                                if !self.downloader.is_running() {
-                                    if app.id.starts_with("https://") {
-                                        if ui.small_button("Mở trang tải chính chủ").clicked()
-                                        {
-                                            install_req = Some((app.id.clone(), false));
-                                        }
-                                    } else {
-                                        if ui.small_button("Cài ngay").clicked() {
-                                            install_req = Some((app.id.clone(), false));
-                                        }
-                                        if ui.small_button("Tải Offline").clicked() {
-                                            install_req = Some((app.id.clone(), true));
-                                        }
+                crate::ui::theme::vscroll(ui, "khc_app_search_scroll", 175.0, &mut |ui| {
+                    for app in &found {
+                        crate::ui::theme::hwrap(ui, &mut |ui| {
+                            ui.strong(&app.name);
+                            if !app.id.starts_with("https://") {
+                                ui.monospace(&app.id);
+                            }
+                            if !app.version.is_empty() {
+                                ui.small(&app.version);
+                            }
+                            if !self.downloader.is_running() {
+                                if app.id.starts_with("https://") {
+                                    if ui.small_button("Mở trang tải chính chủ").clicked() {
+                                        install_req = Some((app.id.clone(), false));
+                                    }
+                                } else {
+                                    if ui.small_button("Cài ngay").clicked() {
+                                        install_req = Some((app.id.clone(), false));
+                                    }
+                                    if ui.small_button("Tải Offline").clicked() {
+                                        install_req = Some((app.id.clone(), true));
                                     }
                                 }
-                            });
-                        }
-                    });
+                            }
+                        });
+                    }
+                });
                 if let Some((pkg_id, offline)) = install_req {
                     self.downloader.install_single_app_async(&pkg_id, offline);
                 }

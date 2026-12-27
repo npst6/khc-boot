@@ -540,21 +540,16 @@ impl KhcBootApp {
                 );
                 ui.horizontal(|ui| {
                     ui.checkbox(&mut self.auto_update, "Tự kiểm tra cập nhật App & USB");
-                    ui.label("Tỉ lệ chữ:");
-                    ui.add(
-                        egui::Slider::new(&mut self.ui_zoom, 0.85..=1.40)
-                            .fixed_decimals(2)
-                            .suffix("x"),
-                    );
+                    ui.label("Cỡ chữ:");
+                    if ui.small_button("-").clicked() {
+                        self.ui_zoom = (self.ui_zoom - 0.05).max(0.85);
+                    }
+                    ui.label(format!("{:.0}%", self.ui_zoom * 100.0));
+                    if ui.small_button("+").clicked() {
+                        self.ui_zoom = (self.ui_zoom + 0.05).min(1.40);
+                    }
                     if ui::theme::apple_button(ui, "Lưu cài đặt", p.green).clicked() {
-                        crate::save_settings(&crate::AppSettings {
-                            dark_mode: self.dark_mode,
-                            technician_name: self.technician_name.clone(),
-                            report_dir: self.report_dir.clone(),
-                            iso_repo_dir: self.usb_boot.iso_repo_dir.clone(),
-                            auto_update: self.auto_update,
-                            ui_zoom: self.ui_zoom,
-                        });
+                        self.persist_settings();
                         self.toast_msg = Some(("Đã lưu cấu hình KHC Boot!".into(), Instant::now()));
                     }
                 });
@@ -572,12 +567,9 @@ impl KhcBootApp {
                         self.settings_log_cache = modules::platform::read_recent_app_log(80);
                     }
                 });
-                egui::ScrollArea::vertical()
-                    .id_salt("khc_settings_log_scroll")
-                    .max_height(180.0)
-                    .show(ui, |ui| {
-                        ui.monospace(&self.settings_log_cache);
-                    });
+                ui::theme::vscroll(ui, "khc_settings_log_scroll", 180.0, &mut |ui| {
+                    ui.monospace(&self.settings_log_cache);
+                });
             });
         self.settings_open = open;
     }
@@ -664,7 +656,7 @@ impl KhcBootApp {
                     .weak(),
                 );
                 ui.separator();
-                egui::ScrollArea::vertical().max_height(370.0).show(ui, |ui| {
+                ui::theme::vscroll(ui, "khc_help_scroll", 370.0, &mut |ui| {
                     for &(title, steps, tab, sub) in items {
                         ui.horizontal(|ui| {
                             ui.vertical(|ui| {
@@ -845,29 +837,27 @@ impl KhcBootApp {
                 );
                 resp.request_focus();
                 ui.add_space(6.0);
-                egui::ScrollArea::vertical()
-                    .max_height(320.0)
-                    .show(ui, |ui| {
-                        for (pos, &(idx, title, tab_opt)) in filtered.iter().enumerate() {
-                            let is_sel = pos == self.cmd_palette_idx;
-                            let btn = egui::Button::new(
-                                egui::RichText::new(title).size(13.0).color(if is_sel {
-                                    egui::Color32::WHITE
-                                } else {
-                                    ui.visuals().text_color()
-                                }),
-                            )
-                            .rounding(egui::Rounding::same(6.0))
-                            .fill(if is_sel {
-                                p.blue
+                ui::theme::vscroll(ui, "khc_cmd_scroll", 320.0, &mut |ui| {
+                    for (pos, &(idx, title, tab_opt)) in filtered.iter().enumerate() {
+                        let is_sel = pos == self.cmd_palette_idx;
+                        let btn = egui::Button::new(egui::RichText::new(title).size(13.0).color(
+                            if is_sel {
+                                egui::Color32::WHITE
                             } else {
-                                egui::Color32::TRANSPARENT
-                            });
-                            if ui.add_sized([448.0, 28.0], btn).clicked() {
-                                chosen = Some((idx, tab_opt));
-                            }
+                                ui.visuals().text_color()
+                            },
+                        ))
+                        .rounding(egui::Rounding::same(6.0))
+                        .fill(if is_sel {
+                            p.blue
+                        } else {
+                            egui::Color32::TRANSPARENT
+                        });
+                        if ui.add_sized([448.0, 28.0], btn).clicked() {
+                            chosen = Some((idx, tab_opt));
                         }
-                    });
+                    }
+                });
                 ui.add_space(4.0);
                 ui.horizontal(|ui| {
                     ui.label(

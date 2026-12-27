@@ -15,7 +15,6 @@ use ops::{
     run_set_partition_active, run_set_volume_hidden, run_set_volume_label, run_shrink_volume,
 };
 use std::sync::{Arc, Mutex};
-use std::thread;
 #[cfg(target_os = "linux")]
 use std::time::Duration;
 
@@ -342,7 +341,7 @@ impl PartitionProState {
             g.log_text = Arc::default();
         }
         let shared = Arc::clone(&self.shared);
-        thread::spawn(move || {
+        crate::modules::platform::spawn_bg(Box::new(move || {
             let (status, log) = op();
             let joined = Arc::from(log.join("\n"));
             {
@@ -352,7 +351,7 @@ impl PartitionProState {
                 g.log = log;
                 g.log_text = joined;
             }
-        });
+        }));
     }
 
     pub fn scan_disks_async(&self) {
@@ -365,7 +364,7 @@ impl PartitionProState {
             g.status = "Đang quét sơ đồ ổ cứng & giới hạn Resize an toàn...".to_string();
         }
         let shared = Arc::clone(&self.shared);
-        thread::spawn(move || {
+        crate::modules::platform::spawn_bg(Box::new(move || {
             let disks = query_visual_disks();
             {
                 let mut g = lock_mut(&shared);
@@ -376,7 +375,7 @@ impl PartitionProState {
                     "Đã tải sơ đồ {n} ổ đĩa vật lý (nhấn vào từng khối phân vùng để thao tác)."
                 );
             }
-        });
+        }));
     }
 
     pub fn resize_selected_partition_async(&self) {

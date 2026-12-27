@@ -512,10 +512,9 @@ pub fn longest_matching_disk_free_gb(
         .map(|d| d.free_gb)
 }
 
-impl eframe::App for KhcBootApp {
+impl KhcBootApp {
     #[cfg_attr(coverage_nightly, coverage(off))]
-    fn on_exit(&mut self, gl: Option<&eframe::glow::Context>) {
-        modules::platform::cleanup_khc_temp_junk();
+    pub(crate) fn persist_settings(&self) {
         save_settings(&AppSettings {
             dark_mode: self.dark_mode,
             technician_name: self.technician_name.clone(),
@@ -524,6 +523,14 @@ impl eframe::App for KhcBootApp {
             auto_update: self.auto_update,
             ui_zoom: self.ui_zoom,
         });
+    }
+}
+
+impl eframe::App for KhcBootApp {
+    #[cfg_attr(coverage_nightly, coverage(off))]
+    fn on_exit(&mut self, gl: Option<&eframe::glow::Context>) {
+        modules::platform::cleanup_khc_temp_junk();
+        self.persist_settings();
         if let (Some(gl), Some(shader)) = (gl, self.gpu_shader.take()) {
             if let Ok(mut r) = shader.lock() {
                 r.destroy(gl);
