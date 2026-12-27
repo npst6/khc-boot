@@ -212,6 +212,29 @@ pub fn labeled_input_hint(
     )
 }
 
+/// Labeled file path input with a native OS `Chọn...` file picker button.
+#[inline(never)]
+pub fn file_input_browse(
+    ui: &mut egui::Ui,
+    label: &str,
+    value: &mut String,
+    width: f32,
+    hint: &str,
+) -> bool {
+    ui.label(label);
+    ui.add_sized(
+        [width, 24.0],
+        egui::TextEdit::singleline(value).hint_text(hint),
+    );
+    if ui.small_button("Chọn...").clicked() {
+        if let Some(p) = crate::modules::platform::pick_file_dialog(label) {
+            *value = p;
+            return true;
+        }
+    }
+    false
+}
+
 /// Translucent macOS notification / status banner.
 pub fn status_banner(ui: &mut egui::Ui, text: &str, color: egui::Color32) {
     if text.trim().is_empty() {

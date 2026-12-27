@@ -1,7 +1,7 @@
 use crate::modules::disk_forensics::BlockGrade;
 use crate::ui::theme::{
-    apple_button, apple_button_enabled, apple_page_header, copyable_log, labeled_input,
-    labeled_input_hint, palette, show_card, status_pill,
+    apple_button, apple_button_enabled, apple_page_header, copyable_log, file_input_browse,
+    labeled_input, labeled_input_hint, palette, show_card, status_pill,
 };
 use crate::KhcBootApp;
 use eframe::egui;
@@ -682,8 +682,24 @@ impl KhcBootApp {
             ui.separator();
             ui.strong("★ KHC Crypto Vault — Mã Hóa / Giải Mã Tệp & Ảnh .khcenc (ChaCha20-Poly1305 AEAD · PBKDF2-SHA256)");
             ui.horizontal_wrapped(|ui| {
-                labeled_input(ui, "Nguồn:", &mut self.forensics.vault_src, 210.0);
-                labeled_input(ui, "Đích:", &mut self.forensics.vault_dst, 210.0);
+                if file_input_browse(
+                    ui,
+                    "Nguồn:",
+                    &mut self.forensics.vault_src,
+                    195.0,
+                    "Chọn tệp/.khcimg/.khcenc",
+                ) {
+                    if self.forensics.vault_src.ends_with(".khcenc") {
+                        self.forensics.vault_dst = self
+                            .forensics
+                            .vault_src
+                            .trim_end_matches(".khcenc")
+                            .to_string();
+                    } else {
+                        self.forensics.vault_dst = format!("{}.khcenc", self.forensics.vault_src);
+                    }
+                }
+                labeled_input(ui, "Đích:", &mut self.forensics.vault_dst, 195.0);
                 ui.label("Mật khẩu:");
                 ui.add_sized(
                     [130.0, 24.0],

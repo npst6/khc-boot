@@ -58,7 +58,7 @@ pub fn json_value_after<'a>(json: &'a str, key: &str) -> Option<&'a str> {
     None
 }
 
-/// Parses a JSON string literal at the start of `s` (unescaping `\"`, `\\`, `\n`, `\r`, `\t`, `\/`).
+/// Parses a JSON string literal at the start of `s` (unescaping `\"`, `\\`, `\n`, `\r`, `\t`, `\/`, `\uXXXX`).
 pub fn json_parse_str_lit(s: &str) -> Option<(String, &str)> {
     let mut chars = s.strip_prefix('"')?.char_indices();
     let mut out = String::new();
@@ -73,6 +73,17 @@ pub fn json_parse_str_lit(s: &str) -> Option<(String, &str)> {
                 'n' => out.push('\n'),
                 'r' => out.push('\r'),
                 't' => out.push('\t'),
+                'u' => {
+                    let mut hex = String::with_capacity(4);
+                    for _ in 0..4 {
+                        hex.push(chars.next()?.1);
+                    }
+                    if let Ok(cp) = u32::from_str_radix(&hex, 16) {
+                        if let Some(c) = char::from_u32(cp) {
+                            out.push(c);
+                        }
+                    }
+                }
                 other => out.push(other),
             }
         } else {
@@ -109,6 +120,110 @@ pub fn json_get_f32(json: &str, key: &str) -> Option<f32> {
         .find(|c: char| !(c.is_ascii_digit() || c == '.' || c == '-'))
         .unwrap_or(v.len());
     v[..end].parse().ok()
+}
+
+/// Zero-dependency native OS file picker dialog (Win32 `GetOpenFileNameW` / macOS `osascript` / Linux `zenity`).
+#[cfg_attr(coverage_nightly, coverage(off))]
+pub fn pick_file_dialog(title: &str) -> Option<String> {
+    #[cfg(target_os = "windows")]
+    {
+        #[repr(C)]
+        struct OpenFileNameW {
+            l_struct_size: u32,
+            hwnd_owner: *mut core::ffi::c_void,
+            h_instance: *mut core::ffi::c_void,
+            lpstr_filter: *const u16,
+            lpstr_custom_filter: *mut u16,
+            n_max_cust_filter: u32,
+            n_filter_index: u32,
+            lpstr_file: *mut u16,
+            n_max_file: u32,
+            lpstr_file_title: *mut u16,
+            n_max_file_title: u32,
+            lpstr_initial_dir: *const u16,
+            lpstr_title: *const u16,
+            flags: u32,
+            n_file_offset: u16,
+            n_file_extension: u16,
+            lpstr_def_ext: *const u16,
+            l_cust_data: usize,
+            lpfn_hook: *const core::ffi::c_void,
+            lp_template_name: *const u16,
+            pv_reserved: *mut core::ffi::c_void,
+            dw_reserved: u32,
+            flags_ex: u32,
+        }
+        #[link(name = "comdlg32")]
+        extern "system" {
+            fn GetOpenFileNameW(lpofn: *mut OpenFileNameW) -> i32;
+        }
+        let mut buf = vec![0u16; 4096];
+        let title_w: Vec<u16> = title.encode_utf16().chain(std::iter::once(0)).collect();
+        let filter_w: Vec<u16> = "All Files (*.*)\0*.*\0ISO / WIM / ESD\0*.iso;*.wim;*.esd\0KHC Vault (*.khcenc;*.khcimg)\0*.khcenc;*.khcimg\0\0"
+            .encode_utf16()
+            .collect();
+        let mut ofn = OpenFileNameW {
+            l_struct_size: std::mem::size_of::<OpenFileNameW>() as u32,
+            hwnd_owner: core::ptr::null_mut(),
+            h_instance: core::ptr::null_mut(),
+            lpstr_filter: filter_w.as_ptr(),
+            lpstr_custom_filter: core::ptr::null_mut(),
+            n_max_cust_filter: 0,
+            n_filter_index: 1,
+            lpstr_file: buf.as_mut_ptr(),
+            n_max_file: buf.len() as u32,
+            lpstr_file_title: core::ptr::null_mut(),
+            n_max_file_title: 0,
+            lpstr_initial_dir: core::ptr::null(),
+            lpstr_title: title_w.as_ptr(),
+            flags: 0x0008_1008, // OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_NOCHANGEDIR
+            n_file_offset: 0,
+            n_file_extension: 0,
+            lpstr_def_ext: core::ptr::null(),
+            l_cust_data: 0,
+            lpfn_hook: core::ptr::null(),
+            lp_template_name: core::ptr::null(),
+            pv_reserved: core::ptr::null_mut(),
+            dw_reserved: 0,
+            flags_ex: 0,
+        };
+        if unsafe { GetOpenFileNameW(&mut ofn) } != 0 {
+            let len = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+            let s = String::from_utf16_lossy(&buf[..len]);
+            if !s.trim().is_empty() {
+                return Some(s);
+            }
+        }
+        None
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let mut c = silent_cmd("osascript");
+        let esc = title.replace('"', "'");
+        c.args([
+            "-e",
+            &format!("POSIX path of (choose file with prompt \"{esc}\")"),
+        ]);
+        let out = run_cmd_with_timeout(c, Duration::from_secs(120)).ok()?;
+        let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        if out.status.success() && !s.is_empty() {
+            Some(s)
+        } else {
+            None
+        }
+    }
+    #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
+    {
+        let mut c = silent_cmd("zenity");
+        c.args(["--file-selection", &format!("--title={title}")]);
+        let out = run_cmd_with_timeout(c, Duration::from_secs(120)).ok()?;
+        let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        if out.status.success() && !s.is_empty() {
+            Some(s)
+        } else {
+            None
+        }
+    }
 }
 
 /// Creates a Command that NEVER flashes a black console window on Windows GUI builds.
@@ -846,6 +961,19 @@ mod tests {
         let (d1, d2) = pick_two_free_drive_letters();
         assert_ne!(d1, d2);
         let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn json_mini_helpers_handle_unicode_escapes_and_types() {
+        let raw = r#"{"name":"Ti\u1ebfng Vi\u1ec7t \"KHC\"","ok":true,"n":42,"z":1.25}"#;
+        assert_eq!(
+            json_get_str(raw, "name").as_deref(),
+            Some("Tiếng Việt \"KHC\"")
+        );
+        assert_eq!(json_get_bool(raw, "ok"), Some(true));
+        assert_eq!(json_get_u64(raw, "n"), Some(42));
+        assert_eq!(json_get_f32(raw, "z"), Some(1.25));
+        assert_eq!(json_escape("a\"b\\c\n"), "\"a\\\"b\\\\c\\n\"");
     }
 
     #[test]

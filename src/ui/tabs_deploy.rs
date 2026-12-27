@@ -1,8 +1,8 @@
 use crate::modules::downloader::DownloadKind;
 use crate::modules::usb_boot::UsbFlashMode;
 use crate::ui::theme::{
-    apple_button, apple_button_enabled, apple_page_header, copyable_log, labeled_input,
-    labeled_input_hint, palette, show_card, status_banner,
+    apple_button, apple_button_enabled, apple_page_header, copyable_log, file_input_browse,
+    labeled_input, labeled_input_hint, palette, show_card, status_banner,
 };
 use crate::KhcBootApp;
 use eframe::egui;
@@ -827,11 +827,12 @@ impl KhcBootApp {
             ui.strong("2. Cài Windows Online trực tiếp lên ổ cứng (Chạy trong WinPE Pro)");
             ui.add_space(6.0);
             ui.horizontal(|ui| {
-                labeled_input(
+                file_input_browse(
                     ui,
-                    "Nguồn ảnh (URL HTTP/HTTPS hoặc kéo-thả .iso/.esd/.wim):",
+                    "Nguồn ảnh (URL hoặc .iso/.esd/.wim):",
                     &mut self.net_deploy.image_source,
-                    360.0,
+                    320.0,
+                    "Chọn file .iso/.wim/.esd hoặc dán URL",
                 );
                 if !self.net_deploy.is_deploy_running()
                     && ui.button("Đọc danh sách bản Win").clicked()
@@ -1058,11 +1059,11 @@ impl KhcBootApp {
                 }
             });
             ui.horizontal_wrapped(|ui| {
-                labeled_input_hint(
+                file_input_browse(
                     ui,
                     "SlimISO/WIM:",
                     &mut self.net_deploy.slim_opts.source_wim_or_iso,
-                    190.0,
+                    180.0,
                     "D:\\Win11.iso",
                 );
                 ui.label("Idx:");

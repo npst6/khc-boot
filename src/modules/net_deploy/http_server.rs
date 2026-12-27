@@ -291,19 +291,35 @@ fn handle_http_client(mut stream: TcpStream, root: &Path) -> std::io::Result<()>
         (0, total_len, h)
     };
     let _ = start;
-    stream.write_all(header.as_bytes())?;
-
-    if method == "GET" {
-        let mut remaining = send_len;
-        let mut buf = vec![0u8; 64 * 1024];
+    if method == "GET" && send_len <= 64 * 1024 {
+        let mut resp = Vec::with_capacity(header.len() + send_len as usize);
+        resp.extend_from_slice(header.as_bytes());
+        let mut remaining = send_len as usize;
+        let mut buf = [0u8; 4096];
         while remaining > 0 {
-            let to_read = (remaining as usize).min(buf.len());
+            let to_read = remaining.min(buf.len());
             let n = file.read(&mut buf[..to_read])?;
             if n == 0 {
                 break;
             }
-            stream.write_all(&buf[..n])?;
-            remaining -= n as u64;
+            resp.extend_from_slice(&buf[..n]);
+            remaining -= n;
+        }
+        stream.write_all(&resp)?;
+    } else {
+        stream.write_all(header.as_bytes())?;
+        if method == "GET" {
+            let mut remaining = send_len;
+            let mut buf = vec![0u8; 64 * 1024];
+            while remaining > 0 {
+                let to_read = (remaining as usize).min(buf.len());
+                let n = file.read(&mut buf[..to_read])?;
+                if n == 0 {
+                    break;
+                }
+                stream.write_all(&buf[..n])?;
+                remaining -= n as u64;
+            }
         }
     }
     stream.flush()?;
