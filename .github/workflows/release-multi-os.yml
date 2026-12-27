@@ -99,6 +99,29 @@ jobs:
           name: khc-boot-windows-x64.exe
           path: khc-boot-windows-x64.exe
 
+  build-windows-arm64:
+    name: Build Win ARM64
+    runs-on: windows-11-arm
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: khc-release-win-arm64
+          cache-on-failure: true
+      - name: Build Windows ARM64 release
+        run: cargo build --release --locked
+      - name: Smoke test & rename artifact
+        shell: bash
+        run: |
+          ./target/release/khc-boot.exe --version
+          cp target/release/khc-boot.exe khc-boot-windows-arm64.exe
+      - uses: actions/upload-artifact@v7
+        with:
+          name: khc-boot-windows-arm64.exe
+          path: khc-boot-windows-arm64.exe
+
   build-linux:
     name: Build Linux x64
     runs-on: ubuntu-22.04
@@ -265,7 +288,7 @@ jobs:
   # Stage 3: Publish verified release + SHA256SUMS.txt (100% fail-closed: requires verify + all builds + QEMU ISO)
   publish:
     name: Publish
-    needs: [verify, build-windows, build-linux, build-macos, build-rescue-iso]
+    needs: [verify, build-windows, build-windows-arm64, build-linux, build-macos, build-rescue-iso]
     if: success() && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-22.04
     steps:

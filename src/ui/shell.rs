@@ -445,6 +445,8 @@ impl KhcBootApp {
                     .id_salt(("khc_tab_scroll", self.active_tab as u8))
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
+                        let top_rect =
+                            egui::Rect::from_min_size(ui.cursor().min, egui::vec2(1.0, 1.0));
                         egui::Frame::none()
                             .inner_margin(egui::Margin {
                                 left: 0.0,
@@ -469,6 +471,13 @@ impl KhcBootApp {
                                 Tab::OfflineWin => self.ui_offline_win(ui),
                                 Tab::Partition => self.ui_partition(ui),
                             });
+                        if ui.min_rect().height() > 680.0 {
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
+                                if ui.small_button("↑ Lên đầu trang").clicked() {
+                                    ui.scroll_to_rect(top_rect, Some(egui::Align::TOP));
+                                }
+                            });
+                        }
                     });
             });
 

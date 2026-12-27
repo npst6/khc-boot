@@ -1,0 +1,28 @@
+name: Weekly Link Check
+
+on:
+  schedule:
+    - cron: '0 4 * * 1'
+  workflow_dispatch:
+
+jobs:
+  check-urls:
+    name: Check External Download URLs
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - name: Probe curated HTTPS download/portal links
+        run: |
+          URLS=$(grep -ohE 'https://[^"'"'"' )]+' src/modules/downloader.rs | sort -u)
+          FAIL=0
+          TOTAL=0
+          for u in $URLS; do
+            TOTAL=$((TOTAL + 1))
+            CODE=$(curl -sSLI -o /dev/null -w '%{http_code}' --max-time 12 -A 'KHC-Boot-LinkCheck' "$u" || echo "000")
+            if [ "$CODE" -ge 400 ] || [ "$CODE" = "000" ]; then
+              echo "::warning::Link returned HTTP $CODE -> $u"
+              FAIL=$((FAIL + 1))
+            fi
+          done
+          echo "Checked $TOTAL URLs ($FAIL warnings)"

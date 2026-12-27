@@ -30,6 +30,9 @@ impl KhcBootApp {
             );
             if self.downloader.is_running() {
                 ui.spinner();
+                if ui.small_button("✕ Hủy").clicked() {
+                    self.downloader.cancel_current();
+                }
             }
         });
         ui.add_space(4.0);

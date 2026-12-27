@@ -339,7 +339,7 @@ pub fn pick_file_dialog(title: &str) -> Option<String> {
     }
 }
 
-/// Zero-dependency native OS folder picker dialog (Windows PowerShell WinForms / macOS `osascript` / Linux `zenity`).
+/// Zero-dependency native OS folder picker dialog (Win32 `SHBrowseForFolderW` / macOS `osascript` / Linux `zenity`).
 #[cfg_attr(coverage_nightly, coverage(off))]
 #[inline(never)]
 pub fn pick_folder_dialog(title: &str) -> Option<String> {
@@ -350,22 +350,58 @@ pub fn pick_folder_dialog(title: &str) -> Option<String> {
     }
     #[cfg(all(not(test), target_os = "windows"))]
     {
-        let esc = title.replace('\'', "''");
-        let ps = format!(
-            "Add-Type -AssemblyName System.Windows.Forms; \
-             $d = New-Object System.Windows.Forms.FolderBrowserDialog; \
-             $d.Description = '{esc}'; \
-             if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {{ Write-Output $d.SelectedPath }}"
-        );
-        let mut c = silent_cmd("powershell");
-        c.args(["-NoProfile", "-STA", "-Command", &ps]);
-        let out = run_cmd_with_timeout(c, std::time::Duration::from_secs(120)).ok()?;
-        let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
-        if out.status.success() && !s.is_empty() {
-            Some(s)
-        } else {
-            None
+        #[repr(C)]
+        struct BrowseInfoW {
+            hwnd_owner: *mut core::ffi::c_void,
+            pidl_root: *const core::ffi::c_void,
+            psz_display_name: *mut u16,
+            lpsz_title: *const u16,
+            ul_flags: u32,
+            lpfn: *const core::ffi::c_void,
+            l_param: isize,
+            i_image: i32,
         }
+        #[link(name = "shell32")]
+        extern "system" {
+            fn SHBrowseForFolderW(lpbi: *mut BrowseInfoW) -> *mut core::ffi::c_void;
+            fn SHGetPathFromIDListW(pidl: *const core::ffi::c_void, psz_path: *mut u16) -> i32;
+        }
+        #[link(name = "ole32")]
+        extern "system" {
+            fn CoTaskMemFree(pv: *mut core::ffi::c_void);
+        }
+        let mut display = [0u16; 260];
+        let mut path_buf = [0u16; 4096];
+        let title_w: Vec<u16> = title.encode_utf16().chain(std::iter::once(0)).collect();
+        let mut bi = BrowseInfoW {
+            hwnd_owner: core::ptr::null_mut(),
+            pidl_root: core::ptr::null(),
+            psz_display_name: display.as_mut_ptr(),
+            lpsz_title: title_w.as_ptr(),
+            ul_flags: 0x0041, // BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE
+            lpfn: core::ptr::null(),
+            l_param: 0,
+            i_image: 0,
+        };
+        // SAFETY: `bi` and `path_buf` are valid stack buffers for the duration of the Win32 calls,
+        // and the returned PIDL (when non-null) is freed via `CoTaskMemFree`.
+        let pidl = unsafe { SHBrowseForFolderW(&mut bi) };
+        if pidl.is_null() {
+            return None;
+        }
+        let ok = unsafe { SHGetPathFromIDListW(pidl, path_buf.as_mut_ptr()) } != 0;
+        unsafe { CoTaskMemFree(pidl) };
+        if ok {
+            let len = path_buf
+                .iter()
+                .position(|&c| c == 0)
+                .unwrap_or(path_buf.len());
+            let s = String::from_utf16_lossy(&path_buf[..len]);
+            if !s.trim().is_empty() {
+                return Some(s);
+            }
+        }
+        None
     }
     #[cfg(all(not(test), target_os = "macos"))]
     {

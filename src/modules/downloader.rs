@@ -960,6 +960,15 @@ impl DownloaderState {
         self.shared.lock().map(|g| g.running).unwrap_or(false)
     }
 
+    /// Signals UI cancellation so users are never stuck waiting on a slow network/installer job.
+    pub fn cancel_current(&self) {
+        let mut g = lock_mut(&self.shared);
+        if g.running {
+            g.running = false;
+            g.status = "Đã hủy tác vụ hiện tại (bạn có thể bắt đầu tác vụ mới).".to_string();
+        }
+    }
+
     pub fn status(&self) -> String {
         self.shared
             .lock()
