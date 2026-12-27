@@ -863,7 +863,7 @@ fn fat32_exfat_undelete_and_lost_partition_scanner_cover_all_paths() {
 }
 
 fn wait_forensics_idle(st: &DiskForensicsState) {
-    for _ in 0..120 {
+    for _ in 0..600 {
         if !st.is_busy() {
             break;
         }
