@@ -1,66 +1,58 @@
 # KHC Boot
 
-**Bộ công cụ Cứu hộ Máy tính, Cài Windows 1 Nút Bấm & Chẩn đoán Phần cứng 100% thuần Rust (MIT License)** — 1 tệp thực thi duy nhất **`< 2.50 MB`**, chỉ **2 dependency trực tiếp** (`eframe` + `sysinfo`), giao diện **Apple Liquid Glass (macOS Tahoe)**, chạy mượt trên **Windows 10/11, WinPE, Linux và macOS (Apple Silicon & Intel)**.
+**Bộ công cụ Cài Windows, Cài Phần Mềm, Cứu Dữ Liệu & Kiểm Tra Máy Tính miễn phí — chỉ 1 tệp duy nhất siêu nhẹ (< 2.5 MB), người không biết gì về máy tính cũng dùng được.**
+
+Chạy mượt trên **cả máy đời cũ cấu hình yếu**, dùng được trên **Windows 10/11, USB cứu hộ, Linux và macOS** — không quảng cáo, không báo nhầm virus, tải về mở lên dùng ngay.
 
 <!-- AUTO:META:START -->
-**Version:** `v3.5.1` · **Binary:** `~2.0 MB` · **Tests:** `120` unit tests · **Modules:** `19` Rust modules
+**Version:** `v3.5.1` · **Binary:** `2.68 MB` · **Tests:** `120` unit tests · **Modules:** `19` Rust modules
 <!-- AUTO:META:END -->
 
-> 🌐 **Website giới thiệu & hướng dẫn trực quan:** https://npst6.github.io/khc-boot/  
-> 📖 **Hướng dẫn sử dụng đầy đủ (Tiếng Việt):** [docs/HUONG-DAN-SU-DUNG.md](docs/HUONG-DAN-SU-DUNG.md) · ⬇ **Tải bản phát hành mới nhất:** [GitHub Releases](https://github.com/npst6/khc-boot/releases/latest)
+> 🌐 **Trang giới thiệu & hướng dẫn có hình:** https://npst6.github.io/khc-boot/  
+> 📖 **Hướng dẫn từng bước cho người mới:** [docs/HUONG-DAN-SU-DUNG.md](docs/HUONG-DAN-SU-DUNG.md) · ⬇ **Tải miễn phí bản mới nhất:** [GitHub Releases](https://github.com/npst6/khc-boot/releases/latest)
 
 <p align="center">
-  <img src="website/assets/khc-liquid-glass-ui.png" alt="KHC Boot v3.5.1 — Apple Liquid Glass UI" width="100%" />
+  <img src="website/assets/khc-liquid-glass-ui.png" alt="Giao diện KHC Boot v3.5.1 Sáng & Tối rõ nét" width="100%" />
 </p>
 
 ---
 
-## Điểm nổi bật của KHC Boot
+## KHC Boot giúp bạn làm được gì?
 
-| Nhóm tính năng | Khả năng thực chiến |
+| Nhu cầu hàng ngày | KHC Boot giải quyết gọn trong vài cú bấm |
 | :--- | :--- |
-| **Giao diện Apple Liquid Glass** | Nền Aurora GPU Mesh mượt (Tối OLED & Sáng Apple Light), thẻ kính mờ bán trong suốt viền phản quang `1 px`, Segmented Sub-Tabs đồng bộ mọi tab dài, đồng bộ thanh tiêu đề Windows 11 (DWM), `4x MSAA`, `Ctrl+K` / `⌘K` Spotlight, nút **↑ Nâng quyền Admin/Root 1 chạm** (Win/macOS/Linux), kéo-thả native. |
-| **Cài Windows 1 Nút & 0-USB** | **Zero-Touch 1 nút** (tự chọn SSD, check ISO, Bypass TPM/RAM/SB, tắt BitLocker 24H2+, bỏ OOBE vào thẳng Desktop — đã kiểm chứng thật QEMU UEFI Win11 25H2 Pro) + **Direct-ISO 0 cần USB/WinPE** (`setupprep /product server` sửa lỗi giữ dữ liệu hoặc cài sạch). |
-| **KHC WinTune Pro & SlimISO** | **WinTune Pro (100% Offline):** 3 preset (Standard / Laptop / Gaming) + **Hoàn tác mặc định Microsoft** (System Restore Point). **SlimISO (0 cần ADK):** cắt bloat trong `install.wim` → nén nhanh **LZX (~5p)** hoặc siêu gọn **LZMS (~35p)**, **giữ nguyên 100% Windows Update**. |
-| **KHC-Toolbox (1 Thư Mục) & Cài App 1 Chạm** | Gom gọn vào 1 thư mục `KHC-Toolbox\{Portable, Installers, Drivers, ISO}`: **tick chọn & tự tải mới nhất + cài im lặng** (`winget` / `brew` / `apt`·`dnf`·`pacman`), **tải Offline vào `Installers\`**, cài hàng loạt `.msi`/`.msix`/`.exe` & **cập nhật mọi app 1 chạm**. |
-| **Bộ Công Cụ Thuần Rust (0 Dependency)** | **Quét dung lượng NTFS `$MFT` siêu tốc kiểu WizTree** (fallback `dust`), **Tìm file trùng 3 tầng SHA-256 kiểu `czkawka`**, **Biểu đồ Ping thời gian thực kiểu `gping`**, và **KHC Crypto Vault `.khcenc`** chuẩn ChaCha20-Poly1305 AEAD (RFC 8439) + PBKDF2-SHA256. |
-| **Cứu Dữ Liệu & Sao Ảnh `.khcimg`** | Quét Bad Sector heatmap, NTFS `$MFT` 2-pass, RAW Carver 26 định dạng, sao ảnh nén LZ4 `.khcimg` (duyệt & trích xuất file lẻ 0 driver + SHA-256), **RAID-5 XOR Parity** (chết 1 đĩa), **cứu ổ chết cơ 2-Pass + `.mapfile`**, đọc **macOS APFS/HFS+** & **Linux ext4** ngay trong WinPE. |
-| **WinPE Pro / Zero-ADK & 314+ Driver** | Nạp 100% vào RAM `X:\` (**rút USB vẫn chạy bình thường**), 314+ driver ký số Microsoft WHQL (Dell/HP/Intel VMD Gen 8–15/AMD/Wi-Fi 6E-7), dọn `WinSxS` `/ResetBase` không mất tính năng, tự cập nhật khi mở app hoặc cắm USB, tự dọn rác tạm đa nền tảng. |
-| **Chẩn Đoán Phần Cứng & Biên Bản** | Stress CPU đa luồng, Quét RAM 3 vòng khóa trang vật lý, Stress GPU OpenGL 3.3 GLSL 60 FPS, đo SSD Unbuffered thật (Seq + 4K QD8), đọc SMART NVMe/SATA, test Màn/Phím/Chuột/Loa → xuất biên bản bàn giao HTML (in PDF) & JSON. |
+| **Cài lại & Sửa lỗi Windows** | **Bấm 1 nút là tự cài xong Windows 10/11** vào thẳng màn hình chính (dùng được cả trên máy đời cũ). Có sẵn chế độ **sửa lỗi / cài lại ngay trên máy KHÔNG cần USB**, giữ nguyên dữ liệu nếu muốn. |
+| **Cài phần mềm sau khi cài Win** | Tick chọn các phần mềm hay dùng (trình duyệt, giải nén, đọc PDF, xem ảnh, điều khiển từ xa...) → bấm 1 nút là **tự tải bản mới nhất & tự cài im lặng**, không cần bấm Next. |
+| **Làm máy nhẹ & mượt hơn** | Tối ưu máy cho làm việc, chơi game hoặc tiết kiệm pin laptop — **có nút quay lại như cũ bất cứ lúc nào**. |
+| **Dọn ổ C đầy & Tìm file trùng** | Chỉ ra ngay thư mục nào đang chiếm nhiều dung lượng nhất trong vài giây và tìm các file trùng nhau để xóa bớt cho nhẹ máy. |
+| **Cứu ảnh, tài liệu lỡ xóa nhầm** | Khôi phục ảnh, file Word, Excel, PDF, video bị xóa nhầm trên máy tính, USB, thẻ nhớ; sao lưu cả ổ cứng và **lấy lẻ từng file** khi cần. |
+| **Quên mật khẩu / Máy không vào được Win** | Hỗ trợ mở khóa khi quên mật khẩu đăng nhập, sửa lỗi khởi động không vào được Windows, mở khóa ổ cứng có mã khôi phục. |
+| **Khóa mật khẩu bảo vệ tệp riêng tư** | Kéo-thả bất kỳ tệp nào vào app, đặt mật khẩu để khóa lại an toàn — không ai mở xem được nếu không có mật khẩu. |
+| **Kiểm tra máy tính trước khi mua / sửa** | Kiểm tra pin laptop có bị chai không, ổ cứng còn tốt không, màn hình có điểm chết không, phím/chuột/loa/mạng có ổn định không — xuất sẵn **phiếu kiểm tra đẹp để in**. |
+| **Dễ dùng cho người mới** | Bấm nút **`? Hướng dẫn` (phím `F1`)** để xem hướng dẫn 30 giây ngay trong app (không cần mạng), hoặc bấm **`Ctrl+K`** gõ tiếng Việt việc bạn cần làm. |
 
 <p align="center">
-  <img src="website/assets/win11-25h2-auto-desktop.jpg" alt="Kiểm chứng cài thật Windows 11 25H2 Pro tự động vào thẳng Desktop" width="85%" />
+  <img src="website/assets/win11-25h2-auto-desktop.jpg" alt="Cài Windows 11 tự động vào thẳng màn hình chính" width="85%" />
   <br />
-  <sub><em>Kiểm chứng thực tế: KHC Boot tự động cài Windows 11 25H2 Pro trên QEMU UEFI không TPM → bỏ qua OOBE, tự đăng nhập thẳng màn hình Desktop (0 lỗi).</em></sub>
+  <sub><em>Kiểm chứng thực tế: KHC Boot tự động cài Windows 11 vào thẳng màn hình chính, không cần thao tác cài đặt rườm rà.</em></sub>
 </p>
 
 ---
 
-## Cài đặt & Chạy nhanh
+## Cách tải và sử dụng nhanh (3 bước)
 
-### Windows 10 / 11 (64-bit) & WinPE
-- Tải `khc-boot-windows-x64.exe` tại [Releases](https://github.com/npst6/khc-boot/releases/latest) → nháy đúp chạy thẳng (0 cần cài đặt, 0 cần .NET/WebView2).
-- Tạo USB Boot 1 chạm (Zero-ADK) ngay trong tab **Tạo USB Boot**, hoặc tự dựng ISO bằng Microsoft ADK:
-  ```powershell
-  powershell -ExecutionPolicy Bypass -File .\winpe\build-winpe-usb.ps1 -LiteMode   # Bản gọn cho USB 2 GB
-  powershell -ExecutionPolicy Bypass -File .\winpe\build-winpe-usb.ps1             # Bản Pro đầy đủ + /ResetBase
-  ```
+1. **Tải về miễn phí** tại [GitHub Releases](https://github.com/npst6/khc-boot/releases/latest):
+   - **Windows:** tải `khc-boot-windows-x64.exe` → nháy đúp mở thẳng (không cần cài đặt).
+   - **macOS:** tải `khc-boot-macos-arm64` (chip Apple M1/M2/M3/M4) hoặc `khc-boot-macos-x64` (Intel).
+   - **Linux:** tải `khc-boot-linux-x64`.
+2. **Nếu thấy nút cam `↑ Nâng quyền Admin`** ở thanh trên cùng → bấm vào và chọn **Yes** để app có đủ quyền sửa máy.
+3. **Bấm `? Hướng dẫn` (phím `F1`)** hoặc **`Ctrl+K`** để chọn đúng việc bạn muốn làm (cài Win, cài app, cứu file, dọn ổ C, tạo USB cứu hộ...).
 
-### Linux (Ubuntu / Fedora / Live USB)
-```bash
-chmod +x ./khc-boot-linux-x64 && sudo ./khc-boot-linux-x64
-```
-
-### macOS (Apple Silicon & Intel)
-```bash
-chmod +x ./khc-boot-macos-arm64
-xattr -d com.apple.quarantine ./khc-boot-macos-arm64
-./khc-boot-macos-arm64
-```
+> **Mẹo tạo USB cứu hộ (khi máy không mở lên được Windows):** Cắm 1 chiếc USB (từ 8 GB trở lên) → mở tab **Tạo USB Boot** → chọn đúng ổ USB → bấm tạo trong ~2 phút. Sau khi khởi động từ USB vào giao diện KHC Boot, bạn có thể **rút USB ra mang sang máy khác** mà máy đầu vẫn dùng bình thường!
 
 ---
 
-## Cấu trúc dự án & Tự biên dịch
+## Dành cho lập trình viên & kỹ thuật viên
 
 <!-- AUTO:TREE:START -->
 ```text
@@ -97,16 +89,15 @@ khc-boot/
 <!-- AUTO:TREE:END -->
 
 ```bash
+# Tự biên dịch từ mã nguồn (Rust stable, chỉ 2 thư viện gốc: eframe + sysinfo)
 cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test -- --test-threads=1 && cargo build --release
 ```
 
 ---
 
-## Code Signing Policy & Privacy
+## Minh bạch, Bảo mật & Quyền riêng tư
 
-- **Code Signing:** Free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
-- **Build & Approval Process:** Official Windows release binaries are built exclusively from tagged commits (`v*`) on `main` via GitHub Actions ([release-multi-os.yml](.github/workflows/release-multi-os.yml)) with `--locked` dependencies, zero Clippy warnings, and 100% passing test suite. Only the project maintainer (`@npst6`) holds commit and signing approval permissions.
-- **Privacy Policy:** **KHC Boot** runs 100% locally with **zero telemetry, zero analytics, and zero background data collection**. Network requests occur only when explicitly triggered by the user.
-- **Security & Integrity:** Every release ships with `SHA256SUMS.txt` verified fail-closed by the built-in updater ([docs/SIGNING-GUIDE.md](docs/SIGNING-GUIDE.md)).
+- **100% Mã nguồn mở (MIT) & Không thu thập dữ liệu:** KHC Boot chạy hoàn toàn trên máy bạn, không quảng cáo, không theo dõi người dùng.
+- **Ký số chính thức:** Dự án áp dụng quy trình ký số mở miễn phí qua [SignPath.io](https://signpath.io/) (chứng chỉ bởi [SignPath Foundation](https://signpath.org/)). Mọi bản phát hành đều xây dựng tự động từ GitHub Actions kèm mã kiểm tra toàn vẹn `SHA256SUMS.txt` ([docs/SIGNING-GUIDE.md](docs/SIGNING-GUIDE.md)).
 
-Giấy phép: **[MIT License](LICENSE)** · Website: https://npst6.github.io/khc-boot/ · Mã nguồn: https://github.com/npst6/khc-boot
+Giấy phép: **[MIT License](LICENSE)** · Website: https://npst6.github.io/khc-boot/ · Báo lỗi bảo mật: [SECURITY.md](SECURITY.md)

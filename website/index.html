@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>KHC Boot v3.5.1 — Bộ Công Cụ Cứu Hộ &amp; Chẩn Đoán Phần Cứng Đa Nền Tảng</title>
-  <meta name="description" content="KHC Boot v3.5.1: Cài Windows 1 nút bấm, Zero-ADK WinPE, cứu dữ liệu RAID-5 XOR, 2-Pass Bad Sector Mapfile, đọc APFS/HFS+/ext4 ngay trong WinPE — 100% thuần Rust, mã nguồn mở MIT." />
+  <title>KHC Boot v3.5.1 — Cài Windows, Cài App, Cứu Dữ Liệu &amp; Kiểm Tra Máy Tính Miễn Phí</title>
+  <meta name="description" content="KHC Boot v3.5.1: Cài Windows 1 nút bấm, tự cài phần mềm mới nhất, cứu ảnh & tài liệu lỡ xóa, dọn ổ C đầy, sửa máy không vào Win — siêu nhẹ < 2.5 MB, miễn phí 100%, người mới cũng dùng được." />
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
@@ -34,26 +34,25 @@
       <div class="container hero-grid">
         <div class="hero-copy">
           <div class="pill-row">
-            <span class="pill pill-green">● Mã nguồn mở MIT · 0đ</span>
-            <span class="pill pill-blue">Apple Liquid Glass · 4x MSAA</span>
-            <span class="pill pill-purple">ChaCha20-Poly1305 AEAD</span>
-            <span class="pill pill-blue">Win · WinPE · Linux · macOS</span>
+            <span class="pill pill-green">● Miễn phí 100% · Không quảng cáo</span>
+            <span class="pill pill-blue">Siêu nhẹ &lt; 2.5 MB</span>
+            <span class="pill pill-purple">Chạy mượt cả máy cũ</span>
+            <span class="pill pill-blue">Windows · Mac · Linux</span>
           </div>
-          <h1>Bộ cứu hộ máy tính, cài Win &amp; KHC-Toolbox đa nền tảng — <span>100% thuần Rust</span>.</h1>
+          <h1>Cài Windows, cài phần mềm &amp; cứu máy tính — <span>ai cũng tự làm được</span>.</h1>
           <p class="lead">
-            Một tệp thực thi duy nhất <strong>&lt; 2.50 MB</strong> đồng bộ giao diện <strong>Apple Liquid Glass</strong> trên <strong>Windows 10/11, WinPE, Linux &amp; macOS</strong>:
-            cài <strong>Windows 11 25H2 tự động 1 nút bấm vào thẳng Desktop</strong> &amp; <strong>Direct-ISO 0 cần USB</strong>,
-            <strong>KHC-Toolbox 1 thư mục</strong> tự tải mới nhất &amp; cài app im lặng (<code>winget</code>/<code>brew</code>/<code>apt</code>),
-            <strong>KHC WinTune Pro</strong> có hoàn tác, <strong>SlimISO (LZX ~5p / LZMS)</strong>,
-            quét dung lượng <strong>NTFS <code>$MFT</code> kiểu WizTree</strong>, tìm file trùng <strong>SHA-256</strong>, biểu đồ <strong><code>gping</code></strong>, mã hóa <strong><code>.khcenc</code></strong> &amp; cứu dữ liệu <strong>RAID-5 · APFS · ext4</strong>.
+            Chỉ cần <strong>1 tệp duy nhất nhẹ chưa tới 2.5 MB</strong>, tải về mở lên dùng ngay không cần cài đặt:
+            <strong>cài lại hoặc sửa Windows chỉ bằng 1 nút bấm</strong> (có chế độ sửa ngay <strong>không cần USB</strong>),
+            <strong>tự tải &amp; cài đủ phần mềm mới nhất</strong> sau khi cài Win,
+            làm máy nhẹ mượt hơn (<strong>có nút quay lại như cũ</strong>), dọn ổ C đầy, cứu ảnh &amp; tài liệu lỡ xóa nhầm, khóa mật khẩu tệp riêng tư và kiểm tra sức khỏe toàn bộ máy tính.
           </p>
           <div class="cta-row">
-            <a class="btn btn-primary btn-lg" href="#phien-ban">⬇ Tải KHC Boot v3.5.1</a>
-            <a class="btn btn-outline btn-lg" href="#huong-dan">📖 Xem hướng dẫn từ A→Z</a>
-            <a class="btn btn-ghost btn-lg" href="https://github.com/npst6/khc-boot" target="_blank" rel="noopener">GitHub Repo ↗</a>
+            <a class="btn btn-primary btn-lg" href="#phien-ban">⬇ Tải miễn phí KHC Boot v3.5.1</a>
+            <a class="btn btn-outline btn-lg" href="#huong-dan">📖 Xem hướng dẫn dễ hiểu</a>
+            <a class="btn btn-ghost btn-lg" href="https://github.com/npst6/khc-boot" target="_blank" rel="noopener">Mã nguồn GitHub ↗</a>
           </div>
           <p class="hero-note">
-            ✓ Không quảng cáo · ✓ Không báo nhầm virus · ✓ 120/120 unit tests · 0 Clippy warnings · CI 3 HĐH
+            ✓ Không quảng cáo · ✓ Sạch virus 100% · ✓ Có sẵn nút ? Hướng dẫn ngay trong app · ✓ 120/120 unit tests
           </p>
         </div>
 
@@ -76,11 +75,11 @@
     <!-- METRICS STRIP -->
     <section class="metrics">
       <div class="container metrics-grid">
-        <div class="metric"><strong>&lt; 2.50 MB</strong><span>Tệp thực thi Rust duy nhất</span></div>
-        <div class="metric"><strong>&lt; 45 MB</strong><span>RAM nghỉ · &lt; 1% CPU · 4x MSAA</span></div>
-        <div class="metric"><strong>RFC 8439</strong><span>Mã hóa ChaCha20-Poly1305 AEAD</span></div>
-        <div class="metric"><strong>314+</strong><span>Gói driver WHQL (Dell + HP + 2026)</span></div>
-        <div class="metric"><strong>3 HĐH</strong><span>Windows/WinPE · Linux · macOS</span></div>
+        <div class="metric"><strong>&lt; 2.5 MB</strong><span>1 tệp duy nhất, tải xong mở ngay</span></div>
+        <div class="metric"><strong>Siêu nhẹ</strong><span>Chạy mượt cả máy cũ, RAM yếu</span></div>
+        <div class="metric"><strong>1 Nút Bấm</strong><span>Tự cài Win &amp; tự cài đủ phần mềm</span></div>
+        <div class="metric"><strong>0đ · Mở</strong><span>Miễn phí trọn đời, không quảng cáo</span></div>
+        <div class="metric"><strong>3 HĐH</strong><span>Windows · macOS · Linux</span></div>
       </div>
     </section>
 
@@ -88,69 +87,69 @@
     <section id="tinh-nang" class="section">
       <div class="container">
         <div class="section-head">
-          <span class="eyebrow">TÍNH NĂNG TOÀN DIỆN</span>
-          <h2>Mọi công cụ kỹ thuật viên cần — gọn trong 1 nút bấm</h2>
-          <p>Thiết kế để thay thế hàng chục phần mềm rời rạc, giảm thao tác gõ lệnh và chặn tuyệt đối nguy cơ format nhầm ổ dữ liệu khách.</p>
+          <span class="eyebrow">LÀM ĐƯỢC NHỮNG GÌ?</span>
+          <h2>Mọi việc chăm sóc &amp; sửa máy tính — gói gọn dễ hiểu</h2>
+          <p>Không cần nhớ câu lệnh khó hiểu, không lo bấm nhầm mất dữ liệu. Mở lên là thấy rõ từng mục tiếng Việt.</p>
         </div>
 
         <div class="feature-grid">
           <article class="card">
-            <div class="card-icon blue">⚡</div>
-            <h3>Tạo USB Boot &amp; HDD Boot 1 chạm</h3>
+            <div class="card-icon green">▤</div>
+            <h3>Cài Lại &amp; Sửa Windows 1 Nút Bấm</h3>
             <ul>
-              <li>Hỗ trợ song song <strong>UEFI Secure Boot</strong> (ký số Microsoft) &amp; <strong>Legacy BIOS</strong>.</li>
-              <li>Tự động chọn <strong>Dual-Partition</strong> (NTFS Data + FAT32 Boot ẩn) cho USB ≥ 8 GB hoặc <strong>Compact</strong> cho USB 2 GB.</li>
-              <li><strong>HDD Boot 1 chạm</strong>: cài WinPE ngay vào menu khởi động ổ cứng, cứu hộ không cần USB.</li>
+              <li><strong>Cài mới tự động:</strong> Bấm 1 nút là máy tự cài xong Windows 10/11 vào thẳng màn hình chính (dùng được cả trên máy đời cũ).</li>
+              <li><strong>Sửa lỗi không cần USB:</strong> Chọn file cài Windows có sẵn trên máy để sửa lỗi mà <strong>giữ nguyên dữ liệu</strong> hoặc cài lại sạch.</li>
+              <li><strong>Làm máy mượt hơn (có hoàn tác):</strong> Tối ưu cho làm việc, chơi game, tiết kiệm pin — không thích có thể bấm quay lại mặc định.</li>
             </ul>
           </article>
 
           <article class="card">
-            <div class="card-icon orange">🛡</div>
-            <h3>Cứu Windows Offline &amp; Tự Chẩn Đoán</h3>
+            <div class="card-icon teal">⚡</div>
+            <h3>Tự Cài Phần Mềm Mới Nhất &amp; Dọn Ổ C</h3>
             <ul>
-              <li><strong>Tự chẩn đoán 1 chạm</strong>: quét <code>winload</code>, Registry hives, <code>RegBack</code>, <code>Minidump</code> BSOD → chỉ rõ bước sửa.</li>
-              <li><strong>Xóa trắng mật khẩu &amp; mở khóa tài khoản SAM</strong> ngay trong WinPE (tự sao lưu <code>SAM.khc_bak</code>).</li>
-              <li><strong>Gỡ Windows Update lỗi offline</strong>, tắt Driver BSOD (<code>Start=4</code>), sửa SFC/DISM/CHKDSK, khôi phục <code>RegBack</code>, mở/tắt BitLocker.</li>
+              <li><strong>Cài hàng loạt phần mềm 1 chạm:</strong> Tick chọn app cần dùng (Chrome, đọc PDF, giải nén, xem ảnh, gửi file qua Wi-Fi...) → tự tải bản mới nhất &amp; tự cài xong hết.</li>
+              <li><strong>Dọn ổ C bị đầy:</strong> Chỉ rõ thư mục nào chiếm nhiều dung lượng nhất trong vài giây &amp; tìm các tệp trùng nhau để xóa bớt.</li>
+              <li><strong>1 thư mục gọn gàng:</strong> Gom sẵn bộ cài vào USB để cài nhanh cho nhiều máy không cần tải lại.</li>
             </ul>
           </article>
 
           <article class="card">
             <div class="card-icon purple">⛨</div>
-            <h3>Cứu Dữ Liệu &amp; KHC Crypto Vault <code>.khcenc</code></h3>
+            <h3>Cứu Ảnh, Tài Liệu &amp; Khóa File Riêng Tư</h3>
             <ul>
-              <li><strong>KHC Crypto Vault thuần Rust:</strong> Mã hóa/giải mã streaming <code>.khcenc</code> chuẩn <strong>ChaCha20-Poly1305 AEAD + PBKDF2-SHA256 (100k vòng)</strong>, phát hiện sửa 1 bit ngay lập tức.</li>
-              <li><strong>Sao ảnh Smart <code>.khcimg</code></strong>: đọc NTFS <code>$Bitmap</code> bỏ vùng trống, nén LZ4, <strong>duyệt &amp; trích xuất file lẻ 0 driver</strong> + SHA-256 fail-closed.</li>
-              <li><strong>Ca cực nặng thuần Rust (0 Driver ngay trong WinPE):</strong> Tái tạo <strong>RAID-5 XOR Parity</strong> (kể cả chết 1 đĩa), <strong>cứu ổ chết cơ 2-Pass + <code>.mapfile</code></strong>, đọc/trích xuất <strong>macOS APFS/HFS+</strong> &amp; <strong>Linux ext2/3/4</strong>.</li>
+              <li><strong>Cứu file lỡ xóa nhầm:</strong> Tìm lại ảnh, Word, Excel, PDF, video bị xóa trên máy tính, USB, thẻ nhớ — chỉ đọc, không làm hỏng thêm dữ liệu.</li>
+              <li><strong>Sao lưu &amp; lấy lẻ từng file:</strong> Lưu dự phòng cả ổ đĩa gọn nhẹ, cần lấy riêng 1 file thì mở ra trích xuất ngay.</li>
+              <li><strong>Khóa mật khẩu tệp riêng tư:</strong> Kéo-thả file vào app, đặt mật khẩu để bảo vệ an toàn tuyệt đối.</li>
             </ul>
           </article>
 
           <article class="card">
-            <div class="card-icon green">▤</div>
-            <h3>Cài Win 1 Nút · 0-USB · WinTune &amp; SlimISO</h3>
+            <div class="card-icon orange">🛡</div>
+            <h3>Sửa Máy Không Vào Win &amp; Quên Mật Khẩu</h3>
             <ul>
-              <li><strong>Cài Win 11 25H2 1 nút &amp; Direct-ISO (0 cần USB):</strong> Tự chia GPT UEFI, Bypass TPM/RAM/SB, bỏ OOBE vào thẳng Desktop hoặc sửa/cài mới trực tiếp từ file <code>.iso</code> (<code>setupprep /product server</code>).</li>
-              <li><strong>KHC WinTune Pro (100% Offline):</strong> 3 preset (Standard / Laptop / Gaming) + <strong>Hoàn tác mặc định</strong> (System Restore Point) + Windows Update chỉ Security.</li>
-              <li><strong>KHC SlimISO (0 cần ADK):</strong> Chọn nén nhanh <strong>LZX (~5p)</strong> hoặc siêu gọn <strong>LZMS (~35p)</strong>, cắt bloat nhưng <strong>giữ nguyên 100% Windows Update</strong>.</li>
+              <li><strong>Tự kiểm tra nguyên nhân:</strong> Bấm 1 nút để app tự soi xem máy bị lỗi khởi động, lỗi cập nhật hay lỗi driver màn hình xanh.</li>
+              <li><strong>Hỗ trợ khi quên mật khẩu:</strong> Xóa mật khẩu tài khoản máy tính cục bộ hoặc gỡ kẹt mã PIN để vào lấy dữ liệu (có nút khôi phục về như cũ).</li>
+              <li><strong>Mở khóa ổ đĩa:</strong> Nhập mã khôi phục 48 số để mở ổ bị khóa bảo mật và tắt khóa khi cần.</li>
             </ul>
           </article>
 
           <article class="card">
-            <div class="card-icon teal">🔬</div>
-            <h3>Phần Cứng · WizTree <code>$MFT</code> · <code>gping</code> &amp; KHC-Toolbox</h3>
+            <div class="card-icon blue">💻</div>
+            <h3>Tạo USB Cứu Hộ Nhanh (Rút USB Vẫn Dùng Được)</h3>
             <ul>
-              <li><strong>KHC-Toolbox 1 thư mục (Win · macOS · Linux):</strong> Tick chọn &amp; tự tải mới nhất + cài im lặng, tải Offline vào <code>Installers\</code>, cài hàng loạt <code>.msi/.exe</code> &amp; cập nhật mọi app 1 chạm.</li>
-              <li><strong>Thuần Rust siêu tốc:</strong> Quét dung lượng <strong>NTFS <code>$MFT</code> kiểu WizTree</strong> (fallback <code>dust</code>), tìm file trùng <strong>SHA-256 (<code>czkawka</code>)</strong> &amp; biểu đồ độ trễ <strong><code>gping</code></strong> realtime.</li>
-              <li><strong>Stress &amp; Biên bản:</strong> CPU đa luồng, RAM 3 vòng, GPU OpenGL 3.3, SSD Unbuffered, SMART, Pin, Màn/Phím/Chuột/Loa → xuất biên bản HTML bàn giao khách.</li>
+              <li><strong>Tạo USB trong ~2 phút:</strong> Tự nhận đúng ổ USB, khóa bảo vệ ổ cứng máy tính để không bao giờ xóa nhầm dữ liệu.</li>
+              <li><strong>Rút USB ra vẫn dùng bình thường:</strong> Khởi động xong vào giao diện là có thể rút USB mang sang cắm máy khác.</li>
+              <li><strong>Cứu hộ từ xa 1 chạm:</strong> Tích hợp sẵn nút mở điều khiển từ xa (RustDesk) để nhờ người thân hoặc thợ hỗ trợ.</li>
             </ul>
           </article>
 
           <article class="card">
-            <div class="card-icon red">🔌</div>
-            <h3>Full 314+ Driver WHQL &amp; Mở Rộng USB</h3>
+            <div class="card-icon red">🔬</div>
+            <h3>Kiểm Tra Toàn Bộ Máy &amp; Xuất Phiếu In</h3>
             <ul>
-              <li>Nhúng sẵn <strong>314+ gói driver ký số Microsoft WHQL</strong> (Dell, HP, Intel VMD Gen 8–15, AMD RAID/NVMe, Intel I217–I226, Realtek, Broadcom, Killer, Wi-Fi 6E/7, Touchpad I2C, USB RNDIS).</li>
-              <li><strong>Tự động nhận driver bổ sung</strong> trong USB <code>\Drivers\</code> khi boot WinPE.</li>
-              <li><strong>Tự động cập nhật khi cắm USB</strong> &amp; tự nhận App Portable trong <code>\Apps\</code>, <code>\Tools\</code> (gồm RustDesk Remote WinPE).</li>
+              <li><strong>Kiểm tra trước khi mua/sửa máy:</strong> Xem sức khỏe ổ cứng, độ chai pin laptop, đo tốc độ ổ cứng &amp; kiểm tra mạng có bị lag/rớt không.</li>
+              <li><strong>Kiểm tra ngoại vi:</strong> Soi điểm chết màn hình, liệt phím, lỗi double-click chuột, test loa trái/phải, mic và webcam.</li>
+              <li><strong>Xuất phiếu bàn giao:</strong> Tự động chấm Đạt / Cần xử lý và xuất biên bản gọn đẹp để lưu hoặc in A4.</li>
             </ul>
           </article>
         </div>
