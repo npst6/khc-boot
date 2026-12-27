@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
   KHC Boot-WinPE-Pro Builder: Builds a clean Win11PE amd64 ISO from Microsoft ADK
   with WMI/PowerShell/StorageWMI/Wi-Fi + Vietnamese Fonts + Drivers + khc-boot.exe.
@@ -278,6 +278,12 @@ if "%CH%"=="9" wpeutil shutdown
 goto MENU
 "@
   [System.IO.File]::WriteAllText($startnet, $startBody, (New-Object System.Text.UTF8Encoding $false))
+
+  # Lossless WinSxS bloat cleanup (strips superseded packages before /Commit + /Compress:max, 0 features lost)
+  if (-not $FastRepack) {
+    Write-Host "  + Don WinSxS (/StartComponentCleanup /ResetBase) giam dung luong boot.wim..." -ForegroundColor Cyan
+    & $adkDism /Image:"$mnt" /Cleanup-Image /StartComponentCleanup /ResetBase | Out-Null
+  }
 
   Write-Host "[5/6] Luu boot.wim..." -ForegroundColor Cyan
   & $adkDism /Unmount-Image /MountDir:"$mnt" /Commit
