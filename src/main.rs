@@ -112,6 +112,7 @@ pub struct KhcBootApp {
     pub forensics_subtab: u8,
     pub offline_subtab: u8,
     pub dark_mode: bool,
+    pub low_spec_mode: bool,
     pub ui_zoom: f32,
     pub is_admin: bool,
     winpe_maximize_pending: bool,
@@ -186,6 +187,10 @@ impl KhcBootApp {
             .map(|s| s.ui_zoom.clamp(0.75, 1.75))
             .unwrap_or(1.0);
         let probe = HardwareProbe::new();
+        let low_spec_mode = probe.snapshot.ram_total_gb <= 4.5
+            || probe.snapshot.cpu_threads <= 2
+            || (cfg!(target_os = "windows")
+                && std::path::Path::new("X:\\Windows\\System32").exists());
         let threads = probe.snapshot.cpu_threads.max(1);
         let default_report_dir = saved
             .as_ref()
@@ -212,6 +217,7 @@ impl KhcBootApp {
             forensics_subtab: 0,
             offline_subtab: 0,
             dark_mode,
+            low_spec_mode,
             ui_zoom,
             is_admin: is_elevated(),
             winpe_maximize_pending: cfg!(target_os = "windows")
@@ -642,16 +648,24 @@ fn main() -> eframe::Result<()> {
 
     let is_winpe_env =
         cfg!(target_os = "windows") && std::path::Path::new("X:\\Windows\\System32").exists();
+    let is_low_spec = is_winpe_env
+        || std::thread::available_parallelism()
+            .map(|n| n.get() <= 2)
+            .unwrap_or(false);
     let mut viewport = egui::ViewportBuilder::default()
-        .with_inner_size([1160.0, 750.0])
-        .with_min_inner_size([920.0, 600.0])
+        .with_inner_size(if is_low_spec {
+            [960.0, 640.0]
+        } else {
+            [1160.0, 750.0]
+        })
+        .with_min_inner_size([780.0, 540.0])
         .with_icon(Arc::new(build_app_window_icon()));
     if is_winpe_env {
         viewport = viewport.with_maximized(true);
     }
     let options = eframe::NativeOptions {
         viewport,
-        multisampling: if is_winpe_env { 0 } else { 4 },
+        multisampling: if is_low_spec { 0 } else { 4 },
         ..Default::default()
     };
     let res = eframe::run_native(

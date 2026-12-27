@@ -441,9 +441,11 @@ pub fn make_mock_output(success: bool, stdout: &str, stderr: &str) -> std::proce
 
 #[cfg_attr(coverage_nightly, coverage(off))]
 fn read_pipe_to_vec(mut pipe: Option<impl std::io::Read>) -> Vec<u8> {
+    use std::io::Read;
     let mut buf = Vec::new();
     if let Some(ref mut p) = pipe {
-        let _ = p.read_to_end(&mut buf);
+        // Cap child stdout/stderr at 4 MiB to prevent OOM on low-RAM PCs & WinPE (512 MB RAM)
+        let _ = p.take(4 * 1024 * 1024).read_to_end(&mut buf);
     }
     buf
 }

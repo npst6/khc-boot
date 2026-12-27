@@ -429,7 +429,9 @@ impl KhcBootApp {
                     .inner_margin(egui::Margin::symmetric(20.0, 14.0)),
             )
             .show(ctx, |ui| {
-                ui::theme::paint_liquid_glass_ambient(ui, self.dark_mode);
+                if !self.low_spec_mode {
+                    ui::theme::paint_liquid_glass_ambient(ui, self.dark_mode);
+                }
                 // Apple macOS Sequoia floating toast banner (auto-dismisses after 4s)
                 if let Some((ref msg, since)) = self.toast_msg.clone() {
                     if since.elapsed() < Duration::from_secs(4) {

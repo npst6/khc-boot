@@ -57,14 +57,23 @@ pub fn fill_os_random(out: &mut [u8]) -> Result<(), String> {
     }
 }
 
-pub fn hmac_sha256(key: &[u8], msg: &[u8]) -> [u8; 32] {
+struct SecretKey([u8; 32]);
+
+impl Drop for SecretKey {
+    fn drop(&mut self) {
+        zeroize(&mut self.0);
+    }
+}
+
+pub fn pbkdf2_hmac_sha256(password: &[u8], salt: &[u8], iterations: u32) -> [u8; 32] {
+    let iters = iterations.max(1);
     let mut k_block = [0u8; 64];
-    if key.len() > 64 {
+    if password.len() > 64 {
         let mut h = Sha256Hasher::new();
-        h.update(key);
+        h.update(password);
         k_block[..32].copy_from_slice(&h.finalize_bytes());
     } else {
-        k_block[..key.len()].copy_from_slice(key);
+        k_block[..password.len()].copy_from_slice(password);
     }
     let mut ipad = [0x36u8; 64];
     let mut opad = [0x5cu8; 64];
@@ -72,34 +81,30 @@ pub fn hmac_sha256(key: &[u8], msg: &[u8]) -> [u8; 32] {
         ipad[i] ^= k_block[i];
         opad[i] ^= k_block[i];
     }
-    let mut inner = Sha256Hasher::new();
-    inner.update(&ipad);
-    inner.update(msg);
-    let inner_hash = inner.finalize_bytes();
-
-    let mut outer = Sha256Hasher::new();
-    outer.update(&opad);
-    outer.update(&inner_hash);
-    let out = outer.finalize_bytes();
-    zeroize(&mut k_block);
-    zeroize(&mut ipad);
-    zeroize(&mut opad);
-    out
-}
-
-pub fn pbkdf2_hmac_sha256(password: &[u8], salt: &[u8], iterations: u32) -> [u8; 32] {
-    let iters = iterations.max(1);
-    let mut salt_blk = Vec::with_capacity(salt.len() + 4);
-    salt_blk.extend_from_slice(salt);
-    salt_blk.extend_from_slice(&1u32.to_be_bytes());
-    let mut u = hmac_sha256(password, &salt_blk);
+    let hmac_pre = |msg: &[u8], extra: &[u8]| -> [u8; 32] {
+        let mut inner = Sha256Hasher::new();
+        inner.update(&ipad);
+        inner.update(msg);
+        if !extra.is_empty() {
+            inner.update(extra);
+        }
+        let ih = inner.finalize_bytes();
+        let mut outer = Sha256Hasher::new();
+        outer.update(&opad);
+        outer.update(&ih);
+        outer.finalize_bytes()
+    };
+    let mut u = hmac_pre(salt, &1u32.to_be_bytes());
     let mut dk = u;
     for _ in 1..iters {
-        u = hmac_sha256(password, &u);
+        u = hmac_pre(&u, &[]);
         for i in 0..32 {
             dk[i] ^= u[i];
         }
     }
+    zeroize(&mut k_block);
+    zeroize(&mut ipad);
+    zeroize(&mut opad);
     zeroize(&mut u);
     dk
 }
@@ -383,7 +388,7 @@ pub fn encrypt_file_streaming(
     let mut base_nonce = [0u8; 8];
     fill_os_random(&mut salt)?;
     fill_os_random(&mut base_nonce)?;
-    let mut key = pbkdf2_hmac_sha256(password.as_bytes(), &salt, iterations);
+    let key = SecretKey(pbkdf2_hmac_sha256(password.as_bytes(), &salt, iterations));
 
     let mut header = [0u8; HEADER_LEN];
     header[0..8].copy_from_slice(MAGIC);
@@ -411,7 +416,7 @@ pub fn encrypt_file_streaming(
         let is_final = filled < buf.len();
         let nonce = chunk_nonce(&base_nonce, chunk_idx);
         let aad = chunk_aad(&header, chunk_idx, is_final);
-        let (ct, tag) = aead_encrypt(&key, &nonce, &aad, &buf[..filled]);
+        let (ct, tag) = aead_encrypt(&key.0, &nonce, &aad, &buf[..filled]);
         out.write_all(&(filled as u32).to_le_bytes())
             .map_err(fmt_err)?;
         out.write_all(&[u8::from(is_final)]).map_err(fmt_err)?;
@@ -426,7 +431,6 @@ pub fn encrypt_file_streaming(
             .ok_or_else(|| "Tệp vượt quá giới hạn chunk mã hóa.".to_string())?;
     }
     out.flush().map_err(fmt_err)?;
-    zeroize(&mut key);
     Ok(total)
 }
 
@@ -440,6 +444,9 @@ pub fn decrypt_file_streaming(src: &Path, dst: &Path, password: &str) -> Result<
         return Err("Không đúng định dạng mã hóa KHCENC01.".to_string());
     }
     let iterations = u32::from_le_bytes([header[8], header[9], header[10], header[11]]);
+    if !(1..=2_000_000).contains(&iterations) {
+        return Err("Số vòng PBKDF2 trong header không hợp lệ (chặn DoS).".to_string());
+    }
     let chunk_size = u32::from_le_bytes([header[12], header[13], header[14], header[15]]) as usize;
     if !(1024..=16 * 1024 * 1024).contains(&chunk_size) {
         return Err("Kích thước chunk trong header không hợp lệ.".to_string());
@@ -448,7 +455,7 @@ pub fn decrypt_file_streaming(src: &Path, dst: &Path, password: &str) -> Result<
     let mut base_nonce = [0u8; 8];
     salt.copy_from_slice(&header[16..32]);
     base_nonce.copy_from_slice(&header[32..40]);
-    let mut key = pbkdf2_hmac_sha256(password.as_bytes(), &salt, iterations);
+    let key = SecretKey(pbkdf2_hmac_sha256(password.as_bytes(), &salt, iterations));
 
     let mut out = File::create(dst).map_err(fmt_err)?;
     let mut chunk_idx = 0u32;
@@ -471,7 +478,7 @@ pub fn decrypt_file_streaming(src: &Path, dst: &Path, password: &str) -> Result<
             inp.read_exact(&mut tag).map_err(fmt_err)?;
             let nonce = chunk_nonce(&base_nonce, chunk_idx);
             let aad = chunk_aad(&header, chunk_idx, is_final);
-            let pt = aead_decrypt(&key, &nonce, &aad, &ct, &tag)?;
+            let pt = aead_decrypt(&key.0, &nonce, &aad, &ct, &tag)?;
             if !pt.is_empty() {
                 out.write_all(&pt).map_err(fmt_err)?;
                 total += pt.len() as u64;
@@ -485,7 +492,7 @@ pub fn decrypt_file_streaming(src: &Path, dst: &Path, password: &str) -> Result<
         }
         out.flush().map_err(fmt_err)
     })();
-    zeroize(&mut key);
+    drop(key);
     if let Err(e) = res {
         drop(out);
         let _ = std::fs::remove_file(dst);

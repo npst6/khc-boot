@@ -68,6 +68,7 @@ pub struct DownloaderState {
 
 /// Builds a self-elevating (1-click UAC) PowerShell script that bootstraps `winget` on fresh Windows
 /// and silently installs the latest official version of each requested `winget` package ID.
+#[cfg(any(target_os = "windows", test))]
 pub fn build_silent_winget_script(ids: &[&str]) -> Result<String, String> {
     if ids.is_empty() {
         return Err("Hãy tick chọn ít nhất 1 ứng dụng cần cài.".into());
@@ -178,6 +179,7 @@ pub fn build_install_local_folder_script(installers_dir: &str) -> Result<String,
 }
 
 /// Builds a self-elevating 1-click script to silently upgrade all installed Windows apps via `winget upgrade --all`.
+#[cfg(any(target_os = "windows", test))]
 pub fn build_upgrade_all_apps_script() -> String {
     "$ErrorActionPreference='Continue'\r\n\
      $isAdm = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)\r\n\
