@@ -318,6 +318,117 @@ pub fn reassemble_raid0_two_disks(
     Ok(written)
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Raid5Detected {
+    pub order: [usize; 3],
+    pub stripe_kb: usize,
+    pub score: u32,
+    pub signature: &'static str,
+}
+
+fn score_fs_header(head: &[u8]) -> (u32, &'static str) {
+    let mut score = 0u32;
+    let mut sig = "Raw/Unknown";
+    if head.len() >= 520 && &head[512..520] == b"EFI PART" {
+        score += 50;
+        sig = "GPT (EFI PART)";
+    }
+    if head.len() >= 512 && head[510] == 0x55 && head[511] == 0xAA {
+        score += 20;
+        if sig == "Raw/Unknown" {
+            sig = "MBR (0x55AA)";
+        }
+    }
+    if head.len() >= 11 && &head[3..11] == b"NTFS    " {
+        score += 45;
+        sig = "NTFS";
+    } else if head.len() >= 11 && &head[3..11] == b"EXFAT   " {
+        score += 35;
+        sig = "exFAT";
+    } else if head.len() >= 36 && &head[32..36] == b"NXSB" {
+        score += 45;
+        sig = "Apple APFS";
+    } else if head.len() >= 1082 && head[1080] == 0x53 && head[1081] == 0xEF {
+        score += 40;
+        sig = "Linux ext2/3/4";
+    }
+    (score, sig)
+}
+
+/// Pure-Rust RAID-5 Auto-Detector: tests all 6 disk-order permutations × `[16, 32, 64, 128]` KiB
+/// stripes (including degraded mode with 1 missing disk) and picks the highest-scoring layout.
+pub fn auto_detect_raid5_layout(disks: &[Option<&Path>; 3]) -> Result<Raid5Detected, String> {
+    let missing = disks.iter().filter(|d| d.is_none()).count();
+    if missing > 1 {
+        return Err("Cần tối thiểu 2/3 đĩa để tự dò RAID-5.".to_string());
+    }
+    const SAMPLE: usize = 256 * 1024;
+    let mut raw: [Option<Vec<u8>>; 3] = [None, None, None];
+    for i in 0..3 {
+        if let Some(p) = disks[i] {
+            let mut f = File::open(p).map_err(fmt_err)?;
+            let mut buf = vec![0u8; SAMPLE];
+            let n = f.read(&mut buf).map_err(fmt_err)?;
+            buf.truncate(n.max(4096));
+            raw[i] = Some(buf);
+        }
+    }
+    const PERMS: [[usize; 3]; 6] = [
+        [0, 1, 2],
+        [0, 2, 1],
+        [1, 0, 2],
+        [1, 2, 0],
+        [2, 0, 1],
+        [2, 1, 0],
+    ];
+    let mut best: Option<Raid5Detected> = None;
+    for perm in PERMS {
+        for &stripe_kb in &[64usize, 128, 32, 16] {
+            let sb = stripe_kb * 1024;
+            let mut stripes: [Vec<u8>; 3] = [vec![0u8; sb], vec![0u8; sb], vec![0u8; sb]];
+            let mut miss_slot = None;
+            for (slot, &orig) in perm.iter().enumerate() {
+                if let Some(ref data) = raw[orig] {
+                    let take = sb.min(data.len());
+                    stripes[slot][..take].copy_from_slice(&data[..take]);
+                } else {
+                    miss_slot = Some(slot);
+                }
+            }
+            if let Some(m) = miss_slot {
+                let mut recon = vec![0u8; sb];
+                for (slot, b) in stripes.iter().enumerate() {
+                    if slot != m {
+                        for (dst, &src) in recon.iter_mut().zip(b.iter()) {
+                            *dst ^= src;
+                        }
+                    }
+                }
+                stripes[m] = recon;
+            }
+            // Left-Symmetric row 0: parity is on disk 2, data starts at disk 0 then disk 1
+            let (mut sc, sig) = score_fs_header(&stripes[0]);
+            if sc > 0 && miss_slot.is_none() {
+                // Verify XOR parity holds for row 0
+                let xor_zero =
+                    (0..512.min(sb)).all(|j| (stripes[0][j] ^ stripes[1][j] ^ stripes[2][j]) == 0);
+                if xor_zero {
+                    sc += 25;
+                }
+            }
+            if best.as_ref().is_none_or(|b| sc > b.score) {
+                best = Some(Raid5Detected {
+                    order: perm,
+                    stripe_kb,
+                    score: sc,
+                    signature: sig,
+                });
+            }
+        }
+    }
+    best.ok_or_else(|| "Không tìm thấy cấu trúc RAID-5 hợp lệ.".to_string())
+}
+
 /// Reassembles a 3..8-disk Software RAID-5 (Left-Symmetric standard layout) array into a single
 /// flat `.img` file. Supports **Degraded Mode** when 1 member disk is dead/missing (`None`) by
 /// reconstructing every missing stripe via real-time XOR parity from the surviving disks.

@@ -671,6 +671,9 @@ impl KhcBootApp {
                         .suffix(" MB"),
                 );
                 if !self.forensics.is_busy() {
+                    if ui.button("Tự dò RAID-5").clicked() {
+                        self.forensics.auto_detect_raid5_sync();
+                    }
                     if apple_button(ui, "Ghép RAID-0", p.purple).clicked() {
                         self.forensics.start_reassemble_raid0();
                     }

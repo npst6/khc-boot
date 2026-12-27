@@ -411,6 +411,18 @@ impl KhcBootApp {
                 {
                     self.partition_pro.start_smart_partclone_backup_async();
                 }
+                if ui
+                    .button("GParted (Move-Left / Merge)")
+                    .on_hover_text("Mở GParted trên KHC-Boot-Live (Linux) để di chuyển phân vùng sang trái hoặc gộp không liền kề.")
+                    .clicked()
+                {
+                    #[cfg(target_os = "linux")]
+                    let _ = std::process::Command::new("gparted").spawn();
+                    #[cfg(not(target_os = "linux"))]
+                    self.partition_pro.set_status_msg(
+                        "Move phân vùng sang trái / gộp không liền kề cần chạy GParted có sẵn trong KHC-Boot-Live ISO (Linux Live).",
+                    );
+                }
             });
         });
 

@@ -2543,3 +2543,44 @@ fn raid5_parity_degraded_multipass_bad_disk_and_apple_hfs_apfs_work_end_to_end()
 
     let _ = fs::remove_dir_all(&tmp);
 }
+
+#[test]
+fn raid5_auto_detect_recovers_shuffled_and_degraded_array() {
+    let tmp = std::env::temp_dir().join(format!("khc_raid5_auto_{}", std::process::id()));
+    let _ = fs::create_dir_all(&tmp);
+    let stripe = 64 * 1024;
+    let mut d0 = vec![0u8; stripe];
+    d0[510] = 0x55;
+    d0[511] = 0xAA;
+    d0[512..520].copy_from_slice(b"EFI PART");
+    let mut d1 = vec![0x33u8; stripe];
+    d1[0..4].copy_from_slice(b"DATA");
+    let d2: Vec<u8> = d0.iter().zip(d1.iter()).map(|(a, b)| a ^ b).collect();
+
+    let p0 = tmp.join("disk0.img");
+    let p1 = tmp.join("disk1.img");
+    let p2 = tmp.join("disk2.img");
+    fs::write(&p0, &d0).unwrap();
+    fs::write(&p1, &d1).unwrap();
+    fs::write(&p2, &d2).unwrap();
+
+    // Shuffled cables [p2, p0, p1] -> must detect d0 is index 1 & GPT signature + XOR parity!
+    let det = ext4_browser::auto_detect_raid5_layout(&[
+        Some(p2.as_path()),
+        Some(p0.as_path()),
+        Some(p1.as_path()),
+    ])
+    .unwrap();
+    assert_eq!(det.order[0], 1, "original d0 must be placed at slot 0");
+    assert_eq!(det.signature, "GPT (EFI PART)");
+    assert!(det.score >= 70);
+
+    // Degraded mode (d0 DEAD/None, surviving d1 & d2) -> XOR reconstructs d0's GPT header!
+    let deg =
+        ext4_browser::auto_detect_raid5_layout(&[None, Some(p1.as_path()), Some(p2.as_path())])
+            .unwrap();
+    assert_eq!(deg.signature, "GPT (EFI PART)");
+    assert!(deg.score >= 70);
+
+    let _ = fs::remove_dir_all(&tmp);
+}

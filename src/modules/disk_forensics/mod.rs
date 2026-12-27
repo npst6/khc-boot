@@ -915,6 +915,32 @@ impl DiskForensicsState {
     }
 
     /// Reassembles a 3-disk Software RAID-5 array (supports 1 dead/blank disk via XOR parity!).
+    pub fn auto_detect_raid5_sync(&mut self) {
+        let p0 = self.raid_disk0.trim().to_string();
+        let p1 = self.raid_disk1.trim().to_string();
+        let p2 = self.raid_disk2.trim().to_string();
+        let b0 = (!p0.is_empty()).then(|| PathBuf::from(&p0));
+        let b1 = (!p1.is_empty()).then(|| PathBuf::from(&p1));
+        let b2 = (!p2.is_empty()).then(|| PathBuf::from(&p2));
+        let refs = [b0.as_deref(), b1.as_deref(), b2.as_deref()];
+        match ext4_browser::auto_detect_raid5_layout(&refs) {
+            Ok(det) => {
+                let orig = [p0, p1, p2];
+                self.raid_disk0 = orig[det.order[0]].clone();
+                self.raid_disk1 = orig[det.order[1]].clone();
+                self.raid_disk2 = orig[det.order[2]].clone();
+                self.raid_stripe_kb = det.stripe_kb;
+                lock_mut(&self.shared).status = format!(
+                    "TỰ DÒ RAID-5 THÀNH CÔNG: Thứ tự đĩa {:?} · Stripe {} KB · Phát hiện {} (Điểm {}). Đã tự sắp xếp lại ô đĩa!",
+                    det.order, det.stripe_kb, det.signature, det.score
+                );
+            }
+            Err(e) => {
+                lock_mut(&self.shared).status = format!("Tự dò RAID-5 thất bại: {e}");
+            }
+        }
+    }
+
     pub fn start_reassemble_raid5(&self) {
         let p0 = self.raid_disk0.trim().to_string();
         let p1 = self.raid_disk1.trim().to_string();

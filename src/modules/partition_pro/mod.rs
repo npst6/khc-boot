@@ -291,6 +291,11 @@ impl PartitionProState {
             .unwrap_or_default()
     }
 
+    #[cfg(not(target_os = "linux"))]
+    pub fn set_status_msg(&self, msg: &str) {
+        lock_mut(&self.shared).status = msg.to_string();
+    }
+
     #[cfg(test)]
     pub fn log(&self) -> Vec<String> {
         self.shared
