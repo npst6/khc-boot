@@ -101,16 +101,24 @@ impl KhcBootApp {
             crate::ui::theme::hwrap(ui, &mut |ui| {
                 let resp = labeled_input_hint(
                     ui,
-                    "🔍 Tìm mọi app khác:",
+                    "🔍 Tìm mọi app (VN · Kế toán · Đa ngành):",
                     &mut self.downloader.app_search_query,
-                    240.0,
-                    "vd: zalo, discord, docker, obsidian, blender...",
+                    235.0,
+                    "vd: kế toán, htkk, zalo, unikey, cad, blender...",
                 );
                 let enter = resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-                if !self.downloader.is_running()
-                    && (enter || apple_button(ui, "Tìm trên kho chính chủ", p.blue).clicked())
-                {
-                    self.downloader.search_apps_async();
+                if !self.downloader.is_running() {
+                    if enter || apple_button(ui, "Tìm ứng dụng", p.blue).clicked() {
+                        self.downloader.search_apps_async();
+                    }
+                    if ui.small_button("Kế toán & Dân VN").clicked() {
+                        self.downloader.app_search_query = "ke toan".to_string();
+                        self.downloader.search_apps_async();
+                    }
+                    if ui.small_button("Thiết kế · CAD · Học tập").clicked() {
+                        self.downloader.app_search_query = "nghe".to_string();
+                        self.downloader.search_apps_async();
+                    }
                 }
             });
             let found = self.downloader.search_results_snapshot();
@@ -119,21 +127,30 @@ impl KhcBootApp {
                 let mut install_req: Option<(String, bool)> = None;
                 egui::ScrollArea::vertical()
                     .id_salt("khc_app_search_scroll")
-                    .max_height(165.0)
+                    .max_height(175.0)
                     .show(ui, |ui| {
                         for app in &found {
                             crate::ui::theme::hwrap(ui, &mut |ui| {
                                 ui.strong(&app.name);
-                                ui.monospace(&app.id);
+                                if !app.id.starts_with("https://") {
+                                    ui.monospace(&app.id);
+                                }
                                 if !app.version.is_empty() {
                                     ui.small(&app.version);
                                 }
                                 if !self.downloader.is_running() {
-                                    if ui.small_button("Cài ngay").clicked() {
-                                        install_req = Some((app.id.clone(), false));
-                                    }
-                                    if ui.small_button("Tải Offline").clicked() {
-                                        install_req = Some((app.id.clone(), true));
+                                    if app.id.starts_with("https://") {
+                                        if ui.small_button("Mở trang tải chính chủ").clicked()
+                                        {
+                                            install_req = Some((app.id.clone(), false));
+                                        }
+                                    } else {
+                                        if ui.small_button("Cài ngay").clicked() {
+                                            install_req = Some((app.id.clone(), false));
+                                        }
+                                        if ui.small_button("Tải Offline").clicked() {
+                                            install_req = Some((app.id.clone(), true));
+                                        }
                                     }
                                 }
                             });

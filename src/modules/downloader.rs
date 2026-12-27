@@ -74,6 +74,193 @@ pub const POST_INSTALL_APPS: &[(&str, &str, u8)] = &[
     ("Zoxide (Nhảy thư mục Rust · 26k★)", "ajeetdsouza.zoxide", 4),
 ];
 
+/// Curated Vietnamese, accounting/tax & multi-profession catalog: `(name, winget_id_or_url, keywords)`.
+pub const VN_PRO_CATALOG: &[(&str, &str, &str)] = &[
+    (
+        "Zalo PC (Nhắn tin · Gửi file VN)",
+        "VNG.Zalo",
+        "vn zalo chat nhan tin van phong ke toan",
+    ),
+    (
+        "EVKey (Gõ tiếng Việt chuẩn · GitHub)",
+        "https://github.com/lamquangminh/EVKey/releases/latest",
+        "vn evkey unikey go tieng viet van phong ke toan",
+    ),
+    (
+        "UniKey (Bộ gõ tiếng Việt chính chủ)",
+        "https://www.unikey.org/download.html",
+        "vn unikey evkey go tieng viet van phong ke toan",
+    ),
+    (
+        "Cốc Cốc (Trình duyệt VN)",
+        "CocCoc.CocCoc",
+        "vn coccoc trinh duyet browser",
+    ),
+    (
+        "Telegram Desktop",
+        "Telegram.TelegramDesktop",
+        "vn telegram chat nhan tin",
+    ),
+    (
+        "Zoom Workplace (Họp & Dạy học)",
+        "Zoom.Zoom",
+        "vn zoom hop day hoc van phong",
+    ),
+    (
+        "LibreOffice (Word · Excel · Slide mở)",
+        "TheDocumentFoundation.LibreOffice",
+        "vn van phong office word excel ke toan nghe",
+    ),
+    (
+        "ONLYOFFICE (Tương thích Office cao)",
+        "ONLYOFFICE.DesktopEditors",
+        "vn van phong office word excel ke toan nghe",
+    ),
+    (
+        "PDF24 Creator (Ghép · Ký · Nén PDF)",
+        "geeksoftwareGmbH.PDF24Creator",
+        "vn pdf van phong ke toan ky so nghe",
+    ),
+    (
+        "HTKK (Hỗ trợ kê khai thuế · Tổng cục Thuế)",
+        "https://thuedientu.gdt.gov.vn/",
+        "vn ke toan thue htkk etax hoa don",
+    ),
+    (
+        "iTaxViewer (Đọc tờ khai thuế XML · TCT)",
+        "https://thuedientu.gdt.gov.vn/",
+        "vn ke toan thue itax itaxviewer xml",
+    ),
+    (
+        "MISA AMIS / SME (Kế toán doanh nghiệp)",
+        "https://www.misa.vn/tai-phan-mem/",
+        "vn ke toan misa hoa don thue",
+    ),
+    (
+        "Java Runtime (Temurin 8 · Ký số thuế)",
+        "EclipseAdoptium.Temurin.8.JRE",
+        "vn ke toan thue java ky so esigner",
+    ),
+    (
+        "Blender (Thiết kế 3D & Render mở)",
+        "BlenderFoundation.Blender",
+        "thiet ke do hoa 3d kien truc nghe",
+    ),
+    (
+        "GIMP (Chỉnh sửa ảnh mã nguồn mở)",
+        "GIMP.GIMP",
+        "thiet ke do hoa anh nghe",
+    ),
+    (
+        "Inkscape (Thiết kế Vector & Logo mở)",
+        "Inkscape.Inkscape",
+        "thiet ke do hoa vector logo nghe",
+    ),
+    (
+        "Krita (Vẽ minh họa & Digital Art)",
+        "KDE.Krita",
+        "thiet ke do hoa ve tranh nghe",
+    ),
+    (
+        "OBS Studio (Quay màn hình & Livestream)",
+        "OBSProject.OBSStudio",
+        "video quay man hinh day hoc nghe",
+    ),
+    (
+        "Audacity (Thu & Xử lý âm thanh)",
+        "Audacity.Audacity",
+        "am thanh audio video nghe",
+    ),
+    (
+        "HandBrake (Chuyển đổi & Nén Video)",
+        "HandBrake.HandBrake",
+        "video nen video nghe",
+    ),
+    (
+        "FreeCAD (Thiết kế cơ khí CAD 3D mở)",
+        "FreeCAD.FreeCAD",
+        "ky thuat cad co khi thiet ke nghe",
+    ),
+    (
+        "KiCad (Thiết kế mạch điện tử PCB mở)",
+        "KiCad.KiCad",
+        "ky thuat dien tu pcb cad nghe",
+    ),
+    (
+        "Obsidian (Ghi chú & Quản lý tri thức)",
+        "Obsidian.Obsidian",
+        "hoc tap ghi chu van phong nghe",
+    ),
+    (
+        "Anki (Thẻ ghi nhớ học ngoại ngữ)",
+        "Anki.Anki",
+        "hoc tap ngoai ngu day hoc nghe",
+    ),
+    (
+        "Zotero (Quản lý tài liệu nghiên cứu)",
+        "DigitalScholar.Zotero",
+        "hoc tap nghien cuu khoa hoc nghe",
+    ),
+    (
+        "Calibre (Quản lý & Đọc sách điện tử)",
+        "calibre.calibre",
+        "hoc tap sach ebook nghe",
+    ),
+];
+
+/// Folds Vietnamese accented characters to lowercase ASCII for accent-insensitive search.
+pub fn fold_vi_ascii(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for ch in s.chars() {
+        let mapped = match ch {
+            'á' | 'à' | 'ả' | 'ã' | 'ạ' | 'ă' | 'ắ' | 'ằ' | 'ẳ' | 'ẵ' | 'ặ' | 'â' | 'ấ' | 'ầ'
+            | 'ẩ' | 'ẫ' | 'ậ' | 'Á' | 'À' | 'Ả' | 'Ã' | 'Ạ' | 'Ă' | 'Ắ' | 'Ằ' | 'Ẳ' | 'Ẵ' | 'Ặ'
+            | 'Â' | 'Ấ' | 'Ầ' | 'Ẩ' | 'Ẫ' | 'Ậ' => 'a',
+            'đ' | 'Đ' => 'd',
+            'é' | 'è' | 'ẻ' | 'ẽ' | 'ẹ' | 'ê' | 'ế' | 'ề' | 'ể' | 'ễ' | 'ệ' | 'É' | 'È' | 'Ẻ'
+            | 'Ẽ' | 'Ẹ' | 'Ê' | 'Ế' | 'Ề' | 'Ể' | 'Ễ' | 'Ệ' => 'e',
+            'í' | 'ì' | 'ỉ' | 'ĩ' | 'ị' | 'Í' | 'Ì' | 'Ỉ' | 'Ĩ' | 'Ị' => 'i',
+            'ó' | 'ò' | 'ỏ' | 'õ' | 'ọ' | 'ô' | 'ố' | 'ồ' | 'ổ' | 'ỗ' | 'ộ' | 'ơ' | 'ớ' | 'ờ'
+            | 'ở' | 'ỡ' | 'ợ' | 'Ó' | 'Ò' | 'Ỏ' | 'Õ' | 'Ọ' | 'Ô' | 'Ố' | 'Ồ' | 'Ổ' | 'Ỗ' | 'Ộ'
+            | 'Ơ' | 'Ớ' | 'Ờ' | 'Ở' | 'Ỡ' | 'Ợ' => 'o',
+            'ú' | 'ù' | 'ủ' | 'ũ' | 'ụ' | 'ư' | 'ứ' | 'ừ' | 'ử' | 'ữ' | 'ự' | 'Ú' | 'Ù' | 'Ủ'
+            | 'Ũ' | 'Ụ' | 'Ư' | 'Ứ' | 'Ừ' | 'Ử' | 'Ữ' | 'Ự' => 'u',
+            'ý' | 'ỳ' | 'ỷ' | 'ỹ' | 'ỵ' | 'Ý' | 'Ỳ' | 'Ỷ' | 'Ỹ' | 'Ỵ' => 'y',
+            c => c.to_ascii_lowercase(),
+        };
+        out.push(mapped);
+    }
+    out
+}
+
+/// Searches the built-in Vietnamese, accounting/tax & multi-profession catalog (supports Vietnamese accents).
+pub fn search_vn_pro_catalog(query: &str) -> Vec<AppSearchResult> {
+    let q_fold = fold_vi_ascii(query.trim());
+    let terms: Vec<&str> = q_fold
+        .split_whitespace()
+        .filter(|t| !t.is_empty())
+        .collect();
+    if terms.is_empty() {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    for &(name, id, kw) in VN_PRO_CATALOG {
+        let hay = format!("{} {} {}", fold_vi_ascii(name), id.to_ascii_lowercase(), kw);
+        if terms.iter().all(|t| hay.contains(t)) {
+            out.push(AppSearchResult {
+                name: name.to_string(),
+                id: id.to_string(),
+                version: if id.starts_with("https://") {
+                    "Chính chủ".to_string()
+                } else {
+                    "Winget".to_string()
+                },
+            });
+        }
+    }
+    out
+}
+
 pub struct DownloaderState {
     pub save_dir: String,
     pub custom_url: String,
@@ -782,30 +969,34 @@ impl DownloaderState {
 
     #[inline(never)]
     pub fn search_apps_async(&self) {
-        let q: String = self
-            .app_search_query
-            .trim()
+        let raw_q = self.app_search_query.trim().to_string();
+        let folded = fold_vi_ascii(&raw_q);
+        let q: String = folded
             .chars()
             .filter(|c| c.is_ascii_alphanumeric() || matches!(c, ' ' | '.' | '-' | '_' | '+'))
             .take(64)
             .collect();
         if q.len() < 2 {
             lock_mut(&self.shared).status =
-                "Nhập ít nhất 2 ký tự tên ứng dụng cần tìm (vd: zalo, discord, docker, blender)."
+                "Nhập ít nhất 2 ký tự (vd: kế toán, htkk, zalo, unikey, blender, cad, docker)."
                     .into();
             return;
         }
+        let local_hits = search_vn_pro_catalog(&raw_q);
         {
             let mut g = lock_mut(&self.shared);
             if g.running {
                 return;
             }
             g.running = true;
-            g.status = format!("Đang tìm kiếm '{q}' trong kho ứng dụng chính chủ...");
+            g.search_results = local_hits.clone();
+            g.status =
+                format!("Đang tìm '{raw_q}' (danh mục VN/đa ngành + kho ứng dụng chính chủ)...");
         }
         let shared = Arc::clone(&self.shared);
         crate::modules::platform::spawn_bg(Box::new(move || {
-            let (results, msg) = {
+            let mut results = local_hits;
+            let (remote, err_msg): (Vec<AppSearchResult>, Option<String>) = {
                 #[cfg(target_os = "windows")]
                 {
                     let mut cmd = silent_cmd("winget");
@@ -823,15 +1014,12 @@ impl DownloaderState {
                     ) {
                         Ok(o) => {
                             let raw = String::from_utf8_lossy(&o.stdout).into_owned();
-                            let list = parse_winget_search_output(&raw);
-                            let m = if list.is_empty() {
-                                format!("Không tìm thấy ứng dụng nào khớp '{q}' trên Winget.")
-                            } else {
-                                format!("Tìm thấy {} ứng dụng cho '{q}' — bấm 'Cài ngay' để cài tự động.", list.len())
-                            };
-                            (list, m)
+                            (parse_winget_search_output(&raw), None)
                         }
-                        Err(e) => (Vec::new(), format!("Không chạy được winget search: {e}")),
+                        Err(e) => (
+                            Vec::new(),
+                            Some(format!("Không chạy được winget search: {e}")),
+                        ),
                     }
                 }
                 #[cfg(not(target_os = "windows"))]
@@ -852,17 +1040,24 @@ impl DownloaderState {
                     ) {
                         Ok(o) => {
                             let raw = String::from_utf8_lossy(&o.stdout).into_owned();
-                            let list = parse_unix_search_output(&raw, is_mac);
-                            let m = if list.is_empty() {
-                                format!("Không tìm thấy gói nào khớp '{q}'.")
-                            } else {
-                                format!("Tìm thấy {} gói cho '{q}'.", list.len())
-                            };
-                            (list, m)
+                            (parse_unix_search_output(&raw, is_mac), None)
                         }
-                        Err(e) => (Vec::new(), format!("Lỗi tìm kiếm gói: {e}")),
+                        Err(e) => (Vec::new(), Some(format!("Lỗi tìm kiếm gói: {e}"))),
                     }
                 }
+            };
+            for r in remote {
+                if !results.iter().any(|e| e.id.eq_ignore_ascii_case(&r.id)) {
+                    results.push(r);
+                }
+            }
+            let msg = if results.is_empty() {
+                err_msg.unwrap_or_else(|| format!("Không tìm thấy ứng dụng nào khớp '{raw_q}'."))
+            } else {
+                format!(
+                    "Tìm thấy {} ứng dụng cho '{raw_q}' — bấm 'Cài ngay' hoặc 'Mở trang tải chính chủ'.",
+                    results.len()
+                )
             };
             let mut g = lock_mut(&shared);
             g.search_results = results;
@@ -874,6 +1069,17 @@ impl DownloaderState {
     #[inline(never)]
     pub fn install_single_app_async(&self, pkg_id: &str, offline: bool) {
         let id = pkg_id.trim().to_string();
+        if id.starts_with("https://") {
+            match open_target(&id) {
+                Ok(()) => {
+                    lock_mut(&self.shared).status = format!("Đã mở trang tải chính chủ: {id}");
+                }
+                Err(e) => {
+                    lock_mut(&self.shared).status = format!("Không mở được trình duyệt: {e}");
+                }
+            }
+            return;
+        }
         if id.is_empty()
             || !id.chars().all(|c| {
                 c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | '+' | '@' | '/')
@@ -1717,5 +1923,15 @@ mod tests {
         let l = parse_unix_search_output("ripgrep - line-oriented search tool\n", false);
         assert_eq!(l.len(), 1);
         assert_eq!(l[0].id, "ripgrep");
+
+        let vn = search_vn_pro_catalog("kế toán thuế");
+        assert!(vn.iter().any(|r| r.name.contains("HTKK")));
+        assert!(vn.iter().any(|r| r.name.contains("iTaxViewer")));
+        assert!(search_vn_pro_catalog("gõ tiếng việt")
+            .iter()
+            .any(|r| r.name.contains("EVKey")));
+        assert!(search_vn_pro_catalog("thiết kế")
+            .iter()
+            .any(|r| r.id == "BlenderFoundation.Blender"));
     }
 }
