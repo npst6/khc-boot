@@ -1,4 +1,5 @@
 mod net_drivers;
+pub mod rust_tools;
 
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
@@ -36,6 +37,10 @@ struct SharedShell {
     recovered_files: Vec<PathBuf>,
     recovery_truncated: bool,
     needs_dir_refresh: bool,
+    disk_usage_total: u64,
+    disk_usage_top: Vec<rust_tools::DirUsageItem>,
+    dup_reclaimable: u64,
+    dup_groups: Vec<rust_tools::DupGroup>,
 }
 
 pub struct WinPeShellState {
@@ -117,6 +122,10 @@ impl Default for WinPeShellState {
                 recovered_files: Vec::new(),
                 recovery_truncated: false,
                 needs_dir_refresh: false,
+                disk_usage_total: 0,
+                disk_usage_top: Vec::new(),
+                dup_reclaimable: 0,
+                dup_groups: Vec::new(),
             })),
         };
         st.refresh_dir();
@@ -752,6 +761,74 @@ impl WinPeShellState {
             let mut g = lock_mut(&shared);
             g.busy = false;
             g.status = msg;
+        });
+    }
+
+    pub fn disk_usage_snapshot(&self) -> (u64, Vec<rust_tools::DirUsageItem>) {
+        let g = lock_mut(&self.shared);
+        (g.disk_usage_total, g.disk_usage_top.clone())
+    }
+
+    pub fn dup_groups_snapshot(&self) -> (u64, Vec<rust_tools::DupGroup>) {
+        let g = lock_mut(&self.shared);
+        (g.dup_reclaimable, g.dup_groups.clone())
+    }
+
+    /// Pure-Rust disk usage analyzer (inspired by `dust`): ranks largest subfolders/files in `current_dir`.
+    pub fn start_disk_usage_scan_async(&self) {
+        let root = PathBuf::from(self.current_dir.trim());
+        {
+            let mut g = lock_mut(&self.shared);
+            if g.busy {
+                return;
+            }
+            g.busy = true;
+            g.status = format!(
+                "Đang phân tích dung lượng (Rust dust): {}...",
+                root.display()
+            );
+        }
+        let shared = Arc::clone(&self.shared);
+        thread::spawn(move || {
+            let (total, top) = rust_tools::scan_disk_usage_top(&root, 40_000, 12);
+            let mut g = lock_mut(&shared);
+            g.busy = false;
+            g.disk_usage_total = total;
+            g.status = format!(
+                "Phân tích dung lượng xong: {} (Top {} mục lớn nhất).",
+                rust_tools::fmt_bytes_short(total),
+                top.len()
+            );
+            g.disk_usage_top = top;
+        });
+    }
+
+    /// Pure-Rust 3-stage duplicate file finder (inspired by `czkawka`: size -> head/tail -> SHA-256).
+    pub fn start_duplicate_scan_async(&self) {
+        let root = PathBuf::from(self.current_dir.trim());
+        {
+            let mut g = lock_mut(&self.shared);
+            if g.busy {
+                return;
+            }
+            g.busy = true;
+            g.status = format!(
+                "Đang quét file trùng lặp SHA-256 (Rust czkawka): {}...",
+                root.display()
+            );
+        }
+        let shared = Arc::clone(&self.shared);
+        thread::spawn(move || {
+            let (reclaim, groups) = rust_tools::find_duplicate_files(&root, 4096, 30_000);
+            let mut g = lock_mut(&shared);
+            g.busy = false;
+            g.dup_reclaimable = reclaim;
+            g.status = format!(
+                "Tìm thấy {} nhóm file trùng · Có thể giải phóng {}.",
+                groups.len(),
+                rust_tools::fmt_bytes_short(reclaim)
+            );
+            g.dup_groups = groups;
         });
     }
 }

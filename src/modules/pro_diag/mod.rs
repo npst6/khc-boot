@@ -304,6 +304,7 @@ struct SharedProDiag {
     battery_report: Arc<str>,
     scanning_net: bool,
     net_report: Arc<str>,
+    ping_samples: Vec<Option<f32>>,
     benching_cpu_ram: bool,
     bench_result: Option<CpuRamBenchResult>,
     bench_status: String,
@@ -331,6 +332,7 @@ pub struct ProDiagState {
     pub dead_pixel_color_idx: Option<usize>,
     pub kbd_test_active: bool,
     pub tested_keys: Vec<String>,
+    pub ping_target: String,
 
     shared: Arc<Mutex<SharedProDiag>>,
 }
@@ -352,6 +354,7 @@ impl Default for ProDiagState {
             dead_pixel_color_idx: None,
             kbd_test_active: false,
             tested_keys: Vec::new(),
+            ping_target: "1.1.1.1".to_string(),
             shared: Arc::new(Mutex::new(SharedProDiag {
                 main_report: Arc::from(
                     "Bấm 'Quét MAIN · Driver lỗi · TPM · USB · Camera/Mic' để kiểm tra toàn diện.",
@@ -593,6 +596,83 @@ impl ProDiagState {
             .unwrap_or_default()
     }
 
+    pub fn ping_samples(&self) -> Vec<Option<f32>> {
+        self.shared
+            .lock()
+            .map(|g| g.ping_samples.clone())
+            .unwrap_or_default()
+    }
+
+    /// Pure-Rust live ping latency sweep (inspired by `gping`): collects 12 samples for real-time sparkline.
+    pub fn start_gping_sweep_async(&self) {
+        let host = self.ping_target.trim().to_string();
+        let target = if host.is_empty()
+            || !host
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | ':'))
+        {
+            "1.1.1.1".to_string()
+        } else {
+            host
+        };
+        {
+            let mut g = lock_mut(&self.shared);
+            if g.scanning_net {
+                return;
+            }
+            g.scanning_net = true;
+            g.ping_samples.clear();
+            g.net_report = Arc::from(format!("Đang vẽ biểu đồ Ping (Rust gping) tới {target}..."));
+        }
+        let shared = Arc::clone(&self.shared);
+        thread::spawn(move || {
+            let mut ok_ms: Vec<f32> = Vec::new();
+            let count = if cfg!(test) { 2 } else { 12 };
+            for i in 0..count {
+                let mut cmd = crate::modules::platform::silent_cmd("ping");
+                if cfg!(target_os = "windows") {
+                    cmd.args(["-n", "1", "-w", "1000", &target]);
+                } else {
+                    cmd.args(["-c", "1", "-W", "1", &target]);
+                }
+                let sample = crate::modules::platform::run_cmd_with_timeout(
+                    cmd,
+                    std::time::Duration::from_secs(2),
+                )
+                .ok()
+                .filter(|o| o.status.success())
+                .and_then(|o| parse_ping_latency_ms(&String::from_utf8_lossy(&o.stdout)));
+                if let Some(ms) = sample {
+                    ok_ms.push(ms);
+                }
+                {
+                    let mut g = lock_mut(&shared);
+                    g.ping_samples.push(sample);
+                    if g.ping_samples.len() > 40 {
+                        g.ping_samples.remove(0);
+                    }
+                }
+                if !cfg!(test) && i + 1 < count {
+                    thread::sleep(std::time::Duration::from_millis(250));
+                }
+            }
+            let loss_pct = ((count - ok_ms.len()) as f32 / count as f32) * 100.0;
+            let summary = if ok_ms.is_empty() {
+                format!("Ping {target}: MẤT 100% GÓI (0/{count} phản hồi).")
+            } else {
+                let min = ok_ms.iter().copied().fold(f32::INFINITY, f32::min);
+                let max = ok_ms.iter().copied().fold(0.0f32, f32::max);
+                let avg = ok_ms.iter().sum::<f32>() / ok_ms.len() as f32;
+                format!(
+                    "Ping {target} ({count} gói): Min {min:.1} ms · Avg {avg:.1} ms · Max {max:.1} ms · Mất gói {loss_pct:.0}%"
+                )
+            };
+            let mut g = lock_mut(&shared);
+            g.scanning_net = false;
+            g.net_report = Arc::from(summary);
+        });
+    }
+
     pub fn is_benching_cpu_ram(&self) -> bool {
         self.shared
             .lock()
@@ -740,5 +820,46 @@ impl ProDiagState {
                 g.bench_result = Some(res);
             }
         });
+    }
+}
+
+/// Pure-Rust cross-platform `ping` latency parser (`time=12.4 ms`, `time=12ms`, `time<1ms`).
+pub fn parse_ping_latency_ms(output: &str) -> Option<f32> {
+    let low = output.to_ascii_lowercase();
+    for needle in ["time=", "time<", "zeit=", "temps="] {
+        if let Some(pos) = low.find(needle) {
+            let rest = &low[pos + needle.len()..];
+            let num: String = rest
+                .chars()
+                .take_while(|c| c.is_ascii_digit() || *c == '.')
+                .collect();
+            if let Ok(v) = num.parse::<f32>() {
+                return Some(if needle == "time<" { v.min(0.5) } else { v });
+            }
+        }
+    }
+    None
+}
+
+#[cfg(test)]
+#[cfg_attr(coverage_nightly, coverage(off))]
+mod gping_tests {
+    use super::*;
+
+    #[test]
+    fn parse_ping_latency_handles_windows_unix_and_sub_ms() {
+        assert_eq!(
+            parse_ping_latency_ms("Reply from 1.1.1.1: bytes=32 time=14ms TTL=56"),
+            Some(14.0)
+        );
+        assert_eq!(
+            parse_ping_latency_ms("64 bytes from 1.1.1.1: icmp_seq=1 ttl=56 time=8.42 ms"),
+            Some(8.42)
+        );
+        assert_eq!(
+            parse_ping_latency_ms("Reply from 127.0.0.1: bytes=32 time<1ms TTL=128"),
+            Some(0.5)
+        );
+        assert_eq!(parse_ping_latency_ms("Request timed out."), None);
     }
 }

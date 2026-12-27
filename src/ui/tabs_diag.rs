@@ -302,6 +302,67 @@ impl KhcBootApp {
                 });
         });
 
+        ui.add_space(8.0);
+        show_card(ui, self.dark_mode, &mut |ui| {
+            use crate::modules::winpe_shell::rust_tools::fmt_bytes_short;
+            ui.strong("5. Phân Tích Dung Lượng (Thuần Rust kiểu dust) & Tìm File Trùng Lặp SHA-256 (kiểu czkawka)");
+            ui.horizontal_wrapped(|ui| {
+                if !self.winpe_shell.is_busy() {
+                    if apple_button(ui, "Quét Dung Lượng Thư Mục Hiện Tại", p.blue).clicked()
+                    {
+                        self.winpe_shell.start_disk_usage_scan_async();
+                    }
+                    if apple_button(ui, "Tìm File Trùng (SHA-256)", p.purple).clicked() {
+                        self.winpe_shell.start_duplicate_scan_async();
+                    }
+                }
+            });
+            let (total_b, top_items) = self.winpe_shell.disk_usage_snapshot();
+            if !top_items.is_empty() {
+                ui.add_space(4.0);
+                ui.small(format!("Tổng quét được: {}", fmt_bytes_short(total_b)));
+                for item in top_items.iter().take(8) {
+                    let frac = if total_b > 0 {
+                        (item.size_bytes as f32 / total_b as f32).clamp(0.0, 1.0)
+                    } else {
+                        0.0
+                    };
+                    ui.horizontal(|ui| {
+                        let tag = if item.is_dir { "[DIR]" } else { "[FILE]" };
+                        ui.add(
+                            egui::ProgressBar::new(frac)
+                                .desired_width(140.0)
+                                .text(fmt_bytes_short(item.size_bytes)),
+                        );
+                        ui.monospace(format!("{tag} {} ({} file)", item.name, item.file_count));
+                    });
+                }
+            }
+            let (reclaim_b, dup_groups) = self.winpe_shell.dup_groups_snapshot();
+            if !dup_groups.is_empty() {
+                ui.separator();
+                ui.small(format!(
+                    "File trùng lặp: {} nhóm · Có thể giải phóng {}",
+                    dup_groups.len(),
+                    fmt_bytes_short(reclaim_b)
+                ));
+                for grp in dup_groups.iter().take(5) {
+                    ui.monospace(format!(
+                        "• [{} · #{}] {} bản: {}",
+                        fmt_bytes_short(grp.size_bytes),
+                        grp.sha256_short,
+                        grp.files.len(),
+                        grp.files
+                            .iter()
+                            .take(2)
+                            .map(|f| f.display().to_string())
+                            .collect::<Vec<_>>()
+                            .join("  ==  ")
+                    ));
+                }
+            }
+        });
+
         ui.add_space(6.0);
         ui.label(self.winpe_shell.status());
     }
@@ -563,15 +624,55 @@ impl KhcBootApp {
                 ui.horizontal_wrapped(|ui| {
                     if self.pro_diag.is_scanning_net() {
                         ui.spinner();
-                    } else if ui.button("Kiểm tra Mạng LAN/Wi-Fi").clicked() {
-                        self.pro_diag.start_network_test();
+                    } else {
+                        if ui.button("Kiểm tra Mạng LAN/Wi-Fi").clicked() {
+                            self.pro_diag.start_network_test();
+                        }
+                        if ui.button("Biểu đồ Ping (gping)").clicked() {
+                            self.pro_diag.start_gping_sweep_async();
+                        }
                     }
+                    labeled_input(ui, "Host:", &mut self.pro_diag.ping_target, 96.0);
                     if self.pro_diag.is_scanning_battery() {
                         ui.spinner();
                     } else if ui.button("Kiểm tra Pin Laptop").clicked() {
                         self.pro_diag.start_battery_scan();
                     }
                 });
+                let samples = self.pro_diag.ping_samples();
+                if !samples.is_empty() {
+                    let (rect, _) = ui.allocate_exact_size(
+                        egui::vec2(ui.available_width().max(180.0), 46.0),
+                        egui::Sense::hover(),
+                    );
+                    let painter = ui.painter_at(rect);
+                    painter.rect_filled(rect, 6.0, ui.visuals().extreme_bg_color);
+                    let max_ms = samples.iter().flatten().copied().fold(20.0f32, f32::max);
+                    let n = samples.len().max(1) as f32;
+                    let bw = (rect.width() - 8.0) / n;
+                    for (i, s) in samples.iter().enumerate() {
+                        let x0 = rect.left() + 4.0 + i as f32 * bw;
+                        let (h, col) = match s {
+                            Some(ms) => {
+                                let frac = (*ms / max_ms).clamp(0.08, 1.0);
+                                let c = if *ms <= 40.0 {
+                                    p.green
+                                } else if *ms <= 120.0 {
+                                    p.orange
+                                } else {
+                                    p.red
+                                };
+                                (frac * (rect.height() - 8.0), c)
+                            }
+                            None => (rect.height() - 8.0, p.red),
+                        };
+                        let bar = egui::Rect::from_min_max(
+                            egui::pos2(x0, rect.bottom() - 4.0 - h),
+                            egui::pos2((x0 + bw - 2.0).max(x0 + 2.0), rect.bottom() - 4.0),
+                        );
+                        painter.rect_filled(bar, 2.0, col);
+                    }
+                }
                 copyable_log(ui, "battery_log", &self.pro_diag.battery_report());
                 copyable_log(ui, "net_log", &self.pro_diag.net_report());
             });
