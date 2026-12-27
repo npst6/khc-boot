@@ -1,7 +1,26 @@
 # Hướng Dẫn Sử Dụng KHC Boot (Nhanh · Dễ Hiểu · 1 Nút Bấm)
 
-> Dành cho cả **người dùng phổ thông không rành kỹ thuật** lẫn **kỹ thuật viên sửa máy**.  
+> Dành cho cả **người dùng phổ thông không biết gì về máy tính** lẫn **kỹ thuật viên sửa máy**.  
 > KHC Boot chạy **100% trong RAM** sau khi khởi động: vào tới giao diện là bạn có thể **rút USB ra cắm sang máy khác** mà máy đầu vẫn hoạt động bình thường!
+
+---
+
+## 0. Bắt Đầu Trong 30 Giây (Không Cần Biết Kỹ Thuật — Chỉ Nhìn Bảng & Bấm Đúng Nút)
+
+| Bạn đang muốn làm gì? | Mở mục nào? | Bấm đúng nút này là xong! |
+| :--- | :--- | :--- |
+| **Máy lỗi / chậm, muốn sửa hoặc cài lại Windows (KHÔNG cần USB)** | **Cài Win Online** → *Cài Win 1 Nút* | Chọn file Windows `.iso` → bấm **Sửa lỗi (giữ nguyên dữ liệu)** hoặc **Cài mới sạch** |
+| **Cài lại Windows mới hoàn toàn bằng USB (vào thẳng Desktop)** | **Cài Win Online** → *Cài Win 1 Nút* | Gõ tên bạn → tick xác nhận → bấm nút xanh **⚡ CÀI WINDOWS TỰ ĐỘNG (1 NÚT BẤM)** |
+| **Cài xong Windows muốn tự cài đủ phần mềm mới nhất** | **Tải OS & Cài App** | Bấm **Gói Máy Khách** (hoặc tick app cần dùng) → bấm **⚡ Tự Tải & Cài Im Lặng** |
+| **Làm Windows nhẹ, mượt, ít tốn pin (có nút quay lại như cũ)** | **Cài Win Online** → *WinTune & SlimISO* | Chọn **Standard An Toàn** (hoặc **Hoàn tác mặc định**) → bấm **Chạy WinTune Pro** |
+| **Ổ C bị đầy đỏ, muốn biết thư mục nào nặng nhất / file trùng** | **WinPE Shell** → mục 5 | Bấm **Quét Dung Lượng** hoặc **Tìm File Trùng (SHA-256)** |
+| **Quên mật khẩu đăng nhập Windows** | **Windows Offline** → *Live OS & Offline* | Chọn ổ Windows → bấm **Quét User SAM** → chọn tên → bấm **Xóa Pass SAM** |
+| **Lỡ xóa nhầm ảnh / tài liệu Word, Excel, PDF** | **Cứu Dữ Liệu** → *Quét Bad & Cứu File* | Chọn ổ bị mất file → gõ `.jpg,.docx,.pdf` → bấm **Quét & Cứu File** |
+| **Khóa mật khẩu bảo vệ tệp riêng tư không ai mở được** | **Cứu Dữ Liệu** → *Linux/macOS/RAID & Vault* | **Kéo-thả file** vào cửa sổ app → đặt mật khẩu → bấm **Mã hóa .khcenc** |
+| **Nhờ người thân / kỹ thuật viên điều khiển sửa máy từ xa** | **WinPE Shell** | Bấm **Hỗ trợ từ xa (RustDesk 1 chạm)** → đọc dãy số ID cho người hỗ trợ |
+| **Không nhớ nút nằm ở đâu?** | **Bất kỳ màn hình nào** | Nhấn phím **`Ctrl + K`** (trên Mac là **`⌘ + K`**) rồi gõ tiếng Việt việc bạn cần làm! |
+
+> **Mẹo nhỏ cho người mới:** Nếu Windows hiện hộp thoại hỏi *"Do you want to allow this app to make changes?"* (hoặc thấy nút cam **↑ Nâng quyền Admin** ở thanh trên cùng), bạn cứ bấm **Yes** để KHC Boot có đủ quyền sửa máy nhé!
 
 ---
 
@@ -74,12 +93,35 @@
   - **Ổ USB / Thẻ nhớ (FAT32/exFAT):** Mục **5. FAT32/exFAT Read-Only**.
   - **Ổ RAW / Format đè nặng:** Mục **2. RAW Carver (26 định dạng:** ảnh JPG/PNG/HEIC/RAW/PSD, tài liệu PDF/Word/Excel/PPT/Outlook PST, video MP4/MOV/AVI, AutoCAD DWG, nén ZIP/RAR/7z).
 
-### F. Hỗ trợ từ xa (Không giới hạn 5 phút)
-- Vào tab **WinPE Shell** → bấm **Hỗ trợ từ xa (RustDesk 1 chạm)** (tự chạy bản có sẵn trên USB hoặc tự tải bản chính thức ngay trong WinPE không cần trình duyệt) → gửi mã ID cho kỹ thuật viên.
+### F. Cài / Sửa Windows trực tiếp không cần USB & không cần WinPE (Direct-ISO)
+- Vào tab **Cài Win Online** → sub-tab **Cài Win 1 Nút** → khung **★ Cài / Sửa Windows trực tiếp trên máy này**:
+  - Bấm **Chọn...** chọn tệp `.iso` Windows 10/11 trên ổ cứng (`D:`, `E:`, ổ gắn ngoài).
+  - Chọn **Sửa lỗi / Nâng cấp (Giữ 100% file & app)** hoặc **Cài mới sạch (Bỏ OOBE · 0 cần USB)** → bấm chạy (tự Bypass TPM/RAM/Secure Boot).
+
+### G. Tối ưu Windows có hoàn tác (`WinTune Pro`) & Rút gọn ISO (`SlimISO`)
+- Vào tab **Cài Win Online** → sub-tab **WinTune & SlimISO**:
+  - **WinTune Pro (100% Offline):** Chọn preset (*Standard An Toàn* · *Laptop Pin Trâu* · *Gaming Tối Đa* · hoặc **Hoàn tác mặc định**) + chọn chính sách Update (*Chỉ Security*) → bấm **Chạy WinTune Pro** (tự tạo System Restore Point trước khi sửa).
+  - **SlimISO (0 cần ADK):** Chọn file `.iso`/`.wim` gốc → chọn **Nén nhanh LZX (~5p)** hoặc bỏ tick để nén siêu gọn **LZMS (~35p)** → bấm **Tạo Slim .esd** (cắt bloat, bypass Win11, **giữ nguyên 100% Windows Update**).
+
+### H. KHC-Toolbox 1 thư mục & Tự tải mới nhất + Cài App im lặng (Win · macOS · Linux)
+- Vào tab **Tải OS & Cài App** → khung đầu tiên **⚡ Cài App Tự Động Sau Cài Win**:
+  - Chọn nhanh gói (*Gói Máy Khách* · *Thay App Mặc Định Win* · *Gói Dev & Rust*) hoặc tự tick từng app (`NanaZip`, `Everything`, `SumatraPDF`, `qView`, `LocalSend`, `RustDesk`, `System Informer`, `Zed`, `Rust CLI`...).
+  - Bấm **⚡ Tự Tải & Cài Im Lặng** (tự nâng quyền Admin, tự cài `winget` nếu Win mới chưa có; chạy bằng `brew` trên macOS và `apt`/`dnf`/`pacman` trên Linux).
+  - **Dùng cho nhiều máy không cần tải lại:** Bấm **Khởi tạo KHC-Toolbox\\** → **Tải Offline → Installers\\** để lưu toàn bộ bộ cài vào 1 thư mục `KHC-Toolbox\Installers\` trên USB; sang máy khác chỉ cần bấm **Cài kho Installers\\**.
+  - Bấm **Cập nhật mọi App** để nâng toàn bộ ứng dụng trên máy lên bản mới nhất 1 chạm.
+
+### I. Quét dung lượng siêu tốc (WizTree `$MFT`), Tìm file trùng (SHA-256), `gping` & Mã hóa Vault `.khcenc`
+- **Quét ổ đầy & Tìm file trùng:** Vào tab **WinPE Shell** → mục **5. Phân Tích Dung Lượng & Tìm File Trùng** → bấm **Quét Dung Lượng** (tự dùng `$MFT` siêu tốc kiểu WizTree trên ổ NTFS, fallback `dust`) hoặc **Tìm File Trùng (SHA-256)**.
+- **Đo độ trễ mạng (`gping`):** Vào tab **Kiểm tra chuyên sâu** → mục **6. Test Mạng** → bấm **Biểu đồ Ping (gping)**.
+- **Mã hóa tệp / ảnh backup (`.khcenc`):** Vào tab **Cứu Dữ Liệu** → sub-tab **Linux/macOS/RAID & Vault** (hoặc **kéo-thả thẳng file** vào cửa sổ KHC Boot) → nhập mật khẩu → bấm **Mã hóa .khcenc** / **Giải mã & Xác thực** (ChaCha20-Poly1305 AEAD).
+
+### J. Hỗ trợ từ xa & Nâng quyền 1 chạm
+- **Hỗ trợ từ xa:** Vào tab **WinPE Shell** → bấm **Hỗ trợ từ xa (RustDesk 1 chạm)** → gửi mã ID cho kỹ thuật viên.
+- **Nâng quyền Admin/Root:** Khi chạy trên Windows/macOS/Linux ở quyền `USER`, bấm nút **↑ Nâng quyền Admin / Root** ngay trên thanh tiêu đề khi cần chạy tác vụ hệ thống (khi ở quyền `USER`, kéo-thả file hoạt động bình thường; còn trong WinPE mặc định đã có toàn quyền `SYSTEM`).
 
 ---
 
 ## 5. Ba lưu ý an toàn quan trọng
 1. **Sao lưu dữ liệu trước khi cài lại Windows:** Nếu còn dữ liệu quan trọng ở ổ `C:` (Desktop, Documents, Downloads), vào tab **Cứu hộ** → bấm **Sao lưu Desktop/Docs/Downloads** ra USB/ổ ngoài trước khi cài mới.
 2. **Không lưu file ISO/ESD vào ổ `X:\` trong WinPE:** Ổ `X:\` là ổ RAM tạm (512 MB); luôn lưu vào ổ cứng thật (`C:\`, `D:\`) hoặc USB.
-3. **Mở rộng USB tùy thích:** Thả thêm phần mềm portable vào `\Tools\` hoặc `\Apps\`, thả driver `.inf` vào `\Drivers\` ở gốc USB — KHC Boot sẽ tự nhận diện và nạp tự động.
+3. **Mở rộng 1 thư mục `KHC-Toolbox\`:** Thả app chạy ngay vào `KHC-Toolbox\Portable\`, bộ cài offline vào `KHC-Toolbox\Installers\`, driver `.inf` vào `KHC-Toolbox\Drivers\` và ISO vào `KHC-Toolbox\ISO\` — KHC Boot tự nhận diện toàn bộ & tìm nhanh bằng `Ctrl+K` / `⌘K`.

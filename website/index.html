@@ -247,8 +247,15 @@
       <div class="container">
         <div class="section-head">
           <span class="eyebrow">HƯỚNG DẪN SỬ DỤNG TỪ A → Z</span>
-          <h2>Quy trình thực chiến cho từng tình huống</h2>
-          <p>Chọn tình huống bạn đang gặp ở thanh bên dưới để xem từng bước chi tiết.</p>
+          <h2>Người không biết gì về máy tính cũng làm được trong 3 bước</h2>
+          <p>Không cần nhớ dòng lệnh — chỉ cần nhìn đúng nhu cầu của bạn và bấm đúng nút.</p>
+        </div>
+
+        <div class="callout" style="margin-bottom:20px;">
+          <strong>Bắt đầu trong 30 giây (dành cho người mới):</strong>
+          (1) Mở <code>khc-boot.exe</code> → nếu hiện chữ <strong>USER</strong> màu cam ở góc trên, bấm <strong>↑ Nâng quyền Admin</strong> rồi chọn <strong>Yes</strong>.
+          (2) Không biết nút nằm đâu? Bấm <strong><code>Ctrl+K</code></strong> (Mac: <code>⌘K</code>) rồi gõ tiếng Việt việc bạn cần (vd: <em>cài win</em>, <em>cài app</em>, <em>cứu file</em>, <em>xóa pass</em>).
+          (3) Muốn tự cài đủ phần mềm mới nhất sau khi cài Win? Mở tab <strong>Tải OS &amp; Cài App</strong> → bấm <strong>Gói Máy Khách</strong> → bấm nút xanh <strong>⚡ Tự Tải &amp; Cài Im Lặng</strong>!
         </div>
 
         <div class="guide-tabs" role="tablist">
@@ -256,7 +263,8 @@
           <button class="guide-tab" data-guide="boot" type="button">2. Sửa lỗi không vào Win</button>
           <button class="guide-tab" data-guide="pass" type="button">3. Quên Pass &amp; BitLocker</button>
           <button class="guide-tab" data-guide="data" type="button">4. Cứu dữ liệu &amp; Sao ảnh</button>
-          <button class="guide-tab" data-guide="install" type="button">5. Cài Win &amp; Mở rộng USB</button>
+          <button class="guide-tab" data-guide="install" type="button">5. Cài Win 1 Nút &amp; 0-USB</button>
+          <button class="guide-tab" data-guide="toolbox" type="button">6. Cài App · WinTune · Vault</button>
         </div>
 
         <div class="guide-panel active" id="guide-usb">
@@ -361,6 +369,17 @@
             </div>
             <pre><code>powershell -ExecutionPolicy Bypass -File .\winpe\fetch-portable-pack.ps1 -AppsDir E:\Apps</code></pre>
           </div>
+        </div>
+
+        <div class="guide-panel" id="guide-toolbox">
+          <h3>KHC-Toolbox (1 Thư Mục) · Cài App 1 Chạm · WinTune · SlimISO · WizTree <code>$MFT</code> &amp; Vault</h3>
+          <ol class="steps">
+            <li><strong>⚡ Tự tải mới nhất &amp; Cài App im lặng (Win · macOS · Linux):</strong> Mở tab <strong>Tải OS &amp; Cài App</strong> → chọn gói nhanh (<em>Gói Máy Khách</em> · <em>Thay App Mặc Định Win</em> · <em>Gói Dev &amp; Rust</em>) hoặc tick từng app → bấm <strong>Tự Tải &amp; Cài Im Lặng</strong> (tự nâng quyền Admin &amp; cài bản mới nhất qua <code>winget</code> / <code>brew</code> / <code>apt</code>).</li>
+            <li><strong>Kho Offline 1 thư mục <code>KHC-Toolbox\</code>:</strong> Bấm <strong>Khởi tạo KHC-Toolbox\</strong> → <strong>Tải Offline → Installers\</strong> để lưu sẵn toàn bộ bộ cài vào USB; sang máy không có mạng chỉ cần bấm <strong>Cài kho Installers\</strong>. Bấm <strong>Cập nhật mọi App</strong> để nâng cấp toàn bộ phần mềm trên máy 1 chạm.</li>
+            <li><strong>Cài / Sửa Win không cần USB (Direct-ISO):</strong> Vào <strong>Cài Win Online → Cài Win 1 Nút</strong> → chọn file <code>.iso</code> Windows 10/11 → chọn <em>Sửa lỗi giữ nguyên dữ liệu</em> hoặc <em>Cài mới sạch</em> (<code>setupprep /product server</code> tự Bypass TPM/RAM/SecureBoot).</li>
+            <li><strong>KHC WinTune Pro &amp; SlimISO:</strong> Chuyển sang sub-tab <strong>WinTune &amp; SlimISO</strong> → chọn preset tối ưu (có nút <strong>Hoàn tác mặc định</strong>) hoặc nén gọn <code>install.wim</code> theo chế độ <strong>LZX nhanh (~5p)</strong> / <strong>LZMS siêu gọn (~35p)</strong> giữ nguyên 100% Windows Update.</li>
+            <li><strong>Quét dung lượng WizTree <code>$MFT</code>, File trùng SHA-256, <code>gping</code> &amp; Mã hóa <code>.khcenc</code>:</strong> Dùng mục 5 trong <strong>WinPE Shell</strong> để quét ổ đầy &amp; tìm file trùng, mục 6 trong <strong>Kiểm tra chuyên sâu</strong> cho biểu đồ <code>gping</code>, và <strong>Cứu Dữ Liệu → Vault</strong> (hoặc kéo-thả file) để mã hóa/giải mã <strong>ChaCha20-Poly1305 AEAD</strong>.</li>
+          </ol>
         </div>
       </div>
     </section>
