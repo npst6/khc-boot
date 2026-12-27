@@ -38,7 +38,7 @@ jobs:
   # ─────────────────────────────────────────────────────────────
   fast-gate:
     name: "1. Fast Gate (fmt + static audit)"
-    runs-on: ubuntu-22.04
+    runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && 'ubuntu-22.04' || fromJSON('["self-hosted", "khc-boot"]') }}
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
@@ -62,7 +62,7 @@ jobs:
 
   secrets:
     name: "1. Secrets (Gitleaks)"
-    runs-on: ubuntu-22.04
+    runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && 'ubuntu-22.04' || fromJSON('["self-hosted", "khc-boot"]') }}
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
@@ -75,7 +75,7 @@ jobs:
 
   security-audit:
     name: "1. CVE Audit (Cargo.lock)"
-    runs-on: ubuntu-22.04
+    runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && 'ubuntu-22.04' || fromJSON('["self-hosted", "khc-boot"]') }}
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
@@ -90,7 +90,7 @@ jobs:
   linux-lint:
     name: "2. Linux Clippy"
     needs: [fast-gate]
-    runs-on: ubuntu-22.04
+    runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && 'ubuntu-22.04' || fromJSON('["self-hosted", "khc-boot"]') }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
@@ -108,7 +108,7 @@ jobs:
   linux-test:
     name: "2. Linux Test & Smoke"
     needs: [fast-gate]
-    runs-on: ubuntu-22.04
+    runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && 'ubuntu-22.04' || fromJSON('["self-hosted", "khc-boot"]') }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7

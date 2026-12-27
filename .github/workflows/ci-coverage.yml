@@ -26,7 +26,7 @@ jobs:
       matrix:
         include:
           - label: Linux
-            os: ubuntu-22.04
+            os: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && 'ubuntu-22.04' || fromJSON('["self-hosted", "khc-boot"]') }}
           - label: Windows
             os: windows-latest
           - label: macOS
@@ -64,7 +64,7 @@ jobs:
   merge-3os-coverage:
     name: Merge 3-OS Coverage (Win + Linux + macOS)
     needs: coverage-matrix
-    runs-on: ubuntu-22.04
+    runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && 'ubuntu-22.04' || fromJSON('["self-hosted", "khc-boot"]') }}
     timeout-minutes: 5
     steps:
       - uses: actions/download-artifact@v8

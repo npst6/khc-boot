@@ -8,7 +8,7 @@ on:
 jobs:
   check-urls:
     name: Check External Download URLs
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, khc-boot]
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
