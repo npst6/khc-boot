@@ -25,7 +25,7 @@ impl KhcBootApp {
             "◫",
             p.blue,
             "Phân Vùng Trực Quan · Resize 0 Mất Dữ Liệu · Clone OS",
-            "Sơ đồ phân vùng kiểu Apple Disk Utility, co giãn NTFS an toàn theo SupportedSize & chuyển Windows sang SSD mới 1 chạm.",
+            "Sơ đồ phân vùng trực quan, co giãn NTFS an toàn theo dung lượng cho phép & chuyển Windows sang SSD mới 1 chạm.",
             pill,
         );
 
