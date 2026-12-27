@@ -298,6 +298,7 @@ pub fn parse_mft_live_file_size(raw_rec: &[u8], sector_bytes: usize) -> Option<(
 
 /// Extracts non-resident `$DATA (0x80)` cluster runs `(lcn, cluster_count)` from `$MFT` Record 0
 /// so fragmented `$MFT` volumes are scanned completely across all extents.
+#[cfg(any(target_os = "windows", test))]
 fn parse_mft0_data_runs(rec0: &[u8], sector_size: usize) -> Vec<(u64, u64)> {
     let mut rec = rec0.to_vec();
     if &rec[0..4] != b"FILE" || !apply_ntfs_usa_fixup_with_sector(&mut rec, sector_size) {
