@@ -21,9 +21,17 @@ pub struct DownloadItem {
     pub out_filename: &'static str,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AppSearchResult {
+    pub name: String,
+    pub id: String,
+    pub version: String,
+}
+
 struct SharedDl {
     running: bool,
     status: String,
+    search_results: Vec<AppSearchResult>,
 }
 
 /// Curated 1-click post-install apps: `(display_label, winget_id, preset_mask)`.
@@ -55,15 +63,110 @@ pub const POST_INSTALL_APPS: &[(&str, &str, u8)] = &[
         "BurntSushi.ripgrep.MSVC",
         4,
     ),
+    ("Tailscale (VPN P2P · 22k★)", "Tailscale.Tailscale", 7),
+    ("Bitwarden (Mật khẩu Rust · 17k★)", "Bitwarden.Bitwarden", 3),
+    ("Alacritty (Terminal Rust · 58k★)", "Alacritty.Alacritty", 4),
+    ("WezTerm (Terminal Rust · 20k★)", "wez.wezterm", 4),
+    ("Helix Editor (Thuần Rust · 37k★)", "Helix.Helix", 4),
+    ("uv (Python siêu tốc Rust · 50k★)", "astral-sh.uv", 4),
+    ("Ruff (Linter Python Rust · 38k★)", "astral-sh.ruff", 4),
+    ("Bottom / btm (Theo dõi Rust · 11k★)", "Clement.bottom", 6),
+    ("Zoxide (Nhảy thư mục Rust · 26k★)", "ajeetdsouza.zoxide", 4),
 ];
 
 pub struct DownloaderState {
     pub save_dir: String,
     pub custom_url: String,
     pub custom_filename: String,
+    pub app_search_query: String,
     pub items: Vec<DownloadItem>,
     pub app_selected: Vec<bool>,
     shared: Arc<Mutex<SharedDl>>,
+}
+
+/// Parses `winget search` table output into `(name, id, version)` entries (skips progress spinners).
+pub fn parse_winget_search_output(raw: &str) -> Vec<AppSearchResult> {
+    let mut out = Vec::new();
+    let mut after_sep = false;
+    for raw_line in raw.lines() {
+        let line = raw_line.rsplit('\r').next().unwrap_or(raw_line).trim_end();
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        if !after_sep {
+            if trimmed.len() >= 10 && trimmed.chars().all(|c| c == '-') {
+                after_sep = true;
+            }
+            continue;
+        }
+        // Split by >= 2 spaces (winget aligns columns with multiple spaces)
+        let cols: Vec<&str> = line
+            .split("  ")
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .collect();
+        if cols.len() < 2 {
+            continue;
+        }
+        let name = cols[0].to_string();
+        let id = cols[1].to_string();
+        let version = cols.get(2).copied().unwrap_or("").to_string();
+        if id.len() >= 2
+            && !id.contains(' ')
+            && id
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | '+'))
+        {
+            out.push(AppSearchResult { name, id, version });
+            if out.len() >= 25 {
+                break;
+            }
+        }
+    }
+    out
+}
+
+/// Parses macOS `brew search` or Linux `apt-cache search` output into `AppSearchResult` entries.
+#[cfg(any(not(target_os = "windows"), test))]
+pub fn parse_unix_search_output(raw: &str, is_macos: bool) -> Vec<AppSearchResult> {
+    let mut out = Vec::new();
+    for line in raw.lines() {
+        let t = line.trim();
+        if t.is_empty() || t.starts_with("==>") {
+            continue;
+        }
+        if is_macos {
+            for tok in t.split_whitespace() {
+                if tok
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '@' | '.' | '/'))
+                {
+                    out.push(AppSearchResult {
+                        name: tok.to_string(),
+                        id: tok.to_string(),
+                        version: "brew".to_string(),
+                    });
+                    if out.len() >= 25 {
+                        return out;
+                    }
+                }
+            }
+        } else if let Some((pkg, desc)) = t.split_once(" - ") {
+            let id = pkg.trim();
+            if !id.is_empty() && !id.contains(' ') {
+                out.push(AppSearchResult {
+                    name: desc.trim().chars().take(48).collect(),
+                    id: id.to_string(),
+                    version: "apt".to_string(),
+                });
+                if out.len() >= 25 {
+                    break;
+                }
+            }
+        }
+    }
+    out
 }
 
 /// Builds a self-elevating (1-click UAC) PowerShell script that bootstraps `winget` on fresh Windows
@@ -212,6 +315,17 @@ pub fn build_unix_batch_install_sh(ids: &[&str], is_macos: bool) -> String {
             (_, "eza-community.eza") => Some("eza"),
             (_, "sxyazi.yazi") => Some("yazi"),
             (_, "Starship.Starship") => Some("starship"),
+            (true, "Tailscale.Tailscale") => Some("--cask tailscale"),
+            (false, "Tailscale.Tailscale") => Some("tailscale"),
+            (true, "Bitwarden.Bitwarden") => Some("--cask bitwarden"),
+            (true, "Alacritty.Alacritty") => Some("--cask alacritty"),
+            (false, "Alacritty.Alacritty") => Some("alacritty"),
+            (true, "wez.wezterm") => Some("--cask wezterm"),
+            (_, "Helix.Helix") => Some("helix"),
+            (true, "astral-sh.uv") => Some("uv"),
+            (true, "astral-sh.ruff") => Some("ruff"),
+            (true, "Clement.bottom") => Some("bottom"),
+            (_, "ajeetdsouza.zoxide") => Some("zoxide"),
             (false, "mpv.net") => Some("mpv"),
             _ => None,
         };
@@ -442,6 +556,54 @@ impl Default for DownloaderState {
                 out_filename: "",
             },
             DownloadItem {
+                name: "TailRemote (~0.5 MB · C11 WebRTC — Điều khiển từ xa qua Trình duyệt & Tailscale)",
+                category: "Ứng dụng Mã nguồn mở (GitHub Stars)",
+                desc: "Host siêu gọn 0.5 MB (không cần app điều khiển, mở trình duyệt hoặc quét QR qua LAN/Tailscale)",
+                kind: DownloadKind::OpenBrowser,
+                url: "https://github.com/LewisOrton/tailremote/releases/latest",
+                out_filename: "",
+            },
+            DownloadItem {
+                name: "Tailscale (>22k★ · WireGuard Mesh VPN — Mạng LAN ảo P2P 0 cấu hình)",
+                category: "Ứng dụng Mã nguồn mở (GitHub Stars)",
+                desc: "Kết nối bảo mật các máy tính/điện thoại như cùng mạng LAN để dùng TailRemote, SSH, SMB từ xa",
+                kind: DownloadKind::OpenBrowser,
+                url: "https://tailscale.com/download",
+                out_filename: "",
+            },
+            DownloadItem {
+                name: "Zed Editor (>55k★ Rust — Trình soạn thảo code thuần Rust mượt 120 FPS)",
+                category: "Ứng dụng Mã nguồn mở (GitHub Stars)",
+                desc: "IDE/Editor thế hệ mới viết 100% bằng Rust, mở file và dự án lớn tức thì, tốn rất ít RAM",
+                kind: DownloadKind::OpenBrowser,
+                url: "https://github.com/zed-industries/zed/releases/latest",
+                out_filename: "",
+            },
+            DownloadItem {
+                name: "Alacritty (>58k★ Rust — Terminal tăng tốc GPU siêu nhẹ)",
+                category: "Ứng dụng Mã nguồn mở (GitHub Stars)",
+                desc: "Trình giả lập Terminal thuần Rust tăng tốc GPU, đa nền tảng Windows/macOS/Linux",
+                kind: DownloadKind::OpenBrowser,
+                url: "https://github.com/alacritty/alacritty/releases/latest",
+                out_filename: "",
+            },
+            DownloadItem {
+                name: "uv (>50k★ Rust — Quản lý Python & gói nhanh gấp 10–100× pip)",
+                category: "Ứng dụng Mã nguồn mở (GitHub Stars)",
+                desc: "Thay thế pip/venv/pyenv bằng 1 file binary Rust duy nhất do Astral phát triển",
+                kind: DownloadKind::OpenBrowser,
+                url: "https://github.com/astral-sh/uv/releases/latest",
+                out_filename: "",
+            },
+            DownloadItem {
+                name: "Helix (>37k★ Rust — Trình soạn thảo Terminal hiện đại không cần plugin)",
+                category: "Ứng dụng Mã nguồn mở (GitHub Stars)",
+                desc: "Tích hợp sẵn Tree-sitter, LSP và chọn đa con trỏ ngay khi cài, chạy siêu mượt trong SSH/WinPE",
+                kind: DownloadKind::OpenBrowser,
+                url: "https://github.com/helix-editor/helix/releases/latest",
+                out_filename: "",
+            },
+            DownloadItem {
                 name: "Microsoft PowerToys (>115k★ GitHub — Bộ tiện ích Windows nâng cao)",
                 category: "Ứng dụng Mã nguồn mở (GitHub Stars)",
                 desc: "FancyZones, PowerToys Run, Text Extractor OCR, Resize ảnh — 100% mã nguồn mở chính chủ Microsoft",
@@ -583,6 +745,7 @@ impl Default for DownloaderState {
             save_dir: default_dir,
             custom_url: String::new(),
             custom_filename: String::new(),
+            app_search_query: String::new(),
             items,
             app_selected: POST_INSTALL_APPS
                 .iter()
@@ -592,6 +755,7 @@ impl Default for DownloaderState {
             shared: Arc::new(Mutex::new(SharedDl {
                 running: false,
                 status: "Chọn hệ điều hành chính chủ cần tải về kho ISO / USB (hỗ trợ tải thẳng trong WinPE!).".to_string(),
+                search_results: Vec::new(),
             })),
         }
     }
@@ -607,6 +771,174 @@ impl DownloaderState {
             .lock()
             .map(|g| g.status.clone())
             .unwrap_or_default()
+    }
+
+    pub fn search_results_snapshot(&self) -> Vec<AppSearchResult> {
+        self.shared
+            .lock()
+            .map(|g| g.search_results.clone())
+            .unwrap_or_default()
+    }
+
+    #[inline(never)]
+    pub fn search_apps_async(&self) {
+        let q: String = self
+            .app_search_query
+            .trim()
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric() || matches!(c, ' ' | '.' | '-' | '_' | '+'))
+            .take(64)
+            .collect();
+        if q.len() < 2 {
+            lock_mut(&self.shared).status =
+                "Nhập ít nhất 2 ký tự tên ứng dụng cần tìm (vd: zalo, discord, docker, blender)."
+                    .into();
+            return;
+        }
+        {
+            let mut g = lock_mut(&self.shared);
+            if g.running {
+                return;
+            }
+            g.running = true;
+            g.status = format!("Đang tìm kiếm '{q}' trong kho ứng dụng chính chủ...");
+        }
+        let shared = Arc::clone(&self.shared);
+        crate::modules::platform::spawn_bg(Box::new(move || {
+            let (results, msg) = {
+                #[cfg(target_os = "windows")]
+                {
+                    let mut cmd = silent_cmd("winget");
+                    cmd.args([
+                        "search",
+                        &q,
+                        "-n",
+                        "25",
+                        "--accept-source-agreements",
+                        "--disable-interactivity",
+                    ]);
+                    match crate::modules::platform::run_cmd_with_timeout(
+                        cmd,
+                        std::time::Duration::from_secs(30),
+                    ) {
+                        Ok(o) => {
+                            let raw = String::from_utf8_lossy(&o.stdout).into_owned();
+                            let list = parse_winget_search_output(&raw);
+                            let m = if list.is_empty() {
+                                format!("Không tìm thấy ứng dụng nào khớp '{q}' trên Winget.")
+                            } else {
+                                format!("Tìm thấy {} ứng dụng cho '{q}' — bấm 'Cài ngay' để cài tự động.", list.len())
+                            };
+                            (list, m)
+                        }
+                        Err(e) => (Vec::new(), format!("Không chạy được winget search: {e}")),
+                    }
+                }
+                #[cfg(not(target_os = "windows"))]
+                {
+                    let is_mac = cfg!(target_os = "macos");
+                    let mut cmd = if is_mac {
+                        let mut c = silent_cmd("brew");
+                        c.args(["search", &q]);
+                        c
+                    } else {
+                        let mut c = silent_cmd("apt-cache");
+                        c.args(["search", &q]);
+                        c
+                    };
+                    match crate::modules::platform::run_cmd_with_timeout(
+                        cmd,
+                        std::time::Duration::from_secs(25),
+                    ) {
+                        Ok(o) => {
+                            let raw = String::from_utf8_lossy(&o.stdout).into_owned();
+                            let list = parse_unix_search_output(&raw, is_mac);
+                            let m = if list.is_empty() {
+                                format!("Không tìm thấy gói nào khớp '{q}'.")
+                            } else {
+                                format!("Tìm thấy {} gói cho '{q}'.", list.len())
+                            };
+                            (list, m)
+                        }
+                        Err(e) => (Vec::new(), format!("Lỗi tìm kiếm gói: {e}")),
+                    }
+                }
+            };
+            let mut g = lock_mut(&shared);
+            g.search_results = results;
+            g.running = false;
+            g.status = msg;
+        }));
+    }
+
+    #[inline(never)]
+    pub fn install_single_app_async(&self, pkg_id: &str, offline: bool) {
+        let id = pkg_id.trim().to_string();
+        if id.is_empty()
+            || !id.chars().all(|c| {
+                c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | '+' | '@' | '/')
+            })
+        {
+            return;
+        }
+        #[cfg(target_os = "windows")]
+        {
+            if offline {
+                let dest = PathBuf::from(&self.save_dir)
+                    .join("KHC-Toolbox")
+                    .join("Installers");
+                match build_offline_winget_download_script(&[&id], &dest.to_string_lossy()) {
+                    Ok(script) => self.run_ps_job_async(
+                        format!("Đang tải offline {id} vào KHC-Toolbox\\Installers\\..."),
+                        script,
+                        format!("Tải offline {id}:"),
+                    ),
+                    Err(e) => lock_mut(&self.shared).status = e,
+                }
+            } else {
+                match build_silent_winget_script(&[&id]) {
+                    Ok(script) => self.run_ps_job_async(
+                        format!("Đang tự tải bản mới nhất & cài im lặng {id}..."),
+                        script,
+                        format!("Cài {id}:"),
+                    ),
+                    Err(e) => lock_mut(&self.shared).status = e,
+                }
+            }
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            let _ = offline;
+            let sh = if cfg!(target_os = "macos") {
+                format!("brew install {id}")
+            } else {
+                format!("pkexec apt-get install -y {id}")
+            };
+            {
+                let mut g = lock_mut(&self.shared);
+                if g.running {
+                    return;
+                }
+                g.running = true;
+                g.status = format!("Đang cài đặt {id}...");
+            }
+            let shared = Arc::clone(&self.shared);
+            crate::modules::platform::spawn_bg(Box::new(move || {
+                let mut cmd = silent_cmd("sh");
+                cmd.args(["-c", &sh]);
+                let msg = match crate::modules::platform::run_cmd_with_timeout(
+                    cmd,
+                    std::time::Duration::from_secs(600),
+                ) {
+                    Ok(o) if o.status.success() => format!("Đã cài đặt thành công {id}!"),
+                    Ok(o) => format!("Cài {id} hoàn tất có cảnh báo ({}).", o.status),
+                    Err(e) => format!("Lỗi cài {id}: {e}"),
+                };
+                let mut g = lock_mut(&shared);
+                g.running = false;
+                g.status = msg;
+            }));
+        }
     }
 
     pub fn apply_app_preset(&mut self, mask: u8) {
@@ -1364,5 +1696,26 @@ mod tests {
             build_unix_batch_install_sh(&["Git.Git", "sharkdp.fd"], false)
                 .contains("apt-get install -y git fd")
         );
+    }
+
+    #[test]
+    fn parse_winget_search_and_unix_parsers_extract_valid_apps() {
+        let raw_winget =
+            "   - \r   \\ \rName              Id                     Version   Source\r\n\
+                          -----------------------------------------------------------\r\n\
+                          Tailscale         Tailscale.Tailscale    1.80.0    winget\r\n\
+                          Alacritty         Alacritty.Alacritty    0.15.1    winget\r\n";
+        let w = parse_winget_search_output(raw_winget);
+        assert_eq!(w.len(), 2);
+        assert_eq!(w[0].id, "Tailscale.Tailscale");
+        assert_eq!(w[1].id, "Alacritty.Alacritty");
+
+        let m = parse_unix_search_output("==> Formulae\nhelix  alacritty\n", true);
+        assert_eq!(m.len(), 2);
+        assert_eq!(m[0].id, "helix");
+
+        let l = parse_unix_search_output("ripgrep - line-oriented search tool\n", false);
+        assert_eq!(l.len(), 1);
+        assert_eq!(l[0].id, "ripgrep");
     }
 }

@@ -97,6 +97,52 @@ impl KhcBootApp {
                     }
                 }
             });
+            ui.separator();
+            crate::ui::theme::hwrap(ui, &mut |ui| {
+                let resp = labeled_input_hint(
+                    ui,
+                    "🔍 Tìm mọi app khác:",
+                    &mut self.downloader.app_search_query,
+                    240.0,
+                    "vd: zalo, discord, docker, obsidian, blender...",
+                );
+                let enter = resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                if !self.downloader.is_running()
+                    && (enter || apple_button(ui, "Tìm trên kho chính chủ", p.blue).clicked())
+                {
+                    self.downloader.search_apps_async();
+                }
+            });
+            let found = self.downloader.search_results_snapshot();
+            if !found.is_empty() {
+                ui.add_space(4.0);
+                let mut install_req: Option<(String, bool)> = None;
+                egui::ScrollArea::vertical()
+                    .id_salt("khc_app_search_scroll")
+                    .max_height(165.0)
+                    .show(ui, |ui| {
+                        for app in &found {
+                            crate::ui::theme::hwrap(ui, &mut |ui| {
+                                ui.strong(&app.name);
+                                ui.monospace(&app.id);
+                                if !app.version.is_empty() {
+                                    ui.small(&app.version);
+                                }
+                                if !self.downloader.is_running() {
+                                    if ui.small_button("Cài ngay").clicked() {
+                                        install_req = Some((app.id.clone(), false));
+                                    }
+                                    if ui.small_button("Tải Offline").clicked() {
+                                        install_req = Some((app.id.clone(), true));
+                                    }
+                                }
+                            });
+                        }
+                    });
+                if let Some((pkg_id, offline)) = install_req {
+                    self.downloader.install_single_app_async(&pkg_id, offline);
+                }
+            }
         });
         ui.add_space(6.0);
         show_card(ui, self.dark_mode, &mut |ui| {
