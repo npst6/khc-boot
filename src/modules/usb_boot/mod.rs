@@ -520,9 +520,13 @@ impl UsbBootState {
                 ),
             );
             let msg = zero_adk::run_zero_adk_build(&cfg, target_usb.as_ref());
+            let built_iso = PathBuf::from(cfg.out_dir.trim()).join("KHC-Boot-WinPE-ZeroADK.iso");
             let mut g = lock_mut(&shared);
             g.running = false;
             g.progress = None;
+            if built_iso.is_file() {
+                g.downloaded_iso = Some(built_iso.to_string_lossy().into_owned());
+            }
             g.status = msg;
         }));
     }

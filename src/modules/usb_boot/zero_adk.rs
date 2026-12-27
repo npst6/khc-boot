@@ -303,7 +303,7 @@ if ((Test-Path $oscdimg) -and $efiBin) {
   }
 } else {
   $fsi = New-Object -ComObject IMAPI2FS.MsftFileSystemImage
-  $fsi.FileSystemsToCreate = 4
+  $fsi.FileSystemsToCreate = 7
   $fsi.VolumeName = "KHC_BOOT_WINPE"
   $fsi.FreeMediaBlocks = 0
   if ($efiBin) {

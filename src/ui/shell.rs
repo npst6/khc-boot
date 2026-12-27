@@ -323,32 +323,32 @@ impl KhcBootApp {
             .show(ctx, |ui| {
                 let nav_groups: [(&str, &[(Tab, &str)]); 3] = [
                     (
-                        "TỔNG QUAN",
+                        "TÁC VỤ CHÍNH",
                         &[
-                            (Tab::Launcher, "Bảng điều khiển"),
-                            (Tab::WinPeShell, "WinPE Shell & Tệp"),
-                            (Tab::Report, "Xuất Biên bản"),
+                            (Tab::Launcher, "Trang chủ"),
+                            (Tab::NetDeploy, "Cài Windows"),
+                            (Tab::Downloader, "Cài Phần Mềm & ISO"),
+                            (Tab::UsbBoot, "Tạo WinPE ISO & USB"),
+                            (Tab::Forensics, "Cứu Dữ Liệu"),
+                            (Tab::OfflineWin, "Sửa Lỗi Win & Pass"),
                         ],
                     ),
                     (
-                        "PHẦN CỨNG & HIỆU NĂNG",
+                        "KIỂM TRA MÁY",
                         &[
-                            (Tab::ProDiag, "MAIN · VGA · PSU · Tản"),
+                            (Tab::ProDiag, "Chẩn đoán Tổng thể"),
                             (Tab::Hardware, "Thông số Phần cứng"),
                             (Tab::Stress, "Stress CPU & RAM"),
                             (Tab::Disk, "Đo tốc độ SSD"),
                             (Tab::Peripherals, "Màn · Phím · Chuột · Loa"),
+                            (Tab::Report, "Xuất Biên bản"),
                         ],
                     ),
                     (
-                        "CÀI ĐẶT & CỨU HỘ",
+                        "CHUYÊN SÂU",
                         &[
-                            (Tab::NetDeploy, "Cài Win & WinTune Pro"),
-                            (Tab::Forensics, "Cứu Dữ Liệu & Vault"),
                             (Tab::Partition, "Phân Vùng & Clone OS"),
-                            (Tab::OfflineWin, "BitLocker · BCD · WIM"),
-                            (Tab::UsbBoot, "Tạo USB Boot"),
-                            (Tab::Downloader, "Tải ISO Chính Chủ"),
+                            (Tab::WinPeShell, "WinPE Shell & Tệp"),
                             (Tab::Rescue, "Cứu Hộ & Sửa Boot"),
                         ],
                     ),
