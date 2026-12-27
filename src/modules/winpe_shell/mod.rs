@@ -790,12 +790,12 @@ impl WinPeShellState {
         }
         let shared = Arc::clone(&self.shared);
         thread::spawn(move || {
-            let (total, top) = rust_tools::scan_disk_usage_top(&root, 40_000, 12);
+            let (total, top, engine) = rust_tools::scan_disk_usage_smart(&root, 40_000, 12);
             let mut g = lock_mut(&shared);
             g.busy = false;
             g.disk_usage_total = total;
             g.status = format!(
-                "Phân tích dung lượng xong: {} (Top {} mục lớn nhất).",
+                "{engine}: {} (Top {} mục lớn nhất).",
                 rust_tools::fmt_bytes_short(total),
                 top.len()
             );

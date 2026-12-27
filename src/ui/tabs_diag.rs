@@ -305,7 +305,7 @@ impl KhcBootApp {
         ui.add_space(8.0);
         show_card(ui, self.dark_mode, &mut |ui| {
             use crate::modules::winpe_shell::rust_tools::fmt_bytes_short;
-            ui.strong("5. Phân Tích Dung Lượng (Thuần Rust kiểu dust) & Tìm File Trùng Lặp SHA-256 (kiểu czkawka)");
+            ui.strong("5. Phân Tích Dung Lượng (NTFS $MFT Siêu tốc kiểu WizTree / dust) & Tìm File Trùng SHA-256 (czkawka)");
             ui.horizontal_wrapped(|ui| {
                 if !self.winpe_shell.is_busy() {
                     if apple_button(ui, "Quét Dung Lượng Thư Mục Hiện Tại", p.blue).clicked()

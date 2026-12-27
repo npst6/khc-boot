@@ -5,7 +5,7 @@ mod gpt_recovery;
 mod hex_inspector;
 mod imaging;
 mod khc_image;
-mod ntfs;
+pub(crate) mod ntfs;
 
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
