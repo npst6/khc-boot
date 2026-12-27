@@ -37,6 +37,12 @@ jobs:
             os: [self-hosted, khc-boot]
     steps:
       - uses: actions/checkout@v7
+      - name: Ensure Cargo/Rustup in PATH (self-hosted Linux)
+        if: runner.os == 'Linux'
+        run: |
+          [ -d "$HOME/.cargo/bin" ] && echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          [ -d "/home/ciadmin/.cargo/bin" ] && echo "/home/ciadmin/.cargo/bin" >> "$GITHUB_PATH"
+          true
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
@@ -58,6 +64,12 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
+      - name: Ensure Cargo/Rustup in PATH (self-hosted Linux)
+        if: runner.os == 'Linux'
+        run: |
+          [ -d "$HOME/.cargo/bin" ] && echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          [ -d "/home/ciadmin/.cargo/bin" ] && echo "/home/ciadmin/.cargo/bin" >> "$GITHUB_PATH"
+          true
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: x86_64-pc-windows-msvc
@@ -105,6 +117,12 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
+      - name: Ensure Cargo/Rustup in PATH (self-hosted Linux)
+        if: runner.os == 'Linux'
+        run: |
+          [ -d "$HOME/.cargo/bin" ] && echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          [ -d "/home/ciadmin/.cargo/bin" ] && echo "/home/ciadmin/.cargo/bin" >> "$GITHUB_PATH"
+          true
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
@@ -150,6 +168,12 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
+      - name: Ensure Cargo/Rustup in PATH (self-hosted Linux)
+        if: runner.os == 'Linux'
+        run: |
+          [ -d "$HOME/.cargo/bin" ] && echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          [ -d "/home/ciadmin/.cargo/bin" ] && echo "/home/ciadmin/.cargo/bin" >> "$GITHUB_PATH"
+          true
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: x86_64-unknown-linux-gnu
@@ -176,6 +200,12 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
+      - name: Ensure Cargo/Rustup in PATH (self-hosted Linux)
+        if: runner.os == 'Linux'
+        run: |
+          [ -d "$HOME/.cargo/bin" ] && echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          [ -d "/home/ciadmin/.cargo/bin" ] && echo "/home/ciadmin/.cargo/bin" >> "$GITHUB_PATH"
+          true
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
@@ -200,6 +230,12 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
+      - name: Ensure Cargo/Rustup in PATH (self-hosted Linux)
+        if: runner.os == 'Linux'
+        run: |
+          [ -d "$HOME/.cargo/bin" ] && echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          [ -d "/home/ciadmin/.cargo/bin" ] && echo "/home/ciadmin/.cargo/bin" >> "$GITHUB_PATH"
+          true
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-apple-darwin,x86_64-apple-darwin
