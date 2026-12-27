@@ -15,6 +15,159 @@ pub struct ApplePalette {
     pub key_idle: egui::Color32,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum UiIcon {
+    Home,
+    Window,
+    Download,
+    Usb,
+    Search,
+    Lock,
+    Pulse,
+    Disk,
+    Shield,
+    Gear,
+    Help,
+}
+
+/// Renders crisp SF-Symbols-style vector icons via `egui::Painter` (zero broken Unicode emojis).
+#[inline(never)]
+pub fn paint_icon(painter: &egui::Painter, rect: egui::Rect, icon: UiIcon, color: egui::Color32) {
+    let c = rect.center();
+    let r = rect.width().min(rect.height()) * 0.42;
+    let st = egui::Stroke::new((r * 0.24).clamp(1.3, 2.0), color);
+    match icon {
+        UiIcon::Home | UiIcon::Window => {
+            let g = r * 0.16;
+            let s = r - g;
+            let rnd = egui::Rounding::same(if icon == UiIcon::Home { 2.0 } else { 1.0 });
+            for (dx, dy) in [(-r, -r), (g, -r), (-r, g), (g, g)] {
+                let b = egui::Rect::from_min_size(c + egui::vec2(dx, dy), egui::vec2(s, s));
+                if icon == UiIcon::Window {
+                    painter.rect_filled(b, rnd, color);
+                } else {
+                    painter.rect_stroke(b, rnd, st);
+                }
+            }
+        }
+        UiIcon::Download => {
+            painter.line_segment([c + egui::vec2(0.0, -r), c + egui::vec2(0.0, r * 0.45)], st);
+            painter.line_segment(
+                [c + egui::vec2(-r * 0.45, 0.0), c + egui::vec2(0.0, r * 0.5)],
+                st,
+            );
+            painter.line_segment(
+                [c + egui::vec2(r * 0.45, 0.0), c + egui::vec2(0.0, r * 0.5)],
+                st,
+            );
+            painter.line_segment(
+                [
+                    c + egui::vec2(-r * 0.75, r * 0.85),
+                    c + egui::vec2(r * 0.75, r * 0.85),
+                ],
+                st,
+            );
+        }
+        UiIcon::Usb => {
+            let body = egui::Rect::from_center_size(
+                c + egui::vec2(0.0, r * 0.18),
+                egui::vec2(r * 1.15, r * 1.25),
+            );
+            painter.rect_stroke(body, egui::Rounding::same(2.5), st);
+            let plug = egui::Rect::from_center_size(
+                c + egui::vec2(0.0, -r * 0.72),
+                egui::vec2(r * 0.65, r * 0.48),
+            );
+            painter.rect_stroke(plug, egui::Rounding::same(1.0), st);
+        }
+        UiIcon::Search => {
+            let lc = c + egui::vec2(-r * 0.18, -r * 0.18);
+            painter.circle_stroke(lc, r * 0.62, st);
+            painter.line_segment(
+                [
+                    lc + egui::vec2(r * 0.44, r * 0.44),
+                    c + egui::vec2(r * 0.88, r * 0.88),
+                ],
+                st,
+            );
+        }
+        UiIcon::Lock => {
+            let body = egui::Rect::from_center_size(
+                c + egui::vec2(0.0, r * 0.25),
+                egui::vec2(r * 1.35, r * 1.05),
+            );
+            painter.rect_stroke(body, egui::Rounding::same(2.5), st);
+            painter.circle_stroke(c + egui::vec2(0.0, -r * 0.35), r * 0.42, st);
+        }
+        UiIcon::Pulse => {
+            let pts = [
+                c + egui::vec2(-r, 0.0),
+                c + egui::vec2(-r * 0.45, 0.0),
+                c + egui::vec2(-r * 0.18, -r * 0.75),
+                c + egui::vec2(r * 0.2, r * 0.7),
+                c + egui::vec2(r * 0.5, 0.0),
+                c + egui::vec2(r, 0.0),
+            ];
+            for w in pts.windows(2) {
+                painter.line_segment([w[0], w[1]], st);
+            }
+        }
+        UiIcon::Disk => {
+            let box_r = egui::Rect::from_center_size(c, egui::vec2(r * 1.65, r * 1.15));
+            painter.rect_stroke(box_r, egui::Rounding::same(3.0), st);
+            painter.circle_filled(c + egui::vec2(r * 0.45, 0.0), r * 0.18, color);
+            painter.line_segment(
+                [c + egui::vec2(-r * 0.5, 0.0), c + egui::vec2(r * 0.1, 0.0)],
+                st,
+            );
+        }
+        UiIcon::Shield => {
+            let pts = [
+                c + egui::vec2(0.0, -r * 0.9),
+                c + egui::vec2(r * 0.78, -r * 0.5),
+                c + egui::vec2(r * 0.65, r * 0.35),
+                c + egui::vec2(0.0, r * 0.92),
+                c + egui::vec2(-r * 0.65, r * 0.35),
+                c + egui::vec2(-r * 0.78, -r * 0.5),
+                c + egui::vec2(0.0, -r * 0.9),
+            ];
+            for w in pts.windows(2) {
+                painter.line_segment([w[0], w[1]], st);
+            }
+        }
+        UiIcon::Gear => {
+            painter.circle_stroke(c, r * 0.55, st);
+            painter.circle_filled(c, r * 0.18, color);
+            for i in 0..6 {
+                let a = (i as f32) * std::f32::consts::TAU / 6.0;
+                let dir = egui::vec2(a.cos(), a.sin());
+                painter.line_segment([c + dir * (r * 0.6), c + dir * (r * 0.92)], st);
+            }
+        }
+        UiIcon::Help => {
+            painter.circle_stroke(c, r * 0.88, st);
+            painter.circle_filled(c + egui::vec2(0.0, r * 0.42), r * 0.14, color);
+            painter.line_segment(
+                [
+                    c + egui::vec2(0.0, -r * 0.38),
+                    c + egui::vec2(0.0, r * 0.12),
+                ],
+                st,
+            );
+        }
+    }
+}
+
+/// Renders an Apple macOS tinted squircle icon badge with a crisp vector icon inside.
+#[inline(never)]
+pub fn vector_icon_badge(ui: &mut egui::Ui, icon: UiIcon, accent: egui::Color32, box_sz: f32) {
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(box_sz, box_sz), egui::Sense::hover());
+    let bg = egui::Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 34);
+    ui.painter()
+        .rect_filled(rect, egui::Rounding::same(box_sz * 0.28), bg);
+    paint_icon(ui.painter(), rect.shrink(box_sz * 0.2), icon, accent);
+}
+
 pub fn palette(dark: bool) -> ApplePalette {
     if dark {
         ApplePalette {
@@ -25,26 +178,25 @@ pub fn palette(dark: bool) -> ApplePalette {
             orange: egui::Color32::from_rgb(255, 159, 10), // #FF9F0A
             red: egui::Color32::from_rgb(255, 69, 58),   // #FF453A
             purple: egui::Color32::from_rgb(191, 90, 242), // #BF5AF2
-            card_bg: egui::Color32::from_rgb(30, 30, 34), // #1E1E22 Elevated Dark
-            // Solid opaque RGB stroke (avoids egui linear-alpha bright-wireframe halo!)
-            card_stroke: egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(48, 48, 54)),
-            sidebar_bg: egui::Color32::from_rgb(23, 23, 26),
-            canvas_bg: egui::Color32::from_rgb(16, 16, 18),
+            card_bg: egui::Color32::from_rgb(36, 36, 41), // #242429 macOS Sequoia Surface
+            card_stroke: egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(52, 52, 58)),
+            sidebar_bg: egui::Color32::from_rgb(28, 28, 32), // #1C1C20 macOS Sidebar
+            canvas_bg: egui::Color32::from_rgb(22, 22, 25),  // #161619 macOS Window Canvas
             key_idle: egui::Color32::from_rgb(46, 46, 52),
         }
     } else {
         ApplePalette {
             blue: egui::Color32::from_rgb(0, 113, 227), // #0071E3 Apple High-Contrast Blue
-            teal: egui::Color32::from_rgb(24, 148, 174), // High-contrast teal on white
-            green: egui::Color32::from_rgb(30, 168, 66), // High-contrast Apple green
-            yellow: egui::Color32::from_rgb(196, 142, 0), // Readable amber
-            orange: egui::Color32::from_rgb(224, 122, 0), // High-contrast orange
-            red: egui::Color32::from_rgb(224, 43, 36),  // High-contrast Apple red
-            purple: egui::Color32::from_rgb(154, 62, 204), // High-contrast purple
+            teal: egui::Color32::from_rgb(24, 148, 174),
+            green: egui::Color32::from_rgb(30, 168, 66),
+            yellow: egui::Color32::from_rgb(196, 142, 0),
+            orange: egui::Color32::from_rgb(224, 122, 0),
+            red: egui::Color32::from_rgb(224, 43, 36),
+            purple: egui::Color32::from_rgb(154, 62, 204),
             card_bg: egui::Color32::WHITE,
-            card_stroke: egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(220, 220, 226)),
-            sidebar_bg: egui::Color32::from_rgb(235, 235, 240),
-            canvas_bg: egui::Color32::from_rgb(245, 245, 247),
+            card_stroke: egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(228, 228, 234)),
+            sidebar_bg: egui::Color32::from_rgb(236, 236, 240), // #ECECF0 macOS Sidebar
+            canvas_bg: egui::Color32::from_rgb(245, 245, 247),  // #F5F5F7 macOS Canvas
             key_idle: egui::Color32::from_rgb(218, 218, 224),
         }
     }
@@ -137,29 +289,6 @@ pub fn apple_page_header(
         });
     });
     ui.add_space(10.0);
-}
-
-/// Apple macOS Sequoia Metric Tile (clean dot accent, large crisp value, zero garish stripes).
-#[inline(never)]
-pub fn metric_tile(
-    ui: &mut egui::Ui,
-    dark: bool,
-    label: &str,
-    value: &str,
-    sub: &str,
-    accent: egui::Color32,
-) {
-    apple_card(dark).show(ui, |ui| {
-        ui.horizontal(|ui| {
-            let (dot_rect, _) = ui.allocate_exact_size(egui::vec2(7.0, 7.0), egui::Sense::hover());
-            ui.painter().circle_filled(dot_rect.center(), 3.5, accent);
-            ui.label(egui::RichText::new(label).size(10.5).strong().weak());
-        });
-        ui.add_space(4.0);
-        ui.label(egui::RichText::new(value).size(22.0).strong());
-        ui.add_space(1.0);
-        ui.label(egui::RichText::new(sub).size(11.5).weak());
-    });
 }
 
 /// Apple macOS Segmented Tab Bar (reusable across Deploy, Forensics, Settings).

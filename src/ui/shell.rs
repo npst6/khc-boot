@@ -1,6 +1,6 @@
 use crate::modules;
 use crate::ui;
-use crate::ui::theme::{apply_app_style, palette};
+use crate::ui::theme::{apply_app_style, paint_icon, palette, UiIcon};
 use crate::{KhcBootApp, QuickPassStage, Tab};
 use eframe::egui;
 use std::time::{Duration, Instant};
@@ -191,13 +191,23 @@ impl KhcBootApp {
                     }
 
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        // Compact circular Apple toolbar icons (Settings + Help)
-                        if ui
-                            .add_sized(
-                                [28.0, 28.0],
-                                egui::Button::new(egui::RichText::new("⚙").size(13.0))
-                                    .rounding(egui::Rounding::same(99.0)),
-                            )
+                        // Compact circular Apple toolbar icons (Settings + Help) with crisp vector strokes
+                        let (g_rect, g_resp) =
+                            ui.allocate_exact_size(egui::vec2(28.0, 28.0), egui::Sense::click());
+                        let g_bg = if g_resp.hovered() || self.settings_open {
+                            ui.visuals().widgets.hovered.bg_fill
+                        } else {
+                            ui.visuals().widgets.inactive.weak_bg_fill
+                        };
+                        ui.painter()
+                            .rect_filled(g_rect, egui::Rounding::same(8.0), g_bg);
+                        paint_icon(
+                            ui.painter(),
+                            g_rect.shrink(6.0),
+                            UiIcon::Gear,
+                            ui.visuals().text_color(),
+                        );
+                        if g_resp
                             .on_hover_text("Cài đặt, Cập nhật & Nhật ký")
                             .clicked()
                         {
@@ -207,17 +217,18 @@ impl KhcBootApp {
                                     modules::platform::read_recent_app_log(80);
                             }
                         }
-                        if ui
-                            .add_sized(
-                                [28.0, 28.0],
-                                egui::Button::new(
-                                    egui::RichText::new("?").size(12.5).strong().color(p.blue),
-                                )
-                                .rounding(egui::Rounding::same(99.0)),
-                            )
-                            .on_hover_text("Hướng dẫn nhanh (theo tác vụ)")
-                            .clicked()
-                        {
+
+                        let (h_rect, h_resp) =
+                            ui.allocate_exact_size(egui::vec2(28.0, 28.0), egui::Sense::click());
+                        let h_bg = if h_resp.hovered() || self.help_guide_open {
+                            ui.visuals().widgets.hovered.bg_fill
+                        } else {
+                            ui.visuals().widgets.inactive.weak_bg_fill
+                        };
+                        ui.painter()
+                            .rect_filled(h_rect, egui::Rounding::same(8.0), h_bg);
+                        paint_icon(ui.painter(), h_rect.shrink(6.0), UiIcon::Help, p.blue);
+                        if h_resp.on_hover_text("Hướng dẫn nhanh").clicked() {
                             self.help_guide_open = !self.help_guide_open;
                         }
 
@@ -321,85 +332,102 @@ impl KhcBootApp {
                     .inner_margin(egui::Margin::symmetric(10.0, 10.0)),
             )
             .show(ctx, |ui| {
-                let nav_groups: [(&str, &[(Tab, &str)]); 3] = [
+                // Apple macOS 7-destination sidebar (zero scrolling, spacious 34px rows, grouped sub-views in top segmented bar)
+                type SidebarItem<'a> = (Tab, UiIcon, &'a str, &'a [Tab]);
+                let sidebar_items: [SidebarItem<'_>; 7] = [
+                    (Tab::Launcher, UiIcon::Home, "Trang chủ", &[Tab::Launcher]),
                     (
-                        "TÁC VỤ CHÍNH",
-                        &[
-                            (Tab::Launcher, "Trang chủ"),
-                            (Tab::NetDeploy, "Cài Windows"),
-                            (Tab::Downloader, "Cài Phần Mềm & ISO"),
-                            (Tab::UsbBoot, "Tạo WinPE ISO & USB"),
-                            (Tab::Forensics, "Cứu Dữ Liệu"),
-                            (Tab::OfflineWin, "Sửa Lỗi Win & Pass"),
-                        ],
+                        Tab::NetDeploy,
+                        UiIcon::Window,
+                        "Cài Windows",
+                        &[Tab::NetDeploy],
                     ),
                     (
-                        "KIỂM TRA MÁY",
-                        &[
-                            (Tab::ProDiag, "Chẩn đoán Tổng thể"),
-                            (Tab::Hardware, "Thông số Phần cứng"),
-                            (Tab::Stress, "Stress CPU & RAM"),
-                            (Tab::Disk, "Đo tốc độ SSD"),
-                            (Tab::Peripherals, "Màn · Phím · Chuột · Loa"),
-                            (Tab::Report, "Xuất Biên bản"),
-                        ],
+                        Tab::Downloader,
+                        UiIcon::Download,
+                        "Phần mềm & ISO",
+                        &[Tab::Downloader],
                     ),
                     (
-                        "CHUYÊN SÂU",
+                        Tab::UsbBoot,
+                        UiIcon::Usb,
+                        "USB & WinPE ISO",
+                        &[Tab::UsbBoot],
+                    ),
+                    (
+                        Tab::Forensics,
+                        UiIcon::Disk,
+                        "Ổ đĩa & Dữ liệu",
+                        &[Tab::Forensics, Tab::Partition, Tab::Disk],
+                    ),
+                    (
+                        Tab::OfflineWin,
+                        UiIcon::Shield,
+                        "Sửa lỗi & Cứu hộ",
+                        &[Tab::OfflineWin, Tab::Rescue, Tab::WinPeShell],
+                    ),
+                    (
+                        Tab::ProDiag,
+                        UiIcon::Pulse,
+                        "Kiểm tra máy",
                         &[
-                            (Tab::Partition, "Phân Vùng & Clone OS"),
-                            (Tab::WinPeShell, "WinPE Shell & Tệp"),
-                            (Tab::Rescue, "Cứu Hộ & Sửa Boot"),
+                            Tab::ProDiag,
+                            Tab::Hardware,
+                            Tab::Stress,
+                            Tab::Peripherals,
+                            Tab::Report,
                         ],
                     ),
                 ];
 
-                let nav_h = (ui.available_height() - 40.0).max(200.0);
-                egui::ScrollArea::vertical()
-                    .id_salt("sidebar_nav_scroll")
-                    .max_height(nav_h)
-                    .auto_shrink([false, false])
-                    .show(ui, |ui| {
-                        ui.with_layout(egui::Layout::top_down_justified(egui::Align::LEFT), |ui| {
-                            ui.spacing_mut().item_spacing.y = 2.0;
-                            for (g_idx, (group_title, items)) in nav_groups.iter().enumerate() {
-                                if g_idx > 0 {
-                                    ui.add_space(10.0);
-                                }
-                                ui.label(
-                                    egui::RichText::new(*group_title).size(10.0).strong().weak(),
-                                );
-                                ui.add_space(2.0);
-                                for &(tab, label) in *items {
-                                    let selected = self.active_tab == tab;
-                                    let btn = egui::Button::new(
-                                        egui::RichText::new(format!("  {label}")).size(12.8).color(
-                                            if selected {
-                                                egui::Color32::WHITE
-                                            } else {
-                                                ui.visuals().text_color()
-                                            },
-                                        ),
-                                    )
-                                    .min_size(egui::vec2(198.0, 27.0))
-                                    .rounding(egui::Rounding::same(7.5))
-                                    .stroke(egui::Stroke::NONE)
-                                    .fill(if selected {
-                                        p.blue
-                                    } else {
-                                        egui::Color32::TRANSPARENT
-                                    });
-                                    if ui.add(btn).clicked() {
-                                        self.active_tab = tab;
-                                    }
-                                }
-                            }
-                        });
-                    });
+                ui.add_space(4.0);
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 4.0;
+                    for &(primary_tab, icon, label, group_tabs) in &sidebar_items {
+                        let selected = group_tabs.contains(&self.active_tab);
+                        let (row_r, resp) =
+                            ui.allocate_exact_size(egui::vec2(204.0, 34.0), egui::Sense::click());
+                        let bg = if selected {
+                            p.blue
+                        } else if resp.hovered() {
+                            ui.visuals().widgets.hovered.weak_bg_fill
+                        } else {
+                            egui::Color32::TRANSPARENT
+                        };
+                        if bg != egui::Color32::TRANSPARENT {
+                            ui.painter()
+                                .rect_filled(row_r, egui::Rounding::same(8.0), bg);
+                        }
+                        let fg = if selected {
+                            egui::Color32::WHITE
+                        } else {
+                            ui.visuals().text_color()
+                        };
+                        let icon_col = if selected {
+                            egui::Color32::WHITE
+                        } else {
+                            p.blue
+                        };
+                        let ic_rect = egui::Rect::from_min_size(
+                            row_r.min + egui::vec2(10.0, 9.0),
+                            egui::vec2(16.0, 16.0),
+                        );
+                        paint_icon(ui.painter(), ic_rect, icon, icon_col);
+                        ui.painter().text(
+                            row_r.min + egui::vec2(34.0, row_r.height() * 0.5),
+                            egui::Align2::LEFT_CENTER,
+                            label,
+                            egui::FontId::proportional(13.2),
+                            fg,
+                        );
+                        if resp.clicked() && !selected {
+                            self.active_tab = primary_tab;
+                        }
+                    }
+                });
 
-                ui.separator();
-                let s = &self.probe.snapshot;
-                ui.horizontal(|ui| {
+                ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT), |ui| {
+                    let s = &self.probe.snapshot;
                     ui.label(
                         egui::RichText::new(format!(
                             "CPU {:.0}% · RAM {:.0}/{:.0} GB",
@@ -408,6 +436,7 @@ impl KhcBootApp {
                         .size(11.0)
                         .weak(),
                     );
+                    ui.separator();
                 });
             });
 
@@ -425,6 +454,48 @@ impl KhcBootApp {
                         ui.add_space(6.0);
                     } else {
                         self.toast_msg = None;
+                    }
+                }
+                // Apple top Segmented Control for grouped destinations (keeps sidebar to 7 clean items)
+                let sub_group: Option<(&[Tab], &[&str])> = match self.active_tab {
+                    Tab::Forensics | Tab::Partition | Tab::Disk => Some((
+                        &[Tab::Forensics, Tab::Partition, Tab::Disk],
+                        &["Cứu Dữ Liệu", "Phân Vùng & Clone", "Đo tốc độ SSD"],
+                    )),
+                    Tab::OfflineWin | Tab::Rescue | Tab::WinPeShell => Some((
+                        &[Tab::OfflineWin, Tab::Rescue, Tab::WinPeShell],
+                        &[
+                            "BitLocker · Pass · WIM",
+                            "Cứu Hộ & Sửa Boot",
+                            "WinPE Shell & Tệp",
+                        ],
+                    )),
+                    Tab::ProDiag | Tab::Hardware | Tab::Stress | Tab::Peripherals | Tab::Report => {
+                        Some((
+                            &[
+                                Tab::ProDiag,
+                                Tab::Hardware,
+                                Tab::Stress,
+                                Tab::Peripherals,
+                                Tab::Report,
+                            ],
+                            &[
+                                "Tổng thể",
+                                "Thông số",
+                                "Stress CPU/RAM",
+                                "Màn · Phím · Chuột",
+                                "Biên bản",
+                            ],
+                        ))
+                    }
+                    _ => None,
+                };
+                if let Some((tabs, labels)) = sub_group {
+                    let mut idx =
+                        tabs.iter().position(|&t| t == self.active_tab).unwrap_or(0) as u8;
+                    ui::theme::apple_segmented_bar(ui, self.dark_mode, &mut idx, labels);
+                    if let Some(&new_tab) = tabs.get(idx as usize) {
+                        self.active_tab = new_tab;
                     }
                 }
                 egui::ScrollArea::vertical()

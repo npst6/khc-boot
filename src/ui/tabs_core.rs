@@ -2,7 +2,8 @@ use crate::modules::launcher::ToolLauncher;
 use crate::modules::platform::{now_timestamp, open_target};
 use crate::modules::report::{export_report, InspectionReport, ProDiagReportSummary};
 use crate::ui::theme::{
-    apple_button, apple_card, apple_page_header, copyable_log, metric_tile, palette, show_card,
+    apple_button, apple_card, apple_page_header, copyable_log, palette, show_card,
+    vector_icon_badge, UiIcon,
 };
 use crate::{KhcBootApp, Tab};
 use eframe::egui;
@@ -27,102 +28,88 @@ impl KhcBootApp {
             });
         });
 
-        // 4 Apple Glass Metric Tiles with top accent bars
+        // Compact 1-line Apple System Status Strip (calm, zero visual clutter)
         let snap = self.probe.snapshot.clone();
-        ui.columns(4, |cols| {
-            let cpu_col = if snap.cpu_usage_pct > 85.0 {
-                p.red
-            } else {
-                p.blue
-            };
-            let ram_col =
-                if snap.ram_total_gb > 0.0 && (snap.ram_used_gb / snap.ram_total_gb) > 0.85 {
-                    p.orange
-                } else {
-                    p.green
-                };
-            metric_tile(
-                &mut cols[0],
-                self.dark_mode,
-                "CPU TẢI",
-                &format!("{:.0}%", snap.cpu_usage_pct),
-                &format!("{} luồng · {} MHz", snap.cpu_threads, snap.cpu_freq_mhz),
-                cpu_col,
-            );
-            metric_tile(
-                &mut cols[1],
-                self.dark_mode,
-                "BỘ NHỚ RAM",
-                &format!("{:.1} GB", snap.ram_used_gb),
-                &format!("Tổng {:.0} GB", snap.ram_total_gb),
-                ram_col,
-            );
-            metric_tile(
-                &mut cols[2],
-                self.dark_mode,
-                "Ổ ĐĨA PHÁT HIỆN",
-                &format!("{}", snap.disks.len()),
-                "SMART · Surface · Carving",
-                p.purple,
-            );
-            metric_tile(
-                &mut cols[3],
-                self.dark_mode,
-                "HỆ ĐIỀU HÀNH",
-                &snap.os_name,
-                &format!("Uptime {:.1}h", snap.uptime_hours),
-                p.teal,
-            );
+        show_card(ui, self.dark_mode, &mut |ui| {
+            crate::ui::theme::hwrap(ui, &mut |ui| {
+                ui.label(
+                    egui::RichText::new(format!(
+                        "CPU {:.0}% ({} luồng · {} MHz)",
+                        snap.cpu_usage_pct, snap.cpu_threads, snap.cpu_freq_mhz
+                    ))
+                    .strong()
+                    .size(12.5),
+                );
+                ui.label(egui::RichText::new("·").weak());
+                ui.label(
+                    egui::RichText::new(format!(
+                        "RAM {:.1} / {:.0} GB",
+                        snap.ram_used_gb, snap.ram_total_gb
+                    ))
+                    .size(12.5),
+                );
+                ui.label(egui::RichText::new("·").weak());
+                ui.label(egui::RichText::new(format!("{} ổ đĩa", snap.disks.len())).size(12.5));
+                ui.label(egui::RichText::new("·").weak());
+                ui.label(
+                    egui::RichText::new(format!(
+                        "{} (Uptime {:.1}h)",
+                        snap.os_name, snap.uptime_hours
+                    ))
+                    .size(12.5)
+                    .weak(),
+                );
+            });
         });
-        ui.add_space(12.0);
+        ui.add_space(14.0);
 
-        // 6-Tile Hero Quick Actions (macOS Control Center style)
+        // 6-Tile Hero Quick Actions (Apple System Settings / SF-Symbols vector cards)
         ui.label(
-            egui::RichText::new("Tác vụ kỹ thuật 1 chạm")
+            egui::RichText::new("Chọn việc bạn muốn làm")
                 .strong()
-                .size(15.0),
+                .size(15.5),
         );
-        ui.add_space(6.0);
+        ui.add_space(8.0);
         let mut quick_nav: Option<Tab> = None;
         let quick_actions = [
             (
                 Tab::NetDeploy,
-                "⊞",
+                UiIcon::Window,
                 p.blue,
                 "Cài Windows 1 Nút",
-                "Tự động bỏ OOBE · Tắt BitLocker · Cài 0-USB",
+                "Tự bỏ OOBE · Tắt BitLocker · Cài 0-USB",
             ),
             (
                 Tab::Downloader,
-                "⬇",
+                UiIcon::Download,
                 p.green,
                 "Cài Phần Mềm & ISO",
                 "Tìm mọi app · Gói Máy Khách · Kế toán VN",
             ),
             (
                 Tab::UsbBoot,
-                "⚡",
+                UiIcon::Usb,
                 p.purple,
                 "Tạo WinPE ISO & USB",
-                "Xuất ISO cho Ventoy · Tạo USB Boot UEFI/Legacy",
+                "Xuất ISO cho Ventoy · Tạo USB UEFI/Legacy",
             ),
             (
                 Tab::Forensics,
-                "🔍",
+                UiIcon::Search,
                 p.orange,
                 "Cứu Dữ Liệu & Ổ Đĩa",
                 "Khôi phục file xóa nhầm · Sao ảnh · Bad Sector",
             ),
             (
                 Tab::OfflineWin,
-                "🔐",
+                UiIcon::Lock,
                 p.teal,
                 "Sửa Lỗi Win & Pass",
-                "Sửa Boot · Xóa Pass SAM · Mở khóa BitLocker",
+                "Sửa Boot · Xóa Pass SAM · Mở BitLocker",
             ),
             (
                 Tab::ProDiag,
-                "🩺",
+                UiIcon::Pulse,
                 p.red,
                 "Kiểm Tra Phần Cứng",
                 "CPU · RAM · VGA · SSD · Màn hình · Pin",
@@ -133,31 +120,15 @@ impl KhcBootApp {
                 let col = &mut cols[idx % 3];
                 apple_card(self.dark_mode).show(col, |ui| {
                     ui.horizontal(|ui| {
-                        let bg = egui::Color32::from_rgba_unmultiplied(
-                            accent.r(),
-                            accent.g(),
-                            accent.b(),
-                            38,
-                        );
-                        egui::Frame::none()
-                            .fill(bg)
-                            .rounding(egui::Rounding::same(8.0))
-                            .inner_margin(egui::Margin::symmetric(8.0, 5.0))
-                            .show(ui, |ui| {
-                                ui.label(
-                                    egui::RichText::new(*icon)
-                                        .size(16.0)
-                                        .strong()
-                                        .color(*accent),
-                                );
-                            });
+                        vector_icon_badge(ui, *icon, *accent, 34.0);
+                        ui.add_space(4.0);
                         ui.vertical(|ui| {
-                            ui.spacing_mut().item_spacing.y = 1.0;
-                            ui.strong(*title);
-                            ui.label(egui::RichText::new(*sub).size(11.0).weak());
+                            ui.spacing_mut().item_spacing.y = 2.0;
+                            ui.label(egui::RichText::new(*title).strong().size(13.5));
+                            ui.label(egui::RichText::new(*sub).size(11.5).weak());
                         });
                     });
-                    ui.add_space(6.0);
+                    ui.add_space(8.0);
                     ui.horizontal(|ui| {
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             let (pill_bg, pill_fg) = if self.dark_mode {
@@ -180,7 +151,7 @@ impl KhcBootApp {
                             .fill(pill_bg)
                             .stroke(egui::Stroke::NONE)
                             .rounding(egui::Rounding::same(99.0))
-                            .min_size(egui::vec2(64.0, 24.0));
+                            .min_size(egui::vec2(62.0, 24.0));
                             if ui.add(btn).clicked() {
                                 quick_nav = Some(*tab);
                             }
