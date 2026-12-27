@@ -300,49 +300,43 @@ impl DiskForensicsState {
             return;
         }
         let pw = std::mem::take(&mut self.vault_password);
-        let shared = Arc::clone(&self.shared);
-        {
-            let mut g = lock_mut(&shared);
-            g.busy = true;
-            g.progress_pct = 15.0;
-            g.status = if encrypt {
-                "Đang mã hóa ChaCha20-Poly1305 AEAD (PBKDF2-SHA256 100k)...".into()
-            } else {
-                "Đang giải mã & xác thực toàn vẹn AEAD (.khcenc)...".into()
-            };
-        }
-        crate::modules::platform::spawn_bg(Box::new(move || {
-            let t0 = Instant::now();
-            let res = if encrypt {
-                crate::modules::crypto_vault::encrypt_file_streaming(
-                    &src,
-                    &dst,
-                    &pw,
-                    crate::modules::crypto_vault::DEFAULT_PBKDF2_ITERS,
-                )
-            } else {
-                crate::modules::crypto_vault::decrypt_file_streaming(&src, &dst, &pw)
-            };
-            crate::modules::platform::zeroize_string(pw);
-            let msg = match res {
-                Ok(n) => format!(
-                    "{} HOÀN TẤT ({:.2} MB trong {:.2}s) → {}",
-                    if encrypt {
-                        "MÃ HÓA AEAD .khcenc"
-                    } else {
-                        "GIẢI MÃ & XÁC THỰC AEAD"
-                    },
-                    (n as f64) / 1_048_576.0,
-                    t0.elapsed().as_secs_f64(),
-                    dst.display()
-                ),
-                Err(e) => format!("LỖI KHC VAULT: {e}"),
-            };
-            let mut g = lock_mut(&shared);
-            g.busy = false;
-            g.progress_pct = 100.0;
-            g.status = msg;
-        }));
+        let start_msg = if encrypt {
+            "Đang mã hóa ChaCha20-Poly1305 AEAD (PBKDF2-SHA256 100k)...".to_string()
+        } else {
+            "Đang giải mã & xác thực toàn vẹn AEAD (.khcenc)...".to_string()
+        };
+        self.spawn_status_task(
+            15.0,
+            start_msg,
+            Box::new(move || {
+                let t0 = Instant::now();
+                let res = if encrypt {
+                    crate::modules::crypto_vault::encrypt_file_streaming(
+                        &src,
+                        &dst,
+                        &pw,
+                        crate::modules::crypto_vault::DEFAULT_PBKDF2_ITERS,
+                    )
+                } else {
+                    crate::modules::crypto_vault::decrypt_file_streaming(&src, &dst, &pw)
+                };
+                crate::modules::platform::zeroize_string(pw);
+                match res {
+                    Ok(n) => format!(
+                        "{} HOÀN TẤT ({:.2} MB trong {:.2}s) → {}",
+                        if encrypt {
+                            "MÃ HÓA AEAD .khcenc"
+                        } else {
+                            "GIẢI MÃ & XÁC THỰC AEAD"
+                        },
+                        (n as f64) / 1_048_576.0,
+                        t0.elapsed().as_secs_f64(),
+                        dst.display()
+                    ),
+                    Err(e) => format!("LỖI KHC VAULT: {e}"),
+                }
+            }),
+        );
     }
 }
 
@@ -860,28 +854,20 @@ impl DiskForensicsState {
         let src = self.ext4_source.trim().to_string();
         let off = self.ext4_part_offset;
         let dest_dir = PathBuf::from(self.khc_extract_dest.trim());
-        let entry = {
-            let mut g = lock_mut(&self.shared);
-            if g.busy {
-                return;
-            }
-            let Some(e) = g.ext4_files.get(idx).cloned() else {
-                return;
-            };
-            g.busy = true;
-            g.status = format!("Đang trích xuất '{}' từ Linux ext4...", e.path);
-            e
+        let Some(entry) = lock_mut(&self.shared).ext4_files.get(idx).cloned() else {
+            return;
         };
-        let shared = Arc::clone(&self.shared);
-        crate::modules::platform::spawn_bg(Box::new(move || {
-            let res = extract_ext4_file(&src, off, &entry, &dest_dir);
-            let mut g = lock_mut(&shared);
-            g.busy = false;
-            g.status = match res {
-                Ok(p) => format!("TRÍCH XUẤT EXT4 THÀNH CÔNG: {}", p.display()),
-                Err(e) => format!("Trích xuất ext4 thất bại: {e}"),
-            };
-        }));
+        let msg = format!("Đang trích xuất '{}' từ Linux ext4...", entry.path);
+        self.spawn_status_task(
+            10.0,
+            msg,
+            Box::new(
+                move || match extract_ext4_file(&src, off, &entry, &dest_dir) {
+                    Ok(p) => format!("TRÍCH XUẤT EXT4 THÀNH CÔNG: {}", p.display()),
+                    Err(e) => format!("Trích xuất ext4 thất bại: {e}"),
+                },
+            ),
+        );
     }
 
     /// Reassembles a 2-disk Software RAID-0 array into a single flat `.img` for recovery.
@@ -1061,28 +1047,23 @@ impl DiskForensicsState {
     pub fn start_extract_apple_file(&self, idx: usize) {
         let src = self.apple_source.trim().to_string();
         let dest_dir = PathBuf::from(self.khc_extract_dest.trim());
-        let entry = {
-            let mut g = lock_mut(&self.shared);
-            if g.busy {
-                return;
-            }
-            let Some(e) = g.apple_files.get(idx).cloned() else {
-                return;
-            };
-            g.busy = true;
-            g.status = format!("Đang trích xuất '{}' từ macOS {}...", e.path, e.fs_kind);
-            e
+        let Some(entry) = lock_mut(&self.shared).apple_files.get(idx).cloned() else {
+            return;
         };
-        let shared = Arc::clone(&self.shared);
-        crate::modules::platform::spawn_bg(Box::new(move || {
-            let res = extract_apple_fs_file(&src, &entry, &dest_dir);
-            let mut g = lock_mut(&shared);
-            g.busy = false;
-            g.status = match res {
-                Ok(p) => format!("TRÍCH XUẤT MACOS THÀNH CÔNG: {}", p.display()),
-                Err(e) => format!("Trích xuất macOS thất bại: {e}"),
-            };
-        }));
+        let msg = format!(
+            "Đang trích xuất '{}' từ macOS {}...",
+            entry.path, entry.fs_kind
+        );
+        self.spawn_status_task(
+            10.0,
+            msg,
+            Box::new(
+                move || match extract_apple_fs_file(&src, &entry, &dest_dir) {
+                    Ok(p) => format!("TRÍCH XUẤT MACOS THÀNH CÔNG: {}", p.display()),
+                    Err(e) => format!("Trích xuất macOS thất bại: {e}"),
+                },
+            ),
+        );
     }
 
     pub fn khc_browse_snapshot(&self) -> Vec<KhcImageFileEntry> {

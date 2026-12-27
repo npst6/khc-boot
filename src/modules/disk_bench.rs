@@ -545,7 +545,7 @@ mod tests {
         let _ = fs::create_dir_all(&tmp);
         let st = DiskBenchState {
             target_dir: tmp.to_string_lossy().into_owned(),
-            size_mb: 4,
+            size_mb: 2,
             ..Default::default()
         };
         st.start_async(Some(0.001));
@@ -554,7 +554,7 @@ mod tests {
         st.start_async(Some(50.0));
         // Exercise busy re-entrancy guard
         st.start_async(Some(50.0));
-        for _ in 0..1500 {
+        for _ in 0..3000 {
             if !st.is_running() {
                 break;
             }

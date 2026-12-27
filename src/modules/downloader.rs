@@ -11,7 +11,7 @@ pub enum DownloadKind {
     OpenBrowser,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Copy)]
 pub struct DownloadItem {
     pub name: &'static str,
     pub category: &'static str,
@@ -266,7 +266,7 @@ pub struct DownloaderState {
     pub custom_url: String,
     pub custom_filename: String,
     pub app_search_query: String,
-    pub items: Vec<DownloadItem>,
+    pub items: &'static [DownloadItem],
     pub app_selected: Vec<bool>,
     shared: Arc<Mutex<SharedDl>>,
 }
@@ -615,11 +615,7 @@ fn default_safe_download_dir() -> String {
     candidate
 }
 
-impl Default for DownloaderState {
-    fn default() -> Self {
-        let default_dir = default_safe_download_dir();
-
-        let items = vec![
+const DEFAULT_DOWNLOAD_ITEMS: &[DownloadItem] = &[
             DownloadItem {
                 name: "KHC-Boot-Live.iso (Linux Rescue Secure Boot — Tải trực tiếp)",
                 category: "Bộ công cụ Đa nền tảng",
@@ -935,12 +931,14 @@ impl Default for DownloaderState {
             },
         ];
 
+impl Default for DownloaderState {
+    fn default() -> Self {
         Self {
-            save_dir: default_dir,
+            save_dir: default_safe_download_dir(),
             custom_url: String::new(),
             custom_filename: String::new(),
             app_search_query: String::new(),
-            items,
+            items: DEFAULT_DOWNLOAD_ITEMS,
             app_selected: POST_INSTALL_APPS
                 .iter()
                 .enumerate()
