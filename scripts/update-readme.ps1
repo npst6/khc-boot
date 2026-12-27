@@ -31,6 +31,7 @@ $sizeStr = if (Test-Path $exePath) {
 
 # 4) Build module tree automatically from src/modules/*.rs and src/modules/*/mod.rs
 $descriptions = @{
+  'crypto_vault.rs' = 'Pure-Rust ChaCha20-Poly1305 AEAD (RFC 8439) + PBKDF2-SHA256 .khcenc File Vault'
   'disk_bench.rs'   = 'Unbuffered Direct I/O SSD Bench (Sequential + Multi-Thread 4K QD8)'
   'disk_forensics/' = 'Surface Bad-Block Heatmap, Deleted File Carver (6 formats) & SHA-256 Disk Imaging'
   'downloader.rs'   = 'Official OS & Cross-Platform KHC Boot Downloader'

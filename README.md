@@ -1,81 +1,66 @@
 # KHC Boot
 
-**Bộ công cụ Kỹ thuật Máy tính Mã nguồn mở (MIT License) viết 100% bằng Rust (`egui / eframe + GLSL`)** — 1 tệp duy nhất (~2.0 MB), 0 phụ thuộc, giao diện chuẩn Apple macOS Sequoia, chạy trên **Windows 10/11, WinPE, Linux và macOS (Apple Silicon & Intel)**.
+**Bộ công cụ Cứu hộ Máy tính, Cài Windows 1 Nút Bấm & Chẩn đoán Phần cứng 100% thuần Rust (MIT License)** — 1 tệp thực thi duy nhất **`< 2.50 MB`**, chỉ **2 dependency trực tiếp** (`eframe` + `sysinfo`), giao diện **Apple Liquid Glass (macOS Tahoe)**, chạy mượt trên **Windows 10/11, WinPE, Linux và macOS (Apple Silicon & Intel)**.
 
 <!-- AUTO:META:START -->
-**Version:** `v3.5.1` · **Binary:** `~2.0 MB` · **Tests:** `114` unit tests · **Modules:** `19` Rust modules
+**Version:** `v3.5.1` · **Binary:** `2.69 MB` · **Tests:** `114` unit tests · **Modules:** `19` Rust modules
 <!-- AUTO:META:END -->
 
-> 📖 **[Đọc Hướng Dẫn Sử Dụng Đầy Đủ (Tiếng Việt — Dễ hiểu cho cả người mới)](docs/HUONG-DAN-SU-DUNG.md)**
+> 🌐 **Website giới thiệu & hướng dẫn trực quan:** https://npst6.github.io/khc-boot/  
+> 📖 **Hướng dẫn sử dụng đầy đủ (Tiếng Việt):** [docs/HUONG-DAN-SU-DUNG.md](docs/HUONG-DAN-SU-DUNG.md) · ⬇ **Tải bản phát hành mới nhất:** [GitHub Releases](https://github.com/npst6/khc-boot/releases/latest)
+
+<p align="center">
+  <img src="website/assets/khc-liquid-glass-ui.png" alt="KHC Boot v3.5.1 — Apple Liquid Glass UI" width="100%" />
+</p>
 
 ---
 
-## 1. Yêu cầu ổ cứng / USB & RAM
+## Điểm nổi bật của KHC Boot
 
-| Chế độ sử dụng | Ổ cứng / USB tối thiểu | Khuyên dùng | RAM |
-|---|---|---|---|
-| **Chạy app `khc-boot` portable** | **20 MB** (1–2 GB nếu đo SSD) | 2 GB trống | 1 GB+ |
-| **USB 2 GB cài Win dạo (WinPE Lite + tải Win bằng mạng khách)** | **USB 2 GB** (`-LiteMode`, ISO ~500 MB) | USB 4–8 GB | 2 GB+ |
-| **USB cứu hộ `WinPE-Pro` đầy đủ** | **USB 8 GB** | USB 3.0 16 GB | 2 GB+ |
-| **USB kỹ thuật Full (WinPE + ISO Win 10/11 + Linux + Office)** | **USB 32 GB** | **64–128 GB** (USB 3.2) | 4 GB+ |
-| **Ổ đích máy khách khi `Cài Win Online`** | **64 GB** (UEFI GPT) | **SSD 128–256 GB+** | 4 GB+ |
-| **Máy dựng ISO WinPE (Windows ADK)** | **15 GB trống** (10 GB `C:` + 5 GB tạm) | 20 GB trống | 4 GB+ |
+| Nhóm tính năng | Khả năng thực chiến |
+| :--- | :--- |
+| **Giao diện Apple Liquid Glass** | Nền Aurora GPU Mesh mượt (Tối OLED & Sáng Apple Light), thẻ kính mờ bán trong suốt có viền phản quang `1 px`, đồng bộ thanh tiêu đề Windows 11 (DWM), `4x MSAA`, font tĩnh sắc nét, `Ctrl+K` / `⌘K` Spotlight, hộp thoại chọn tệp native (`Chọn...`). |
+| **Cài Windows 1 Nút Bấm (Zero-Touch)** | Tự chọn SSD nội bộ (khóa bảo vệ USB), tự tìm/kiểm tra ISO chuẩn Microsoft, chia GPT UEFI, Bypass TPM/RAM/SecureBoot, tắt BitLocker 24H2+, bỏ qua OOBE 100% & tự đăng nhập thẳng Desktop (**đã kiểm chứng thực tế trên QEMU UEFI Windows 11 25H2 Pro không TPM**). |
+| **KHC WinTune Pro & SlimISO** | **WinTune Pro (100% Offline):** 3 preset (Standard / Laptop / Gaming) + **Hoàn tác mặc định Microsoft** (System Restore Point) + Windows Update chỉ Security. **SlimISO (0 cần ADK):** cắt bloat trong `install.wim` → nén LZMS `.esd`, **giữ nguyên 100% Windows Update**. |
+| **KHC Crypto Vault (`.khcenc`)** | Mã hóa / giải mã streaming từng khối 64 KiB thuần Rust chuẩn **ChaCha20-Poly1305 AEAD (RFC 8439) + PBKDF2-HMAC-SHA256 (100.000 vòng)** + CSPRNG của OS (`BCryptGenRandom` / `/dev/urandom`), chống sửa đổi dù chỉ 1 bit. |
+| **Cứu Dữ Liệu & Sao Ảnh `.khcimg`** | Quét Bad Sector heatmap, NTFS `$MFT` 2-pass, RAW Carver 26 định dạng, sao ảnh nén LZ4 `.khcimg` (duyệt & trích xuất file lẻ 0 driver + SHA-256), **RAID-5 XOR Parity** (chết 1 đĩa), **cứu ổ chết cơ 2-Pass + `.mapfile`**, đọc **macOS APFS/HFS+** & **Linux ext4** ngay trong WinPE. |
+| **WinPE Pro / Zero-ADK & 314+ Driver** | Nạp 100% vào RAM `X:\` (**rút USB vẫn chạy bình thường**), 314+ driver ký số Microsoft WHQL (Dell/HP/Intel VMD Gen 8–15/AMD/Wi-Fi 6E-7), dọn `WinSxS` `/ResetBase` không mất tính năng, tự cập nhật khi mở app hoặc cắm USB, tự dọn rác tạm đa nền tảng. |
+| **Chẩn Đoán Phần Cứng & Biên Bản** | Stress CPU đa luồng, Quét RAM 3 vòng khóa trang vật lý, Stress GPU OpenGL 3.3 GLSL 60 FPS, đo SSD Unbuffered thật (Seq + 4K QD8), đọc SMART NVMe/SATA, test Màn/Phím/Chuột/Loa → xuất biên bản bàn giao HTML (in PDF) & JSON. |
+
+<p align="center">
+  <img src="website/assets/win11-25h2-auto-desktop.png" alt="Kiểm chứng cài thật Windows 11 25H2 Pro tự động vào thẳng Desktop" width="85%" />
+  <br />
+  <sub><em>Kiểm chứng thực tế: KHC Boot tự động cài Windows 11 25H2 Pro trên QEMU UEFI không TPM → bỏ qua OOBE, tự đăng nhập thẳng màn hình Desktop (0 lỗi).</em></sub>
+</p>
 
 ---
 
-## 2. Cài đặt & Sử dụng nhanh
+## Cài đặt & Chạy nhanh
 
-### Windows 10 / 11 (64-bit)
-- Tải `khc-boot-windows-x64.exe` ở mục **Releases** → nháy đúp chạy thẳng (tự xin quyền Admin + hỗ trợ PerMonitorV2 DPI 4K).
-- Nếu SmartScreen chặn lần đầu: `Unblock-File .\khc-boot-windows-x64.exe` ([chi tiết ký số](docs/WINDOWS-SIGNING-AND-SMARTSCREEN.md)).
-
-### USB cứu hộ WinPE & Cài Windows Tự Động 1 Nút Bấm (Rút USB vẫn dùng bình thường!)
-- **Cách 1 — Zero-ADK 1 chạm ngay trong app (Khuyên dùng, KHÔNG cần tải Windows ADK 10 GB):**
-  - Chạy `khc-boot-windows-x64.exe` bằng quyền Admin → tab **USB Boot** → khung **★ Dựng WinPE 1 Chạm (Zero-ADK)** → bấm **Dựng WinPE Zero-ADK & Tạo USB ngay** (~2 phút).
-- **Cách 2 — Dựng ISO bằng Windows ADK (cho kỹ thuật viên):**
+### Windows 10 / 11 (64-bit) & WinPE
+- Tải `khc-boot-windows-x64.exe` tại [Releases](https://github.com/npst6/khc-boot/releases/latest) → nháy đúp chạy thẳng (0 cần cài đặt, 0 cần .NET/WebView2).
+- Tạo USB Boot 1 chạm (Zero-ADK) ngay trong tab **Tạo USB Boot**, hoặc tự dựng ISO bằng Microsoft ADK:
   ```powershell
-  powershell -ExecutionPolicy Bypass -File .\winpe\build-winpe-usb.ps1 -LiteMode   # ~500 MB cho USB 2 GB
-  powershell -ExecutionPolicy Bypass -File .\winpe\build-winpe-usb.ps1             # Bản Pro đầy đủ
+  powershell -ExecutionPolicy Bypass -File .\winpe\build-winpe-usb.ps1 -LiteMode   # Bản gọn cho USB 2 GB
+  powershell -ExecutionPolicy Bypass -File .\winpe\build-winpe-usb.ps1             # Bản Pro đầy đủ + /ResetBase
   ```
-- **Trên máy cần cài / cứu hộ:** Cắm USB → Boot Menu (`F12`/`F11`/`F9`/`F8`/`Esc`) → chọn USB KHC Boot.
-  - **Rút USB vẫn chạy 100%:** Toàn bộ WinPE + `khc-boot.exe` nạp thẳng vào RAM `X:\` (Linux Live chọn mục **`toram`**) → có thể rút USB sang cắm máy khác ngay!
-  - **Cài Windows 1 Nút Bấm (Zero-Touch):** Vào tab **Cài Win Online** → khung **⚡ 0. CÀI WINDOWS TỰ ĐỘNG 1 NÚT BẤM** → tự chọn SSD nội bộ, tự tìm ISO (hoặc tự tải Windows 11 ESD chính chủ Microsoft), tự gom Driver cũ, tắt BitLocker 24H2+, bỏ qua OOBE → vào thẳng màn hình Desktop mới!
 
 ### Linux (Ubuntu / Fedora / Live USB)
 ```bash
-chmod +x ./khc-boot-linux-x64
-sudo ./khc-boot-linux-x64
+chmod +x ./khc-boot-linux-x64 && sudo ./khc-boot-linux-x64
 ```
 
 ### macOS (Apple Silicon & Intel)
 ```bash
-chmod +x ./khc-boot-macos-arm64   # hoặc khc-boot-macos-x64 cho Mac Intel
+chmod +x ./khc-boot-macos-arm64
 xattr -d com.apple.quarantine ./khc-boot-macos-arm64
 ./khc-boot-macos-arm64
 ```
 
 ---
 
-## 3. Quy trình 4 bước cho kỹ thuật viên
-1. **`⚡ Kiểm tra 1 chạm`:** Quét phần cứng sâu + MAIN/Driver + SMART + Mạng + RAM 3 vòng + SSD thật + Stress CPU ngắn.
-2. **Tab `MAIN · VGA · PSU · Tản`:** Quét lỗi Driver (`Code 43/28`), SMART SSD, Mạng LAN/Wi-Fi, chấm điểm CPU/RAM, bật **Tải Tổng Lực (PSU + VGA GLSL 100% TDP)** 5–10 phút theo dõi nhiệt/Watt.
-3. **Tab `Màn · Phím · Chuột · Loa`:** Test 6 màu màn hình, sơ đồ 104 phím, soi mắt đọc chuột (Hz + double-click `< 80ms`), loa Trái/Phải (chạy cả trong WinPE Lite).
-4. **Tab `Xuất Biên bản`:** Xuất phiếu bàn giao HTML (in PDF) + JSON tự chấm **ĐẠT / CẦN XỬ LÝ**.
+## Cấu trúc dự án & Tự biên dịch
 
----
-
-## 4. Danh sách tính năng chi tiết
-- **MAIN & Driver:** Mainboard, BIOS, Secure Boot, TPM 2.0, bản quyền Windows, USB Hub, Webcam/Audio, Pin laptop, BitLocker, bắt tự động thiết bị chấm than vàng (`Code 43 / 28 / 10`).
-- **CPU & RAM:** Stress đa luồng + biểu đồ + hẹn giờ, chấm điểm CPU Đơn/Đa nhân, kiểm tra RAM 3 vòng (`0xAA`/`0x55`/XOR, khóa trang vật lý `VirtualLock`/`mlock`) + đo băng thông RAM (GB/s, chống OOM).
-- **VGA / GPU:** OpenGL GLSL 330 Fragment Shader (Raymarching 140 bước + ALU + VRAM texture cấp phát từng phần chống giật UI), đo FPS/Frame-time, đọc telemetry GPU (NVIDIA `nvidia-smi` + Linux AMD/Intel DRM).
-- **PSU & Tản nhiệt:** Nút kéo đồng thời CPU 100% + VGA GLSL 100% + RAM + cảnh báo quá nhiệt (`>= 80°C / 90°C`).
-- **SSD / HDD:** Đo Direct Unbuffered I/O thật trên Windows/Linux (x64+ARM64)/macOS (`F_NOCACHE`) gồm Sequential + Multi-Thread Random 4K QD8 + đọc SMART.
-- **Ngoại vi & Mạng:** Màn hình 6 màu, sơ đồ 104 phím, Sensor Pad chuột + Hz + Double-Click `< 80ms`, loa Stereo 440Hz (Win32 `PlaySoundW` / `afplay` / `paplay`), test LAN/Wi-Fi đa nền tảng.
-- **Cài Win Online & LAN Boot:** Máy chủ HTTP `Range` + PXE TFTP (RFC 2348 `blksize`/`tsize`) thuần Rust; cài Win tự động UEFI GPT + `DISM` + `bcdboot` + `Unattend.xml` (khóa bảo vệ ổ Boot/USB theo dữ liệu trực tiếp); tải OS chính chủ; quản lý USB Boot đa nền tảng; cứu hộ & tự cập nhật xác minh SHA-256.
-
----
-
-## 5. Cấu trúc dự án & Tự biên dịch
 <!-- AUTO:TREE:START -->
 ```text
 khc-boot/
@@ -83,7 +68,7 @@ khc-boot/
 |   |-- main.rs                  # App shell, Apple macOS Sequoia sidebar & event loop
 |   |-- ui/                      # Modular Apple UI (theme, tabs_core, tabs_diag, tabs_deploy)
 |   \-- modules/
-|       |-- crypto_vault.rs      # KHC Boot module
+|       |-- crypto_vault.rs      # Pure-Rust ChaCha20-Poly1305 AEAD (RFC 8439) + PBKDF2-SHA256 .khcenc File Vault
 |       |-- disk_bench.rs        # Unbuffered Direct I/O SSD Bench (Sequential + Multi-Thread 4K QD8)
 |       |-- disk_forensics/      # Surface Bad-Block Heatmap, Deleted File Carver (6 formats) & SHA-256 Disk Imaging
 |       |-- downloader.rs        # Official OS & Cross-Platform KHC Boot Downloader
@@ -111,15 +96,16 @@ khc-boot/
 <!-- AUTO:TREE:END -->
 
 ```bash
-cargo test && cargo build --release
+cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test -- --test-threads=1 && cargo build --release
 ```
+
 ---
 
-## 6. Code Signing Policy & Privacy
+## Code Signing Policy & Privacy
 
 - **Code Signing:** Free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
 - **Build & Approval Process:** Official Windows release binaries are built exclusively from tagged commits (`v*`) on `main` via GitHub Actions ([release-multi-os.yml](.github/workflows/release-multi-os.yml)) with `--locked` dependencies, zero Clippy warnings, and 100% passing test suite. Only the project maintainer (`@npst6`) holds commit and signing approval permissions.
-- **Privacy Policy:** **KHC Boot** runs 100% locally with **zero telemetry, zero analytics, and zero background data collection**. Network requests occur only when explicitly triggered by the technician (e.g., checking GitHub Releases for updates or downloading official OS images).
+- **Privacy Policy:** **KHC Boot** runs 100% locally with **zero telemetry, zero analytics, and zero background data collection**. Network requests occur only when explicitly triggered by the user.
 - **Security & Integrity:** Every release ships with `SHA256SUMS.txt` verified fail-closed by the built-in updater ([docs/SIGNING-GUIDE.md](docs/SIGNING-GUIDE.md)).
 
-Giấy phép: **[MIT License](LICENSE)** · Kho mã nguồn: https://github.com/npst6/khc-boot
+Giấy phép: **[MIT License](LICENSE)** · Website: https://npst6.github.io/khc-boot/ · Mã nguồn: https://github.com/npst6/khc-boot

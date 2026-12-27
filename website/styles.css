@@ -36,10 +36,35 @@ html { scroll-behavior: smooth; -webkit-font-smoothing: antialiased; -moz-osx-fo
 body {
   margin: 0;
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Segoe UI", Roboto, sans-serif;
-  background: var(--bg);
+  background:
+    radial-gradient(circle at 15% 10%, rgba(10, 132, 255, 0.20), transparent 42%),
+    radial-gradient(circle at 86% 18%, rgba(191, 90, 242, 0.16), transparent 40%),
+    radial-gradient(circle at 52% 88%, rgba(48, 209, 88, 0.10), transparent 44%),
+    var(--bg);
+  background-attachment: fixed;
   color: var(--text);
   line-height: 1.5;
   letter-spacing: -0.011em;
+}
+[data-theme="light"] body {
+  background:
+    radial-gradient(circle at 15% 10%, rgba(0, 122, 255, 0.10), transparent 42%),
+    radial-gradient(circle at 86% 18%, rgba(175, 82, 222, 0.08), transparent 40%),
+    radial-gradient(circle at 52% 88%, rgba(48, 176, 199, 0.08), transparent 44%),
+    var(--bg);
+  background-attachment: fixed;
+}
+.card, .edition-card, .shot-card, .hero-preview {
+  backdrop-filter: saturate(180%) blur(24px);
+  -webkit-backdrop-filter: saturate(180%) blur(24px);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), var(--shadow);
+}
+[data-theme="light"] .card,
+[data-theme="light"] .edition-card,
+[data-theme="light"] .shot-card,
+[data-theme="light"] .hero-preview {
+  background: rgba(255, 255, 255, 0.78);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95), 0 12px 32px rgba(0, 0, 0, 0.06);
 }
 
 .container {
