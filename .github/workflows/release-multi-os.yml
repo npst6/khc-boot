@@ -11,7 +11,7 @@ on:
 
 concurrency:
   group: release-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 permissions:
   contents: write
@@ -21,24 +21,54 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  # Stage 1 (ALL parallel at t=0): Verify + OS Builds fan out simultaneously (~2x faster wall-clock!)
-  # Publish still requires ALL verify + build + QEMU boot tests to pass (100% fail-closed).
-  verify:
-    name: Verify (${{ matrix.label }})
-    runs-on: ${{ matrix.os }}
+  # Stage 1 (ALL parallel across dedicated runners): Verify + OS Builds fan out simultaneously!
+  # Publish still requires ALL verify + build + isolated QEMU boot tests to pass (100% fail-closed).
+  verify-windows:
+    name: Verify (Windows)
+    runs-on: windows-latest
     timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - label: Windows
-            os: windows-latest
-          - label: Linux
-            os: [self-hosted, khc-boot]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: khc-debug-win
+          cache-on-failure: true
+      - name: Unit tests
+        run: cargo test --locked --no-fail-fast -- --test-threads=1
+      - name: Clippy lint
+        run: cargo clippy --locked --all-targets -- -D warnings
+
+  verify-linux-test:
+    name: Verify Linux (Tests)
+    runs-on: [self-hosted, khc-boot]
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
       - name: Ensure Cargo/Rustup in PATH (self-hosted Linux)
-        if: runner.os == 'Linux'
+        run: |
+          [ -d "$HOME/.cargo/bin" ] && echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          [ -d "/home/ciadmin/.cargo/bin" ] && echo "/home/ciadmin/.cargo/bin" >> "$GITHUB_PATH"
+          true
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: khc-debug-lin-test
+          cache-on-failure: true
+      - name: Install Linux GUI dev libs
+        run: dpkg -s libgtk-3-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev libssl-dev >/dev/null 2>&1 || (sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends libgtk-3-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev libssl-dev)
+      - name: Unit tests
+        run: cargo test --locked --no-fail-fast -- --test-threads=1
+
+  verify-linux-clippy:
+    name: Verify Linux (Clippy)
+    runs-on: [self-hosted, khc-boot]
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - name: Ensure Cargo/Rustup in PATH (self-hosted Linux)
         run: |
           [ -d "$HOME/.cargo/bin" ] && echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
           [ -d "/home/ciadmin/.cargo/bin" ] && echo "/home/ciadmin/.cargo/bin" >> "$GITHUB_PATH"
@@ -48,13 +78,10 @@ jobs:
           components: clippy
       - uses: Swatinem/rust-cache@v2
         with:
-          shared-key: khc-debug
+          shared-key: khc-debug-lin-clippy
           cache-on-failure: true
       - name: Install Linux GUI dev libs
-        if: runner.os == 'Linux'
-        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends libgtk-3-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev libssl-dev
-      - name: Unit tests
-        run: cargo test --locked --no-fail-fast -- --test-threads=1
+        run: dpkg -s libgtk-3-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev libssl-dev >/dev/null 2>&1 || (sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends libgtk-3-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev libssl-dev)
       - name: Clippy lint
         run: cargo clippy --locked --all-targets -- -D warnings
 
@@ -224,41 +251,34 @@ jobs:
           name: khc-boot-linux-arm64
           path: khc-boot-linux-arm64
 
-  build-macos:
-    name: Build macOS (ARM64 + x64)
+  build-macos-arm64:
+    name: Build macOS ARM64 + Verify
     runs-on: macos-15
-    timeout-minutes: 25
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
-      - name: Ensure Cargo/Rustup in PATH (self-hosted Linux)
-        if: runner.os == 'Linux'
-        run: |
-          [ -d "$HOME/.cargo/bin" ] && echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
-          [ -d "/home/ciadmin/.cargo/bin" ] && echo "/home/ciadmin/.cargo/bin" >> "$GITHUB_PATH"
-          true
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-apple-darwin,x86_64-apple-darwin
+          targets: aarch64-apple-darwin
           components: clippy
       - uses: Swatinem/rust-cache@v2
         with:
-          shared-key: khc-release
+          shared-key: khc-release-macos-arm64
           cache-on-failure: true
       - name: Verify macOS tests & clippy
         run: cargo test --locked && cargo clippy --locked --all-targets -- -D warnings
-      - name: Build & package macOS ARM64 + Intel x64
+      - name: Build & package macOS ARM64
         run: |
-          make_app() {
-            local BIN="$1"
-            local OUT="$2"
-            local VER="${GITHUB_REF_NAME#v}"
-            [ -n "$VER" ] || VER="$(grep -m1 '^version = ' Cargo.toml | cut -d'"' -f2)"
-            local APP="KHC-Boot.app"
-            rm -rf "$APP"
-            mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-            cp "$BIN" "$APP/Contents/MacOS/khc-boot"
-            chmod +x "$APP/Contents/MacOS/khc-boot"
-            cat > "$APP/Contents/Info.plist" <<PLIST
+          VER="${GITHUB_REF_NAME#v}"
+          [ -n "$VER" ] || VER="$(grep -m1 '^version = ' Cargo.toml | cut -d'"' -f2)"
+          cargo build --release --locked --target aarch64-apple-darwin
+          cp target/aarch64-apple-darwin/release/khc-boot khc-boot-macos-arm64
+          ./khc-boot-macos-arm64 --version
+          ./khc-boot-macos-arm64 --self-test
+          APP="KHC-Boot.app"
+          rm -rf "$APP" && mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+          cp khc-boot-macos-arm64 "$APP/Contents/MacOS/khc-boot" && chmod +x "$APP/Contents/MacOS/khc-boot"
+          cat > "$APP/Contents/Info.plist" <<PLIST
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
           <plist version="1.0"><dict>
@@ -274,113 +294,170 @@ jobs:
             <key>NSHumanReadableCopyright</key><string>Copyright (c) 2026 KHC Boot (MIT License)</string>
           </dict></plist>
           PLIST
-            # Ad-hoc code signature required by Apple Silicon (M1-M4) Gatekeeper
-            codesign --force --deep --sign - "$APP"
-            codesign --verify --deep --strict "$APP"
-            tar -czf "$OUT" "$APP"
-            rm -rf "$APP"
-          }
-          cargo build --release --locked --target aarch64-apple-darwin
-          cp target/aarch64-apple-darwin/release/khc-boot khc-boot-macos-arm64
-          ./khc-boot-macos-arm64 --version
-          ./khc-boot-macos-arm64 --self-test
-          make_app khc-boot-macos-arm64 khc-boot-macos-arm64.app.tar.gz
-
-          cargo build --release --locked --target x86_64-apple-darwin
-          cp target/x86_64-apple-darwin/release/khc-boot khc-boot-macos-x64
-          make_app khc-boot-macos-x64 khc-boot-macos-x64.app.tar.gz
+          codesign --force --deep --sign - "$APP"
+          codesign --verify --deep --strict "$APP"
+          tar -czf khc-boot-macos-arm64.app.tar.gz "$APP"
       - uses: actions/upload-artifact@v7
         with:
-          name: khc-boot-macos-all
+          name: khc-boot-macos-arm64
           path: |
             khc-boot-macos-arm64
             khc-boot-macos-arm64.app.tar.gz
+
+  build-macos-x64:
+    name: Build macOS Intel x64
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: khc-release-macos-x64
+          cache-on-failure: true
+      - name: Build & package macOS Intel x64
+        run: |
+          VER="${GITHUB_REF_NAME#v}"
+          [ -n "$VER" ] || VER="$(grep -m1 '^version = ' Cargo.toml | cut -d'"' -f2)"
+          cargo build --release --locked --target x86_64-apple-darwin
+          cp target/x86_64-apple-darwin/release/khc-boot khc-boot-macos-x64
+          APP="KHC-Boot.app"
+          rm -rf "$APP" && mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+          cp khc-boot-macos-x64 "$APP/Contents/MacOS/khc-boot" && chmod +x "$APP/Contents/MacOS/khc-boot"
+          cat > "$APP/Contents/Info.plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>CFBundleName</key><string>KHC Boot</string>
+            <key>CFBundleDisplayName</key><string>KHC Boot</string>
+            <key>CFBundleExecutable</key><string>khc-boot</string>
+            <key>CFBundleIdentifier</key><string>io.github.npst6.khc-boot</string>
+            <key>CFBundleVersion</key><string>${VER}</string>
+            <key>CFBundleShortVersionString</key><string>${VER}</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+            <key>LSMinimumSystemVersion</key><string>12.0</string>
+            <key>NSHighResolutionCapable</key><true/>
+            <key>NSHumanReadableCopyright</key><string>Copyright (c) 2026 KHC Boot (MIT License)</string>
+          </dict></plist>
+          PLIST
+          codesign --force --deep --sign - "$APP"
+          codesign --verify --deep --strict "$APP"
+          tar -czf khc-boot-macos-x64.app.tar.gz "$APP"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: khc-boot-macos-x64
+          path: |
             khc-boot-macos-x64
             khc-boot-macos-x64.app.tar.gz
 
   build-rescue-iso:
-    name: Build Rescue Live ISO (UEFI+Legacy)
+    name: Build Rescue Live ISO
     needs: build-linux
     runs-on: [self-hosted, khc-boot]
-    timeout-minutes: 25
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
           name: khc-boot-linux-x64
           path: .
-      - name: Install ISO & QEMU/OVMF boot-test dependencies
+      - name: Install ISO build dependencies
         run: |
-          sudo apt-get update
-          sudo apt-get install -y debootstrap squashfs-tools xorriso grub-pc-bin grub-efi-amd64-bin grub-efi-ia32-bin mtools dosfstools qemu-system-x86 ovmf
+          dpkg -s debootstrap squashfs-tools xorriso grub-pc-bin grub-efi-amd64-bin grub-efi-ia32-bin mtools dosfstools >/dev/null 2>&1 || (sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends debootstrap squashfs-tools xorriso grub-pc-bin grub-efi-amd64-bin grub-efi-ia32-bin mtools dosfstools)
       - name: Build hybrid UEFI Secure Boot + Legacy KHC-Boot-Live.iso
         run: |
           chmod +x khc-boot-linux-x64 scripts/build-rescue-iso.sh
           ./scripts/build-rescue-iso.sh ./khc-boot-linux-x64 KHC-Boot-Live.iso
-      - name: Parallel Automated QEMU Boot Smoke Tests (UEFI OVMF + 4Kn NVMe + 1.5GB Low-RAM + Legacy BIOS)
-        run: |
-          OVMF_FW="/usr/share/OVMF/OVMF_CODE.fd"
-          [ -f "$OVMF_FW" ] || OVMF_FW="/usr/share/OVMF/OVMF_CODE_4M.fd"
-          qemu-img create -f raw disk4k.img 64M
-
-          KVM_ARGS=""
-          QEMU_TIMEOUT=360
-          POLL_SECS=350
-          if [ -r /dev/kvm ] && [ -w /dev/kvm ]; then
-            KVM_ARGS="-enable-kvm -cpu host"
-            QEMU_TIMEOUT=120
-            POLL_SECS=110
-          fi
-          echo "QEMU mode: KVM_ARGS='${KVM_ARGS:-TCG software}' timeout=${QEMU_TIMEOUT}s"
-
-          # Launch BOTH UEFI OVMF (with virtual 4Kn NVMe disk & 1536MB low-RAM budget) and Legacy BIOS VMs concurrently
-          timeout "${QEMU_TIMEOUT}s" qemu-system-x86_64 $KVM_ARGS \
-            -bios "$OVMF_FW" -m 1536 -smp 2 -cdrom KHC-Boot-Live.iso -boot d \
-            -drive file=disk4k.img,format=raw,if=none,id=nvme0 \
-            -device nvme,drive=nvme0,serial=KHC4KN01,logical_block_size=4096,physical_block_size=4096 \
-            -nographic -serial stdio -monitor none > qemu-uefi.log 2>&1 &
-          PID_UEFI=$!
-
-          timeout "${QEMU_TIMEOUT}s" qemu-system-x86_64 $KVM_ARGS \
-            -m 1536 -smp 2 -cdrom KHC-Boot-Live.iso -boot d \
-            -nographic -serial stdio -monitor none > qemu-legacy.log 2>&1 &
-          PID_LEGACY=$!
-
-          UEFI_OK=0
-          LEGACY_OK=0
-          for i in $(seq 1 "$POLL_SECS"); do
-            [ "$UEFI_OK" -eq 0 ] && grep -q "KHC_BOOT_OK" qemu-uefi.log 2>/dev/null && UEFI_OK=1 && kill "$PID_UEFI" 2>/dev/null || true
-            [ "$LEGACY_OK" -eq 0 ] && grep -q "KHC_BOOT_OK" qemu-legacy.log 2>/dev/null && LEGACY_OK=1 && kill "$PID_LEGACY" 2>/dev/null || true
-            if [ "$UEFI_OK" -eq 1 ] && [ "$LEGACY_OK" -eq 1 ]; then
-              break
-            fi
-            sleep 1
-          done
-          kill "$PID_UEFI" "$PID_LEGACY" 2>/dev/null || true
-
-          echo "=== QEMU UEFI (OVMF) Tail ==="
-          tail -n 20 qemu-uefi.log || true
-          echo "=== QEMU Legacy BIOS Tail ==="
-          tail -n 20 qemu-legacy.log || true
-
-          if [ "$UEFI_OK" -ne 1 ]; then
-            echo "::error::KHC-Boot-Live.iso failed QEMU/OVMF UEFI boot smoke test!"
-            exit 1
-          fi
-          if [ "$LEGACY_OK" -ne 1 ]; then
-            echo "::error::KHC-Boot-Live.iso failed QEMU Legacy BIOS boot smoke test!"
-            exit 1
-          fi
-          echo "PASS: BOTH QEMU/OVMF UEFI AND QEMU Legacy BIOS booted cleanly in parallel!"
       - uses: actions/upload-artifact@v7
         with:
           name: KHC-Boot-Live.iso
           path: KHC-Boot-Live.iso
 
-  # Stage 3: Publish verified release + SHA256SUMS.txt (100% fail-closed: requires verify + all builds + QEMU ISO)
+  test-iso-uefi:
+    name: Test ISO (QEMU UEFI + 4Kn NVMe)
+    needs: build-rescue-iso
+    runs-on: [self-hosted, khc-boot]
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: KHC-Boot-Live.iso
+          path: .
+      - name: Ensure QEMU + OVMF installed
+        run: dpkg -s qemu-system-x86 ovmf >/dev/null 2>&1 || (sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends qemu-system-x86 ovmf)
+      - name: Boot Smoke Test (UEFI OVMF + 4Kn NVMe + 1.5GB RAM)
+        run: |
+          OVMF_FW="/usr/share/OVMF/OVMF_CODE.fd"
+          [ -f "$OVMF_FW" ] || OVMF_FW="/usr/share/OVMF/OVMF_CODE_4M.fd"
+          qemu-img create -f raw disk4k.img 64M
+          KVM_ARGS=""
+          QEMU_TIMEOUT=300
+          POLL_SECS=290
+          if [ -r /dev/kvm ] && [ -w /dev/kvm ]; then
+            KVM_ARGS="-enable-kvm -cpu host"
+            QEMU_TIMEOUT=120
+            POLL_SECS=110
+          fi
+          echo "UEFI QEMU mode: KVM_ARGS='${KVM_ARGS:-TCG software}' timeout=${QEMU_TIMEOUT}s"
+          timeout "${QEMU_TIMEOUT}s" qemu-system-x86_64 $KVM_ARGS \
+            -bios "$OVMF_FW" -m 1536 -smp 2 -cdrom KHC-Boot-Live.iso -boot d \
+            -drive file=disk4k.img,format=raw,if=none,id=nvme0 \
+            -device nvme,drive=nvme0,serial=KHC4KN01,logical_block_size=4096,physical_block_size=4096 \
+            -nographic -serial stdio -monitor none > qemu-uefi.log 2>&1 &
+          PID=$!
+          OK=0
+          for i in $(seq 1 "$POLL_SECS"); do
+            if grep -q "KHC_BOOT_OK" qemu-uefi.log 2>/dev/null; then OK=1; break; fi
+            sleep 1
+          done
+          kill "$PID" 2>/dev/null || true
+          tail -n 20 qemu-uefi.log || true
+          [ "$OK" -eq 1 ] || { echo "::error::KHC-Boot-Live.iso failed QEMU/OVMF UEFI boot smoke test!"; exit 1; }
+          echo "PASS: QEMU/OVMF UEFI booted cleanly!"
+
+  test-iso-legacy:
+    name: Test ISO (QEMU Legacy BIOS)
+    needs: build-rescue-iso
+    runs-on: [self-hosted, khc-boot]
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: KHC-Boot-Live.iso
+          path: .
+      - name: Ensure QEMU installed
+        run: dpkg -s qemu-system-x86 >/dev/null 2>&1 || (sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends qemu-system-x86)
+      - name: Boot Smoke Test (Legacy BIOS + 1.5GB RAM)
+        run: |
+          KVM_ARGS=""
+          QEMU_TIMEOUT=300
+          POLL_SECS=290
+          if [ -r /dev/kvm ] && [ -w /dev/kvm ]; then
+            KVM_ARGS="-enable-kvm -cpu host"
+            QEMU_TIMEOUT=120
+            POLL_SECS=110
+          fi
+          echo "Legacy QEMU mode: KVM_ARGS='${KVM_ARGS:-TCG software}' timeout=${QEMU_TIMEOUT}s"
+          timeout "${QEMU_TIMEOUT}s" qemu-system-x86_64 $KVM_ARGS \
+            -m 1536 -smp 2 -cdrom KHC-Boot-Live.iso -boot d \
+            -nographic -serial stdio -monitor none > qemu-legacy.log 2>&1 &
+          PID=$!
+          OK=0
+          for i in $(seq 1 "$POLL_SECS"); do
+            if grep -q "KHC_BOOT_OK" qemu-legacy.log 2>/dev/null; then OK=1; break; fi
+            sleep 1
+          done
+          kill "$PID" 2>/dev/null || true
+          tail -n 20 qemu-legacy.log || true
+          [ "$OK" -eq 1 ] || { echo "::error::KHC-Boot-Live.iso failed QEMU Legacy BIOS boot smoke test!"; exit 1; }
+          echo "PASS: QEMU Legacy BIOS booted cleanly!"
+
+  # Stage 3: Publish verified release + SHA256SUMS.txt (100% fail-closed: requires ALL verify + builds + isolated QEMU tests)
   publish:
     name: Publish
-    needs: [verify, build-windows, build-windows-arm64, build-linux, build-linux-arm64, build-macos, build-rescue-iso]
+    needs: [verify-windows, verify-linux-test, verify-linux-clippy, build-windows, build-windows-arm64, build-linux, build-linux-arm64, build-macos-arm64, build-macos-x64, build-rescue-iso, test-iso-uefi, test-iso-legacy]
     if: success() && startsWith(github.ref, 'refs/tags/v')
     runs-on: [self-hosted, khc-boot]
     steps:
