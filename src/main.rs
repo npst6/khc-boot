@@ -117,6 +117,7 @@ pub struct KhcBootApp {
     pub dl_subtab: u8,
     pub usb_subtab: u8,
     pub(crate) usb_scan_ticks: u8,
+    pub(crate) dwm_sync_frames: u8,
     pub dark_mode: bool,
     pub low_spec_mode: bool,
     pub ui_zoom: f32,
@@ -228,6 +229,7 @@ impl KhcBootApp {
             dl_subtab: 0,
             usb_subtab: 0,
             usb_scan_ticks: 0,
+            dwm_sync_frames: 3,
             dark_mode,
             low_spec_mode,
             ui_zoom,
@@ -551,7 +553,8 @@ impl eframe::App for KhcBootApp {
             self.winpe_maximize_pending = false;
             ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(true));
         }
-        if ctx.cumulative_pass_nr() <= 2 {
+        if self.dwm_sync_frames > 0 {
+            self.dwm_sync_frames -= 1;
             modules::platform::sync_windows_titlebar_theme(self.dark_mode);
         }
         if ctx.style().visuals.dark_mode != self.dark_mode {

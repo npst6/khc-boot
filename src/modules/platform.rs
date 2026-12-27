@@ -196,10 +196,18 @@ pub fn cleanup_khc_temp_junk() {
 pub fn sync_windows_titlebar_theme(dark: bool) {
     #[cfg(target_os = "windows")]
     {
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn GetCurrentThreadId() -> u32;
+        }
         #[link(name = "user32")]
         extern "system" {
-            fn GetActiveWindow() -> *mut core::ffi::c_void;
-            fn GetForegroundWindow() -> *mut core::ffi::c_void;
+            fn EnumThreadWindows(
+                thread_id: u32,
+                enum_func: extern "system" fn(*mut core::ffi::c_void, isize) -> i32,
+                lparam: isize,
+            ) -> i32;
+            fn IsWindowVisible(hwnd: *mut core::ffi::c_void) -> i32;
             fn SetWindowPos(
                 hwnd: *mut core::ffi::c_void,
                 insert_after: *mut core::ffi::c_void,
@@ -219,25 +227,29 @@ pub fn sync_windows_titlebar_theme(dark: bool) {
                 cb_attribute: u32,
             ) -> i32;
         }
-        let mut hwnd = unsafe { GetActiveWindow() };
-        if hwnd.is_null() {
-            hwnd = unsafe { GetForegroundWindow() };
-        }
-        if !hwnd.is_null() {
-            let dark_flag: i32 = i32::from(dark);
-            // COLORREF is 0x00BBGGRR: match macOS toolbar (#1C1C20 Dark / #ECECF0 Light) seamlessly
-            let caption_color: u32 = if dark { 0x0020_1C1C } else { 0x00F0_ECEC };
-            let text_color: u32 = if dark { 0x00F7_F5F5 } else { 0x001F_1D1D };
-            let border_color: u32 = if dark { 0x003A_3434 } else { 0x00EA_E4E4 };
-            // SWP_NOSIZE(0x1)|SWP_NOMOVE(0x2)|SWP_NOZORDER(0x4)|SWP_NOACTIVATE(0x10)|SWP_FRAMECHANGED(0x20)
-            const SWP_REDRAW_FRAME: u32 = 0x0037;
+        extern "system" fn apply_to_hwnd(hwnd: *mut core::ffi::c_void, lparam: isize) -> i32 {
             unsafe {
+                if IsWindowVisible(hwnd) == 0 {
+                    return 1;
+                }
+                let dark = lparam != 0;
+                let dark_flag: i32 = i32::from(dark);
+                // COLORREF is 0x00BBGGRR: match macOS toolbar (#1C1C20 Dark / #ECECF0 Light)
+                let caption_color: u32 = if dark { 0x0020_1C1C } else { 0x00F0_ECEC };
+                let text_color: u32 = if dark { 0x00F7_F5F5 } else { 0x001F_1D1D };
+                let border_color: u32 = if dark { 0x003A_3434 } else { 0x00EA_E4E4 };
+                const SWP_REDRAW_FRAME: u32 = 0x0037;
                 let _ = DwmSetWindowAttribute(hwnd, 20, &dark_flag as *const _ as _, 4);
                 let _ = DwmSetWindowAttribute(hwnd, 34, &border_color as *const _ as _, 4);
                 let _ = DwmSetWindowAttribute(hwnd, 35, &caption_color as *const _ as _, 4);
                 let _ = DwmSetWindowAttribute(hwnd, 36, &text_color as *const _ as _, 4);
                 let _ = SetWindowPos(hwnd, core::ptr::null_mut(), 0, 0, 0, 0, SWP_REDRAW_FRAME);
             }
+            1
+        }
+        unsafe {
+            let tid = GetCurrentThreadId();
+            let _ = EnumThreadWindows(tid, apply_to_hwnd, isize::from(dark));
         }
     }
     #[cfg(not(target_os = "windows"))]

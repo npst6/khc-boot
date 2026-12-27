@@ -119,6 +119,7 @@ impl KhcBootApp {
             for (idx, (tab, icon, accent, title, sub)) in quick_actions.iter().enumerate() {
                 let col = &mut cols[idx % 3];
                 apple_card(self.dark_mode).show(col, |ui| {
+                    ui.set_min_height(88.0);
                     ui.horizontal(|ui| {
                         vector_icon_badge(ui, *icon, *accent, 34.0);
                         ui.add_space(4.0);

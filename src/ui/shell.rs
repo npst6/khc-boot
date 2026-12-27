@@ -106,7 +106,7 @@ impl KhcBootApp {
                     .inner_margin(egui::Margin::symmetric(14.0, 7.0)),
             )
             .show(ctx, |ui| {
-                ui.horizontal(|ui| {
+                ui.horizontal_centered(|ui| {
                     ui.label(egui::RichText::new("KHC Boot").strong().size(16.0));
                     let (badge, col) = if self.is_admin {
                         (
@@ -267,6 +267,7 @@ impl KhcBootApp {
                                         && !self.dark_mode
                                     {
                                         self.dark_mode = true;
+                                        self.dwm_sync_frames = 3;
                                         apply_app_style(ctx, true);
                                         ctx.send_viewport_cmd(egui::ViewportCommand::SetTheme(
                                             egui::SystemTheme::Dark,
@@ -295,6 +296,7 @@ impl KhcBootApp {
                                         && self.dark_mode
                                     {
                                         self.dark_mode = false;
+                                        self.dwm_sync_frames = 3;
                                         apply_app_style(ctx, false);
                                         ctx.send_viewport_cmd(egui::ViewportCommand::SetTheme(
                                             egui::SystemTheme::Light,
@@ -317,8 +319,8 @@ impl KhcBootApp {
                                 )
                                 .fill(p.blue)
                                 .stroke(egui::Stroke::NONE)
-                                .rounding(egui::Rounding::same(99.0))
-                                .min_size(egui::vec2(0.0, 26.0)),
+                                .rounding(egui::Rounding::same(8.0))
+                                .min_size(egui::vec2(0.0, 28.0)),
                             )
                             .clicked()
                         {

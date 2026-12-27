@@ -361,7 +361,7 @@ pub fn apple_button_enabled(
         .fill(fill)
         .stroke(egui::Stroke::NONE)
         .rounding(egui::Rounding::same(8.0))
-        .min_size(egui::vec2(0.0, 26.0)),
+        .min_size(egui::vec2(0.0, 28.0)),
     )
 }
 
@@ -371,7 +371,7 @@ pub fn small_btn(ui: &mut egui::Ui, enabled: bool, label: &str) -> bool {
     ui.add_enabled(enabled, egui::Button::new(label)).clicked()
 }
 
-/// Compact labeled single-line text input (reusable across all tabs).
+/// Compact labeled single-line text input (uniform 28px Apple control height).
 #[inline(never)]
 pub fn labeled_input(
     ui: &mut egui::Ui,
@@ -380,10 +380,13 @@ pub fn labeled_input(
     width: f32,
 ) -> egui::Response {
     ui.label(label);
-    ui.add_sized([width, 24.0], egui::TextEdit::singleline(value))
+    ui.add_sized(
+        [width, 28.0],
+        egui::TextEdit::singleline(value).vertical_align(egui::Align::Center),
+    )
 }
 
-/// Compact labeled single-line text input with placeholder hint text.
+/// Compact labeled single-line text input with placeholder hint text (uniform 28px height).
 #[inline(never)]
 pub fn labeled_input_hint(
     ui: &mut egui::Ui,
@@ -394,12 +397,14 @@ pub fn labeled_input_hint(
 ) -> egui::Response {
     ui.label(label);
     ui.add_sized(
-        [width, 24.0],
-        egui::TextEdit::singleline(value).hint_text(hint),
+        [width, 28.0],
+        egui::TextEdit::singleline(value)
+            .hint_text(hint)
+            .vertical_align(egui::Align::Center),
     )
 }
 
-/// Labeled file path input with a native OS `Chọn...` file picker button.
+/// Labeled file path input with a native OS `Chọn...` file picker button (uniform 28px height).
 #[inline(never)]
 pub fn file_input_browse(
     ui: &mut egui::Ui,
@@ -410,10 +415,12 @@ pub fn file_input_browse(
 ) -> bool {
     ui.label(label);
     ui.add_sized(
-        [width, 24.0],
-        egui::TextEdit::singleline(value).hint_text(hint),
+        [width, 28.0],
+        egui::TextEdit::singleline(value)
+            .hint_text(hint)
+            .vertical_align(egui::Align::Center),
     );
-    if ui.small_button("Chọn...").clicked() {
+    if ui.button("Chọn...").clicked() {
         if let Some(p) = crate::modules::platform::pick_file_dialog(label) {
             *value = p;
             return true;
@@ -422,7 +429,7 @@ pub fn file_input_browse(
     false
 }
 
-/// Labeled folder path input with a native OS `Chọn...` folder picker button.
+/// Labeled folder path input with a native OS `Chọn...` folder picker button (uniform 28px height).
 #[inline(never)]
 pub fn dir_input_browse(
     ui: &mut egui::Ui,
@@ -435,10 +442,12 @@ pub fn dir_input_browse(
         ui.label(label);
     }
     ui.add_sized(
-        [width, 24.0],
-        egui::TextEdit::singleline(value).hint_text(hint),
+        [width, 28.0],
+        egui::TextEdit::singleline(value)
+            .hint_text(hint)
+            .vertical_align(egui::Align::Center),
     );
-    if ui.small_button("Chọn...").clicked() {
+    if ui.button("Chọn...").clicked() {
         if let Some(p) = crate::modules::platform::pick_folder_dialog(label) {
             *value = p;
             return true;
@@ -746,8 +755,9 @@ pub fn apply_app_style(ctx: &egui::Context, dark: bool) {
     ] {
         style.text_styles.insert(k, egui::FontId::new(sz, fam));
     }
-    style.spacing.item_spacing = egui::vec2(10.0, 9.0);
-    style.spacing.button_padding = egui::vec2(13.0, 7.5);
+    style.spacing.interact_size = egui::vec2(40.0, 28.0);
+    style.spacing.item_spacing = egui::vec2(8.0, 8.0);
+    style.spacing.button_padding = egui::vec2(12.0, 5.0);
     style.spacing.window_margin = egui::Margin::same(16.0);
     ctx.set_style(style);
 }
