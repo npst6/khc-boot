@@ -13,7 +13,7 @@ authors = ["npst6"]
 
 [dependencies]
 eframe = { version = "0.29", default-features = false, features = ["glow"] }
-sysinfo = { version = "0.32", default-features = false, features = ["system", "disk"] }
+sysinfo = { version = "0.40", default-features = false, features = ["system", "disk"] }
 
 [target.'cfg(windows)'.build-dependencies]
 winresource = "0.1"
