@@ -375,6 +375,7 @@ fn capture_real_mic_peak_db() -> Option<f32> {
 }
 
 /// Compute peak audio level in dBFS (`-60.0..=0.0`) from signed 16-bit PCM microphone samples.
+#[cfg(any(target_os = "windows", test))]
 pub fn compute_pcm16_peak_db(samples: &[i16]) -> f32 {
     let peak = samples
         .iter()

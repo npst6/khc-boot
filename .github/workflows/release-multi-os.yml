@@ -288,8 +288,8 @@ jobs:
           qemu-img create -f raw disk4k.img 64M
 
           KVM_ARGS=""
-          QEMU_TIMEOUT=240
-          POLL_SECS=230
+          QEMU_TIMEOUT=360
+          POLL_SECS=350
           if [ -r /dev/kvm ] && [ -w /dev/kvm ]; then
             KVM_ARGS="-enable-kvm -cpu host"
             QEMU_TIMEOUT=120
