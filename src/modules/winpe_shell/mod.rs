@@ -349,11 +349,15 @@ impl WinPeShellState {
                     let drv_arg = format!("{drv}:");
                     let mut args = vec!["use".to_string(), drv_arg, unc.clone()];
                     if !user.is_empty() {
-                        args.push(pass);
+                        args.push(pass.clone());
                         args.push(format!("/user:{user}"));
                     }
                     args.push("/persistent:no".to_string());
                     cmd.args(&args);
+                    crate::modules::platform::zeroize_string(pass);
+                    for a in args {
+                        crate::modules::platform::zeroize_string(a);
+                    }
                     match crate::modules::platform::run_cmd_with_timeout(
                         cmd,
                         std::time::Duration::from_secs(20),

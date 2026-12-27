@@ -11,14 +11,14 @@ else
   ASSET="khc-boot-macos-x64.app.tar.gz"
 fi
 
-echo "=== KHC Boot Installer (macOS $ARCH · SHA-256 Verified) ==="
+echo "=== KHC Boot Installer (macOS $ARCH · SHA-256 Verified · 0 API Rate-Limit) ==="
 TMP="$(mktemp -d /tmp/khc-boot-install-XXXXXX)"
 trap 'rm -rf "$TMP"' EXIT
 
-TAG="$(curl -fsSL -H 'User-Agent: KHC-Boot-Installer' "https://api.github.com/repos/$REPO/releases/latest" | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -n1)"
-echo "[1/3] Downloading KHC Boot $TAG ($ASSET)..."
-curl -fsSL -o "$TMP/$ASSET" "https://github.com/$REPO/releases/download/$TAG/$ASSET"
-curl -fsSL -o "$TMP/SHA256SUMS.txt" "https://github.com/$REPO/releases/download/$TAG/SHA256SUMS.txt"
+BASE_URL="https://github.com/$REPO/releases/latest/download"
+echo "[1/3] Downloading latest KHC Boot ($ASSET)..."
+curl -fsSL -o "$TMP/$ASSET" "$BASE_URL/$ASSET"
+curl -fsSL -o "$TMP/SHA256SUMS.txt" "$BASE_URL/SHA256SUMS.txt"
 
 echo "[2/3] Verifying SHA-256 (Fail-Closed)..."
 EXPECTED="$(tr -d '\r' < "$TMP/SHA256SUMS.txt" | grep -E " [ *]?$ASSET\$" | awk '{print $1}' | head -n1)"
@@ -41,5 +41,6 @@ else
   rm -rf "$DEST"
   mv "$TMP/KHC-Boot.app" "$DEST"
 fi
-echo "DONE! Installed KHC Boot $TAG -> $DEST"
+xattr -dr com.apple.quarantine "$DEST" 2>/dev/null || true
+echo "DONE! Installed latest KHC Boot -> $DEST"
 open "$DEST" || true

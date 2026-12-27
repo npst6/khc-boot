@@ -299,7 +299,13 @@ pub fn parse_winget_search_output(raw: &str) -> Vec<AppSearchResult> {
         }
         let name = cols[0].to_string();
         let id = cols[1].to_string();
-        let version = cols.get(2).copied().unwrap_or("").to_string();
+        let ver = cols.get(2).copied().unwrap_or("");
+        let src = cols.last().copied().filter(|&s| s != ver && s != id);
+        let version = match src {
+            Some(s) if !ver.is_empty() => format!("{ver} · {s}"),
+            Some(s) => s.to_string(),
+            None => ver.to_string(),
+        };
         if id.len() >= 2
             && !id.contains(' ')
             && id

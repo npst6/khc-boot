@@ -120,15 +120,32 @@ Mẹo: Mở KHC Boot, bấm phím F1 (hoặc nút '? Hướng dẫn') để xem 
     Ok(root)
 }
 
+#[cfg(any(target_os = "windows", test))]
+fn is_helper_noise_exe(stem_lower: &str) -> bool {
+    ["unins", "uninstall", "crashpad", "vc_redist", "elevate"]
+        .iter()
+        .any(|k| stem_lower.contains(k))
+}
+
 fn is_launchable_tool(path: &Path) -> bool {
     #[cfg(target_os = "windows")]
     {
-        path.is_file()
-            && path
-                .extension()
-                .and_then(|e| e.to_str())
-                .map(|s| s.eq_ignore_ascii_case("exe"))
-                .unwrap_or(false)
+        if !path.is_file() {
+            return false;
+        }
+        let is_exe = path
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(|s| s.eq_ignore_ascii_case("exe"))
+            .unwrap_or(false);
+        if !is_exe {
+            return false;
+        }
+        let stem = path
+            .file_stem()
+            .map(|s| s.to_string_lossy().to_ascii_lowercase())
+            .unwrap_or_default();
+        !is_helper_noise_exe(&stem)
     }
     #[cfg(not(target_os = "windows"))]
     {

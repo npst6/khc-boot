@@ -442,6 +442,7 @@ impl KhcBootApp {
                     }
                 }
                 egui::ScrollArea::vertical()
+                    .id_salt(("khc_tab_scroll", self.active_tab as u8))
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
                         egui::Frame::none()

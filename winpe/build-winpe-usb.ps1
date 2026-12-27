@@ -13,6 +13,7 @@ param(
   [switch]$LiteMode,
   [switch]$UltraLiteMode,
   [switch]$IncludeNetFX,
+  [switch]$StorageNetDriversOnly,
   [switch]$ExportHostDrivers,
   [switch]$AllowUnsignedDrivers,
   [string]$MesaSha256 = "",
@@ -158,11 +159,29 @@ try {
   }
 
   # Inject signed NVMe / VMD / LAN / Wi-Fi / Chipset drivers offline into boot.wim (Secure Boot safe by default)
+  # In Lite/UltraLite (or -StorageNetDriversOnly), filter strictly to Storage/NVMe/RAID + Network + HID Touchpad drivers (skips heavy GPU/Audio/BT bloat!)
   if ($DriverDir -and (Test-Path $DriverDir)) {
-    Write-Host "  + Dang nhung toan bo driver (NVMe/VMD/LAN/Wi-Fi) tu $DriverDir vao WinPE..."
-    $drvArgs = @("/Image:$mnt", "/Add-Driver", "/Driver:$DriverDir", "/Recurse")
-    if ($AllowUnsignedDrivers) { $drvArgs += "/ForceUnsigned" }
-    & $adkDism @drvArgs | Out-Null
+    $filterEssential = $StorageNetDriversOnly -or $LiteMode -or $UltraLiteMode
+    if ($filterEssential) {
+      Write-Host "  + Loc nhung chi driver thiet yeu (NVMe/VMD/RAID + LAN/Wi-Fi + Touchpad) de ep gon ISO..." -ForegroundColor Cyan
+      $infFiles = Get-ChildItem -Path $DriverDir -Filter *.inf -Recurse -File -ErrorAction SilentlyContinue
+      $injected = 0
+      foreach ($inf in $infFiles) {
+        $head = (Get-Content -Path $inf.FullName -TotalCount 40 -ErrorAction SilentlyContinue) -join "`n"
+        if ($head -match '(?im)^\s*Class\s*=\s*(SCSIAdapter|HDC|DiskDrive|Net|HIDClass|Mouse|System)\b') {
+          $drvArgs = @("/Image:$mnt", "/Add-Driver", "/Driver:$($inf.FullName)")
+          if ($AllowUnsignedDrivers) { $drvArgs += "/ForceUnsigned" }
+          & $adkDism @drvArgs | Out-Null
+          if ($LASTEXITCODE -eq 0) { $injected++ }
+        }
+      }
+      Write-Host "  + Da nhung $injected goi driver thiet yeu (bo qua driver Display/Audio/Bluetooth nang)." -ForegroundColor Green
+    } else {
+      Write-Host "  + Dang nhung toan bo driver (NVMe/VMD/LAN/Wi-Fi) tu $DriverDir vao WinPE..."
+      $drvArgs = @("/Image:$mnt", "/Add-Driver", "/Driver:$DriverDir", "/Recurse")
+      if ($AllowUnsignedDrivers) { $drvArgs += "/ForceUnsigned" }
+      & $adkDism @drvArgs | Out-Null
+    }
   }
 
   # 5) Embed missing WinPE system & portable-app runtime DLLs + Mesa3D Software OpenGL + Fonts + KHC Boot
@@ -309,8 +328,12 @@ goto MENU
 "@
   [System.IO.File]::WriteAllText($startnet, $startBody, (New-Object System.Text.UTF8Encoding $false))
 
-  # Lossless WinSxS bloat cleanup (strips superseded packages before /Commit + /Compress:max, 0 features lost)
+  # Lossless WinSxS & unused Help/Web/Backup cleanup (0 features lost)
   if (-not $useFastBase) {
+    foreach ($junk in @("Windows\Help", "Windows\Web", "Windows\WinSxS\Backup")) {
+      $jp = Join-Path $mnt $junk
+      if (Test-Path $jp) { Remove-Item $jp -Recurse -Force -ErrorAction SilentlyContinue }
+    }
     Write-Host "  + Don WinSxS (/StartComponentCleanup /ResetBase) giam dung luong boot.wim..." -ForegroundColor Cyan
     & $adkDism /Image:"$mnt" /Cleanup-Image /StartComponentCleanup /ResetBase | Out-Null
   }

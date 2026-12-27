@@ -30,11 +30,11 @@ try {
   }
 
   if (-not $ProOnly) {
-    Write-Host "=== [3/4] DUNG KHC-Boot-WinPE-Lite.iso (USB 2 GB) ===" -ForegroundColor Cyan
+    Write-Host "=== [3/4] DUNG KHC-Boot-WinPE-Lite.iso (UltraLite · USB 2 GB · RAM 1 GB) ===" -ForegroundColor Cyan
     if ($FastRepack -and (Test-Path $liteBase)) {
-      & $builder -LiteMode -BaseWim $liteBase -SkipMaxCompress -OutIso $liteOut
+      & $builder -UltraLiteMode -BaseWim $liteBase -SkipMaxCompress -OutIso $liteOut
     } else {
-      & $builder -LiteMode -DriverDir $drvDir -SaveBaseWim $liteBase -OutIso $liteOut
+      & $builder -UltraLiteMode -DriverDir $drvDir -SaveBaseWim $liteBase -OutIso $liteOut
     }
   }
 

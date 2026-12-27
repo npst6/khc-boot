@@ -401,6 +401,21 @@ pub fn pick_folder_dialog(title: &str) -> Option<String> {
     }
 }
 
+/// Overwrites a heap `String` buffer with zeros using volatile writes before dropping it.
+#[inline(never)]
+pub fn zeroize_string(mut s: String) {
+    // SAFETY: We overwrite every byte of the owned UTF-8 buffer with 0x00 (valid UTF-8 NUL)
+    // using volatile writes so the compiler cannot optimize away secret wiping before drop.
+    unsafe {
+        let bytes = s.as_bytes_mut();
+        for b in bytes.iter_mut() {
+            std::ptr::write_volatile(b, 0);
+        }
+    }
+    std::sync::atomic::compiler_fence(std::sync::atomic::Ordering::SeqCst);
+    drop(s);
+}
+
 /// Non-generic background thread spawner to avoid monomorphizing `std::thread::spawn` across 50+ call sites.
 #[inline(never)]
 pub fn spawn_bg(work: Box<dyn FnOnce() + Send>) {
@@ -868,9 +883,35 @@ fn open_target_os(target: &str) -> Result<(), String> {
     }
 }
 
+/// Rejects dangerous URI schemes (`javascript:`, `vbscript:`, `data:`, `ms-msdt:`, `search-ms:`)
+/// and control characters before delegating to OS shell launchers.
+pub fn is_safe_open_target(target: &str) -> bool {
+    let t = target.trim();
+    if t.is_empty() || t.chars().any(|c| matches!(c, '\0' | '\r' | '\n')) {
+        return false;
+    }
+    let low = t.to_ascii_lowercase();
+    for bad in [
+        "javascript:",
+        "vbscript:",
+        "data:",
+        "ms-msdt:",
+        "search-ms:",
+        "file://",
+    ] {
+        if low.starts_with(bad) {
+            return false;
+        }
+    }
+    true
+}
+
 /// Cross-platform open URL or local file/directory in the OS default handler.
 /// On Windows, uses Win32 ShellExecuteW directly (zero CMD flash, zero command injection).
 pub fn open_target(target: &str) -> Result<(), String> {
+    if !is_safe_open_target(target) {
+        return Err("Đường dẫn hoặc giao thức không an toàn bị chặn.".to_string());
+    }
     #[cfg(test)]
     {
         let mock_fn = mock_store().read().ok().and_then(|g| g.clone());
@@ -1259,5 +1300,13 @@ mod tests {
             "token=abc123 secret=xyz apikey=999 ghp_secretToken123456789 github_pat_xyz",
         );
         assert!(!red.contains("abc123") && !red.contains("ghp_") && !red.contains("github_pat_"));
+
+        // Security: open_target blocks dangerous URI schemes & control characters
+        assert!(is_safe_open_target("https://github.com/npst6/khc-boot"));
+        assert!(!is_safe_open_target("javascript:alert(1)"));
+        assert!(!is_safe_open_target("ms-msdt:/id PCWDiagnostic"));
+        assert!(!is_safe_open_target("search-ms:query=test"));
+        assert!(!is_safe_open_target("https://example.com\r\nInjected"));
+        assert!(open_target("javascript:alert(1)").is_err());
     }
 }

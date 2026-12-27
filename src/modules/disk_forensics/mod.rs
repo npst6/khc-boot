@@ -311,7 +311,7 @@ impl DiskForensicsState {
                 "Đang giải mã & xác thực toàn vẹn AEAD (.khcenc)...".into()
             };
         }
-        std::thread::spawn(move || {
+        crate::modules::platform::spawn_bg(Box::new(move || {
             let t0 = Instant::now();
             let res = if encrypt {
                 crate::modules::crypto_vault::encrypt_file_streaming(
@@ -323,6 +323,7 @@ impl DiskForensicsState {
             } else {
                 crate::modules::crypto_vault::decrypt_file_streaming(&src, &dst, &pw)
             };
+            crate::modules::platform::zeroize_string(pw);
             let msg = match res {
                 Ok(n) => format!(
                     "{} HOÀN TẤT ({:.2} MB trong {:.2}s) → {}",
@@ -341,7 +342,7 @@ impl DiskForensicsState {
             g.busy = false;
             g.progress_pct = 100.0;
             g.status = msg;
-        });
+        }));
     }
 }
 

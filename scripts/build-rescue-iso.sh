@@ -40,18 +40,28 @@ apt-get install -y --no-install-recommends linux-image-amd64/bookworm-backports 
 apt-get install -y --no-install-recommends \
   live-boot systemd-sysv dbus-x11 polkitd \
   shim-signed grub-efi-amd64-signed \
-  firmware-iwlwifi firmware-realtek firmware-atheros firmware-brcm80211 firmware-misc-nonfree \
-  wpasupplicant network-manager network-manager-gnome iproute2 iputils-ping curl ca-certificates \
+  firmware-iwlwifi firmware-realtek firmware-atheros firmware-brcm80211 \
+  wpasupplicant network-manager iproute2 iputils-ping curl ca-certificates \
   xserver-xorg-core xserver-xorg-video-fbdev xserver-xorg-video-vesa xserver-xorg-input-all \
-  xinit openbox tint2 pcmanfm xfce4-terminal arandr x11-xserver-utils \
-  libgtk-3-0 libgl1-mesa-dri libgl1-mesa-glx fonts-dejavu-core hicolor-icon-theme \
-  gparted partclone clonezilla zstd testdisk gddrescue chntpw dislocker sleuthkit wimtools \
+  xinit openbox tint2 xterm arandr x11-xserver-utils \
+  libgl1-mesa-dri libgl1-mesa-glx fonts-dejavu-core \
+  partclone zstd testdisk gddrescue chntpw dislocker wimtools \
   smartmontools nvme-cli hdparm stress-ng memtester parted gdisk ntfs-3g exfatprogs dosfstools e2fsprogs btrfs-progs xfsprogs hfsprogs hfsutils fuse3 cryptsetup mdadm lvm2 \
   usbmuxd ipheth-utils libfsapfs-utils \
   efibootmgr pciutils usbutils htop p7zip-full
 apt-get clean
 rm -rf /var/lib/apt/lists/* /usr/share/doc/* /usr/share/man/* /usr/share/info/* /var/cache/apt/* /var/log/*
 find /usr/share/locale -mindepth 1 -maxdepth 1 ! -name 'en*' ! -name 'vi*' -exec rm -rf {} + 2>/dev/null || true
+# Strip heavy non-rescue kernel drivers & GPU firmware (saves ~120-160 MB compressed, keeps NVMe/AHCI/USB/Wi-Fi/LAN/fbdev)
+rm -rf /usr/lib/modules/*/kernel/drivers/gpu/drm/amd \
+       /usr/lib/modules/*/kernel/drivers/gpu/drm/nouveau \
+       /usr/lib/modules/*/kernel/drivers/gpu/drm/xe \
+       /usr/lib/modules/*/kernel/drivers/media \
+       /usr/lib/modules/*/kernel/drivers/sound \
+       /usr/lib/modules/*/kernel/drivers/infiniband \
+       /usr/lib/modules/*/kernel/drivers/isdn \
+       /usr/lib/modules/*/kernel/drivers/bluetooth \
+       /usr/lib/firmware/amdgpu /usr/lib/firmware/nvidia /usr/lib/firmware/radeon /usr/lib/firmware/qcom 2>/dev/null || true
 echo "khc-boot-rescue" > /etc/hostname
 
 # Serial boot readiness marker (used by QEMU/OVMF automated CI boot verification)
@@ -87,51 +97,35 @@ Exec=env LIBGL_ALWAYS_SOFTWARE=1 /usr/local/bin/khc-boot
 Icon=utilities-system-monitor
 Terminal=false
 EOF
-cat > /root/Desktop/GParted.desktop <<'EOF'
-[Desktop Entry]
-Type=Application
-Name=GParted Partition Manager
-Exec=gparted
-Icon=gparted
-Terminal=false
-EOF
 cat > /root/Desktop/TestDisk.desktop <<'EOF'
 [Desktop Entry]
 Type=Application
 Name=TestDisk Partition & Data Recovery
-Exec=xfce4-terminal -e "testdisk"
+Exec=xterm -e testdisk
 Icon=drive-harddisk
 Terminal=false
 EOF
-cat > /root/Desktop/Clonezilla.desktop <<'EOF'
+cat > /root/Desktop/WiFi-Setup.desktop <<'EOF'
 [Desktop Entry]
 Type=Application
-Name=Clonezilla Disk Imaging
-Exec=xfce4-terminal -e "clonezilla"
-Icon=drive-harddisk
+Name=Wi-Fi & Network (nmtui)
+Exec=xterm -e nmtui
+Icon=network-wireless
 Terminal=false
 EOF
 cat > /root/Desktop/Remote-Support.desktop <<'EOF'
 [Desktop Entry]
 Type=Application
 Name=Remote Support (RustDesk 1-Click)
-Exec=xfce4-terminal -e "bash -c 'echo \"=== KHC Boot Remote Support (RustDesk Open-Source) ===\"; URL=$(curl -fsSL https://api.github.com/repos/rustdesk/rustdesk/releases/latest | grep -oE \"https://[^\"]+x86_64\\.AppImage\" | head -n1); [ -n \"$URL\" ] && curl -fSL \"$URL\" -o /tmp/rustdesk.AppImage && chmod +x /tmp/rustdesk.AppImage && /tmp/rustdesk.AppImage --appimage-extract-and-run || echo \"Can ket noi mang LAN/Wi-Fi/USB Tethering truoc!\"; exec bash'"
+Exec=xterm -e bash -c 'echo "=== KHC Boot Remote Support (RustDesk Open-Source) ==="; URL=$(curl -fsSL https://api.github.com/repos/rustdesk/rustdesk/releases/latest | grep -oE "https://[^\"]+x86_64\.AppImage" | head -n1); [ -n "$URL" ] && curl -fSL "$URL" -o /tmp/rustdesk.AppImage && chmod +x /tmp/rustdesk.AppImage && /tmp/rustdesk.AppImage --appimage-extract-and-run || echo "Can ket noi mang LAN/Wi-Fi/USB Tethering truoc!"; exec bash'
 Icon=preferences-desktop-remote-desktop
-Terminal=false
-EOF
-cat > /root/Desktop/FileManager.desktop <<'EOF'
-[Desktop Entry]
-Type=Application
-Name=File Manager
-Exec=pcmanfm
-Icon=system-file-manager
 Terminal=false
 EOF
 cat > /root/Desktop/Terminal.desktop <<'EOF'
 [Desktop Entry]
 Type=Application
 Name=Rescue Terminal
-Exec=xfce4-terminal
+Exec=xterm
 Icon=utilities-terminal
 Terminal=false
 EOF
@@ -208,9 +202,7 @@ if grep -qw "khc_ultralight=1" /proc/cmdline; then
   exec /usr/local/bin/khc-boot
 fi
 tint2 &
-nm-applet &
-pcmanfm --desktop &
-sleep 2
+sleep 1
 /usr/local/bin/khc-boot &
 wait
 EOF

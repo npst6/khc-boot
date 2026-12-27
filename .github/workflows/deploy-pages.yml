@@ -37,6 +37,13 @@ jobs:
           sed -i -E "s|<small>v[0-9]+\.[0-9]+\.[0-9]+</small>|<small>v${VER}</small>|g" website/index.html
           sed -i -E "s|[0-9]+/[0-9]+ unit tests|${TESTS}/${TESTS} unit tests|g" website/index.html
           echo "Website auto-synced -> v${VER} (${TESTS}/${TESTS} unit tests)"
+      - name: Lint website JS & verify all referenced local assets exist
+        run: |
+          node --check website/app.js
+          grep -oE 'src="assets/[^"]+"' website/index.html | sed -E 's/src="([^"]+)"/\1/' | while read -r rel; do
+            test -s "website/$rel" || { echo "::error::Missing website asset: website/$rel"; exit 1; }
+          done
+          echo "OK: website/app.js syntax valid & all local assets verified"
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

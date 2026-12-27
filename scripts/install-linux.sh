@@ -7,14 +7,20 @@ REPO="npst6/khc-boot"
 ASSET="khc-boot-linux-x64"
 INSTALL_DIR="$HOME/.local/bin"
 
-echo "=== KHC Boot Installer (Linux x86_64 · SHA-256 Verified) ==="
+ARCH="$(uname -m)"
+if [ "$ARCH" != "x86_64" ] && [ "$ARCH" != "amd64" ]; then
+  echo "ERROR: Hien ban Linux dựng sẵn hỗ trợ x86_64 (máy bạn là $ARCH). Hay build tu ma nguon: cargo build --release" >&2
+  exit 1
+fi
+
+echo "=== KHC Boot Installer (Linux x86_64 · SHA-256 Verified · 0 API Rate-Limit) ==="
 TMP="$(mktemp -d /tmp/khc-boot-install-XXXXXX)"
 trap 'rm -rf "$TMP"' EXIT
 
-TAG="$(curl -fsSL -H 'User-Agent: KHC-Boot-Installer' "https://api.github.com/repos/$REPO/releases/latest" | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -n1)"
-echo "[1/3] Downloading KHC Boot $TAG..."
-curl -fsSL -o "$TMP/$ASSET" "https://github.com/$REPO/releases/download/$TAG/$ASSET"
-curl -fsSL -o "$TMP/SHA256SUMS.txt" "https://github.com/$REPO/releases/download/$TAG/SHA256SUMS.txt"
+BASE_URL="https://github.com/$REPO/releases/latest/download"
+echo "[1/3] Downloading latest KHC Boot..."
+curl -fsSL -o "$TMP/$ASSET" "$BASE_URL/$ASSET"
+curl -fsSL -o "$TMP/SHA256SUMS.txt" "$BASE_URL/SHA256SUMS.txt"
 
 echo "[2/3] Verifying SHA-256 (Fail-Closed)..."
 EXPECTED="$(tr -d '\r' < "$TMP/SHA256SUMS.txt" | grep -E " [ *]?$ASSET\$" | awk '{print $1}' | head -n1)"
