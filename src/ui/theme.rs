@@ -50,26 +50,77 @@ pub fn palette(dark: bool) -> ApplePalette {
     }
 }
 
-pub fn apple_card(dark: bool) -> egui::Frame {
-    let p = palette(dark);
-    egui::Frame::none()
-        .fill(p.card_bg)
-        .stroke(p.card_stroke)
-        .shadow(egui::epaint::Shadow {
-            offset: egui::vec2(0.0, 2.0),
-            blur: if dark { 10.0 } else { 8.0 },
-            spread: 0.0,
-            color: egui::Color32::from_black_alpha(if dark { 48 } else { 14 }),
-        })
-        .rounding(egui::Rounding::same(12.0))
-        .inner_margin(egui::Margin::symmetric(16.0, 13.0))
+/// Paints a serene Apple macOS Tahoe Liquid Glass ambient light field behind the canvas.
+#[inline(never)]
+pub fn paint_liquid_glass_ambient(ui: &egui::Ui, dark: bool) {
+    let r = ui.max_rect();
+    let (tl, tr, br, bl, mid) = if dark {
+        (
+            egui::Color32::from_rgb(16, 28, 56), // Deep Tahoe Sapphire
+            egui::Color32::from_rgb(36, 18, 56), // Soft Midnight Violet
+            egui::Color32::from_rgb(14, 36, 48), // Deep Ocean Teal
+            egui::Color32::from_rgb(14, 16, 24), // Obsidian Base
+            egui::Color32::from_rgb(18, 22, 34), // Smooth center blend
+        )
+    } else {
+        (
+            egui::Color32::from_rgb(226, 238, 255), // Airy Sky Mist
+            egui::Color32::from_rgb(242, 232, 255), // Soft Lavender Pearl
+            egui::Color32::from_rgb(224, 244, 250), // Glacial Mint
+            egui::Color32::from_rgb(244, 245, 249), // Apple Pearl White
+            egui::Color32::from_rgb(241, 245, 252), // Silky center
+        )
+    };
+    let mut mesh = egui::Mesh::default();
+    mesh.colored_vertex(r.left_top(), tl);
+    mesh.colored_vertex(r.right_top(), tr);
+    mesh.colored_vertex(r.right_bottom(), br);
+    mesh.colored_vertex(r.left_bottom(), bl);
+    mesh.colored_vertex(r.center(), mid);
+    mesh.add_triangle(0, 1, 4);
+    mesh.add_triangle(1, 2, 4);
+    mesh.add_triangle(2, 3, 4);
+    mesh.add_triangle(3, 0, 4);
+    ui.painter().add(egui::Shape::mesh(mesh));
 }
 
-/// Non-generic card container that collapses 50+ `egui::Frame::show<Closure>` monomorphizations
-/// into a single compiled function (saves ~40+ KB in release builds).
+pub fn apple_card(dark: bool) -> egui::Frame {
+    let p = palette(dark);
+    let glass_bg = if dark {
+        egui::Color32::from_rgba_unmultiplied(30, 32, 40, 214)
+    } else {
+        egui::Color32::from_rgba_unmultiplied(255, 255, 255, 218)
+    };
+    egui::Frame::none()
+        .fill(glass_bg)
+        .stroke(p.card_stroke)
+        .shadow(egui::epaint::Shadow {
+            offset: egui::vec2(0.0, 4.0),
+            blur: if dark { 18.0 } else { 14.0 },
+            spread: 0.0,
+            color: egui::Color32::from_black_alpha(if dark { 58 } else { 16 }),
+        })
+        .rounding(egui::Rounding::same(16.0))
+        .inner_margin(egui::Margin::symmetric(18.0, 14.0))
+}
+
+/// Non-generic Liquid Glass card container with top-edge specular sheen (saves ~40+ KB).
 #[inline(never)]
 pub fn show_card(ui: &mut egui::Ui, dark: bool, add_contents: &mut dyn FnMut(&mut egui::Ui)) {
-    apple_card(dark).show(ui, |ui| add_contents(ui));
+    let resp = apple_card(dark).show(ui, |ui| add_contents(ui)).response;
+    let r = resp.rect;
+    let sheen = if dark {
+        egui::Color32::from_rgba_unmultiplied(255, 255, 255, 34)
+    } else {
+        egui::Color32::from_rgba_unmultiplied(255, 255, 255, 230)
+    };
+    ui.painter().line_segment(
+        [
+            egui::pos2(r.left() + 16.0, r.top() + 0.5),
+            egui::pos2(r.right() - 16.0, r.top() + 0.5),
+        ],
+        egui::Stroke::new(1.0_f32, sheen),
+    );
 }
 
 /// Translucent Apple HIG pill badge (e.g. "HEALTHY", "BAD: 2", "BITLOCKER").
@@ -146,6 +197,51 @@ pub fn metric_tile(
     });
 }
 
+/// Apple macOS Segmented Tab Bar (reusable across Deploy, Forensics, Settings).
+#[inline(never)]
+pub fn apple_segmented_bar(ui: &mut egui::Ui, dark: bool, active: &mut u8, labels: &[&str]) {
+    let p = palette(dark);
+    let track = if dark {
+        egui::Color32::from_rgb(32, 32, 37)
+    } else {
+        egui::Color32::from_rgb(228, 228, 234)
+    };
+    egui::Frame::none()
+        .fill(track)
+        .stroke(p.card_stroke)
+        .rounding(egui::Rounding::same(99.0))
+        .inner_margin(egui::Margin::same(3.0))
+        .show(ui, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing.x = 3.0;
+                for (i, lbl) in labels.iter().enumerate() {
+                    let sel = *active == i as u8;
+                    let (bg, fg) = if sel {
+                        if dark {
+                            (p.blue, egui::Color32::WHITE)
+                        } else {
+                            (egui::Color32::WHITE, egui::Color32::from_rgb(18, 18, 22))
+                        }
+                    } else if dark {
+                        (track, egui::Color32::from_rgb(180, 180, 190))
+                    } else {
+                        (track, egui::Color32::from_rgb(72, 72, 82))
+                    };
+                    let btn =
+                        egui::Button::new(egui::RichText::new(*lbl).size(12.5).strong().color(fg))
+                            .fill(bg)
+                            .stroke(egui::Stroke::NONE)
+                            .rounding(egui::Rounding::same(99.0))
+                            .min_size(egui::vec2(0.0, 26.0));
+                    if ui.add(btn).clicked() {
+                        *active = i as u8;
+                    }
+                }
+            });
+        });
+    ui.add_space(10.0);
+}
+
 /// Apple HIG filled action button with generous padding & crisp rounded corners.
 #[inline(never)]
 pub fn apple_button(ui: &mut egui::Ui, label: &str, fill: egui::Color32) -> egui::Response {
@@ -169,8 +265,9 @@ pub fn apple_button_enabled(
                 .color(egui::Color32::WHITE),
         )
         .fill(fill)
-        .rounding(egui::Rounding::same(8.0))
-        .min_size(egui::vec2(0.0, 26.0)),
+        .stroke(egui::Stroke::NONE)
+        .rounding(egui::Rounding::same(99.0))
+        .min_size(egui::vec2(0.0, 27.0)),
     )
 }
 

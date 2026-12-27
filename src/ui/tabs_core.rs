@@ -204,14 +204,19 @@ impl KhcBootApp {
 
         let builtin_cards = [
             (
+                Tab::ProDiag,
+                "MAIN · VGA · PSU · Tản nhiệt",
+                "Kiểm tra linh kiện chuyên sâu, Stress GPU OpenGL 60 FPS & nhiệt độ thời gian thực",
+            ),
+            (
                 Tab::Hardware,
                 "Thông số Phần cứng",
-                "Quét CPU, RAM, Ổ đĩa, Mainboard, Serial, Độ chai Pin, BitLocker",
+                "Quét CPU, RAM, Ổ đĩa, Mainboard, Serial, Độ chai Pin & trạng thái BitLocker",
             ),
             (
                 Tab::Stress,
-                "Stress CPU & Quét RAM",
-                "Tải đa luồng hẹn giờ + biểu đồ realtime + quét RAM 3 vòng khóa trang vật lý",
+                "Stress CPU & Quét RAM 3 vòng",
+                "Tải đa luồng hẹn giờ + biểu đồ realtime + quét RAM khóa trang vật lý",
             ),
             (
                 Tab::Disk,
@@ -221,42 +226,17 @@ impl KhcBootApp {
             (
                 Tab::Peripherals,
                 "Test Ngoại vi Offline",
-                "Màn hình 6 màu, Bàn phím 104, Chuột (Hz & double-click), Loa Trái/Phải",
+                "Màn hình 8 chế độ, Bàn phím 104, Chuột (Hz & double-click), Loa Trái/Phải",
             ),
             (
                 Tab::Downloader,
-                "Tải Hệ điều hành",
-                "Tải KHC Boot đa nền tảng, Windows 10/11, Office, Ubuntu, Fedora chính chủ",
-            ),
-            (
-                Tab::UsbBoot,
-                "Quản lý USB Boot",
-                "Nhận diện USB (Win/Linux/macOS), quản lý & chép nhanh file ISO vào USB",
-            ),
-            (
-                Tab::Partition,
-                "Phân Vùng & Clone OS",
-                "Sơ đồ Disk Utility trực quan, Resize NTFS 0 mất dữ liệu & chuyển Windows sang SSD mới",
-            ),
-            (
-                Tab::Forensics,
-                "Cứu Dữ Liệu & Bad Sector",
-                "Quét bề mặt ổ đĩa heatmap độ trễ, Carving cứu file đã xóa & sao ảnh .img SHA-256",
-            ),
-            (
-                Tab::OfflineWin,
-                "Windows Offline & BitLocker",
-                "Mở khóa BitLocker 48 số, sao lưu BCD & phân vùng .WIM, trích xuất Driver chính chủ",
+                "Tải ISO Chính Chủ",
+                "Tải Windows 10/11, Office, Ubuntu, Fedora & bản cập nhật KHC Boot chính chủ",
             ),
             (
                 Tab::Report,
-                "Xuất Biên bản",
-                "Tự chấm ĐẠT/LỖI, xuất biên bản HTML in A4/PDF + JSON",
-            ),
-            (
-                Tab::Rescue,
-                "Cứu hộ & Sửa Boot",
-                "Sao lưu dữ liệu khách, sửa Boot, Key/Wi-Fi, DISM/SFC offline, MBR→GPT",
+                "Xuất Biên bản bàn giao",
+                "Tự chấm điểm hạng A/B/C, xuất biên bản HTML in A4/PDF & JSON",
             ),
         ];
 
