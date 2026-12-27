@@ -43,14 +43,15 @@ apt-get install -y --no-install-recommends \
   firmware-iwlwifi firmware-realtek firmware-atheros firmware-brcm80211 firmware-misc-nonfree \
   wpasupplicant network-manager network-manager-gnome iproute2 iputils-ping curl ca-certificates \
   xserver-xorg-core xserver-xorg-video-fbdev xserver-xorg-video-vesa xserver-xorg-input-all \
-  xinit openbox tint2 pcmanfm xfce4-terminal firefox-esr arandr feh librsvg2-bin \
-  libgtk-3-0 libgl1-mesa-dri libgl1-mesa-glx fonts-dejavu-core adwaita-icon-theme \
-  gparted partclone clonezilla zstd testdisk gddrescue chntpw dislocker sleuthkit wimtools clamav \
+  xinit openbox tint2 pcmanfm xfce4-terminal arandr x11-xserver-utils \
+  libgtk-3-0 libgl1-mesa-dri libgl1-mesa-glx fonts-dejavu-core hicolor-icon-theme \
+  gparted partclone clonezilla zstd testdisk gddrescue chntpw dislocker sleuthkit wimtools \
   smartmontools nvme-cli hdparm stress-ng memtester parted gdisk ntfs-3g exfatprogs dosfstools e2fsprogs btrfs-progs xfsprogs hfsprogs hfsutils fuse3 cryptsetup mdadm lvm2 \
   usbmuxd ipheth-utils libfsapfs-utils \
   efibootmgr pciutils usbutils htop p7zip-full
 apt-get clean
-rm -rf /var/lib/apt/lists/*
+rm -rf /var/lib/apt/lists/* /usr/share/doc/* /usr/share/man/* /usr/share/info/* /var/cache/apt/* /var/log/*
+find /usr/share/locale -mindepth 1 -maxdepth 1 ! -name 'en*' ! -name 'vi*' -exec rm -rf {} + 2>/dev/null || true
 echo "khc-boot-rescue" > /etc/hostname
 
 # Serial boot readiness marker (used by QEMU/OVMF automated CI boot verification)
@@ -110,28 +111,12 @@ Exec=xfce4-terminal -e "clonezilla"
 Icon=drive-harddisk
 Terminal=false
 EOF
-cat > /root/Desktop/ClamAV-Scan.desktop <<'EOF'
-[Desktop Entry]
-Type=Application
-Name=ClamAV Offline Virus Scanner
-Exec=xfce4-terminal -e "bash -c 'echo \"=== KHC Boot ClamAV Offline Scanner ===\"; echo \"Vi du: clamscan -r /mnt/windows\"; exec bash'"
-Icon=security-high
-Terminal=false
-EOF
 cat > /root/Desktop/Remote-Support.desktop <<'EOF'
 [Desktop Entry]
 Type=Application
 Name=Remote Support (RustDesk 1-Click)
 Exec=xfce4-terminal -e "bash -c 'echo \"=== KHC Boot Remote Support (RustDesk Open-Source) ===\"; URL=$(curl -fsSL https://api.github.com/repos/rustdesk/rustdesk/releases/latest | grep -oE \"https://[^\"]+x86_64\\.AppImage\" | head -n1); [ -n \"$URL\" ] && curl -fSL \"$URL\" -o /tmp/rustdesk.AppImage && chmod +x /tmp/rustdesk.AppImage && /tmp/rustdesk.AppImage --appimage-extract-and-run || echo \"Can ket noi mang LAN/Wi-Fi/USB Tethering truoc!\"; exec bash'"
 Icon=preferences-desktop-remote-desktop
-Terminal=false
-EOF
-cat > /root/Desktop/Firefox.desktop <<'EOF'
-[Desktop Entry]
-Type=Application
-Name=Firefox Browser
-Exec=firefox-esr
-Icon=firefox-esr
 Terminal=false
 EOF
 cat > /root/Desktop/FileManager.desktop <<'EOF'
@@ -203,38 +188,8 @@ clock_font_color = #ffffff 100
 clock_padding = 10 4
 TINT
 
-# Clean dark gradient SVG wallpaper for KHC Boot Rescue OS
-mkdir -p /usr/share/backgrounds
-cat > /usr/share/backgrounds/khc-boot.svg <<'SVG'
-<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080">
-  <defs>
-    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#0e1426"/>
-      <stop offset="100%" stop-color="#18223e"/>
-    </linearGradient>
-  </defs>
-  <rect width="1920" height="1080" fill="url(#bg)"/>
-  <circle cx="1480" cy="400" r="320" fill="#0a84ff" fill-opacity="0.14"/>
-  <circle cx="460" cy="820" r="280" fill="#30d158" fill-opacity="0.11"/>
-  <text x="960" y="510" text-anchor="middle" fill="#ffffff" font-family="DejaVu Sans" font-size="88" font-weight="bold">KHC Boot</text>
-  <text x="960" y="575" text-anchor="middle" fill="#c8dcff" font-family="DejaVu Sans" font-size="26">Open-Source Rescue OS · Hardware Diagnostics · Data Recovery</text>
-</svg>
-SVG
-rsvg-convert -w 1920 -h 1080 /usr/share/backgrounds/khc-boot.svg -o /usr/share/backgrounds/khc-boot.png || true
-
-# Optional open-source RustDesk remote rescue client (non-fatal if upstream URL unavailable)
-if curl -fsSL -o /tmp/rustdesk.deb "https://github.com/rustdesk/rustdesk/releases/download/1.3.7/rustdesk-1.3.7-x86_64.deb" 2>/dev/null; then
-  apt-get update && apt-get install -y --no-install-recommends /tmp/rustdesk.deb || true
-  rm -f /tmp/rustdesk.deb
-  cat > /root/Desktop/RustDesk.desktop <<'EOF'
-[Desktop Entry]
-Type=Application
-Name=RustDesk Remote Rescue
-Exec=rustdesk
-Icon=rustdesk
-Terminal=false
-EOF
-fi
+# Clean dark background (zero heavy SVG/PNG renderer overhead)
+# Remote Support is provided on-demand via Remote-Support.desktop (keeps ISO ~25 MB smaller)
 chmod +x /root/Desktop/*.desktop
 
 cat > /root/.profile <<'EOF'
@@ -246,14 +201,14 @@ EOF
 cat > /root/.xinitrc <<'EOF'
 export LIBGL_ALWAYS_SOFTWARE=1
 openbox &
+xsetroot -solid "#0e1426" 2>/dev/null || true
 if grep -qw "khc_ultralight=1" /proc/cmdline; then
-  # 512 MB RAM Ultra-Light GUI Rescue mode: skip desktop/bar/browser, launch KHC Boot GUI directly (~220 MB RAM)
+  # 512 MB RAM Ultra-Light GUI Rescue mode: skip desktop/bar, launch KHC Boot GUI directly (~220 MB RAM)
   sleep 1
   exec /usr/local/bin/khc-boot
 fi
 tint2 &
 nm-applet &
-feh --bg-fill /usr/share/backgrounds/khc-boot.png 2>/dev/null || true
 pcmanfm --desktop &
 sleep 2
 /usr/local/bin/khc-boot &
@@ -278,8 +233,9 @@ sudo chown -R "$(id -u):$(id -g)" "$WORK/iso/EFI"
 
 sudo umount -lf "$WORK/chroot/dev/pts" "$WORK/chroot/dev" "$WORK/chroot/proc" "$WORK/chroot/sys"
 
-echo "=== [3/5] Packing squashfs (zstd) + kernel/initrd ==="
-sudo mksquashfs "$WORK/chroot" "$WORK/iso/live/filesystem.squashfs" -comp zstd -Xcompression-level 15 -e boot
+echo "=== [3/5] Packing squashfs (xz-bcj x86 1M) + kernel/initrd ==="
+sudo mksquashfs "$WORK/chroot" "$WORK/iso/live/filesystem.squashfs" -comp xz -Xbcj x86 -b 1M -e boot || \
+  sudo mksquashfs "$WORK/chroot" "$WORK/iso/live/filesystem.squashfs" -comp zstd -Xcompression-level 19 -b 1M -e boot
 
 cp "$WORK/chroot"/boot/vmlinuz-* "$WORK/iso/live/vmlinuz"
 cp "$WORK/chroot"/boot/initrd.img-* "$WORK/iso/live/initrd"

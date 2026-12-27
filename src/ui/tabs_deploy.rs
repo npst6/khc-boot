@@ -2,7 +2,8 @@ use crate::modules::downloader::DownloadKind;
 use crate::modules::usb_boot::UsbFlashMode;
 use crate::ui::theme::{
     apple_button, apple_button_enabled, apple_page_header, apple_segmented_bar, copyable_log,
-    file_input_browse, labeled_input, labeled_input_hint, palette, show_card, status_banner,
+    dir_input_browse, file_input_browse, labeled_input, labeled_input_hint, palette, show_card,
+    status_banner,
 };
 use crate::KhcBootApp;
 use eframe::egui;
@@ -20,8 +21,13 @@ impl KhcBootApp {
             Some(("OFFICIAL", p.green)),
         );
         crate::ui::theme::hwrap(ui, &mut |ui| {
-            ui.label("Thư mục lưu file tải về:");
-            ui.text_edit_singleline(&mut self.downloader.save_dir);
+            dir_input_browse(
+                ui,
+                "Thư mục lưu file tải về:",
+                &mut self.downloader.save_dir,
+                220.0,
+                "Chọn thư mục lưu...",
+            );
             if self.downloader.is_running() {
                 ui.spinner();
             }
@@ -529,8 +535,14 @@ impl KhcBootApp {
         show_card(ui, self.dark_mode, &mut |ui| {
             crate::ui::theme::hwrap(ui, &mut |ui| {
                 ui.strong("3. Kho ISO trên máy:");
-                ui.text_edit_singleline(&mut self.usb_boot.iso_repo_dir);
-                if ui.button("Quét kho").clicked() {
+                if dir_input_browse(
+                    ui,
+                    "",
+                    &mut self.usb_boot.iso_repo_dir,
+                    220.0,
+                    "Thư mục ISO...",
+                ) || ui.button("Quét kho").clicked()
+                {
                     self.usb_boot.refresh_all();
                 }
             });

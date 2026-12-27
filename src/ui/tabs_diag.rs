@@ -1,6 +1,6 @@
 use crate::ui::theme::{
-    apple_button, apple_card, copyable_log, labeled_input, labeled_input_hint, palette, show_card,
-    status_pill,
+    apple_button, apple_card, copyable_log, dir_input_browse, labeled_input, labeled_input_hint,
+    palette, show_card, status_pill,
 };
 use crate::KhcBootApp;
 use eframe::{egui, egui_glow};
@@ -146,12 +146,19 @@ impl KhcBootApp {
         show_card(ui, self.dark_mode, &mut |ui| {
             ui.strong("3. Quét & Cứu nhanh Tài liệu / Ảnh khách hàng (.docx · .xlsx · .pdf · .jpg · .mp4)");
             crate::ui::theme::hwrap(ui, &mut |ui| {
-                labeled_input(ui, "Quét từ:", &mut self.winpe_shell.scan_root, 180.0);
-                labeled_input(
+                dir_input_browse(
+                    ui,
+                    "Quét từ:",
+                    &mut self.winpe_shell.scan_root,
+                    165.0,
+                    "Thư mục nguồn...",
+                );
+                dir_input_browse(
                     ui,
                     "Chép cứu sang:",
                     &mut self.winpe_shell.recover_dest,
-                    180.0,
+                    165.0,
+                    "Thư mục đích...",
                 );
                 if !self.winpe_shell.is_busy() {
                     if ui.button("Quét thử").clicked() {

@@ -337,6 +337,31 @@ pub fn file_input_browse(
     false
 }
 
+/// Labeled folder path input with a native OS `Chọn...` folder picker button.
+#[inline(never)]
+pub fn dir_input_browse(
+    ui: &mut egui::Ui,
+    label: &str,
+    value: &mut String,
+    width: f32,
+    hint: &str,
+) -> bool {
+    if !label.is_empty() {
+        ui.label(label);
+    }
+    ui.add_sized(
+        [width, 24.0],
+        egui::TextEdit::singleline(value).hint_text(hint),
+    );
+    if ui.small_button("Chọn...").clicked() {
+        if let Some(p) = crate::modules::platform::pick_folder_dialog(label) {
+            *value = p;
+            return true;
+        }
+    }
+    false
+}
+
 /// Translucent macOS notification / status banner.
 #[inline(never)]
 pub fn status_banner(ui: &mut egui::Ui, text: &str, color: egui::Color32) {

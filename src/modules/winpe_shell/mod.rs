@@ -312,7 +312,7 @@ impl WinPeShellState {
     }
 
     /// Mount a LAN/NAS SMB network share (`net use Z: \\server\share`) in WinPE / Windows.
-    pub fn mount_smb_share_async(&self) {
+    pub fn mount_smb_share_async(&mut self) {
         let drv = self
             .smb_drive_letter
             .trim()
@@ -331,7 +331,7 @@ impl WinPeShellState {
             return;
         }
         let user = self.smb_user.trim().to_string();
-        let pass = self.smb_pass.clone();
+        let pass = std::mem::take(&mut self.smb_pass);
         {
             let mut g = lock_mut(&self.shared);
             if g.busy {

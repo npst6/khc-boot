@@ -294,12 +294,12 @@ impl DiskForensicsState {
         }
         let src = PathBuf::from(self.vault_src.trim());
         let dst = PathBuf::from(self.vault_dst.trim());
-        let pw = self.vault_password.clone();
         if self.vault_src.trim().is_empty() || self.vault_dst.trim().is_empty() {
             lock_mut(&self.shared).status =
                 "Nhập đường dẫn tệp nguồn và đích cho KHC Vault.".into();
             return;
         }
+        let pw = std::mem::take(&mut self.vault_password);
         let shared = Arc::clone(&self.shared);
         {
             let mut g = lock_mut(&shared);

@@ -94,4 +94,17 @@
       if (q && match) item.setAttribute("open", "");
     });
   });
+
+  // 6) Floating Back-to-Top button
+  const backToTop = document.getElementById("backToTop");
+  if (backToTop) {
+    const syncTopBtn = () => {
+      backToTop.classList.toggle("visible", window.scrollY > 320);
+    };
+    window.addEventListener("scroll", syncTopBtn, { passive: true });
+    syncTopBtn();
+    backToTop.addEventListener("click", () => {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    });
+  }
 })();

@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
   KHC Boot-WinPE-Pro Builder: Builds a clean Win11PE amd64 ISO from Microsoft ADK
   with WMI/PowerShell/StorageWMI/Wi-Fi + Vietnamese Fonts + Drivers + khc-boot.exe.
@@ -11,6 +11,8 @@ param(
   [string]$OutIso      = (Join-Path $env:TEMP "KHC-Boot-WinPE-Pro.iso"),
   [string]$UsbLetter   = "",
   [switch]$LiteMode,
+  [switch]$UltraLiteMode,
+  [switch]$IncludeNetFX,
   [switch]$ExportHostDrivers,
   [switch]$AllowUnsignedDrivers,
   [string]$MesaSha256 = "",
@@ -86,27 +88,45 @@ if ($LASTEXITCODE -ne 0) { throw "Mount-Image that bai (exit $LASTEXITCODE)" }
 
 try {
   if (-not $useFastBase) {
-  # 4) Add essential WinPE Optional Components (WMI, PowerShell, StorageWMI, BitLocker SecureStartup, WinRE/SRT, ArchiveTools, NetFX, RNDIS, Dot3Svc)
-  Write-Host "[3/6] Nhung goi WMI / PowerShell / StorageWMI / BitLocker / WinRE / NetFX / Network vao WinPE..." -ForegroundColor Cyan
+  # 4) Add essential WinPE Optional Components (trimmed by edition to keep ISO compact)
+  Write-Host "[3/6] Nhung goi WinPE thiet yeu theo phien ban (Pro / Lite / UltraLite)..." -ForegroundColor Cyan
   $ocDir = Join-Path $winpeRoot "amd64\WinPE_OCs"
-  $cabs = @(
-    "WinPE-WMI.cab", "en-us\WinPE-WMI_en-us.cab",
-    "WinPE-Scripting.cab", "en-us\WinPE-Scripting_en-us.cab",
-    "WinPE-PowerShell.cab", "en-us\WinPE-PowerShell_en-us.cab",
-    "WinPE-StorageWMI.cab", "en-us\WinPE-StorageWMI_en-us.cab",
-    "WinPE-DismCmdlets.cab", "en-us\WinPE-DismCmdlets_en-us.cab",
-    "WinPE-EnhancedStorage.cab", "en-us\WinPE-EnhancedStorage_en-us.cab",
-    "WinPE-SecureStartup.cab", "en-us\WinPE-SecureStartup_en-us.cab",
-    "WinPE-WinReCfg.cab", "en-us\WinPE-WinReCfg_en-us.cab",
-    "WinPE-SRT.cab", "en-us\WinPE-SRT_en-us.cab",
-    "WinPE-ArchiveTools.cab",
-    "WinPE-RNDIS.cab", "en-us\WinPE-RNDIS_en-us.cab",
-    "WinPE-Dot3Svc.cab", "en-us\WinPE-Dot3Svc_en-us.cab"
-  )
-  if (-not $LiteMode) {
-    $cabs = @("WinPE-NetFX.cab", "en-us\WinPE-NetFX_en-us.cab") + $cabs
+  if ($UltraLiteMode) {
+    $cabs = @(
+      "WinPE-SecureStartup.cab", "en-us\WinPE-SecureStartup_en-us.cab",
+      "WinPE-ArchiveTools.cab",
+      "WinPE-RNDIS.cab", "en-us\WinPE-RNDIS_en-us.cab"
+    )
+    Write-Host "  + UltraLiteMode: chi giu BitLocker SecureStartup + RNDIS + ArchiveTools (giam ~260 MB)"
+  } elseif ($LiteMode) {
+    $cabs = @(
+      "WinPE-WMI.cab", "en-us\WinPE-WMI_en-us.cab",
+      "WinPE-StorageWMI.cab", "en-us\WinPE-StorageWMI_en-us.cab",
+      "WinPE-SecureStartup.cab", "en-us\WinPE-SecureStartup_en-us.cab",
+      "WinPE-ArchiveTools.cab",
+      "WinPE-RNDIS.cab", "en-us\WinPE-RNDIS_en-us.cab"
+    )
+    Write-Host "  + LiteMode: bo NetFX/PowerShell/WinRE/SRT/Dot3Svc (giam ~220 MB, giu WMI + BitLocker + RNDIS)"
   } else {
-    Write-Host "  + LiteMode: bo qua WinPE-NetFX (~150 MB) vi KHC Boot 100% thuan Rust"
+    $cabs = @(
+      "WinPE-WMI.cab", "en-us\WinPE-WMI_en-us.cab",
+      "WinPE-Scripting.cab", "en-us\WinPE-Scripting_en-us.cab",
+      "WinPE-PowerShell.cab", "en-us\WinPE-PowerShell_en-us.cab",
+      "WinPE-StorageWMI.cab", "en-us\WinPE-StorageWMI_en-us.cab",
+      "WinPE-DismCmdlets.cab", "en-us\WinPE-DismCmdlets_en-us.cab",
+      "WinPE-EnhancedStorage.cab", "en-us\WinPE-EnhancedStorage_en-us.cab",
+      "WinPE-SecureStartup.cab", "en-us\WinPE-SecureStartup_en-us.cab",
+      "WinPE-WinReCfg.cab", "en-us\WinPE-WinReCfg_en-us.cab",
+      "WinPE-SRT.cab", "en-us\WinPE-SRT_en-us.cab",
+      "WinPE-ArchiveTools.cab",
+      "WinPE-RNDIS.cab", "en-us\WinPE-RNDIS_en-us.cab",
+      "WinPE-Dot3Svc.cab", "en-us\WinPE-Dot3Svc_en-us.cab"
+    )
+    if ($IncludeNetFX) {
+      $cabs = @("WinPE-NetFX.cab", "en-us\WinPE-NetFX_en-us.cab") + $cabs
+    } else {
+      Write-Host "  + Mac dinh bo WinPE-NetFX (~150 MB) vi KHC Boot 100% thuan Rust (truyen -IncludeNetFX neu can .NET)"
+    }
   }
   $installedPkgs = if ($usingWinRE) { (& $adkDism /Image:"$mnt" /Get-Packages 2>$null | Out-String) } else { "" }
   foreach ($c in $cabs) {
@@ -148,11 +168,16 @@ try {
   # 5) Embed missing WinPE system & portable-app runtime DLLs + Mesa3D Software OpenGL + Fonts + KHC Boot
   Write-Host "[4/6] Nhung DLL WinPE (VC++/DXGI/D3D11/Audio/pdh, Mesa3D OpenGL), Font Tieng Viet & KHC Boot..." -ForegroundColor Cyan
   $sys32Mnt = Join-Path $mnt "Windows\System32"
-  foreach ($sysDll in @(
-    "pdh.dll", "glu32.dll",
-    "vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll", "msvcp140_1.dll", "ucrtbase.dll",
-    "d3d11.dll", "dxgi.dll", "winmm.dll", "avrt.dll", "oledlg.dll"
-  )) {
+  $sysDlls = if ($LiteMode -or $UltraLiteMode) {
+    @("pdh.dll", "glu32.dll", "vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll", "ucrtbase.dll")
+  } else {
+    @(
+      "pdh.dll", "glu32.dll",
+      "vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll", "msvcp140_1.dll", "ucrtbase.dll",
+      "d3d11.dll", "dxgi.dll", "winmm.dll", "avrt.dll", "oledlg.dll"
+    )
+  }
+  foreach ($sysDll in $sysDlls) {
     $srcDll = Join-Path "C:\Windows\System32" $sysDll
     $dstDll = Join-Path $sys32Mnt $sysDll
     if ((Test-Path $srcDll) -and -not (Test-Path $dstDll)) {
@@ -191,7 +216,12 @@ try {
     }
   }
 
-  foreach ($f in @("segoeui.ttf","segoeuib.ttf","seguisym.ttf","consola.ttf","tahoma.ttf","arial.ttf")) {
+  $fontList = if ($LiteMode -or $UltraLiteMode) {
+    @("segoeui.ttf","segoeuib.ttf","consola.ttf")
+  } else {
+    @("segoeui.ttf","segoeuib.ttf","seguisym.ttf","consola.ttf","tahoma.ttf","arial.ttf")
+  }
+  foreach ($f in $fontList) {
     $srcFont = Join-Path "C:\Windows\Fonts" $f
     $dstFont = Join-Path $mnt "Windows\Fonts\$f"
     if ((Test-Path $srcFont) -and -not (Test-Path $dstFont)) {
@@ -204,13 +234,13 @@ try {
   $rkDir = Join-Path $mnt "KHC_Boot"
   New-Item -ItemType Directory -Force -Path $rkDir | Out-Null
   New-Item -ItemType Directory -Force -Path (Join-Path $rkDir "Tools") | Out-Null
-  if ($LiteMode) {
+  if ($LiteMode -or $UltraLiteMode) {
     $exeOnly = Join-Path $ToolsSource "khc-boot.exe"
     if (-not (Test-Path $exeOnly)) {
       throw "Khong tim thay khc-boot.exe tai $exeOnly! Hay build release truoc."
     }
     Copy-Item $exeOnly (Join-Path $rkDir "khc-boot.exe") -Force
-    Write-Host "  + Che do LiteMode (USB 2 GB): nhung X:\KHC_Boot\khc-boot.exe + Mesa3D OpenGL + pdh.dll"
+    Write-Host "  + Che do Lite/UltraLite: nhung X:\KHC_Boot\khc-boot.exe + Mesa3D OpenGL + pdh.dll"
   } else {
     $exeOnly = Join-Path $ToolsSource "khc-boot.exe"
     if (Test-Path $exeOnly) {
@@ -280,7 +310,7 @@ goto MENU
   [System.IO.File]::WriteAllText($startnet, $startBody, (New-Object System.Text.UTF8Encoding $false))
 
   # Lossless WinSxS bloat cleanup (strips superseded packages before /Commit + /Compress:max, 0 features lost)
-  if (-not $FastRepack) {
+  if (-not $useFastBase) {
     Write-Host "  + Don WinSxS (/StartComponentCleanup /ResetBase) giam dung luong boot.wim..." -ForegroundColor Cyan
     & $adkDism /Image:"$mnt" /Cleanup-Image /StartComponentCleanup /ResetBase | Out-Null
   }

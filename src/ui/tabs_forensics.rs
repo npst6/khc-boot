@@ -1,7 +1,8 @@
 use crate::modules::disk_forensics::BlockGrade;
 use crate::ui::theme::{
     apple_button, apple_button_enabled, apple_page_header, apple_segmented_bar, copyable_log,
-    file_input_browse, labeled_input, labeled_input_hint, palette, show_card, status_pill,
+    dir_input_browse, file_input_browse, labeled_input, labeled_input_hint, palette, show_card,
+    status_pill,
 };
 use crate::KhcBootApp;
 use eframe::egui;
@@ -287,11 +288,12 @@ impl KhcBootApp {
                         150.0,
                         "vd: .docx, .pdf, hopdong",
                     );
-                    labeled_input(
+                    dir_input_browse(
                         ui,
                         "Thư mục trích xuất:",
                         &mut self.forensics.khc_extract_dest,
-                        200.0,
+                        190.0,
+                        "Chọn thư mục...",
                     );
                     if !self.forensics.is_busy()
                         && apple_button(ui, "Duyệt File trong .khcimg", p.teal).clicked()
@@ -342,7 +344,13 @@ impl KhcBootApp {
                 ui.add_space(4.0);
                 crate::ui::theme::hwrap(ui, &mut |ui| {
                     labeled_input(ui, "Phân vùng NTFS:", &mut self.forensics.mft_volume, 110.0);
-                    labeled_input(ui, "Lưu ra:", &mut self.forensics.mft_dest, 190.0);
+                    dir_input_browse(
+                        ui,
+                        "Lưu ra:",
+                        &mut self.forensics.mft_dest,
+                        180.0,
+                        "Chọn thư mục...",
+                    );
                     labeled_input_hint(
                         ui,
                         "Lọc đuôi/tên:",

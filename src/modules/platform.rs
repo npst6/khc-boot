@@ -339,6 +339,68 @@ pub fn pick_file_dialog(title: &str) -> Option<String> {
     }
 }
 
+/// Zero-dependency native OS folder picker dialog (Windows PowerShell WinForms / macOS `osascript` / Linux `zenity`).
+#[cfg_attr(coverage_nightly, coverage(off))]
+#[inline(never)]
+pub fn pick_folder_dialog(title: &str) -> Option<String> {
+    #[cfg(test)]
+    {
+        let _ = title;
+        None
+    }
+    #[cfg(all(not(test), target_os = "windows"))]
+    {
+        let esc = title.replace('\'', "''");
+        let ps = format!(
+            "Add-Type -AssemblyName System.Windows.Forms; \
+             $d = New-Object System.Windows.Forms.FolderBrowserDialog; \
+             $d.Description = '{esc}'; \
+             if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {{ Write-Output $d.SelectedPath }}"
+        );
+        let mut c = silent_cmd("powershell");
+        c.args(["-NoProfile", "-STA", "-Command", &ps]);
+        let out = run_cmd_with_timeout(c, std::time::Duration::from_secs(120)).ok()?;
+        let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        if out.status.success() && !s.is_empty() {
+            Some(s)
+        } else {
+            None
+        }
+    }
+    #[cfg(all(not(test), target_os = "macos"))]
+    {
+        let mut c = silent_cmd("osascript");
+        let esc = title.replace('"', "'");
+        c.args([
+            "-e",
+            &format!("POSIX path of (choose folder with prompt \"{esc}\")"),
+        ]);
+        let out = run_cmd_with_timeout(c, std::time::Duration::from_secs(120)).ok()?;
+        let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        if out.status.success() && !s.is_empty() {
+            Some(s)
+        } else {
+            None
+        }
+    }
+    #[cfg(all(not(test), not(target_os = "windows"), not(target_os = "macos")))]
+    {
+        let mut c = silent_cmd("zenity");
+        c.args([
+            "--file-selection",
+            "--directory",
+            &format!("--title={title}"),
+        ]);
+        let out = run_cmd_with_timeout(c, std::time::Duration::from_secs(120)).ok()?;
+        let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        if out.status.success() && !s.is_empty() {
+            Some(s)
+        } else {
+            None
+        }
+    }
+}
+
 /// Non-generic background thread spawner to avoid monomorphizing `std::thread::spawn` across 50+ call sites.
 #[inline(never)]
 pub fn spawn_bg(work: Box<dyn FnOnce() + Send>) {
