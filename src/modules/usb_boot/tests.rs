@@ -635,6 +635,7 @@ fn stream_iso_io_hal_verifies_4kn_padding_and_read_write_fault_injection() {
     );
 
     // 6) USB Anti-Ransomware Read-Only Lock builder + async guards
+    let _mock_lock = crate::modules::platform::lock_test_cmd_mock();
     use crate::modules::platform::{clear_test_cmd_mock, make_mock_output, set_test_cmd_mock};
     assert!(UsbBootState::build_usb_readonly_script(33, true).is_err());
     assert!(UsbBootState::build_usb_readonly_script(2, true)

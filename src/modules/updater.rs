@@ -21,6 +21,20 @@ fn run_curl_out(args: &[&str], timeout_secs: u64) -> Result<std::process::Output
 }
 
 const RELEASE_API: &str = "https://api.github.com/repos/npst6/khc-boot/releases/latest";
+const RELEASE_LATEST_WEB: &str = "https://github.com/npst6/khc-boot/releases/latest";
+const RELEASE_DL_BASE: &str = "https://github.com/npst6/khc-boot/releases/download";
+
+/// Cleans up leftover `.exe.old` binary from a previous silent in-place update on Windows.
+#[cfg_attr(coverage_nightly, coverage(off))]
+pub fn cleanup_old_update_binary() {
+    #[cfg(target_os = "windows")]
+    if let Ok(exe) = std::env::current_exe() {
+        let old = exe.with_extension("exe.old");
+        if old.is_file() {
+            let _ = fs::remove_file(&old);
+        }
+    }
+}
 
 #[derive(Debug)]
 struct GhAsset {
@@ -236,26 +250,102 @@ pub fn mark_usb_updated(usb_root: &Path, latest_tag: &str) {
 }
 
 #[inline(never)]
-fn fetch_latest_release(max_time: &str, timeout_secs: u64) -> Result<GhRelease, String> {
-    let out = match run_curl_out(
+fn fetch_release_via_redirect(max_time: &str, timeout_secs: u64) -> Option<GhRelease> {
+    let out = run_curl_out(
         &[
-            "-fsSL",
+            "-fsSLI",
+            "-o",
+            if cfg!(windows) { "NUL" } else { "/dev/null" },
+            "-w",
+            "%{url_effective}",
             "--connect-timeout",
             "10",
             "--max-time",
             max_time,
             "-H",
             "User-Agent: KHC Boot",
-            RELEASE_API,
+            RELEASE_LATEST_WEB,
         ],
         timeout_secs,
-    ) {
+    )
+    .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let eff = String::from_utf8_lossy(&out.stdout);
+    let tag = eff.trim().rsplit("/tag/").next()?.trim();
+    if !tag.starts_with('v') || tag.contains('/') || tag.len() > 24 {
+        return None;
+    }
+    let asset = format!("khc-boot-{}", select_asset_suffix());
+    let mk = |name: String| GhAsset {
+        browser_download_url: format!("{RELEASE_DL_BASE}/{tag}/{name}"),
+        name,
+    };
+    Some(GhRelease {
+        tag_name: tag.to_string(),
+        assets: vec![
+            mk(asset),
+            mk("KHC-Boot-Live.iso".to_string()),
+            mk("SHA256SUMS.txt".to_string()),
+        ],
+    })
+}
+
+#[inline(never)]
+fn curl_get(url: &str, max_time: &str, timeout_secs: u64) -> Result<std::process::Output, String> {
+    run_curl_out(
+        &[
+            "-fsSL",
+            "--connect-timeout",
+            "15",
+            "--max-time",
+            max_time,
+            "-H",
+            "User-Agent: KHC Boot",
+            url,
+        ],
+        timeout_secs,
+    )
+}
+
+#[inline(never)]
+fn curl_dl(
+    url: &str,
+    out_path: &Path,
+    max_time: &str,
+    timeout_secs: u64,
+) -> Result<std::process::Output, String> {
+    let out_s = out_path.to_string_lossy().into_owned();
+    run_curl_out(
+        &[
+            "-fsSL",
+            "--connect-timeout",
+            "15",
+            "--max-time",
+            max_time,
+            "-H",
+            "User-Agent: KHC Boot",
+            url,
+            "-o",
+            &out_s,
+        ],
+        timeout_secs,
+    )
+}
+
+#[inline(never)]
+fn fetch_latest_release(max_time: &str, timeout_secs: u64) -> Result<GhRelease, String> {
+    let out = match curl_get(RELEASE_API, max_time, timeout_secs) {
         Ok(o) if o.status.success() => o.stdout,
         Ok(o) => {
+            if let Some(rel) = fetch_release_via_redirect(max_time, timeout_secs) {
+                return Ok(rel);
+            }
             return Err(format!(
                 "Không kết nối được GitHub ({}): kiểm tra mạng.",
                 o.status
-            ))
+            ));
         }
         Err(e) => return Err(format!("Lỗi chạy curl: {e}")),
     };
@@ -274,19 +364,7 @@ fn verify_downloaded_with_manifest(
             "CHẶN AN TOÀN: Bản phát hành thiếu SHA256SUMS.txt — đã hủy cập nhật!".to_string(),
         );
     };
-    let sha_out = match run_curl_out(
-        &[
-            "-fsSL",
-            "--connect-timeout",
-            "15",
-            "--max-time",
-            "30",
-            "-H",
-            "User-Agent: KHC Boot",
-            &sha_asset.browser_download_url,
-        ],
-        35,
-    ) {
+    let sha_out = match curl_get(&sha_asset.browser_download_url, "30", 35) {
         Ok(o) if o.status.success() => o.stdout,
         _ => {
             let _ = fs::remove_file(tmp_file);
@@ -315,7 +393,11 @@ fn run_auto_sync_all(usb_roots: &[PathBuf], silent_if_current: bool) -> Option<S
 
     if is_newer_version(current, &rel.tag_name) {
         let app_msg = run_self_update();
-        notes.push(app_msg);
+        crate::modules::platform::append_app_log("auto-update", &app_msg);
+        if !silent_if_current || app_msg.contains("Đã tải") || app_msg.contains("cập nhật")
+        {
+            notes.push(app_msg);
+        }
     }
 
     for usb in usb_roots {
@@ -350,7 +432,11 @@ fn run_auto_sync_all(usb_roots: &[PathBuf], silent_if_current: bool) -> Option<S
 }
 
 pub fn select_asset_suffix() -> &'static str {
-    #[cfg(target_os = "windows")]
+    #[cfg(all(target_os = "windows", target_arch = "aarch64"))]
+    {
+        "windows-arm64.exe"
+    }
+    #[cfg(all(target_os = "windows", not(target_arch = "aarch64")))]
     {
         "windows-x64.exe"
     }
@@ -362,7 +448,17 @@ pub fn select_asset_suffix() -> &'static str {
     {
         "macos-x64"
     }
-    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    #[cfg(all(
+        not(any(target_os = "windows", target_os = "macos")),
+        target_arch = "aarch64"
+    ))]
+    {
+        "linux-arm64"
+    }
+    #[cfg(all(
+        not(any(target_os = "windows", target_os = "macos")),
+        not(target_arch = "aarch64")
+    ))]
     {
         "linux-x64"
     }
@@ -575,22 +671,7 @@ fn run_usb_iso_update(usb_root: &Path) -> String {
     };
     let tmp_iso = iso_dir.join("KHC-Boot-Live.iso.downloading");
     let final_iso = iso_dir.join("KHC-Boot-Live.iso");
-    let tmp_iso_s = tmp_iso.to_string_lossy().into_owned();
-    let dl = run_curl_out(
-        &[
-            "-fsSL",
-            "--connect-timeout",
-            "20",
-            "--max-time",
-            "1200",
-            "-H",
-            "User-Agent: KHC Boot",
-            &iso_asset.browser_download_url,
-            "-o",
-            &tmp_iso_s,
-        ],
-        1210,
-    );
+    let dl = curl_dl(&iso_asset.browser_download_url, &tmp_iso, "1200", 1210);
     match dl {
         Ok(st) if st.status.success() => {
             if let Err(e) = verify_downloaded_with_manifest(&rel, &tmp_iso, "KHC-Boot-Live.iso") {
@@ -637,44 +718,33 @@ fn run_self_update() -> String {
         return format!("Bản {} chưa có tệp cài cho hệ điều hành này.", rel.tag_name);
     };
 
-    let dest_dir = resolve_update_dest_dir();
-
-    let tmp_path = dest_dir.join(format!("{}.downloading", asset.name));
-    let out_path = dest_dir.join(&asset.name);
-
-    let tmp_path_s = tmp_path.to_string_lossy().into_owned();
-    let dl_res = run_curl_out(
-        &[
-            "-fsSL",
-            "--connect-timeout",
-            "15",
-            "--max-time",
-            "120",
-            "-H",
-            "User-Agent: KHC Boot",
-            &asset.browser_download_url,
-            "-o",
-            &tmp_path_s,
-        ],
-        130,
-    );
+    let (out_path, in_place) = resolve_update_target(&asset.name);
+    let tmp_path = out_path.with_extension("downloading");
+    let dl_res = curl_dl(&asset.browser_download_url, &tmp_path, "120", 130);
 
     match dl_res {
         Ok(s) if s.status.success() => {
             if let Err(e) = verify_downloaded_with_manifest(&rel, &tmp_path, &asset.name) {
                 return e;
             }
+            make_executable(&tmp_path);
             if let Err(msg) =
                 finalize_rename_or_cleanup(&tmp_path, &out_path, "Không thể lưu tệp cập nhật")
             {
                 return msg;
             }
-            make_executable(&out_path);
-            format!(
-                "Đã tải & xác minh SHA-256 bản mới {} -> {} (mở tệp mới để dùng ngay!)",
-                rel.tag_name,
-                out_path.display()
-            )
+            if in_place {
+                format!(
+                    "Đã âm thầm cập nhật KHC Boot {} (SHA-256 OK) — lần mở sau sẽ dùng bản mới!",
+                    rel.tag_name
+                )
+            } else {
+                format!(
+                    "Đã tải & xác minh SHA-256 bản mới {} -> {} (mở tệp mới để dùng ngay!)",
+                    rel.tag_name,
+                    out_path.display()
+                )
+            }
         }
         Ok(s) => {
             let _ = fs::remove_file(&tmp_path);
@@ -703,7 +773,21 @@ fn resolve_update_dest_dir() -> PathBuf {
 }
 
 #[cfg_attr(coverage_nightly, coverage(off))]
+fn resolve_update_target(asset_name: &str) -> (PathBuf, bool) {
+    let dest_dir = resolve_update_dest_dir();
+    #[cfg(not(test))]
+    if let Ok(exe) = std::env::current_exe() {
+        if exe.parent() == Some(dest_dir.as_path()) {
+            return (exe, true);
+        }
+    }
+    (dest_dir.join(asset_name), false)
+}
+
+#[cfg_attr(coverage_nightly, coverage(off))]
 fn finalize_rename_or_cleanup(tmp: &Path, dst: &Path, err_prefix: &str) -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    let mut moved_old: Option<PathBuf> = None;
     #[cfg(target_os = "windows")]
     if dst.is_file()
         && dst
@@ -712,16 +796,20 @@ fn finalize_rename_or_cleanup(tmp: &Path, dst: &Path, err_prefix: &str) -> Resul
     {
         let old = dst.with_extension("exe.old");
         let _ = fs::remove_file(&old);
-        if fs::rename(dst, &old).is_err() {
+        if fs::rename(dst, &old).is_ok() {
+            moved_old = Some(old);
+        } else {
             let _ = fs::remove_file(dst);
         }
     } else {
         let _ = fs::remove_file(dst);
     }
-    #[cfg(not(target_os = "windows"))]
-    let _ = fs::remove_file(dst);
     if let Err(e) = fs::rename(tmp, dst) {
         let _ = fs::remove_file(tmp);
+        #[cfg(target_os = "windows")]
+        if let Some(old) = moved_old {
+            let _ = fs::rename(&old, dst);
+        }
         return Err(format!("{err_prefix}: {e}"));
     }
     Ok(())
@@ -1017,6 +1105,24 @@ mod tests {
         let _ = fs::create_dir_all(self_dest.join("nonempty"));
         assert!(run_self_update().contains("Không thể lưu"));
         let _ = fs::remove_dir_all(&self_dest);
+
+        // Verify 0-rate-limit redirect fallback when GitHub API returns 403/error
+        set_test_cmd_mock(|_, args| {
+            if args.iter().any(|a| a.contains("api.github.com")) {
+                return Ok(make_mock_output(false, "", "403 rate limit"));
+            }
+            if args.iter().any(|a| a.contains("releases/latest")) {
+                return Ok(make_mock_output(
+                    true,
+                    "https://github.com/npst6/khc-boot/releases/tag/v99.1.0\n",
+                    "",
+                ));
+            }
+            Ok(make_mock_output(false, "", "skip"))
+        });
+        let redir = fetch_latest_release("10", 10).expect("redirect fallback must succeed");
+        assert_eq!(redir.tag_name, "v99.1.0");
+        assert!(redir.assets.iter().any(|a| a.name == "SHA256SUMS.txt"));
 
         clear_test_cmd_mock();
         let _ = fs::remove_dir_all(&tmp_usb);

@@ -161,6 +161,7 @@ impl KhcBootApp {
     #[cfg_attr(coverage_nightly, coverage(off))]
     fn new(cc: &eframe::CreationContext<'_>) -> Self {
         modules::platform::cleanup_khc_temp_junk();
+        modules::updater::cleanup_old_update_binary();
         let saved = load_settings();
         let dark_mode = saved.as_ref().map(|s| s.dark_mode).unwrap_or(true);
         load_vietnamese_fonts(&cc.egui_ctx);
