@@ -589,33 +589,36 @@ impl KhcBootApp {
                     260.0,
                     "Thư mục ISO...",
                 );
-                ui.horizontal(|ui| {
-                    ui.checkbox(&mut self.auto_update, "Tự cập nhật âm thầm App & USB");
+                ui.horizontal_centered(|ui| {
+                    ui::theme::apple_toggle(
+                        ui,
+                        &mut self.auto_update,
+                        "Tự cập nhật âm thầm App & USB",
+                    );
+                    ui.add_space(8.0);
                     ui.label("Cỡ chữ:");
-                    if ui.small_button("−").clicked() {
+                    if ui::theme::small_btn(ui, true, "−") {
                         self.ui_zoom = (self.ui_zoom - 0.1).clamp(0.80, 1.50);
                         ctx.set_zoom_factor(self.ui_zoom);
                     }
-                    if ui
-                        .small_button(format!("{:.0}%", self.ui_zoom * 100.0))
-                        .clicked()
-                    {
+                    if ui::theme::small_btn(ui, true, &format!("{:.0}%", self.ui_zoom * 100.0)) {
                         self.ui_zoom = 1.0;
                         ctx.set_zoom_factor(1.0);
                     }
-                    if ui.small_button("+").clicked() {
+                    if ui::theme::small_btn(ui, true, "+") {
                         self.ui_zoom = (self.ui_zoom + 0.1).clamp(0.80, 1.50);
                         ctx.set_zoom_factor(self.ui_zoom);
                     }
                 });
-                ui.horizontal(|ui| {
+                ui.add_space(4.0);
+                ui.horizontal_centered(|ui| {
                     if ui::theme::apple_button(ui, "Lưu cài đặt", p.green).clicked() {
                         self.persist_settings();
                         self.toast_msg = Some(("Đã lưu cấu hình KHC Boot!".into(), Instant::now()));
                     }
                     if self.updater.is_busy() {
                         ui.spinner();
-                    } else if ui.button("Kiểm tra cập nhật ngay").clicked() {
+                    } else if ui::theme::small_btn(ui, true, "Kiểm tra cập nhật ngay") {
                         self.updater.check_and_download_async();
                     }
                     let up_st = self.updater.status();
@@ -624,15 +627,15 @@ impl KhcBootApp {
                     }
                 });
                 ui.separator();
-                ui.horizontal(|ui| {
+                ui.horizontal_centered(|ui| {
                     ui.strong("Nhật ký hoạt động (~/.khc-boot/khc-boot.log)");
-                    if ui.small_button("Làm mới").clicked() {
+                    if ui::theme::small_btn(ui, true, "Làm mới") {
                         self.settings_log_cache = modules::platform::read_recent_app_log(80);
                     }
-                    if ui.small_button("Sao chép").clicked() {
+                    if ui::theme::small_btn(ui, true, "Sao chép") {
                         ctx.copy_text(self.settings_log_cache.clone());
                     }
-                    if ui.small_button("Xóa log").clicked() {
+                    if ui::theme::small_btn(ui, true, "Xóa log") {
                         modules::platform::clear_app_log();
                         self.settings_log_cache = modules::platform::read_recent_app_log(80);
                     }

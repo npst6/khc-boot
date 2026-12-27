@@ -1,9 +1,9 @@
 use crate::modules::downloader::DownloadKind;
 use crate::modules::usb_boot::UsbFlashMode;
 use crate::ui::theme::{
-    apple_button, apple_button_enabled, apple_page_header, apple_segmented_bar, copyable_log,
-    dir_input_browse, file_input_browse, labeled_input, labeled_input_hint, palette, show_card,
-    status_banner,
+    apple_button, apple_button_enabled, apple_page_header, apple_segmented_bar, apple_toggle,
+    copyable_log, dir_input_browse, empty_state, file_input_browse, labeled_input,
+    labeled_input_hint, palette, show_card, small_btn, status_banner, UiIcon,
 };
 use crate::KhcBootApp;
 use eframe::egui;
@@ -40,7 +40,7 @@ impl KhcBootApp {
             );
             if self.downloader.is_running() {
                 ui.spinner();
-                if ui.small_button("✕ Hủy").clicked() {
+                if small_btn(ui, true, "✕ Hủy") {
                     self.downloader.cancel_current();
                 }
             }
@@ -64,11 +64,11 @@ impl KhcBootApp {
                         if enter || apple_button(ui, "Tìm ứng dụng", p.blue).clicked() {
                             self.downloader.search_apps_async();
                         }
-                        if ui.small_button("Kế toán & VN").clicked() {
+                        if small_btn(ui, true, "Kế toán & VN") {
                             self.downloader.app_search_query = "ke toan".to_string();
                             self.downloader.search_apps_async();
                         }
-                        if ui.small_button("Đa ngành · CAD").clicked() {
+                        if small_btn(ui, true, "Đa ngành · CAD") {
                             self.downloader.app_search_query = "nghe".to_string();
                             self.downloader.search_apps_async();
                         }
@@ -121,16 +121,16 @@ impl KhcBootApp {
                 ui.strong("Gói Cài Nhanh Sau Cài Win (Im lặng · Tự nâng quyền)");
                 ui.add_space(4.0);
                 crate::ui::theme::hwrap(ui, &mut |ui| {
-                    if ui.small_button("Máy Khách").clicked() {
+                    if small_btn(ui, true, "Máy Khách") {
                         self.downloader.apply_app_preset(1);
                     }
-                    if ui.small_button("Thay App Win").clicked() {
+                    if small_btn(ui, true, "Thay App Win") {
                         self.downloader.apply_app_preset(2);
                     }
-                    if ui.small_button("Dev & Rust").clicked() {
+                    if small_btn(ui, true, "Dev & Rust") {
                         self.downloader.apply_app_preset(4);
                     }
-                    if ui.small_button("Bỏ chọn").clicked() {
+                    if small_btn(ui, true, "Bỏ chọn") {
                         self.downloader.apply_app_preset(0);
                     }
                     let picked = self.downloader.app_selected.iter().filter(|&&b| b).count();
@@ -145,19 +145,16 @@ impl KhcBootApp {
                         {
                             self.downloader.start_batch_silent_install_async();
                         }
-                        if ui
-                            .add_enabled(picked > 0, egui::Button::new("Tải Offline"))
-                            .clicked()
-                        {
+                        if small_btn(ui, picked > 0, "Tải Offline") {
                             self.downloader.start_offline_download_apps_async();
                         }
-                        if ui.button("Cài kho Offline").clicked() {
+                        if small_btn(ui, true, "Cài kho Offline") {
                             self.downloader.start_install_local_folder_async();
                         }
-                        if ui.button("Cập nhật mọi App").clicked() {
+                        if small_btn(ui, true, "Cập nhật mọi App") {
                             self.downloader.start_upgrade_all_apps_async();
                         }
-                        if ui.small_button("Tạo KHC-Toolbox\\").clicked() {
+                        if small_btn(ui, true, "Tạo KHC-Toolbox\\") {
                             self.downloader.init_khc_toolbox();
                             self.launcher = crate::modules::launcher::ToolLauncher::discover();
                         }
@@ -303,7 +300,7 @@ impl KhcBootApp {
                 "Tự động tạo USB UEFI + Legacy BIOS (Compact 2 GB hoặc Dual-Partition NTFS Data + FAT32 Boot)",
                 Some(("UEFI + LEGACY", p.blue)),
             );
-            if ui.button("Quét lại USB & Kho ISO").clicked() {
+            if small_btn(ui, true, "Quét lại USB & Kho ISO") {
                 self.usb_boot.refresh_all();
             }
             if self.usb_boot.is_running() {
@@ -394,20 +391,24 @@ impl KhcBootApp {
                         );
                     });
                     crate::ui::theme::hwrap(ui, &mut |ui| {
-                        ui.checkbox(
+                        apple_toggle(
+                            ui,
                             &mut self.usb_boot.zero_adk.export_host_drivers,
                             "Nhúng Driver máy hiện tại",
                         );
-                        ui.checkbox(
+                        apple_toggle(
+                            ui,
                             &mut self.usb_boot.zero_adk.compress_max,
                             "Nén tối đa boot.wim (LZX)",
                         );
-                        ui.checkbox(
+                        apple_toggle(
+                            ui,
                             &mut self.usb_boot.zero_adk.flash_to_selected_usb,
                             "Nạp thẳng lên USB đã chọn ở tab USB Boot",
                         );
                         if self.usb_boot.zero_adk.flash_to_selected_usb {
-                            ui.checkbox(
+                            apple_toggle(
+                                ui,
                                 &mut self.usb_boot.zero_adk.hide_boot_partition,
                                 "Ẩn phân vùng Boot (USB ≥ 6 GB)",
                             );
@@ -429,7 +430,7 @@ impl KhcBootApp {
                     if apple_button_enabled(ui, can_build, btn_text, p.blue).clicked() {
                         self.usb_boot.build_zero_adk_winpe_async();
                     }
-                    if ui.button("Mở thư mục ISO").clicked() {
+                    if small_btn(ui, true, "Mở thư mục ISO") {
                         let dir = self.usb_boot.zero_adk.out_dir.trim();
                         if !dir.is_empty() {
                             let _ = crate::modules::platform::open_target(dir);
@@ -456,7 +457,12 @@ impl KhcBootApp {
             );
             ui.add_space(4.0);
             if self.usb_boot.physical_usbs.is_empty() {
-                ui.label("Chưa thấy ổ USB vật lý nào. Cắm USB rồi bấm 'Quét lại USB & ISO'.");
+                empty_state(
+                    ui,
+                    UiIcon::Usb,
+                    "Chưa thấy ổ USB vật lý",
+                    "Cắm USB vào máy rồi bấm Quét lại USB & Kho ISO.",
+                );
             } else {
                 for (idx, d) in self.usb_boot.physical_usbs.iter().enumerate() {
                     let mode_hint = if d.size_gb < 6.0 {
@@ -504,7 +510,7 @@ impl KhcBootApp {
                     360.0,
                     "Đường dẫn tới KHC-Boot-Live.iso hoặc WinPE .iso",
                 );
-                if ui.button("Chọn file...").clicked() {
+                if small_btn(ui, true, "Chọn file...") {
                     self.usb_boot.pick_iso_file_async();
                 }
             });
@@ -532,9 +538,10 @@ impl KhcBootApp {
                 );
             });
             crate::ui::theme::hwrap(ui, &mut |ui| {
-                ui.checkbox(
+                apple_toggle(
+                    ui,
                     &mut self.usb_boot.creator_confirm_wipe,
-                    "Tôi xác nhận XÓA SẠCH ổ USB đã chọn để tạo USB Boot",
+                    "Xác nhận XÓA SẠCH ổ USB đã chọn",
                 );
                 let can_create = !self.usb_boot.is_running()
                     && !self.usb_boot.physical_usbs.is_empty()
@@ -550,10 +557,7 @@ impl KhcBootApp {
                 {
                     self.usb_boot.set_selected_usb_readonly_async(true);
                 }
-                if ui
-                    .add_enabled(has_phys, egui::Button::new("Mở Khóa Ghi USB"))
-                    .clicked()
-                {
+                if small_btn(ui, has_phys, "Mở Khóa Ghi USB") {
                     self.usb_boot.set_selected_usb_readonly_async(false);
                 }
             });
@@ -563,7 +567,12 @@ impl KhcBootApp {
         show_card(ui, self.dark_mode, &mut |ui| {
             ui.strong("1. Ổ USB đang cắm trên máy (quản lý file ISO):");
             if self.usb_boot.usb_drives.is_empty() {
-                ui.label("Không tìm thấy ổ USB Removable nào. Cắm USB rồi bấm Quét lại.");
+                empty_state(
+                    ui,
+                    UiIcon::Usb,
+                    "Không tìm thấy ổ USB Removable",
+                    "Cắm USB rồi bấm Quét lại USB & Kho ISO để quản lý kho file ISO.",
+                );
             } else {
                 let mut changed = false;
                 for (idx, u) in self.usb_boot.usb_drives.iter().enumerate() {

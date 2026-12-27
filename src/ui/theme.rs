@@ -252,7 +252,24 @@ pub fn status_pill(ui: &mut egui::Ui, text: &str, color: egui::Color32) {
         });
 }
 
-/// Apple macOS Sequoia hero page header with tinted squircle icon badge, title, subtitle & optional pill.
+/// Maps legacy icon glyphs to crisp SF-style vector icons so all 15 tabs stay 100% consistent.
+fn icon_from_glyph(glyph: &str) -> UiIcon {
+    match glyph {
+        "⬇" => UiIcon::Download,
+        "⚡" => UiIcon::Usb,
+        "🔍" => UiIcon::Search,
+        "🔐" => UiIcon::Lock,
+        "🛡" => UiIcon::Shield,
+        "🌐" => UiIcon::Window,
+        "🩺" | "🔥" => UiIcon::Pulse,
+        "💾" | "◔" => UiIcon::Disk,
+        "⚙" => UiIcon::Gear,
+        "?" => UiIcon::Help,
+        _ => UiIcon::Home,
+    }
+}
+
+/// Apple macOS Sequoia hero page header with crisp vector squircle icon badge, title, subtitle & optional pill.
 #[inline(never)]
 pub fn apple_page_header(
     ui: &mut egui::Ui,
@@ -262,24 +279,13 @@ pub fn apple_page_header(
     subtitle: &str,
     pill: Option<(&str, egui::Color32)>,
 ) {
-    ui.horizontal(|ui| {
-        let bg = egui::Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 38);
-        egui::Frame::none()
-            .fill(bg)
-            .stroke(egui::Stroke::new(
-                1.0_f32,
-                egui::Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 90),
-            ))
-            .rounding(egui::Rounding::same(10.0))
-            .inner_margin(egui::Margin::symmetric(9.0, 6.0))
-            .show(ui, |ui| {
-                ui.label(egui::RichText::new(icon).size(18.0).strong().color(accent));
-            });
-        ui.add_space(4.0);
+    ui.horizontal_centered(|ui| {
+        vector_icon_badge(ui, icon_from_glyph(icon), accent, 38.0);
+        ui.add_space(6.0);
         ui.vertical(|ui| {
-            ui.spacing_mut().item_spacing.y = 1.0;
+            ui.spacing_mut().item_spacing.y = 2.0;
             ui.horizontal(|ui| {
-                ui.label(egui::RichText::new(title).size(21.0).strong());
+                ui.label(egui::RichText::new(title).size(20.0).strong());
                 if let Some((ptxt, pcol)) = pill {
                     ui.add_space(6.0);
                     status_pill(ui, ptxt, pcol);
@@ -288,7 +294,7 @@ pub fn apple_page_header(
             ui.label(egui::RichText::new(subtitle).size(12.0).weak());
         });
     });
-    ui.add_space(10.0);
+    ui.add_space(12.0);
 }
 
 /// Apple macOS Segmented Tab Bar (reusable across Deploy, Forensics, Settings).
@@ -303,7 +309,7 @@ pub fn apple_segmented_bar(ui: &mut egui::Ui, dark: bool, active: &mut u8, label
     egui::Frame::none()
         .fill(track)
         .stroke(p.card_stroke)
-        .rounding(egui::Rounding::same(99.0))
+        .rounding(egui::Rounding::same(9.0))
         .inner_margin(egui::Margin::same(3.0))
         .show(ui, |ui| {
             ui.horizontal_wrapped(|ui| {
@@ -325,7 +331,7 @@ pub fn apple_segmented_bar(ui: &mut egui::Ui, dark: bool, active: &mut u8, label
                         egui::Button::new(egui::RichText::new(*lbl).size(12.5).strong().color(fg))
                             .fill(bg)
                             .stroke(egui::Stroke::NONE)
-                            .rounding(egui::Rounding::same(99.0))
+                            .rounding(egui::Rounding::same(7.0))
                             .min_size(egui::vec2(0.0, 26.0));
                     if ui.add(btn).clicked() {
                         *active = i as u8;
@@ -365,10 +371,64 @@ pub fn apple_button_enabled(
     )
 }
 
-/// Compact secondary button with explicit `enabled` state (reduces monomorphization across tabs).
+/// Compact secondary button with explicit `enabled` state (uniform 28px Apple height).
 #[inline(never)]
 pub fn small_btn(ui: &mut egui::Ui, enabled: bool, label: &str) -> bool {
-    ui.add_enabled(enabled, egui::Button::new(label)).clicked()
+    ui.add_enabled(
+        enabled,
+        egui::Button::new(egui::RichText::new(label).size(12.5))
+            .rounding(egui::Rounding::same(8.0))
+            .min_size(egui::vec2(0.0, 28.0)),
+    )
+    .clicked()
+}
+
+/// Animated Apple macOS pill Toggle Switch (`36×20px`, green `#30D158` when ON, uniform 28px row).
+#[inline(never)]
+pub fn apple_toggle(ui: &mut egui::Ui, on: &mut bool, label: &str) -> bool {
+    let mut changed = false;
+    ui.horizontal_centered(|ui| {
+        let (rect, mut resp) = ui.allocate_exact_size(egui::vec2(36.0, 20.0), egui::Sense::click());
+        if resp.clicked() {
+            *on = !*on;
+            changed = true;
+            resp.mark_changed();
+        }
+        let how_on = ui.ctx().animate_bool_responsive(resp.id, *on);
+        let dark = ui.visuals().dark_mode;
+        let p = palette(dark);
+        let off_bg = if dark {
+            egui::Color32::from_rgb(62, 62, 70)
+        } else {
+            egui::Color32::from_rgb(206, 206, 214)
+        };
+        let track_bg = if *on { p.green } else { off_bg };
+        ui.painter()
+            .rect_filled(rect, egui::Rounding::same(10.0), track_bg);
+        let cx = egui::lerp((rect.left() + 10.0)..=(rect.right() - 10.0), how_on);
+        ui.painter()
+            .circle_filled(egui::pos2(cx, rect.center().y), 8.0, egui::Color32::WHITE);
+        if !label.is_empty() && ui.label(egui::RichText::new(label).size(13.0)).clicked() {
+            *on = !*on;
+            changed = true;
+        }
+    });
+    changed
+}
+
+/// Calm Apple-style centered empty state with muted vector icon and guidance text.
+#[inline(never)]
+pub fn empty_state(ui: &mut egui::Ui, icon: UiIcon, title: &str, subtitle: &str) {
+    ui.vertical_centered(|ui| {
+        ui.add_space(10.0);
+        let muted = ui.visuals().weak_text_color();
+        let (r, _) = ui.allocate_exact_size(egui::vec2(32.0, 32.0), egui::Sense::hover());
+        paint_icon(ui.painter(), r, icon, muted);
+        ui.add_space(4.0);
+        ui.label(egui::RichText::new(title).strong().size(13.5));
+        ui.label(egui::RichText::new(subtitle).size(12.0).weak());
+        ui.add_space(10.0);
+    });
 }
 
 /// Compact labeled single-line text input (uniform 28px Apple control height).
@@ -420,7 +480,7 @@ pub fn file_input_browse(
             .hint_text(hint)
             .vertical_align(egui::Align::Center),
     );
-    if ui.button("Chọn...").clicked() {
+    if small_btn(ui, true, "Chọn...") {
         if let Some(p) = crate::modules::platform::pick_file_dialog(label) {
             *value = p;
             return true;
@@ -447,7 +507,7 @@ pub fn dir_input_browse(
             .hint_text(hint)
             .vertical_align(egui::Align::Center),
     );
-    if ui.button("Chọn...").clicked() {
+    if small_btn(ui, true, "Chọn...") {
         if let Some(p) = crate::modules::platform::pick_folder_dialog(label) {
             *value = p;
             return true;
@@ -802,6 +862,9 @@ mod tests {
                     apple_card(dark).show(ui, |ui| {
                         let _ = apple_button(ui, "Primary", p.blue);
                         let _ = apple_button(ui, "Disabled", p.red);
+                        let mut tog = dark;
+                        let _ = apple_toggle(ui, &mut tog, "Toggle");
+                        empty_state(ui, UiIcon::Usb, "Empty", "Hint");
                         copyable_log(ui, "empty_log", "   ");
                         let top = ui.cursor().min;
                         copyable_log(ui, "log1", "Line 1\nLine 2");
