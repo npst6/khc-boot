@@ -200,6 +200,20 @@ impl KhcBootApp {
                     {
                         self.help_guide_open = !self.help_guide_open;
                     }
+                    if ui
+                        .add_sized(
+                            [30.0, 28.0],
+                            egui::Button::new(egui::RichText::new("⚙").size(13.0))
+                                .rounding(egui::Rounding::same(99.0)),
+                        )
+                        .on_hover_text("Cài đặt & Xem Nhật ký (Log)")
+                        .clicked()
+                    {
+                        self.settings_open = !self.settings_open;
+                        if self.settings_open {
+                            self.settings_log_cache = modules::platform::read_recent_app_log(80);
+                        }
+                    }
 
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         // Apple Segmented Control (Sáng | Tối)
@@ -487,6 +501,85 @@ impl KhcBootApp {
         if self.help_guide_open {
             self.render_help_guide_modal(ctx);
         }
+        if self.settings_open {
+            self.render_settings_modal(ctx);
+        }
+    }
+
+    #[cfg_attr(coverage_nightly, coverage(off))]
+    #[inline(never)]
+    fn render_settings_modal(&mut self, ctx: &egui::Context) {
+        let p = palette(self.dark_mode);
+        let mut open = self.settings_open;
+        egui::Window::new("⚙ Cài Đặt & Nhật Ký Hệ Thống")
+            .open(&mut open)
+            .collapsible(false)
+            .resizable(true)
+            .default_width(640.0)
+            .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+            .show(ctx, |ui| {
+                ui::theme::labeled_input(
+                    ui,
+                    "Tên kỹ thuật viên:",
+                    &mut self.technician_name,
+                    220.0,
+                );
+                ui::theme::dir_input_browse(
+                    ui,
+                    "Thư mục lưu biên bản:",
+                    &mut self.report_dir,
+                    260.0,
+                    "Thư mục báo cáo...",
+                );
+                ui::theme::dir_input_browse(
+                    ui,
+                    "Kho ISO mặc định:",
+                    &mut self.usb_boot.iso_repo_dir,
+                    260.0,
+                    "Thư mục ISO...",
+                );
+                ui.horizontal(|ui| {
+                    ui.checkbox(&mut self.auto_update, "Tự kiểm tra cập nhật App & USB");
+                    ui.label("Tỉ lệ chữ:");
+                    ui.add(
+                        egui::Slider::new(&mut self.ui_zoom, 0.85..=1.40)
+                            .fixed_decimals(2)
+                            .suffix("x"),
+                    );
+                    if ui::theme::apple_button(ui, "Lưu cài đặt", p.green).clicked() {
+                        crate::save_settings(&crate::AppSettings {
+                            dark_mode: self.dark_mode,
+                            technician_name: self.technician_name.clone(),
+                            report_dir: self.report_dir.clone(),
+                            iso_repo_dir: self.usb_boot.iso_repo_dir.clone(),
+                            auto_update: self.auto_update,
+                            ui_zoom: self.ui_zoom,
+                        });
+                        self.toast_msg = Some(("Đã lưu cấu hình KHC Boot!".into(), Instant::now()));
+                    }
+                });
+                ui.separator();
+                ui.horizontal(|ui| {
+                    ui.strong("Nhật ký hoạt động (~/.khc-boot/khc-boot.log)");
+                    if ui.small_button("Làm mới").clicked() {
+                        self.settings_log_cache = modules::platform::read_recent_app_log(80);
+                    }
+                    if ui.small_button("Sao chép").clicked() {
+                        ctx.copy_text(self.settings_log_cache.clone());
+                    }
+                    if ui.small_button("Xóa log").clicked() {
+                        modules::platform::clear_app_log();
+                        self.settings_log_cache = modules::platform::read_recent_app_log(80);
+                    }
+                });
+                egui::ScrollArea::vertical()
+                    .id_salt("khc_settings_log_scroll")
+                    .max_height(180.0)
+                    .show(ui, |ui| {
+                        ui.monospace(&self.settings_log_cache);
+                    });
+            });
+        self.settings_open = open;
     }
 
     #[cfg_attr(coverage_nightly, coverage(off))]

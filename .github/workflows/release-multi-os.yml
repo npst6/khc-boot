@@ -148,6 +148,30 @@ jobs:
           name: khc-boot-linux-x64
           path: khc-boot-linux-x64
 
+  build-linux-arm64:
+    name: Build Linux ARM64
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: khc-release-linux-arm64
+          cache-on-failure: true
+      - name: Install Linux ARM64 GUI dev libs
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends libgtk-3-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev libssl-dev
+      - name: Build & smoke-test Linux ARM64 release
+        run: |
+          cargo build --release --locked
+          cp target/release/khc-boot khc-boot-linux-arm64
+          ./khc-boot-linux-arm64 --version
+          ./khc-boot-linux-arm64 --self-test
+      - uses: actions/upload-artifact@v7
+        with:
+          name: khc-boot-linux-arm64
+          path: khc-boot-linux-arm64
+
   build-macos:
     name: Build macOS (ARM64 + x64)
     runs-on: macos-15
@@ -288,7 +312,7 @@ jobs:
   # Stage 3: Publish verified release + SHA256SUMS.txt (100% fail-closed: requires verify + all builds + QEMU ISO)
   publish:
     name: Publish
-    needs: [verify, build-windows, build-windows-arm64, build-linux, build-macos, build-rescue-iso]
+    needs: [verify, build-windows, build-windows-arm64, build-linux, build-linux-arm64, build-macos, build-rescue-iso]
     if: success() && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-22.04
     steps:

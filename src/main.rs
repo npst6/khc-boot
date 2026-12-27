@@ -121,6 +121,8 @@ pub struct KhcBootApp {
     winpe_maximize_pending: bool,
     pub cmd_palette_open: bool,
     pub help_guide_open: bool,
+    pub settings_open: bool,
+    pub settings_log_cache: String,
     pub cmd_palette_query: String,
     pub(crate) cmd_palette_idx: usize,
     pub(crate) toast_msg: Option<(String, Instant)>,
@@ -227,6 +229,8 @@ impl KhcBootApp {
                 && std::path::Path::new("X:\\Windows\\System32").exists(),
             cmd_palette_open: false,
             help_guide_open: false,
+            settings_open: false,
+            settings_log_cache: String::new(),
             cmd_palette_query: String::new(),
             cmd_palette_idx: 0,
             toast_msg: None,
@@ -403,6 +407,7 @@ impl KhcBootApp {
         } else if esc_key {
             self.cmd_palette_open = false;
             self.help_guide_open = false;
+            self.settings_open = false;
         }
         ctx.input(|i| {
             if i.modifiers.command {

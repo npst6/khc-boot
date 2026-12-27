@@ -8,12 +8,16 @@ ASSET="khc-boot-linux-x64"
 INSTALL_DIR="$HOME/.local/bin"
 
 ARCH="$(uname -m)"
-if [ "$ARCH" != "x86_64" ] && [ "$ARCH" != "amd64" ]; then
-  echo "ERROR: Hien ban Linux dựng sẵn hỗ trợ x86_64 (máy bạn là $ARCH). Hay build tu ma nguon: cargo build --release" >&2
+if [ "$ARCH" = "x86_64" ] || [ "$ARCH" = "amd64" ]; then
+  ASSET="khc-boot-linux-x64"
+elif [ "$ARCH" = "aarch64" ] || [ "$ARCH" = "arm64" ]; then
+  ASSET="khc-boot-linux-arm64"
+else
+  echo "ERROR: Kien truc $ARCH chua co ban dung san. Hay build tu ma nguon: cargo build --release" >&2
   exit 1
 fi
 
-echo "=== KHC Boot Installer (Linux x86_64 · SHA-256 Verified · 0 API Rate-Limit) ==="
+echo "=== KHC Boot Installer (Linux $ARCH · SHA-256 Verified · 0 API Rate-Limit) ==="
 TMP="$(mktemp -d /tmp/khc-boot-install-XXXXXX)"
 trap 'rm -rf "$TMP"' EXIT
 

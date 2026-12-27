@@ -108,7 +108,7 @@ impl DiskBenchState {
 
         let dir = self.target_dir.clone();
         let shared = Arc::clone(&self.shared);
-        thread::spawn(move || {
+        crate::modules::platform::spawn_bg(Box::new(move || {
             let res = benchmark_full(&dir, mb);
             let mut g = lock_mut(&shared);
             g.running = false;
@@ -119,7 +119,7 @@ impl DiskBenchState {
                 }
                 Err(e) => g.status_msg = format!("Lỗi đo ổ đĩa: {e}"),
             }
-        });
+        }));
     }
 }
 

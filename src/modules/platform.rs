@@ -709,6 +709,24 @@ pub fn append_app_log(category: &str, message: &str) {
     );
 }
 
+/// Reads the last `max_lines` of `~/.khc-boot/khc-boot.log` for the in-app Log Viewer.
+#[inline(never)]
+pub fn read_recent_app_log(max_lines: usize) -> String {
+    let p = PathBuf::from(default_user_dir(".khc-boot")).join("khc-boot.log");
+    let Ok(raw) = std::fs::read_to_string(&p) else {
+        return "Chưa có nhật ký sự cố/hoạt động nào (~/.khc-boot/khc-boot.log trống).".to_string();
+    };
+    let lines: Vec<&str> = raw.lines().collect();
+    let start = lines.len().saturating_sub(max_lines.max(1));
+    lines[start..].join("\n")
+}
+
+/// Clears `~/.khc-boot/khc-boot.log`.
+pub fn clear_app_log() {
+    let p = PathBuf::from(default_user_dir(".khc-boot")).join("khc-boot.log");
+    let _ = std::fs::remove_file(p);
+}
+
 /// Picks two currently unmounted Windows drive letters (descending Z..=E) so diskpart scripts
 /// never collide with an existing S: or W: volume (AUD-04).
 #[cfg_attr(coverage_nightly, coverage(off))]
