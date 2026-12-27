@@ -1,6 +1,7 @@
 use crate::ui::theme::{
-    apple_button, apple_card, copyable_log, dir_input_browse, labeled_input, labeled_input_hint,
-    palette, show_card, status_pill,
+    apple_button, apple_card, apple_page_header, apple_progress, apple_toggle, copyable_log,
+    dir_input_browse, labeled_input, labeled_input_hint, palette, show_card, small_btn,
+    status_pill,
 };
 use crate::KhcBootApp;
 use eframe::{egui, egui_glow};
@@ -12,7 +13,14 @@ impl KhcBootApp {
     pub fn ui_winpe_shell(&mut self, ui: &mut egui::Ui) {
         self.winpe_shell.poll_dir_refresh_if_needed();
         let p = palette(self.dark_mode);
-        ui.heading("WinPE Desktop Shell · Kết nối Wi-Fi · Quản lý Tệp · Cứu dữ liệu khách");
+        apple_page_header(
+            ui,
+            "🌐",
+            p.teal,
+            "WinPE Shell · Wi-Fi · Quản Lý Tệp",
+            "Kết nối Wi-Fi, quản lý tệp trực quan, phân tích dung lượng $MFT & tìm file trùng SHA-256",
+            None,
+        );
         ui.add_space(6.0);
 
         show_card(ui, self.dark_mode, &mut |ui| {
@@ -23,7 +31,8 @@ impl KhcBootApp {
                 {
                     self.winpe_shell.hot_load_usb_drivers_async();
                 }
-                if !self.winpe_shell.is_busy() && ui.button("USB Tethering (Mạng ĐT)").clicked()
+                if !self.winpe_shell.is_busy()
+                    && crate::ui::theme::btn(ui, "USB Tethering (Mạng ĐT)")
                 {
                     self.winpe_shell.enable_usb_tethering_async();
                 }
@@ -33,13 +42,13 @@ impl KhcBootApp {
                     self.winpe_shell.launch_or_download_remote_support_async();
                 }
                 if cfg!(target_os = "windows") {
-                    if ui.button("CMD Admin").clicked() {
+                    if crate::ui::theme::btn(ui, "CMD Admin") {
                         self.rescue.open_tool("cmd", &["/c", "start", "cmd"]);
                     }
-                    if ui.button("Notepad").clicked() {
+                    if crate::ui::theme::btn(ui, "Notepad") {
                         self.rescue.open_tool("notepad", &[]);
                     }
-                    if ui.button("Task Manager").clicked() {
+                    if crate::ui::theme::btn(ui, "Task Manager") {
                         self.rescue.open_tool("taskmgr", &[]);
                     }
                 }
@@ -53,14 +62,14 @@ impl KhcBootApp {
                         self.winpe_shell.pending_power_action = None;
                         self.winpe_shell.power_action(is_reboot);
                     }
-                    if ui.button("Hủy").clicked() {
+                    if crate::ui::theme::btn(ui, "Hủy") {
                         self.winpe_shell.pending_power_action = None;
                     }
                 } else {
-                    if ui.button("Khởi động lại").clicked() {
+                    if crate::ui::theme::btn(ui, "Khởi động lại") {
                         self.winpe_shell.pending_power_action = Some(true);
                     }
-                    if ui.button("Tắt máy").clicked() {
+                    if crate::ui::theme::btn(ui, "Tắt máy") {
                         self.winpe_shell.pending_power_action = Some(false);
                     }
                 }
@@ -74,7 +83,7 @@ impl KhcBootApp {
             crate::ui::theme::hwrap(ui, &mut |ui| {
                 if self.winpe_shell.is_busy() {
                     ui.spinner();
-                } else if ui.button("Quét Wi-Fi").clicked() {
+                } else if crate::ui::theme::btn(ui, "Quét Wi-Fi") {
                     self.winpe_shell.scan_wifi_async();
                 }
                 labeled_input(ui, "SSID:", &mut self.winpe_shell.selected_ssid, 160.0);
@@ -83,7 +92,7 @@ impl KhcBootApp {
                     [150.0, 24.0],
                     egui::TextEdit::singleline(&mut self.winpe_shell.wifi_password).password(true),
                 );
-                if !self.winpe_shell.is_busy() && ui.button("Kết nối Wi-Fi").clicked() {
+                if !self.winpe_shell.is_busy() && crate::ui::theme::btn(ui, "Kết nối Wi-Fi") {
                     self.winpe_shell.connect_wifi_async();
                 }
             });
@@ -105,7 +114,7 @@ impl KhcBootApp {
                     [80.0, 24.0],
                     egui::TextEdit::singleline(&mut self.winpe_shell.smb_pass).password(true),
                 );
-                if !self.winpe_shell.is_busy() && ui.button("Gắn ổ SMB").clicked() {
+                if !self.winpe_shell.is_busy() && crate::ui::theme::btn(ui, "Gắn ổ SMB") {
                     self.winpe_shell.mount_smb_share_async();
                 }
             });
@@ -120,10 +129,10 @@ impl KhcBootApp {
                 labeled_input(ui, "Mask:", &mut self.winpe_shell.static_mask, 100.0);
                 labeled_input(ui, "GW:", &mut self.winpe_shell.static_gw, 100.0);
                 if !self.winpe_shell.is_busy() {
-                    if ui.button("Đặt IP tĩnh").clicked() {
+                    if crate::ui::theme::btn(ui, "Đặt IP tĩnh") {
                         self.winpe_shell.configure_ip_async(false);
                     }
-                    if ui.button("DHCP").clicked() {
+                    if crate::ui::theme::btn(ui, "DHCP") {
                         self.winpe_shell.configure_ip_async(true);
                     }
                 }
@@ -161,7 +170,7 @@ impl KhcBootApp {
                     "Thư mục đích...",
                 );
                 if !self.winpe_shell.is_busy() {
-                    if ui.button("Quét thử").clicked() {
+                    if crate::ui::theme::btn(ui, "Quét thử") {
                         self.winpe_shell.scan_customer_data_async(false);
                     }
                     if apple_button(ui, "Quét & Chép cứu", p.green).clicked() {
@@ -220,19 +229,19 @@ impl KhcBootApp {
                         self.winpe_shell.navigate_to(std::path::PathBuf::from(drv));
                     }
                 }
-                if ui.button("Lên 1 cấp").clicked() {
+                if crate::ui::theme::btn(ui, "Lên 1 cấp") {
                     self.winpe_shell.navigate_up();
                 }
                 ui.add_sized(
                     [260.0, 24.0],
                     egui::TextEdit::singleline(&mut self.winpe_shell.current_dir),
                 );
-                if ui.button("Mở").clicked() {
+                if crate::ui::theme::btn(ui, "Mở") {
                     self.winpe_shell.refresh_dir();
                 }
                 if self.winpe_shell.copy_source.is_some()
                     && !self.winpe_shell.is_busy()
-                    && ui.button("Dán vào đây").clicked()
+                    && crate::ui::theme::btn(ui, "Dán vào đây")
                 {
                     self.winpe_shell.paste_copied_here();
                 }
@@ -244,7 +253,7 @@ impl KhcBootApp {
                     &mut self.winpe_shell.new_folder_name,
                     150.0,
                 );
-                if ui.button("Tạo").clicked() {
+                if crate::ui::theme::btn(ui, "Tạo") {
                     self.winpe_shell.create_folder();
                 }
                 labeled_input(ui, "Lọc tên:", &mut self.winpe_shell.filter_query, 130.0);
@@ -255,7 +264,7 @@ impl KhcBootApp {
                     130.0,
                     "ten_moi.bak",
                 );
-                ui.checkbox(&mut self.winpe_shell.confirm_delete, "Cho phép Xóa");
+                apple_toggle(ui, &mut self.winpe_shell.confirm_delete, "Cho phép Xóa");
             });
             ui.separator();
             let q = self.winpe_shell.filter_query.trim().to_ascii_lowercase();
@@ -288,10 +297,10 @@ impl KhcBootApp {
                         if ui.button(format!("{tag} {}{size_str}", ent.name)).clicked() {
                             self.winpe_shell.open_entry(ent);
                         }
-                        if ui.small_button("Chép").clicked() {
+                        if small_btn(ui, true, "Chép") {
                             self.winpe_shell.copy_source = Some(ent.path.clone());
                         }
-                        if ui.small_button("Đổi tên").clicked() {
+                        if small_btn(ui, true, "Đổi tên") {
                             self.winpe_shell.rename_entry(&ent.path);
                         }
                         if self.winpe_shell.confirm_delete
@@ -331,13 +340,16 @@ impl KhcBootApp {
                     } else {
                         0.0
                     };
-                    ui.horizontal(|ui| {
+                    ui.horizontal_centered(|ui| {
                         let tag = if item.is_dir { "[DIR]" } else { "[FILE]" };
-                        ui.add(
-                            egui::ProgressBar::new(frac)
-                                .desired_width(140.0)
-                                .text(fmt_bytes_short(item.size_bytes)),
-                        );
+                        ui.allocate_ui(egui::vec2(190.0, 18.0), |ui| {
+                            apple_progress(
+                                ui,
+                                frac,
+                                p.blue,
+                                Some(&fmt_bytes_short(item.size_bytes)),
+                            );
+                        });
                         ui.monospace(format!("{tag} {} ({} file)", item.name, item.file_count));
                     });
                 }
@@ -542,7 +554,7 @@ impl KhcBootApp {
                 if self.pro_diag.is_benching_cpu_ram() {
                     ui.spinner();
                     ui.label("Đang chấm điểm...");
-                } else if ui.button("Chấm điểm CPU & RAM (~2 giây)").clicked() {
+                } else if crate::ui::theme::btn(ui, "Chấm điểm CPU & RAM (~2 giây)") {
                     self.pro_diag
                         .start_cpu_ram_bench(self.probe.snapshot.cpu_threads);
                 }
@@ -558,7 +570,7 @@ impl KhcBootApp {
                 if self.pro_diag.is_scanning_main() {
                     ui.spinner();
                     ui.label("Đang quét...");
-                } else if ui.button("Quét MAIN & Lỗi Driver").clicked() {
+                } else if crate::ui::theme::btn(ui, "Quét MAIN & Lỗi Driver") {
                     self.pro_diag.start_main_driver_scan();
                 }
                 if self.pro_diag.is_installing_drivers() {
@@ -584,7 +596,7 @@ impl KhcBootApp {
                 );
                 if self.pro_diag.is_scanning_smart() {
                     ui.spinner();
-                } else if ui.button("Quét SMART SSD/HDD").clicked() {
+                } else if crate::ui::theme::btn(ui, "Quét SMART SSD/HDD") {
                     self.pro_diag.start_smart_scan();
                 }
                 for card in self.pro_diag.smart_cards() {
@@ -612,13 +624,19 @@ impl KhcBootApp {
                             ui.label(egui::RichText::new(format!("· {h} giờ")).small().weak());
                         }
                     });
-                    ui.add(
-                        egui::ProgressBar::new(card.health_pct as f32 / 100.0)
-                            .fill(h_col)
-                            .text(format!(
-                                "Sức khỏe {}% · {} · Lỗi: {}",
-                                card.health_pct, card.status_label, card.error_note
-                            )),
+                    apple_progress(
+                        ui,
+                        card.health_pct as f32 / 100.0,
+                        h_col,
+                        Some(&format!("{}%", card.health_pct)),
+                    );
+                    ui.label(
+                        egui::RichText::new(format!(
+                            "{} · Lỗi: {}",
+                            card.status_label, card.error_note
+                        ))
+                        .small()
+                        .weak(),
                     );
                 }
                 copyable_log(ui, "smart_log", &self.pro_diag.smart_report());
@@ -629,17 +647,17 @@ impl KhcBootApp {
                     if self.pro_diag.is_scanning_net() {
                         ui.spinner();
                     } else {
-                        if ui.button("Kiểm tra Mạng LAN/Wi-Fi").clicked() {
+                        if crate::ui::theme::btn(ui, "Kiểm tra Mạng LAN/Wi-Fi") {
                             self.pro_diag.start_network_test();
                         }
-                        if ui.button("Biểu đồ Ping (gping)").clicked() {
+                        if crate::ui::theme::btn(ui, "Biểu đồ Ping (gping)") {
                             self.pro_diag.start_gping_sweep_async();
                         }
                     }
                     labeled_input(ui, "Host:", &mut self.pro_diag.ping_target, 96.0);
                     if self.pro_diag.is_scanning_battery() {
                         ui.spinner();
-                    } else if ui.button("Kiểm tra Pin Laptop").clicked() {
+                    } else if crate::ui::theme::btn(ui, "Kiểm tra Pin Laptop") {
                         self.pro_diag.start_battery_scan();
                     }
                 });
@@ -708,7 +726,8 @@ impl KhcBootApp {
                 if ui.button(kbd_lbl).clicked() {
                     self.pro_diag.kbd_test_active = !self.pro_diag.kbd_test_active;
                 }
-                if !self.pro_diag.tested_keys.is_empty() && ui.button("Xóa phím đã test").clicked()
+                if !self.pro_diag.tested_keys.is_empty()
+                    && crate::ui::theme::btn(ui, "Xóa phím đã test")
                 {
                     self.pro_diag.tested_keys.clear();
                 }

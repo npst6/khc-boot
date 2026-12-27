@@ -238,11 +238,13 @@ pub fn sync_windows_titlebar_theme(dark: bool) {
                 let caption_color: u32 = if dark { 0x0020_1C1C } else { 0x00F0_ECEC };
                 let text_color: u32 = if dark { 0x00F7_F5F5 } else { 0x001F_1D1D };
                 let border_color: u32 = if dark { 0x003A_3434 } else { 0x00EA_E4E4 };
+                let mica_backdrop: i32 = 2; // DWMSBT_MAINWINDOW (Win11 Mica; ignored on Win10)
                 const SWP_REDRAW_FRAME: u32 = 0x0037;
                 let _ = DwmSetWindowAttribute(hwnd, 20, &dark_flag as *const _ as _, 4);
                 let _ = DwmSetWindowAttribute(hwnd, 34, &border_color as *const _ as _, 4);
                 let _ = DwmSetWindowAttribute(hwnd, 35, &caption_color as *const _ as _, 4);
                 let _ = DwmSetWindowAttribute(hwnd, 36, &text_color as *const _ as _, 4);
+                let _ = DwmSetWindowAttribute(hwnd, 38, &mica_backdrop as *const _ as _, 4);
                 let _ = SetWindowPos(hwnd, core::ptr::null_mut(), 0, 0, 0, 0, SWP_REDRAW_FRAME);
             }
             1

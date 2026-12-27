@@ -1,6 +1,6 @@
 use crate::ui::theme::{
-    apple_button, apple_button_enabled, apple_page_header, apple_segmented_bar, copyable_log,
-    labeled_input, labeled_input_hint, palette, show_card, small_btn,
+    apple_button, apple_button_enabled, apple_page_header, apple_segmented_bar, apple_toggle,
+    copyable_log, labeled_input, labeled_input_hint, palette, show_card, small_btn,
 };
 use crate::KhcBootApp;
 use eframe::egui;
@@ -43,7 +43,7 @@ impl KhcBootApp {
                 ui.add_space(4.0);
                 crate::ui::theme::hwrap(ui, &mut |ui| {
                     if !self.offline_win.is_busy()
-                        && ui.button("Kiểm tra trạng thái BitLocker").clicked()
+                        && crate::ui::theme::btn(ui, "Kiểm tra trạng thái BitLocker")
                     {
                         self.offline_win.check_bitlocker_status_async();
                     }
@@ -81,7 +81,7 @@ impl KhcBootApp {
                 ui.add_space(4.0);
                 crate::ui::theme::hwrap(ui, &mut |ui| {
                     if !self.offline_win.is_busy()
-                        && ui.button("Xem danh sách Boot (BCD/UEFI)").clicked()
+                        && crate::ui::theme::btn(ui, "Xem danh sách Boot (BCD/UEFI)")
                     {
                         self.offline_win.list_bcd_entries_async();
                     }
@@ -92,7 +92,7 @@ impl KhcBootApp {
                         180.0,
                     );
                     if !self.offline_win.is_busy() {
-                        if ui.button("Sao lưu BCD").clicked() {
+                        if crate::ui::theme::btn(ui, "Sao lưu BCD") {
                             self.offline_win.backup_bcd_async();
                         }
                         if small_btn(ui, self.offline_win.confirm_dangerous_op, "Khôi phục BCD")
@@ -141,13 +141,13 @@ impl KhcBootApp {
                             &mut self.offline_win.uefi_bootnext_hex,
                             52.0,
                         );
-                        if ui.button("Đặt BootNext").clicked() {
+                        if crate::ui::theme::btn(ui, "Đặt BootNext") {
                             self.offline_win.set_uefi_bootnext_async();
                         }
                         if small_btn(ui, ok, "Vào BIOS/UEFI ngay") {
                             self.offline_win.reboot_to_firmware_async();
                         }
-                        if ui.button("Quét Mục UEFI Firmware").clicked() {
+                        if crate::ui::theme::btn(ui, "Quét Mục UEFI Firmware") {
                             self.offline_win.refresh_uefi_entries_async();
                         }
                     }
@@ -159,7 +159,7 @@ impl KhcBootApp {
                     labeled_input(ui, "WIM:", &mut self.offline_win.hdd_boot_wim, 150.0);
                     labeled_input(ui, "SDI:", &mut self.offline_win.hdd_boot_sdi, 140.0);
                     if !self.offline_win.is_busy() {
-                        if ui.button("Mô phỏng HDD Boot").clicked() {
+                        if crate::ui::theme::btn(ui, "Mô phỏng HDD Boot") {
                             self.offline_win.install_hdd_boot_async(true);
                         }
                         if small_btn(ui, self.offline_win.confirm_dangerous_op, "Cài HDD Boot") {
@@ -211,12 +211,13 @@ impl KhcBootApp {
                         &mut self.offline_win.wim_file_path,
                         230.0,
                     );
-                    if !self.offline_win.is_busy() && ui.button("Đọc bản Win (Index)").clicked()
+                    if !self.offline_win.is_busy()
+                        && crate::ui::theme::btn(ui, "Đọc bản Win (Index)")
                     {
                         self.offline_win.inspect_wim_editions_async();
                     }
                     if !self.offline_win.is_busy()
-                        && ui.button("Đọc OEM BIOS & Chọn bản Win").clicked()
+                        && crate::ui::theme::btn(ui, "Đọc OEM BIOS & Chọn bản Win")
                     {
                         self.offline_win.detect_oem_edition_async();
                     }
@@ -241,17 +242,20 @@ impl KhcBootApp {
                     });
                 }
                 crate::ui::theme::hwrap(ui, &mut |ui| {
-                    ui.checkbox(
+                    apple_toggle(
+                        ui,
                         &mut self.offline_win.wim_bypass_win11,
                         "Bypass TPM 2.0 / RAM / Secure Boot + Bỏ qua TK Microsoft (Win11)",
                     );
-                    ui.checkbox(
+                    apple_toggle(
+                        ui,
                         &mut self.offline_win.wim_inject_drivers,
                         "Tự bơm thư mục Driver (mục 4) vào Windows mới",
                     );
                 });
                 crate::ui::theme::hwrap(ui, &mut |ui| {
-                    ui.checkbox(
+                    apple_toggle(
+                        ui,
                         &mut self.offline_win.confirm_dangerous_op,
                         "Xác nhận cho phép Cài Win / Sửa Boot / Khôi phục BCD / Xóa pass SAM",
                     );
@@ -294,13 +298,13 @@ impl KhcBootApp {
                         36.0,
                     );
                     if !self.offline_win.is_busy() {
-                        if ui.button("Xuất Driver máy đang chạy").clicked() {
+                        if crate::ui::theme::btn(ui, "Xuất Driver máy đang chạy") {
                             self.offline_win.export_drivers_async(false);
                         }
-                        if ui.button("Xuất Driver Windows Offline").clicked() {
+                        if crate::ui::theme::btn(ui, "Xuất Driver Windows Offline") {
                             self.offline_win.export_drivers_async(true);
                         }
-                        if ui.button("Xem tài khoản cục bộ").clicked() {
+                        if crate::ui::theme::btn(ui, "Xem tài khoản cục bộ") {
                             self.offline_win.list_local_accounts_async();
                         }
                     }
@@ -315,10 +319,10 @@ impl KhcBootApp {
                 ui.add_space(4.0);
                 crate::ui::theme::hwrap(ui, &mut |ui| {
                     if !self.offline_win.is_busy() {
-                        if ui.button("Quét phân vùng /dev/...").clicked() {
+                        if crate::ui::theme::btn(ui, "Quét phân vùng /dev/...") {
                             self.offline_win.refresh_linux_partitions();
                         }
-                        if ui.button("Tự dò & Mount ổ Windows → /mnt/win").clicked() {
+                        if crate::ui::theme::btn(ui, "Tự dò & Mount ổ Windows → /mnt/win") {
                             self.offline_win.auto_mount_windows_ntfs_async();
                         }
                     }
@@ -428,16 +432,16 @@ impl KhcBootApp {
                         if apple_button(ui, "Tự chẩn đoán lỗi Win", p.blue).clicked() {
                             self.offline_win.auto_diagnose_windows_async();
                         }
-                        if ui.button("Liệt kê Boot Drivers").clicked() {
+                        if crate::ui::theme::btn(ui, "Liệt kê Boot Drivers") {
                             self.offline_win.list_offline_boot_drivers_async();
                         }
-                        if ui.button("Xem Startup Offline").clicked() {
+                        if crate::ui::theme::btn(ui, "Xem Startup Offline") {
                             self.offline_win.list_offline_startup_async();
                         }
-                        if ui.button("Kiểm tra RegBack").clicked() {
+                        if crate::ui::theme::btn(ui, "Kiểm tra RegBack") {
                             self.offline_win.inspect_regback_async();
                         }
-                        if ui.button("Mô phỏng cứu RegBack").clicked() {
+                        if crate::ui::theme::btn(ui, "Mô phỏng cứu RegBack") {
                             self.offline_win.restore_regback_async(true);
                         }
                         if small_btn(ui, ok, "Khôi phục RegBack") {
@@ -470,7 +474,7 @@ impl KhcBootApp {
                         125.0,
                     );
                     if !self.offline_win.is_busy() {
-                        if ui.button("Quét User SAM").clicked() {
+                        if crate::ui::theme::btn(ui, "Quét User SAM") {
                             self.offline_win.list_offline_sam_users_async();
                         }
                         if apple_button_enabled(ui, ok, "Mở khóa User SAM", p.orange).clicked() {
@@ -512,10 +516,10 @@ impl KhcBootApp {
                         "vd: D:\\Backup\\WindowsImage.vhdx",
                     );
                     if !self.offline_win.is_busy() {
-                        if ui.button("Gắn (Mount)").clicked() {
+                        if crate::ui::theme::btn(ui, "Gắn (Mount)") {
                             self.offline_win.mount_virtual_image_async(false);
                         }
-                        if ui.button("Gỡ (Unmount)").clicked() {
+                        if crate::ui::theme::btn(ui, "Gỡ (Unmount)") {
                             self.offline_win.mount_virtual_image_async(true);
                         }
                     }
@@ -531,7 +535,7 @@ impl KhcBootApp {
                     );
                     if !self.offline_win.is_busy() {
                         let ok = self.offline_win.confirm_dangerous_op;
-                        if ui.button("Xem gói Update").clicked() {
+                        if crate::ui::theme::btn(ui, "Xem gói Update") {
                             self.offline_win.list_offline_updates_async();
                         }
                         if small_btn(ui, ok, "Gỡ gói Update") {
@@ -549,10 +553,10 @@ impl KhcBootApp {
                         if small_btn(ui, ok, "Khôi phục Shell/Userinit") {
                             self.offline_win.repair_winlogon_shell_async();
                         }
-                        if ui.button("Quét Virus Offline (Defender)").clicked() {
+                        if crate::ui::theme::btn(ui, "Quét Virus Offline (Defender)") {
                             self.offline_win.run_offline_defender_scan_async();
                         }
-                        if ui.button("Tính rác ổ C (Dry-Run)").clicked() {
+                        if crate::ui::theme::btn(ui, "Tính rác ổ C (Dry-Run)") {
                             self.offline_win.reclaim_offline_c_space_async(true);
                         }
                         if small_btn(ui, ok, "Giải phóng ổ C Offline") {
@@ -569,7 +573,7 @@ impl KhcBootApp {
                         210.0,
                     );
                     if !self.offline_win.is_busy() {
-                        if ui.button("Xem UEFI Entries").clicked() {
+                        if crate::ui::theme::btn(ui, "Xem UEFI Entries") {
                             self.offline_win.list_uefi_firmware_entries_async();
                         }
                         if small_btn(ui, self.offline_win.confirm_dangerous_op, "Đặt Boot .efi")

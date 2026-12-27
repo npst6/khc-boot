@@ -1,8 +1,8 @@
 use crate::modules::disk_forensics::BlockGrade;
 use crate::ui::theme::{
-    apple_button, apple_button_enabled, apple_page_header, apple_segmented_bar, copyable_log,
-    dir_input_browse, file_input_browse, labeled_input, labeled_input_hint, palette, show_card,
-    status_pill,
+    apple_button, apple_button_enabled, apple_page_header, apple_progress, apple_segmented_bar,
+    copyable_log, dir_input_browse, file_input_browse, labeled_input, labeled_input_hint, palette,
+    show_card, small_btn, status_pill,
 };
 use crate::KhcBootApp;
 use eframe::egui;
@@ -34,17 +34,15 @@ impl KhcBootApp {
 
         // Live progress & status bar
         if self.forensics.is_busy() {
+            let pct = self.forensics.progress_pct();
             crate::ui::theme::hwrap(ui, &mut |ui| {
                 ui.spinner();
-                ui.add(
-                    egui::ProgressBar::new((self.forensics.progress_pct() / 100.0).clamp(0.0, 1.0))
-                        .desired_width(320.0)
-                        .show_percentage(),
-                );
                 if apple_button(ui, "Dừng ngay", p.red).clicked() {
                     self.forensics.cancel();
                 }
             });
+            ui.add_space(4.0);
+            apple_progress(ui, pct / 100.0, p.blue, Some(&format!("{pct:.0}%")));
         }
         ui.label(egui::RichText::new(self.forensics.status()).color(p.blue));
         apple_segmented_bar(
@@ -79,7 +77,7 @@ impl KhcBootApp {
                         &["/dev/sda", "/dev/nvme0n1"]
                     };
                     for pre in presets {
-                        if ui.small_button(*pre).clicked() {
+                        if small_btn(ui, true, pre) {
                             self.forensics.scan_source = (*pre).to_string();
                         }
                     }
@@ -175,7 +173,7 @@ impl KhcBootApp {
                         egui::DragValue::new(&mut self.forensics.carve_max_files).range(1..=5000),
                     );
                     if !self.forensics.is_busy() {
-                        if ui.button("Quét thử chữ ký").clicked() {
+                        if crate::ui::theme::btn(ui, "Quét thử chữ ký") {
                             self.forensics.start_file_carving(false);
                         }
                         if apple_button(ui, "Quét & Khôi phục tệp", p.green).clicked() {
@@ -262,7 +260,7 @@ impl KhcBootApp {
                         {
                             self.forensics.start_bad_disk_multipass_rescue();
                         }
-                        if ui.button("Kiểm Tra SHA-256 .khcimg").clicked() {
+                        if crate::ui::theme::btn(ui, "Kiểm Tra SHA-256 .khcimg") {
                             self.forensics.start_restore_khc_image(true);
                         }
                         if apple_button_enabled(ui, w_ok, "Khôi Phục .khcimg", p.blue).clicked()
@@ -359,10 +357,10 @@ impl KhcBootApp {
                             .suffix(" MFT"),
                     );
                     if !self.forensics.is_busy() {
-                        if ui.button("Quét thử $MFT").clicked() {
+                        if crate::ui::theme::btn(ui, "Quét thử $MFT") {
                             self.forensics.start_ntfs_mft_scan(true);
                         }
-                        if ui.button("Xuất CSV $MFT").clicked() {
+                        if crate::ui::theme::btn(ui, "Xuất CSV $MFT") {
                             self.forensics.export_mft_csv_report();
                         }
                         if apple_button(ui, "Quét & Cứu File", p.green).clicked() {
@@ -415,7 +413,7 @@ impl KhcBootApp {
                             .suffix(" MB"),
                     );
                     if !self.forensics.is_busy() {
-                        if ui.button("Quét thử FAT/exFAT").clicked() {
+                        if crate::ui::theme::btn(ui, "Quét thử FAT/exFAT") {
                             self.forensics.start_fat_exfat_undelete(false);
                         }
                         if apple_button(ui, "Cứu tệp FAT32/exFAT", p.teal).clicked() {
@@ -464,10 +462,10 @@ impl KhcBootApp {
                         if apple_button(ui, "Quét tìm phân vùng mất", p.orange).clicked() {
                             self.forensics.start_lost_partition_scan();
                         }
-                        if ui.button("Kiểm tra GPT (CRC32)").clicked() {
+                        if crate::ui::theme::btn(ui, "Kiểm tra GPT (CRC32)") {
                             self.forensics.start_gpt_inspect();
                         }
-                        if ui.button("Mô phỏng cứu GPT").clicked() {
+                        if crate::ui::theme::btn(ui, "Mô phỏng cứu GPT") {
                             self.forensics.start_gpt_recover(true);
                         }
                     }
@@ -488,7 +486,7 @@ impl KhcBootApp {
                         {
                             self.forensics.start_gpt_recover(false);
                         }
-                        if ui.button("Soi Linux ext4").clicked() {
+                        if crate::ui::theme::btn(ui, "Soi Linux ext4") {
                             self.forensics.start_ext4_inspect();
                         }
                     }
@@ -501,10 +499,10 @@ impl KhcBootApp {
                         230.0,
                     );
                     if !self.forensics.is_busy() {
-                        if ui.button("Sao lưu MBR").clicked() {
+                        if crate::ui::theme::btn(ui, "Sao lưu MBR") {
                             self.forensics.start_mbr_backup();
                         }
-                        if ui.button("Mô phỏng cứu MBR").clicked() {
+                        if crate::ui::theme::btn(ui, "Mô phỏng cứu MBR") {
                             self.forensics.start_mbr_restore(true);
                         }
                         if apple_button_enabled(
@@ -543,18 +541,18 @@ impl KhcBootApp {
                     ui.label("Số sector:");
                     ui.add(egui::DragValue::new(&mut self.forensics.hex_sectors).range(1..=4));
                     if !self.forensics.is_busy() {
-                        if ui.small_button("MBR (0)").clicked() {
+                        if small_btn(ui, true, "MBR (0)") {
                             self.forensics.hex_lba = 0;
                             self.forensics.start_hex_inspect();
                         }
-                        if ui.small_button("GPT (1)").clicked() {
+                        if small_btn(ui, true, "GPT (1)") {
                             self.forensics.hex_lba = 1;
                             self.forensics.start_hex_inspect();
                         }
-                        if ui.small_button("Nhận diện ảnh").clicked() {
+                        if small_btn(ui, true, "Nhận diện ảnh") {
                             self.forensics.start_identify_image();
                         }
-                        if ui.small_button("Soi APFS/ReFS/RAID").clicked() {
+                        if small_btn(ui, true, "Soi APFS/ReFS/RAID") {
                             self.forensics.start_advanced_fs_raid_inspect();
                         }
                         if apple_button(ui, "Đọc Hex Sector", p.blue).clicked() {
@@ -690,7 +688,7 @@ impl KhcBootApp {
                             .suffix(" MB"),
                     );
                     if !self.forensics.is_busy() {
-                        if ui.button("Tự dò RAID-5").clicked() {
+                        if crate::ui::theme::btn(ui, "Tự dò RAID-5") {
                             self.forensics.auto_detect_raid5_sync();
                         }
                         if apple_button(ui, "Ghép RAID-0", p.purple).clicked() {

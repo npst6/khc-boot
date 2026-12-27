@@ -1,7 +1,7 @@
 use crate::modules::partition_pro::PartRole;
 use crate::ui::theme::{
-    apple_button, apple_button_enabled, apple_page_header, copyable_log, labeled_input, palette,
-    show_card, small_btn, status_pill,
+    apple_button, apple_button_enabled, apple_page_header, apple_toggle, copyable_log,
+    labeled_input, palette, show_card, small_btn, status_pill,
 };
 use crate::KhcBootApp;
 use eframe::egui;
@@ -259,7 +259,7 @@ impl KhcBootApp {
                     egui::DragValue::new(&mut self.partition_pro.migrate_dst_disk).range(0..=32),
                 );
                 if !self.partition_pro.is_busy() {
-                    if ui.button("Chạy thử (Dry-Run an toàn)").clicked() {
+                    if crate::ui::theme::btn(ui, "Chạy thử (Dry-Run an toàn)") {
                         self.partition_pro.start_os_migration_async(true);
                     }
                     if apple_button_enabled(
@@ -274,7 +274,8 @@ impl KhcBootApp {
                     }
                 }
             });
-            ui.checkbox(
+            apple_toggle(
+                ui,
                 &mut self.partition_pro.confirm_destructive,
                 "Xác nhận cho phép thao tác ghi phân vùng (Resize / Tạo mới / Clone OS lên SSD đích)",
             );
@@ -294,7 +295,7 @@ impl KhcBootApp {
             ui.add_space(4.0);
             crate::ui::theme::hwrap(ui, &mut |ui| {
                 if !self.partition_pro.is_busy() {
-                    if ui.button("Kiểm tra điều kiện (/validate)").clicked() {
+                    if crate::ui::theme::btn(ui, "Kiểm tra điều kiện (/validate)") {
                         self.partition_pro.convert_selected_mbr_to_gpt_async(true);
                     }
                     if apple_button_enabled(
@@ -353,7 +354,7 @@ impl KhcBootApp {
                             .range(100..=10_000_000)
                             .speed(512.0),
                     );
-                    if ui.button("Đo Shrink Max").clicked() {
+                    if crate::ui::theme::btn(ui, "Đo Shrink Max") {
                         self.partition_pro.shrink_volume_async(true);
                     }
                     if small_btn(ui, ok, "Thu nhỏ Volume (Shrink)") {
@@ -365,13 +366,13 @@ impl KhcBootApp {
                     if small_btn(ui, ok, "Đặt Active (MBR)") {
                         self.partition_pro.set_selected_partition_active_async();
                     }
-                    if ui.button("Xem Volume #").clicked() {
+                    if crate::ui::theme::btn(ui, "Xem Volume #") {
                         self.partition_pro.list_volumes_async();
                     }
-                    if ui.button("Đổi nhãn ổ").clicked() {
+                    if crate::ui::theme::btn(ui, "Đổi nhãn ổ") {
                         self.partition_pro.set_volume_label_async();
                     }
-                    if ui.button("Kiểm tra 4K SSD").clicked() {
+                    if crate::ui::theme::btn(ui, "Kiểm tra 4K SSD") {
                         self.partition_pro.audit_selected_disk_4k();
                     }
                     if small_btn(ui, ok, "Khởi tạo GPT") {

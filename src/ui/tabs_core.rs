@@ -2,8 +2,8 @@ use crate::modules::launcher::ToolLauncher;
 use crate::modules::platform::{now_timestamp, open_target};
 use crate::modules::report::{export_report, InspectionReport, ProDiagReportSummary};
 use crate::ui::theme::{
-    apple_button, apple_card, apple_page_header, copyable_log, palette, show_card,
-    vector_icon_badge, UiIcon,
+    apple_button, apple_card, apple_page_header, apple_progress, copyable_log, palette, show_card,
+    small_btn, vector_icon_badge, UiIcon,
 };
 use crate::{KhcBootApp, Tab};
 use eframe::egui;
@@ -22,7 +22,7 @@ impl KhcBootApp {
                 Some((concat!("v", env!("CARGO_PKG_VERSION")), p.green)),
             );
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.button("Quét lại Tools").clicked() {
+                if small_btn(ui, true, "Quét lại Tools") {
                     self.launcher = ToolLauncher::discover();
                 }
             });
@@ -118,7 +118,7 @@ impl KhcBootApp {
         ui.columns(3, |cols| {
             for (idx, (tab, icon, accent, title, sub)) in quick_actions.iter().enumerate() {
                 let col = &mut cols[idx % 3];
-                apple_card(self.dark_mode).show(col, |ui| {
+                let card_resp = apple_card(self.dark_mode).show(col, |ui| {
                     ui.set_min_height(88.0);
                     ui.horizontal(|ui| {
                         vector_icon_badge(ui, *icon, *accent, 34.0);
@@ -159,6 +159,19 @@ impl KhcBootApp {
                         });
                     });
                 });
+                if card_resp.response.hovered() {
+                    let stroke_col = egui::Color32::from_rgba_unmultiplied(
+                        accent.r(),
+                        accent.g(),
+                        accent.b(),
+                        145,
+                    );
+                    col.painter().rect_stroke(
+                        card_resp.response.rect,
+                        egui::Rounding::same(12.0),
+                        egui::Stroke::new(1.5_f32, stroke_col),
+                    );
+                }
                 col.add_space(8.0);
             }
         });
@@ -437,13 +450,13 @@ impl KhcBootApp {
                     if apple_button(ui, "Hủy quét RAM", p.red).clicked() {
                         self.stress.cancel_ram_test();
                     }
-                } else if ui.button("Chạy quét RAM 3 vòng").clicked() {
+                } else if small_btn(ui, true, "Chạy quét RAM 3 vòng") {
                     self.stress.start_ram_test_async();
                 }
             });
-            ui.add(
-                egui::ProgressBar::new(self.stress.ram_progress_pct() / 100.0).show_percentage(),
-            );
+            ui.add_space(4.0);
+            let ram_pct = self.stress.ram_progress_pct();
+            apple_progress(ui, ram_pct / 100.0, p.blue, Some(&format!("{ram_pct:.0}%")));
             ui.label(self.stress.last_ram_result());
         });
     }
@@ -468,7 +481,7 @@ impl KhcBootApp {
                         let free_hint = self.free_gb_for_path(&self.disk_bench.target_dir);
                         self.disk_bench.start_async(free_hint);
                     }
-                    if ui.button("Kiểm tra USB/SSD giả dung lượng").clicked() {
+                    if crate::ui::theme::btn(ui, "Kiểm tra USB/SSD giả dung lượng") {
                         self.disk_bench.start_capacity_verify_async();
                     }
                 }
@@ -526,7 +539,7 @@ impl KhcBootApp {
                     self.peripherals.last_key,
                     self.peripherals.pressed_keys.len()
                 ));
-                if ui.button("Xóa lịch sử phím").clicked() {
+                if crate::ui::theme::btn(ui, "Xóa lịch sử phím") {
                     self.peripherals.reset_keys();
                 }
             });
@@ -734,7 +747,7 @@ impl KhcBootApp {
                     self.peripherals.peak_polling_hz,
                     self.peripherals.double_click_faults
                 ));
-                if ui.button("Đặt lại").clicked() {
+                if crate::ui::theme::btn(ui, "Đặt lại") {
                     self.peripherals.reset_mouse();
                 }
             });
@@ -744,13 +757,13 @@ impl KhcBootApp {
         show_card(ui, self.dark_mode, &mut |ui| {
             ui.strong("4. Test Loa (Trái / Phải / Stereo – 100% Offline, chạy cả trên WinPE Lite)");
             crate::ui::theme::hwrap(ui, &mut |ui| {
-                if ui.button("Loa TRÁI (Left)").clicked() {
+                if crate::ui::theme::btn(ui, "Loa TRÁI (Left)") {
                     self.peripherals.play_stereo_tone(-1);
                 }
-                if ui.button("Loa PHẢI (Right)").clicked() {
+                if crate::ui::theme::btn(ui, "Loa PHẢI (Right)") {
                     self.peripherals.play_stereo_tone(1);
                 }
-                if ui.button("Cả 2 loa (Stereo)").clicked() {
+                if crate::ui::theme::btn(ui, "Cả 2 loa (Stereo)") {
                     self.peripherals.play_stereo_tone(0);
                 }
             });
@@ -759,15 +772,18 @@ impl KhcBootApp {
             ui.separator();
             crate::ui::theme::hwrap(ui, &mut |ui| {
                 ui.strong("Microphone (dB) & Webcam:");
-                if ui.button("Kiểm tra Mic & Webcam").clicked() {
+                if crate::ui::theme::btn(ui, "Kiểm tra Mic & Webcam") {
                     self.peripherals.probe_mic_and_webcam();
                 }
                 let db_norm = ((self.peripherals.mic_peak_db + 60.0) / 60.0).clamp(0.0, 1.0);
-                ui.add(
-                    egui::ProgressBar::new(db_norm)
-                        .desired_width(140.0)
-                        .text(format!("{:.0} dB", self.peripherals.mic_peak_db)),
-                );
+                ui.allocate_ui(egui::vec2(180.0, 20.0), |ui| {
+                    apple_progress(
+                        ui,
+                        db_norm,
+                        p.green,
+                        Some(&format!("{:.0} dB", self.peripherals.mic_peak_db)),
+                    );
+                });
             });
             ui.label(&self.peripherals.mic_webcam_status);
             if !self.peripherals.mic_devices.is_empty()

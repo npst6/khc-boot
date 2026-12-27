@@ -455,11 +455,10 @@ impl KhcBootApp {
                     .inner_margin(egui::Margin::symmetric(20.0, 14.0)),
             )
             .show(ctx, |ui| {
-                // Floating toast banner (auto-dismisses after 4s)
+                // Floating Apple HUD Toast pill (bottom-center, zero layout shift)
                 if let Some((ref msg, since)) = self.toast_msg.clone() {
                     if since.elapsed() < Duration::from_secs(4) {
-                        ui::theme::status_banner(ui, msg, p.green);
-                        ui.add_space(6.0);
+                        ui::theme::apple_hud_toast(ctx, self.dark_mode, msg);
                     } else {
                         self.toast_msg = None;
                     }
@@ -538,7 +537,7 @@ impl KhcBootApp {
                             });
                         if ui.min_rect().height() > 680.0 {
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
-                                if ui.small_button("↑ Lên đầu trang").clicked() {
+                                if ui::theme::small_btn(ui, true, "↑ Lên đầu trang") {
                                     ui.scroll_to_rect(top_rect, Some(egui::Align::TOP));
                                 }
                             });
@@ -569,48 +568,58 @@ impl KhcBootApp {
             .default_width(640.0)
             .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
             .show(ctx, |ui| {
-                ui::theme::labeled_input(
-                    ui,
-                    "Tên kỹ thuật viên:",
-                    &mut self.technician_name,
-                    220.0,
-                );
-                ui::theme::dir_input_browse(
-                    ui,
-                    "Thư mục lưu biên bản:",
-                    &mut self.report_dir,
-                    260.0,
-                    "Thư mục báo cáo...",
-                );
-                ui::theme::dir_input_browse(
-                    ui,
-                    "Kho ISO mặc định:",
-                    &mut self.usb_boot.iso_repo_dir,
-                    260.0,
-                    "Thư mục ISO...",
-                );
-                ui.horizontal_centered(|ui| {
-                    ui::theme::apple_toggle(
+                // Apple System Settings Grouped Inset List
+                ui::theme::show_card(ui, self.dark_mode, &mut |ui| {
+                    ui::theme::setting_row(ui, "Tên kỹ thuật viên", true, &mut |ui| {
+                        ui.add_sized(
+                            [260.0, 28.0],
+                            egui::TextEdit::singleline(&mut self.technician_name)
+                                .vertical_align(egui::Align::Center),
+                        );
+                    });
+                    ui::theme::setting_row(ui, "Thư mục lưu biên bản", true, &mut |ui| {
+                        ui::theme::dir_input_browse(
+                            ui,
+                            "",
+                            &mut self.report_dir,
+                            230.0,
+                            "Thư mục báo cáo...",
+                        );
+                    });
+                    ui::theme::setting_row(ui, "Kho ISO mặc định", true, &mut |ui| {
+                        ui::theme::dir_input_browse(
+                            ui,
+                            "",
+                            &mut self.usb_boot.iso_repo_dir,
+                            230.0,
+                            "Thư mục ISO...",
+                        );
+                    });
+                    ui::theme::setting_row(
                         ui,
-                        &mut self.auto_update,
                         "Tự cập nhật âm thầm App & USB",
+                        true,
+                        &mut |ui| {
+                            ui::theme::apple_toggle(ui, &mut self.auto_update, "");
+                        },
                     );
-                    ui.add_space(8.0);
-                    ui.label("Cỡ chữ:");
-                    if ui::theme::small_btn(ui, true, "−") {
-                        self.ui_zoom = (self.ui_zoom - 0.1).clamp(0.80, 1.50);
-                        ctx.set_zoom_factor(self.ui_zoom);
-                    }
-                    if ui::theme::small_btn(ui, true, &format!("{:.0}%", self.ui_zoom * 100.0)) {
-                        self.ui_zoom = 1.0;
-                        ctx.set_zoom_factor(1.0);
-                    }
-                    if ui::theme::small_btn(ui, true, "+") {
-                        self.ui_zoom = (self.ui_zoom + 0.1).clamp(0.80, 1.50);
-                        ctx.set_zoom_factor(self.ui_zoom);
-                    }
+                    ui::theme::setting_row(ui, "Cỡ chữ giao diện (HiDPI)", false, &mut |ui| {
+                        if ui::theme::small_btn(ui, true, "+") {
+                            self.ui_zoom = (self.ui_zoom + 0.1).clamp(0.80, 1.50);
+                            ctx.set_zoom_factor(self.ui_zoom);
+                        }
+                        if ui::theme::small_btn(ui, true, &format!("{:.0}%", self.ui_zoom * 100.0))
+                        {
+                            self.ui_zoom = 1.0;
+                            ctx.set_zoom_factor(1.0);
+                        }
+                        if ui::theme::small_btn(ui, true, "−") {
+                            self.ui_zoom = (self.ui_zoom - 0.1).clamp(0.80, 1.50);
+                            ctx.set_zoom_factor(self.ui_zoom);
+                        }
+                    });
                 });
-                ui.add_space(4.0);
+                ui.add_space(8.0);
                 ui.horizontal_centered(|ui| {
                     if ui::theme::apple_button(ui, "Lưu cài đặt", p.green).clicked() {
                         self.persist_settings();
@@ -626,7 +635,7 @@ impl KhcBootApp {
                         ui.label(egui::RichText::new(up_st).small().weak());
                     }
                 });
-                ui.separator();
+                ui.add_space(8.0);
                 ui.horizontal_centered(|ui| {
                     ui.strong("Nhật ký hoạt động (~/.khc-boot/khc-boot.log)");
                     if ui::theme::small_btn(ui, true, "Làm mới") {
@@ -640,7 +649,7 @@ impl KhcBootApp {
                         self.settings_log_cache = modules::platform::read_recent_app_log(80);
                     }
                 });
-                ui::theme::vscroll(ui, "khc_settings_log_scroll", 180.0, &mut |ui| {
+                ui::theme::vscroll(ui, "khc_settings_log_scroll", 160.0, &mut |ui| {
                     ui.monospace(&self.settings_log_cache);
                 });
             });
@@ -752,7 +761,7 @@ impl KhcBootApp {
                     }
                 });
                 ui.horizontal(|ui| {
-                    if ui.button("Đóng (Esc)").clicked() {
+                    if crate::ui::theme::btn(ui, "Đóng (Esc)") {
                         close = true;
                     }
                 });
@@ -939,7 +948,7 @@ impl KhcBootApp {
                             .color(p.blue),
                     );
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.button("Đóng").clicked() {
+                        if crate::ui::theme::btn(ui, "Đóng") {
                             close = true;
                         }
                     });

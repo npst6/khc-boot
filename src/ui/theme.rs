@@ -371,6 +371,12 @@ pub fn apple_button_enabled(
     )
 }
 
+/// Secondary button (uniform 28px Apple height & 8px rounding; non-generic to keep binary lean).
+#[inline(never)]
+pub fn btn(ui: &mut egui::Ui, label: &str) -> bool {
+    small_btn(ui, true, label)
+}
+
 /// Compact secondary button with explicit `enabled` state (uniform 28px Apple height).
 #[inline(never)]
 pub fn small_btn(ui: &mut egui::Ui, enabled: bool, label: &str) -> bool {
@@ -429,6 +435,92 @@ pub fn empty_state(ui: &mut egui::Ui, icon: UiIcon, title: &str, subtitle: &str)
         ui.label(egui::RichText::new(subtitle).size(12.0).weak());
         ui.add_space(10.0);
     });
+}
+
+/// Sleek Apple macOS rounded progress bar (`6px` pill track + accent fill + optional right label).
+#[inline(never)]
+pub fn apple_progress(ui: &mut egui::Ui, frac: f32, color: egui::Color32, label: Option<&str>) {
+    let f = frac.clamp(0.0, 1.0);
+    ui.horizontal_centered(|ui| {
+        let lbl_w = if label.is_some() { 52.0 } else { 0.0 };
+        let bar_w = (ui.available_width() - lbl_w).max(80.0);
+        let (rect, _) = ui.allocate_exact_size(egui::vec2(bar_w, 8.0), egui::Sense::hover());
+        let track = if ui.visuals().dark_mode {
+            egui::Color32::from_rgb(52, 52, 60)
+        } else {
+            egui::Color32::from_rgb(220, 220, 228)
+        };
+        ui.painter()
+            .rect_filled(rect, egui::Rounding::same(4.0), track);
+        if f > 0.005 {
+            let fill_r = egui::Rect::from_min_size(
+                rect.min,
+                egui::vec2((rect.width() * f).max(8.0), rect.height()),
+            );
+            ui.painter()
+                .rect_filled(fill_r, egui::Rounding::same(4.0), color);
+        }
+        if let Some(txt) = label {
+            ui.label(egui::RichText::new(txt).size(11.5).weak());
+        }
+    });
+}
+
+/// Apple System Settings Grouped Inset List row: left label, right-aligned control, optional bottom divider.
+#[inline(never)]
+pub fn setting_row(
+    ui: &mut egui::Ui,
+    label: &str,
+    divider: bool,
+    add_right: &mut dyn FnMut(&mut egui::Ui),
+) {
+    ui.horizontal_centered(|ui| {
+        ui.set_min_height(32.0);
+        ui.label(egui::RichText::new(label).size(13.0));
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            add_right(ui);
+        });
+    });
+    if divider {
+        ui.separator();
+    }
+}
+
+/// Floating Apple macOS HUD Toast pill at bottom-center (zero layout shift).
+#[inline(never)]
+pub fn apple_hud_toast(ctx: &egui::Context, dark: bool, msg: &str) {
+    let p = palette(dark);
+    let (bg, fg) = if dark {
+        (
+            egui::Color32::from_rgba_unmultiplied(44, 44, 52, 242),
+            egui::Color32::from_rgb(245, 245, 247),
+        )
+    } else {
+        (
+            egui::Color32::from_rgba_unmultiplied(28, 28, 34, 236),
+            egui::Color32::WHITE,
+        )
+    };
+    egui::Area::new(egui::Id::new("khc_hud_toast"))
+        .anchor(egui::Align2::CENTER_BOTTOM, [0.0, -24.0])
+        .order(egui::Order::Foreground)
+        .interactable(false)
+        .show(ctx, |ui| {
+            egui::Frame::none()
+                .fill(bg)
+                .stroke(egui::Stroke::new(1.0_f32, p.card_stroke.color))
+                .rounding(egui::Rounding::same(99.0))
+                .inner_margin(egui::Margin::symmetric(16.0, 8.0))
+                .show(ui, |ui| {
+                    ui.horizontal_centered(|ui| {
+                        let (dot_r, _) =
+                            ui.allocate_exact_size(egui::vec2(8.0, 8.0), egui::Sense::hover());
+                        ui.painter().circle_filled(dot_r.center(), 4.0, p.green);
+                        ui.add_space(4.0);
+                        ui.label(egui::RichText::new(msg).size(12.5).strong().color(fg));
+                    });
+                });
+        });
 }
 
 /// Compact labeled single-line text input (uniform 28px Apple control height).
@@ -551,7 +643,7 @@ pub fn copyable_log(ui: &mut egui::Ui, id_salt: &str, text: &str) {
         } else {
             "Sao chép kết quả"
         };
-        if ui.small_button(lbl).clicked() {
+        if small_btn(ui, true, lbl) {
             ui.ctx().copy_text(text.to_string());
             ui.ctx().data_mut(|d| d.insert_temp(id, now + 2.0));
         }
@@ -865,6 +957,11 @@ mod tests {
                         let mut tog = dark;
                         let _ = apple_toggle(ui, &mut tog, "Toggle");
                         empty_state(ui, UiIcon::Usb, "Empty", "Hint");
+                        apple_progress(ui, 0.65, p.blue, Some("65%"));
+                        setting_row(ui, "Setting", true, &mut |ui| {
+                            let _ = small_btn(ui, true, "OK");
+                        });
+                        apple_hud_toast(ctx, dark, "Saved");
                         copyable_log(ui, "empty_log", "   ");
                         let top = ui.cursor().min;
                         copyable_log(ui, "log1", "Line 1\nLine 2");
