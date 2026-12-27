@@ -16,16 +16,26 @@ impl KhcBootApp {
             ui,
             "⬇",
             p.blue,
-            "Tải Hệ điều hành & Bộ Công Cụ Chính Chủ",
-            "Tải trực tiếp Windows 10/11, Office, Ubuntu, Fedora & bản KHC Boot đa nền tảng",
-            Some(("OFFICIAL", p.green)),
+            "Tải OS & Cài Phần Mềm",
+            "Tìm & cài mọi app im lặng (Winget/Brew/Apt), tải Windows/Linux & Driver chính chủ",
+            None,
+        );
+        apple_segmented_bar(
+            ui,
+            self.dark_mode,
+            &mut self.dl_subtab,
+            &[
+                "Cài App & Tìm kiếm",
+                "Hệ điều hành & Driver",
+                "Kho App Nguồn mở",
+            ],
         );
         crate::ui::theme::hwrap(ui, &mut |ui| {
             dir_input_browse(
                 ui,
-                "Thư mục lưu file tải về:",
+                "Thư mục lưu:",
                 &mut self.downloader.save_dir,
-                220.0,
+                240.0,
                 "Chọn thư mục lưu...",
             );
             if self.downloader.is_running() {
@@ -38,159 +48,186 @@ impl KhcBootApp {
         ui.add_space(4.0);
         status_banner(ui, &self.downloader.status(), p.blue);
         ui.add_space(6.0);
-        show_card(ui, self.dark_mode, &mut |ui| {
-            use crate::modules::downloader::POST_INSTALL_APPS;
-            ui.strong("⚡ Cài App Tự Động Sau Cài Win (Tick chọn → Tự tải bản mới nhất · Tự cấp quyền Admin · Cài im lặng)");
-            crate::ui::theme::hwrap(ui, &mut |ui| {
-                if ui.small_button("Gói Máy Khách").clicked() {
-                    self.downloader.apply_app_preset(1);
+
+        if self.dl_subtab == 0 {
+            show_card(ui, self.dark_mode, &mut |ui| {
+                crate::ui::theme::hwrap(ui, &mut |ui| {
+                    let resp = labeled_input_hint(
+                        ui,
+                        "Tìm mọi app:",
+                        &mut self.downloader.app_search_query,
+                        250.0,
+                        "vd: kế toán, htkk, zalo, unikey, cad, blender...",
+                    );
+                    let enter = resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                    if !self.downloader.is_running() {
+                        if enter || apple_button(ui, "Tìm ứng dụng", p.blue).clicked() {
+                            self.downloader.search_apps_async();
+                        }
+                        if ui.small_button("Kế toán & VN").clicked() {
+                            self.downloader.app_search_query = "ke toan".to_string();
+                            self.downloader.search_apps_async();
+                        }
+                        if ui.small_button("Đa ngành · CAD").clicked() {
+                            self.downloader.app_search_query = "nghe".to_string();
+                            self.downloader.search_apps_async();
+                        }
+                    }
+                });
+                let found = self.downloader.search_results_snapshot();
+                if !found.is_empty() {
+                    ui.add_space(6.0);
+                    let mut install_req: Option<(String, bool)> = None;
+                    crate::ui::theme::vscroll(ui, "khc_app_search_scroll", 185.0, &mut |ui| {
+                        for app in &found {
+                            ui.horizontal(|ui| {
+                                ui.strong(&app.name);
+                                if !app.id.starts_with("https://") {
+                                    ui.label(egui::RichText::new(&app.id).small().weak());
+                                }
+                                if !app.version.is_empty() {
+                                    ui.label(egui::RichText::new(&app.version).small().weak());
+                                }
+                                ui.with_layout(
+                                    egui::Layout::right_to_left(egui::Align::Center),
+                                    |ui| {
+                                        if !self.downloader.is_running() {
+                                            if app.id.starts_with("https://") {
+                                                if ui.small_button("Mở trang ↗").clicked() {
+                                                    install_req = Some((app.id.clone(), false));
+                                                }
+                                            } else {
+                                                if ui.small_button("Offline").clicked() {
+                                                    install_req = Some((app.id.clone(), true));
+                                                }
+                                                if ui.small_button("Cài").clicked() {
+                                                    install_req = Some((app.id.clone(), false));
+                                                }
+                                            }
+                                        }
+                                    },
+                                );
+                            });
+                        }
+                    });
+                    if let Some((pkg_id, offline)) = install_req {
+                        self.downloader.install_single_app_async(&pkg_id, offline);
+                    }
                 }
-                if ui.small_button("Thay App Mặc Định Win").clicked() {
-                    self.downloader.apply_app_preset(2);
-                }
-                if ui.small_button("Gói Dev & Rust").clicked() {
-                    self.downloader.apply_app_preset(4);
-                }
-                if ui.small_button("Bỏ chọn hết").clicked() {
-                    self.downloader.apply_app_preset(0);
-                }
-                let picked = self.downloader.app_selected.iter().filter(|&&b| b).count();
-                if !self.downloader.is_running() {
+            });
+            ui.add_space(8.0);
+            show_card(ui, self.dark_mode, &mut |ui| {
+                use crate::modules::downloader::POST_INSTALL_APPS;
+                ui.strong("Gói Cài Nhanh Sau Cài Win (Im lặng · Tự nâng quyền)");
+                ui.add_space(4.0);
+                crate::ui::theme::hwrap(ui, &mut |ui| {
+                    if ui.small_button("Máy Khách").clicked() {
+                        self.downloader.apply_app_preset(1);
+                    }
+                    if ui.small_button("Thay App Win").clicked() {
+                        self.downloader.apply_app_preset(2);
+                    }
+                    if ui.small_button("Dev & Rust").clicked() {
+                        self.downloader.apply_app_preset(4);
+                    }
+                    if ui.small_button("Bỏ chọn").clicked() {
+                        self.downloader.apply_app_preset(0);
+                    }
+                    let picked = self.downloader.app_selected.iter().filter(|&&b| b).count();
+                    if !self.downloader.is_running() {
+                        if apple_button_enabled(
+                            ui,
+                            picked > 0,
+                            &format!("Cài im lặng ({picked} app)"),
+                            p.blue,
+                        )
+                        .clicked()
+                        {
+                            self.downloader.start_batch_silent_install_async();
+                        }
+                        if ui
+                            .add_enabled(picked > 0, egui::Button::new("Tải Offline"))
+                            .clicked()
+                        {
+                            self.downloader.start_offline_download_apps_async();
+                        }
+                        if ui.button("Cài kho Offline").clicked() {
+                            self.downloader.start_install_local_folder_async();
+                        }
+                        if ui.button("Cập nhật mọi App").clicked() {
+                            self.downloader.start_upgrade_all_apps_async();
+                        }
+                        if ui.small_button("Tạo KHC-Toolbox\\").clicked() {
+                            self.downloader.init_khc_toolbox();
+                            self.launcher = crate::modules::launcher::ToolLauncher::discover();
+                        }
+                    }
+                });
+                ui.add_space(6.0);
+                let cols = 3usize;
+                let per_col = POST_INSTALL_APPS.len().div_ceil(cols);
+                ui.columns(cols, |columns| {
+                    for (c, col_ui) in columns.iter_mut().enumerate() {
+                        let start = c * per_col;
+                        let end = (start + per_col).min(POST_INSTALL_APPS.len());
+                        for (i, &(label, _, _)) in
+                            POST_INSTALL_APPS.iter().enumerate().take(end).skip(start)
+                        {
+                            if let Some(flag) = self.downloader.app_selected.get_mut(i) {
+                                col_ui.checkbox(flag, label);
+                            }
+                        }
+                    }
+                });
+            });
+            return;
+        }
+
+        if self.dl_subtab == 1 {
+            show_card(ui, self.dark_mode, &mut |ui| {
+                ui.strong("Tải thẳng ISO / ESD / WIM từ URL (Hỗ trợ WinPE & Resume)");
+                ui.add_space(4.0);
+                crate::ui::theme::hwrap(ui, &mut |ui| {
+                    labeled_input_hint(
+                        ui,
+                        "URL:",
+                        &mut self.downloader.custom_url,
+                        320.0,
+                        "https://.../Win11.iso hoặc link LAN",
+                    );
+                    labeled_input_hint(
+                        ui,
+                        "Tên file:",
+                        &mut self.downloader.custom_filename,
+                        130.0,
+                        "tự động",
+                    );
                     if apple_button_enabled(
                         ui,
-                        picked > 0,
-                        &format!("⚡ Tự Tải & Cài Im Lặng ({picked} app · Tự Cấp Quyền)"),
-                        p.green,
+                        !self.downloader.is_running()
+                            && !self.downloader.custom_url.trim().is_empty(),
+                        "Tải ngay",
+                        p.blue,
                     )
                     .clicked()
                     {
-                        self.downloader.start_batch_silent_install_async();
-                    }
-                    if ui
-                        .add_enabled(picked > 0, egui::Button::new("Tải Offline → Installers\\"))
-                        .clicked()
-                    {
-                        self.downloader.start_offline_download_apps_async();
-                    }
-                    if ui.button("Cài kho Installers\\").clicked() {
-                        self.downloader.start_install_local_folder_async();
-                    }
-                    if ui.button("Cập nhật mọi App").clicked() {
-                        self.downloader.start_upgrade_all_apps_async();
-                    }
-                    if ui.small_button("Khởi tạo KHC-Toolbox\\").clicked() {
-                        self.downloader.init_khc_toolbox();
-                        self.launcher = crate::modules::launcher::ToolLauncher::discover();
-                    }
-                }
-            });
-            ui.add_space(4.0);
-            let cols = 3usize;
-            let per_col = POST_INSTALL_APPS.len().div_ceil(cols);
-            ui.columns(cols, |columns| {
-                for (c, col_ui) in columns.iter_mut().enumerate() {
-                    let start = c * per_col;
-                    let end = (start + per_col).min(POST_INSTALL_APPS.len());
-                    for (i, &(label, _, _)) in
-                        POST_INSTALL_APPS.iter().enumerate().take(end).skip(start)
-                    {
-                        if let Some(flag) = self.downloader.app_selected.get_mut(i) {
-                            col_ui.checkbox(flag, label);
-                        }
-                    }
-                }
-            });
-            ui.separator();
-            crate::ui::theme::hwrap(ui, &mut |ui| {
-                let resp = labeled_input_hint(
-                    ui,
-                    "🔍 Tìm mọi app (VN · Kế toán · Đa ngành):",
-                    &mut self.downloader.app_search_query,
-                    235.0,
-                    "vd: kế toán, htkk, zalo, unikey, cad, blender...",
-                );
-                let enter = resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-                if !self.downloader.is_running() {
-                    if enter || apple_button(ui, "Tìm ứng dụng", p.blue).clicked() {
-                        self.downloader.search_apps_async();
-                    }
-                    if ui.small_button("Kế toán & Dân VN").clicked() {
-                        self.downloader.app_search_query = "ke toan".to_string();
-                        self.downloader.search_apps_async();
-                    }
-                    if ui.small_button("Thiết kế · CAD · Học tập").clicked() {
-                        self.downloader.app_search_query = "nghe".to_string();
-                        self.downloader.search_apps_async();
-                    }
-                }
-            });
-            let found = self.downloader.search_results_snapshot();
-            if !found.is_empty() {
-                ui.add_space(4.0);
-                let mut install_req: Option<(String, bool)> = None;
-                crate::ui::theme::vscroll(ui, "khc_app_search_scroll", 175.0, &mut |ui| {
-                    for app in &found {
-                        crate::ui::theme::hwrap(ui, &mut |ui| {
-                            ui.strong(&app.name);
-                            if !app.id.starts_with("https://") {
-                                ui.monospace(&app.id);
-                            }
-                            if !app.version.is_empty() {
-                                ui.small(&app.version);
-                            }
-                            if !self.downloader.is_running() {
-                                if app.id.starts_with("https://") {
-                                    if ui.small_button("Mở trang tải chính chủ").clicked() {
-                                        install_req = Some((app.id.clone(), false));
-                                    }
-                                } else {
-                                    if ui.small_button("Cài ngay").clicked() {
-                                        install_req = Some((app.id.clone(), false));
-                                    }
-                                    if ui.small_button("Tải Offline").clicked() {
-                                        install_req = Some((app.id.clone(), true));
-                                    }
-                                }
-                            }
-                        });
+                        self.downloader.trigger_custom_url();
                     }
                 });
-                if let Some((pkg_id, offline)) = install_req {
-                    self.downloader.install_single_app_async(&pkg_id, offline);
-                }
-            }
-        });
-        ui.add_space(6.0);
-        show_card(ui, self.dark_mode, &mut |ui| {
-            ui.strong("★ Tải thẳng tệp ISO / ESD / WIM từ URL (Chạy ngay trong WinPE — Không cần trình duyệt, hỗ trợ Resume)");
-            crate::ui::theme::hwrap(ui, &mut |ui| {
-                labeled_input_hint(
-                    ui,
-                    "URL trực tiếp:",
-                    &mut self.downloader.custom_url,
-                    340.0,
-                    "https://.../Win11.iso hoặc http://192.168.1.x:8090/install.esd",
-                );
-                labeled_input_hint(
-                    ui,
-                    "Tên file:",
-                    &mut self.downloader.custom_filename,
-                    130.0,
-                    "tự động từ URL",
-                );
-                if apple_button_enabled(
-                    ui,
-                    !self.downloader.is_running() && !self.downloader.custom_url.trim().is_empty(),
-                    "Tải ngay",
-                    p.green,
-                )
-                .clicked()
-                {
-                    self.downloader.trigger_custom_url();
-                }
             });
-        });
-        ui.add_space(8.0);
+            ui.add_space(8.0);
+        }
+
+        let cats: &[&str] = if self.dl_subtab == 1 {
+            &[
+                "Bộ công cụ Đa nền tảng",
+                "Hệ điều hành Windows & Office",
+                "Hệ điều hành Linux",
+                "Cứu hộ & Driver Chính chủ",
+            ]
+        } else {
+            &["Ứng dụng Mã nguồn mở (GitHub Stars)"]
+        };
 
         let mut trigger_idx: Option<usize> = None;
         let avail_w = ui.available_width();
@@ -200,14 +237,8 @@ impl KhcBootApp {
         } else {
             (avail_w - 8.0).max(260.0)
         };
-        for cat in [
-            "Bộ công cụ Đa nền tảng",
-            "Hệ điều hành Windows & Office",
-            "Hệ điều hành Linux",
-            "Cứu hộ & Driver Chính chủ",
-            "Ứng dụng Mã nguồn mở (GitHub Stars)",
-        ] {
-            ui.label(egui::RichText::new(cat).strong().size(15.0));
+        for &cat in cats {
+            ui.label(egui::RichText::new(cat).strong().size(14.5));
             ui.add_space(4.0);
             egui::Grid::new(format!("dl_{cat}"))
                 .num_columns(cols)
@@ -219,37 +250,32 @@ impl KhcBootApp {
                             continue;
                         }
                         show_card(ui, self.dark_mode, &mut |ui| {
-                            ui.set_min_size(egui::vec2(card_w - 28.0, 68.0));
+                            ui.set_min_size(egui::vec2(card_w - 28.0, 72.0));
                             ui.set_max_width(card_w - 28.0);
-                            ui.horizontal(|ui| {
-                                ui.strong(item.name);
-                                ui.with_layout(
-                                    egui::Layout::right_to_left(egui::Align::Center),
-                                    |ui| {
-                                        let (btn_lbl, btn_fill) = match item.kind {
-                                            DownloadKind::OpenBrowser => {
-                                                ("Mở trang chính chủ", p.blue)
-                                            }
-                                            DownloadKind::MsCatalogEsd => {
-                                                ("Tải ESD (WinPE OK)", p.green)
-                                            }
-                                            DownloadKind::DirectUrl => ("Tải trực tiếp", p.blue),
-                                        };
-                                        if apple_button_enabled(
-                                            ui,
-                                            !self.downloader.is_running()
-                                                || item.kind == DownloadKind::OpenBrowser,
-                                            btn_lbl,
-                                            btn_fill,
-                                        )
-                                        .clicked()
-                                        {
-                                            trigger_idx = Some(idx);
-                                        }
-                                    },
-                                );
-                            });
+                            ui.label(egui::RichText::new(item.name).strong().size(13.0));
                             ui.label(egui::RichText::new(item.desc).small().weak());
+                            ui.add_space(4.0);
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    let (btn_lbl, btn_fill) = match item.kind {
+                                        DownloadKind::OpenBrowser => ("Mở trang ↗", p.blue),
+                                        DownloadKind::MsCatalogEsd => ("Tải ESD", p.green),
+                                        DownloadKind::DirectUrl => ("Tải trực tiếp", p.blue),
+                                    };
+                                    if apple_button_enabled(
+                                        ui,
+                                        !self.downloader.is_running()
+                                            || item.kind == DownloadKind::OpenBrowser,
+                                        btn_lbl,
+                                        btn_fill,
+                                    )
+                                    .clicked()
+                                    {
+                                        trigger_idx = Some(idx);
+                                    }
+                                },
+                            );
                         });
                         col += 1;
                         if cols == 1 || col % 2 == 0 {

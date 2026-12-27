@@ -114,6 +114,8 @@ pub struct KhcBootApp {
     pub deploy_subtab: u8,
     pub forensics_subtab: u8,
     pub offline_subtab: u8,
+    pub dl_subtab: u8,
+    pub(crate) usb_scan_ticks: u8,
     pub dark_mode: bool,
     pub low_spec_mode: bool,
     pub ui_zoom: f32,
@@ -222,6 +224,8 @@ impl KhcBootApp {
             deploy_subtab: 0,
             forensics_subtab: 0,
             offline_subtab: 0,
+            dl_subtab: 0,
+            usb_scan_ticks: 0,
             dark_mode,
             low_spec_mode,
             ui_zoom,
@@ -551,8 +555,8 @@ impl eframe::App for KhcBootApp {
         if ctx.style().visuals.dark_mode != self.dark_mode {
             apply_app_style(ctx, self.dark_mode);
         }
-        if (ctx.pixels_per_point() - self.ui_zoom).abs() > 0.01 {
-            ctx.set_pixels_per_point(self.ui_zoom);
+        if (ctx.zoom_factor() - self.ui_zoom).abs() > 0.01 {
+            ctx.set_zoom_factor(self.ui_zoom);
         }
         // Lazy-init GPU stress shader only when user enters ProDiag or triggers GPU/PSU stress
         if !self.gpu_shader_init_attempted

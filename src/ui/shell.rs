@@ -27,14 +27,13 @@ impl KhcBootApp {
             || self.stress.is_ram_running()
             || self.quick_pass == QuickPassStage::RunningAll;
 
-        let live_telemetry_tab = matches!(
-            self.active_tab,
-            Tab::Launcher | Tab::Hardware | Tab::Stress | Tab::ProDiag
-        );
+        let live_telemetry_tab = matches!(self.active_tab, Tab::Stress | Tab::ProDiag);
         let refresh_interval = if any_bg_active || live_telemetry_tab {
             Duration::from_secs(1)
+        } else if matches!(self.active_tab, Tab::Launcher | Tab::Hardware) {
+            Duration::from_secs(3)
         } else {
-            Duration::from_secs(5)
+            Duration::from_secs(6)
         };
 
         if self.last_refresh.elapsed() >= refresh_interval {
@@ -48,8 +47,10 @@ impl KhcBootApp {
             if self.pro_diag.psu_combo_active || self.active_tab == Tab::ProDiag {
                 self.pro_diag.poll_thermal_if_due();
             }
-            // Auto-detect newly plugged-in KHC Boot USBs and auto-update them in background
-            if self.auto_update && !self.updater.is_busy() {
+            // Only scan USB mount roots every ~5 refresh cycles (~15s) to keep UI thread 0-lag
+            self.usb_scan_ticks = self.usb_scan_ticks.wrapping_add(1);
+            if self.auto_update && !self.updater.is_busy() && self.usb_scan_ticks.is_multiple_of(5)
+            {
                 let mounted: Vec<std::path::PathBuf> = self
                     .probe
                     .snapshot
@@ -413,12 +414,10 @@ impl KhcBootApp {
         egui::CentralPanel::default()
             .frame(
                 egui::Frame::central_panel(&ctx.style())
+                    .fill(p.canvas_bg)
                     .inner_margin(egui::Margin::symmetric(20.0, 14.0)),
             )
             .show(ctx, |ui| {
-                if !self.low_spec_mode {
-                    ui::theme::paint_liquid_glass_ambient(ui, self.dark_mode);
-                }
                 // Floating toast banner (auto-dismisses after 4s)
                 if let Some((ref msg, since)) = self.toast_msg.clone() {
                     if since.elapsed() < Duration::from_secs(4) {
@@ -516,18 +515,18 @@ impl KhcBootApp {
                     ui.label("Cỡ chữ:");
                     if ui.small_button("−").clicked() {
                         self.ui_zoom = (self.ui_zoom - 0.1).clamp(0.80, 1.50);
-                        ctx.set_pixels_per_point(self.ui_zoom);
+                        ctx.set_zoom_factor(self.ui_zoom);
                     }
                     if ui
                         .small_button(format!("{:.0}%", self.ui_zoom * 100.0))
                         .clicked()
                     {
                         self.ui_zoom = 1.0;
-                        ctx.set_pixels_per_point(1.0);
+                        ctx.set_zoom_factor(1.0);
                     }
                     if ui.small_button("+").clicked() {
                         self.ui_zoom = (self.ui_zoom + 0.1).clamp(0.80, 1.50);
-                        ctx.set_pixels_per_point(self.ui_zoom);
+                        ctx.set_zoom_factor(self.ui_zoom);
                     }
                 });
                 ui.horizontal(|ui| {
