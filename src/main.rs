@@ -849,16 +849,11 @@ impl KhcBootApp {
                         .fill(if ram_pct > 0.85 { p.orange } else { p.green }),
                 );
                 ui.add_space(4.0);
-                // Apple macOS Segmented Control (Sáng | Tối)
+                // Apple macOS Segmented Control (Sáng | Tối) with unmistakable solid active thumb
                 let seg_track = if self.dark_mode {
-                    egui::Color32::from_rgba_unmultiplied(255, 255, 255, 16)
+                    egui::Color32::from_rgb(36, 36, 42)
                 } else {
-                    egui::Color32::from_rgba_unmultiplied(0, 0, 0, 16)
-                };
-                let seg_thumb = if self.dark_mode {
-                    egui::Color32::from_rgb(62, 62, 68)
-                } else {
-                    egui::Color32::WHITE
+                    egui::Color32::from_rgb(218, 218, 226)
                 };
                 egui::Frame::none()
                     .fill(seg_track)
@@ -868,17 +863,28 @@ impl KhcBootApp {
                         ui.columns(2, |cols| {
                             let light_sel = !self.dark_mode;
                             let dark_sel = self.dark_mode;
+                            let (l_bg, l_fg) = if light_sel {
+                                (egui::Color32::WHITE, egui::Color32::from_rgb(20, 20, 24))
+                            } else {
+                                (seg_track, egui::Color32::from_rgb(165, 165, 176))
+                            };
+                            let (d_bg, d_fg) = if dark_sel {
+                                (p.blue, egui::Color32::WHITE)
+                            } else {
+                                (seg_track, egui::Color32::from_rgb(76, 76, 86))
+                            };
                             if cols[0]
                                 .add_sized(
                                     [96.0, 23.0],
-                                    egui::Button::new(egui::RichText::new("☀ Sáng").size(12.0).strong())
-                                        .rounding(egui::Rounding::same(6.0))
-                                        .stroke(egui::Stroke::NONE)
-                                        .fill(if light_sel {
-                                            seg_thumb
-                                        } else {
-                                            egui::Color32::TRANSPARENT
-                                        }),
+                                    egui::Button::new(
+                                        egui::RichText::new("☀ Sáng")
+                                            .size(12.0)
+                                            .strong()
+                                            .color(l_fg),
+                                    )
+                                    .rounding(egui::Rounding::same(6.0))
+                                    .stroke(egui::Stroke::NONE)
+                                    .fill(l_bg),
                                 )
                                 .clicked()
                                 && self.dark_mode
@@ -890,14 +896,15 @@ impl KhcBootApp {
                             if cols[1]
                                 .add_sized(
                                     [96.0, 23.0],
-                                    egui::Button::new(egui::RichText::new("☾ Tối").size(12.0).strong())
-                                        .rounding(egui::Rounding::same(6.0))
-                                        .stroke(egui::Stroke::NONE)
-                                        .fill(if dark_sel {
-                                            seg_thumb
-                                        } else {
-                                            egui::Color32::TRANSPARENT
-                                        }),
+                                    egui::Button::new(
+                                        egui::RichText::new("☾ Tối")
+                                            .size(12.0)
+                                            .strong()
+                                            .color(d_fg),
+                                    )
+                                    .rounding(egui::Rounding::same(6.0))
+                                    .stroke(egui::Stroke::NONE)
+                                    .fill(d_bg),
                                 )
                                 .clicked()
                                 && !self.dark_mode

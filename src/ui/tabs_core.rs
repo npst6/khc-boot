@@ -160,16 +160,22 @@ impl KhcBootApp {
                     ui.add_space(6.0);
                     ui.horizontal(|ui| {
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            let pill_bg = if self.dark_mode {
-                                egui::Color32::from_rgba_unmultiplied(255, 255, 255, 16)
+                            let (pill_bg, pill_fg) = if self.dark_mode {
+                                (
+                                    egui::Color32::from_rgb(24, 52, 88),
+                                    egui::Color32::from_rgb(104, 188, 255),
+                                )
                             } else {
-                                egui::Color32::from_rgba_unmultiplied(0, 0, 0, 12)
+                                (
+                                    egui::Color32::from_rgb(230, 242, 255),
+                                    egui::Color32::from_rgb(0, 98, 204),
+                                )
                             };
                             let btn = egui::Button::new(
                                 egui::RichText::new("Mở  ›")
                                     .size(12.0)
                                     .strong()
-                                    .color(p.blue),
+                                    .color(pill_fg),
                             )
                             .fill(pill_bg)
                             .stroke(egui::Stroke::NONE)
@@ -267,10 +273,16 @@ impl KhcBootApp {
                         ui.label(egui::RichText::new(*desc).size(11.5).weak());
                     });
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let pill_bg = if self.dark_mode {
-                            egui::Color32::from_rgba_unmultiplied(255, 255, 255, 14)
+                        let (pill_bg, pill_fg) = if self.dark_mode {
+                            (
+                                egui::Color32::from_rgb(24, 52, 88),
+                                egui::Color32::from_rgb(104, 188, 255),
+                            )
                         } else {
-                            egui::Color32::from_rgba_unmultiplied(0, 0, 0, 10)
+                            (
+                                egui::Color32::from_rgb(230, 242, 255),
+                                egui::Color32::from_rgb(0, 98, 204),
+                            )
                         };
                         if ui
                             .add(
@@ -278,7 +290,7 @@ impl KhcBootApp {
                                     egui::RichText::new("Mở  ›")
                                         .size(12.0)
                                         .strong()
-                                        .color(p.blue),
+                                        .color(pill_fg),
                                 )
                                 .fill(pill_bg)
                                 .stroke(egui::Stroke::NONE)
