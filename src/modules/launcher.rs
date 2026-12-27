@@ -22,7 +22,11 @@ impl ToolLauncher {
             .and_then(|p| p.parent().map(|d| d.to_path_buf()))
             .unwrap_or_else(default_dot_dir);
         #[cfg_attr(not(target_os = "windows"), allow(unused_mut))]
-        let mut roots = vec![exe_dir.join("Tools"), exe_dir.join("Apps")];
+        let mut roots = vec![
+            exe_dir.join("KHC-Toolbox").join("Portable"),
+            exe_dir.join("Tools"),
+            exe_dir.join("Apps"),
+        ];
         #[cfg(target_os = "windows")]
         collect_windows_drive_tool_dirs(&mut roots);
         Self::discover_in_dirs(&roots)
@@ -94,6 +98,16 @@ impl ToolLauncher {
             Err(e) => self.last_status = format!("Lỗi khi mở {}: {}", tool.name, e),
         }
     }
+}
+
+/// Creates the unified 1-folder `KHC-Toolbox\{Portable,Installers,Drivers,ISO}` layout under `base`.
+pub fn init_khc_toolbox_dirs(base: &Path) -> Result<PathBuf, String> {
+    let root = base.join("KHC-Toolbox");
+    for sub in ["Portable", "Installers", "Drivers", "ISO"] {
+        fs::create_dir_all(root.join(sub))
+            .map_err(|e| format!("Không tạo được thư mục {sub}: {e}"))?;
+    }
+    Ok(root)
 }
 
 fn is_launchable_tool(path: &Path) -> bool {

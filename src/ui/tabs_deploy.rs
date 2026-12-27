@@ -46,16 +46,33 @@ impl KhcBootApp {
                     self.downloader.apply_app_preset(0);
                 }
                 let picked = self.downloader.app_selected.iter().filter(|&&b| b).count();
-                if !self.downloader.is_running()
-                    && apple_button_enabled(
+                if !self.downloader.is_running() {
+                    if apple_button_enabled(
                         ui,
                         picked > 0,
                         &format!("⚡ Tự Tải & Cài Im Lặng ({picked} app · Tự Cấp Quyền)"),
                         p.green,
                     )
                     .clicked()
-                {
-                    self.downloader.start_batch_silent_install_async();
+                    {
+                        self.downloader.start_batch_silent_install_async();
+                    }
+                    if ui
+                        .add_enabled(picked > 0, egui::Button::new("Tải Offline → Installers\\"))
+                        .clicked()
+                    {
+                        self.downloader.start_offline_download_apps_async();
+                    }
+                    if ui.button("Cài kho Installers\\").clicked() {
+                        self.downloader.start_install_local_folder_async();
+                    }
+                    if ui.button("Cập nhật mọi App").clicked() {
+                        self.downloader.start_upgrade_all_apps_async();
+                    }
+                    if ui.small_button("Khởi tạo KHC-Toolbox\\").clicked() {
+                        self.downloader.init_khc_toolbox();
+                        self.launcher = crate::modules::launcher::ToolLauncher::discover();
+                    }
                 }
             });
             ui.add_space(4.0);

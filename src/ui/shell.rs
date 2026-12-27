@@ -126,6 +126,30 @@ impl KhcBootApp {
                         .show(ui, |ui| {
                             ui.label(egui::RichText::new(badge).size(10.0).strong().color(col));
                         });
+                    if cfg!(target_os = "windows")
+                        && !self.is_admin
+                        && ui
+                            .small_button(
+                                egui::RichText::new("↑ Nâng quyền Admin")
+                                    .size(10.5)
+                                    .color(p.orange),
+                            )
+                            .clicked()
+                        && !cfg!(test)
+                    {
+                        if let Ok(exe) = std::env::current_exe() {
+                            let eq =
+                                modules::platform::ps_escape_single_quoted(&exe.to_string_lossy());
+                            let mut c = modules::platform::silent_cmd("powershell");
+                            c.args([
+                                "-NoProfile",
+                                "-Command",
+                                &format!("Start-Process -FilePath '{eq}' -Verb RunAs"),
+                            ]);
+                            let _ = c.spawn();
+                            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                        }
+                    }
                     ui.add_space(8.0);
                     let search_lbl = if cfg!(target_os = "macos") {
                         "⌕  Tìm công cụ...  ⌘K"

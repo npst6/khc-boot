@@ -1,6 +1,7 @@
 //! Pure-Rust disk usage analyzer (WizTree-style NTFS `$MFT` fast scan + `dust` fallback)
 //! and 3-stage duplicate file finder (inspired by `czkawka`: size -> head+tail -> streaming SHA-256).
 
+#[cfg(any(target_os = "windows", test))]
 use crate::modules::disk_forensics::ntfs::{
     apply_ntfs_usa_fixup_with_sector, parse_mft_dir_record_with_sector, NtfsBootInfo,
 };

@@ -110,6 +110,81 @@ pub fn build_silent_winget_script(ids: &[&str]) -> Result<String, String> {
     ))
 }
 
+/// Builds a PowerShell script to download latest official installers offline into `dest_dir` via `winget download`.
+pub fn build_offline_winget_download_script(
+    ids: &[&str],
+    dest_dir: &str,
+) -> Result<String, String> {
+    if ids.is_empty() {
+        return Err("Hãy tick chọn ít nhất 1 ứng dụng cần tải offline.".into());
+    }
+    let dir = dest_dir.trim();
+    if dir.is_empty() {
+        return Err("Thư mục lưu KHC-Toolbox\\Installers không hợp lệ.".into());
+    }
+    let quoted: Vec<String> = ids
+        .iter()
+        .filter(|id| {
+            !id.is_empty()
+                && id
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
+        })
+        .map(|id| format!("'{id}'"))
+        .collect();
+    let dq = crate::modules::platform::ps_escape_single_quoted(dir);
+    Ok(format!(
+        "$ErrorActionPreference='Continue'\r\n\
+         $dest='{dq}'; New-Item -ItemType Directory -Force -Path $dest | Out-Null\r\n\
+         $ids=@({}); $ok=0\r\n\
+         foreach($id in $ids){{\r\n\
+           winget download --id $id -e -d $dest --accept-package-agreements --accept-source-agreements | Out-Null\r\n\
+           if($LASTEXITCODE -eq 0){{ $ok++ }}\r\n\
+         }}\r\n\
+         Write-Output \"HOAN TAT: Da tai $ok/$($ids.Count) bo cai offline vao $dest\"\r\n",
+        quoted.join(",")
+    ))
+}
+
+/// Builds a self-elevating script that silently installs all `.msi`, `.msix`, `.msixbundle` and `.exe`
+/// files inside `installers_dir`.
+pub fn build_install_local_folder_script(installers_dir: &str) -> Result<String, String> {
+    let dir = installers_dir.trim();
+    if dir.is_empty() {
+        return Err("Thư mục Installers trống.".into());
+    }
+    let dq = crate::modules::platform::ps_escape_single_quoted(dir);
+    Ok(format!(
+        "$ErrorActionPreference='Continue'\r\n\
+         $isAdm = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)\r\n\
+         if (-not $isAdm) {{\r\n\
+           Start-Process powershell -Verb RunAs -Wait -ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-File',\"`\"$PSCommandPath`\"\")\r\n\
+           exit $LASTEXITCODE\r\n\
+         }}\r\n\
+         $dir='{dq}'; $ok=0; $files=Get-ChildItem -Path $dir -File -ErrorAction SilentlyContinue | Where-Object {{ $_.Extension -match '^\\.(msi|msix|msixbundle|exe)$' }}\r\n\
+         foreach($f in $files){{\r\n\
+           $ext=$f.Extension.ToLower()\r\n\
+           if($ext -eq '.msi'){{ Start-Process msiexec.exe -Wait -ArgumentList @('/i',\"`\"$($f.FullName)`\"\",'/qn','/norestart'); $ok++ }}\r\n\
+           elseif($ext -eq '.msix' -or $ext -eq '.msixbundle'){{ Add-AppxPackage -Path $f.FullName -ErrorAction SilentlyContinue; $ok++ }}\r\n\
+           else{{ Start-Process -FilePath $f.FullName -Wait -ArgumentList '/VERYSILENT /NORESTART /S'; $ok++ }}\r\n\
+         }}\r\n\
+         Write-Output \"HOAN TAT: Da xu ly $ok bo cai trong $dir\"\r\n"
+    ))
+}
+
+/// Builds a self-elevating 1-click script to silently upgrade all installed Windows apps via `winget upgrade --all`.
+pub fn build_upgrade_all_apps_script() -> String {
+    "$ErrorActionPreference='Continue'\r\n\
+     $isAdm = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)\r\n\
+     if (-not $isAdm) {\r\n\
+       Start-Process powershell -Verb RunAs -Wait -ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-File',\"`\"$PSCommandPath`\"\")\r\n\
+       exit $LASTEXITCODE\r\n\
+     }\r\n\
+     winget upgrade --all --silent --accept-package-agreements --accept-source-agreements | Out-Null\r\n\
+     Write-Output 'HOAN TAT: Da cap nhat toan bo ung dung len ban moi nhat!'\r\n"
+        .to_string()
+}
+
 /// Detects whether a destination path points inside the 512 MB WinPE RAM disk (`X:\`).
 pub fn is_winpe_ramdisk_path(path: &str) -> bool {
     let t = path.trim();
@@ -491,9 +566,7 @@ impl DownloaderState {
             .collect();
     }
 
-    /// Launches a self-elevating (UAC) PowerShell script that ensures `winget` is installed
-    /// and silently downloads + installs the latest official version of every selected app.
-    pub fn start_batch_silent_install_async(&self) {
+    fn collect_selected_winget_ids(&self) -> Vec<&'static str> {
         let mut ids: Vec<&'static str> = Vec::new();
         for (i, &sel) in self.app_selected.iter().enumerate() {
             if sel {
@@ -511,32 +584,26 @@ impl DownloaderState {
                 }
             }
         }
-        let script = match build_silent_winget_script(&ids) {
-            Ok(s) => s,
-            Err(e) => {
-                lock_mut(&self.shared).status = e;
-                return;
-            }
-        };
+        ids
+    }
+
+    #[inline(never)]
+    fn run_ps_job_async(&self, start_msg: String, script: String, ok_label: String) {
         {
             let mut g = lock_mut(&self.shared);
             if g.running {
                 return;
             }
             g.running = true;
-            g.status = format!(
-                "Đang tự cấp quyền Admin & cài im lặng {} ứng dụng bản mới nhất...",
-                ids.len()
-            );
+            g.status = start_msg;
         }
         let shared = Arc::clone(&self.shared);
-        let n_apps = ids.len();
         thread::spawn(move || {
             let msg = if cfg!(target_os = "windows") {
                 let ps_path =
-                    std::env::temp_dir().join(format!("khc_appinstall_{}.ps1", std::process::id()));
+                    std::env::temp_dir().join(format!("khc_toolbox_{}.ps1", std::process::id()));
                 if let Err(e) = std::fs::write(&ps_path, &script) {
-                    format!("Không ghi được kịch bản cài app: {e}")
+                    format!("Không ghi được kịch bản: {e}")
                 } else {
                     let mut cmd = silent_cmd("powershell");
                     cmd.args([
@@ -553,7 +620,7 @@ impl DownloaderState {
                     let _ = std::fs::remove_file(&ps_path);
                     match res {
                         Ok(o) if o.status.success() => format!(
-                            "HOÀN TẤT: Đã tải & cài im lặng {n_apps} ứng dụng bản mới nhất! {}",
+                            "{ok_label} {}",
                             String::from_utf8_lossy(&o.stdout)
                                 .lines()
                                 .last()
@@ -561,23 +628,94 @@ impl DownloaderState {
                                 .trim()
                         ),
                         Ok(o) => format!(
-                            "Cài đặt hoàn tất có cảnh báo ({}): {}",
+                            "Hoàn tất có cảnh báo ({}): {}",
                             o.status,
                             String::from_utf8_lossy(&o.stderr).trim()
                         ),
-                        Err(e) => format!("Lỗi chạy trình cài tự động: {e}"),
+                        Err(e) => format!("Lỗi thực thi: {e}"),
                     }
                 }
             } else {
-                format!(
-                    "Chế độ cài tự động winget hỗ trợ Windows 10/11 ({n_apps} gói đã chọn: {}).",
-                    ids.join(", ")
-                )
+                format!("{ok_label} (Tác vụ winget/MSI hỗ trợ trên Windows 10/11).")
             };
             let mut g = lock_mut(&shared);
             g.running = false;
             g.status = msg;
         });
+    }
+
+    /// Launches a self-elevating (UAC) PowerShell script that ensures `winget` is installed
+    /// and silently downloads + installs the latest official version of every selected app.
+    pub fn start_batch_silent_install_async(&self) {
+        let ids = self.collect_selected_winget_ids();
+        match build_silent_winget_script(&ids) {
+            Ok(script) => self.run_ps_job_async(
+                format!(
+                    "Đang tự cấp quyền Admin & cài im lặng {} ứng dụng bản mới nhất...",
+                    ids.len()
+                ),
+                script,
+                format!("HOÀN TẤT ({} app):", ids.len()),
+            ),
+            Err(e) => lock_mut(&self.shared).status = e,
+        }
+    }
+
+    pub fn start_offline_download_apps_async(&self) {
+        let ids = self.collect_selected_winget_ids();
+        let dest = PathBuf::from(self.save_dir.trim())
+            .join("KHC-Toolbox")
+            .join("Installers");
+        match build_offline_winget_download_script(&ids, &dest.to_string_lossy()) {
+            Ok(script) => self.run_ps_job_async(
+                format!(
+                    "Đang tải offline {} bộ cài mới nhất vào {}...",
+                    ids.len(),
+                    dest.display()
+                ),
+                script,
+                "TẢI OFFLINE XONG:".to_string(),
+            ),
+            Err(e) => lock_mut(&self.shared).status = e,
+        }
+    }
+
+    pub fn start_install_local_folder_async(&self) {
+        let dir = PathBuf::from(self.save_dir.trim())
+            .join("KHC-Toolbox")
+            .join("Installers");
+        match build_install_local_folder_script(&dir.to_string_lossy()) {
+            Ok(script) => self.run_ps_job_async(
+                format!(
+                    "Đang cài im lặng toàn bộ .msi/.exe trong {}...",
+                    dir.display()
+                ),
+                script,
+                "CÀI KHO OFFLINE XONG:".to_string(),
+            ),
+            Err(e) => lock_mut(&self.shared).status = e,
+        }
+    }
+
+    pub fn start_upgrade_all_apps_async(&self) {
+        self.run_ps_job_async(
+            "Đang nâng quyền & cập nhật toàn bộ ứng dụng trên máy (winget upgrade --all)..."
+                .to_string(),
+            build_upgrade_all_apps_script(),
+            "CẬP NHẬT XONG:".to_string(),
+        );
+    }
+
+    pub fn init_khc_toolbox(&self) {
+        let base = PathBuf::from(self.save_dir.trim());
+        let msg = match crate::modules::launcher::init_khc_toolbox_dirs(&base) {
+            Ok(root) => format!(
+                "Đã khởi tạo kho 1 thư mục: {} (Portable · Installers · Drivers · ISO)",
+                root.display()
+            ),
+            Err(e) => e,
+        };
+        lock_mut(&self.shared).status = msg;
     }
 
     pub fn trigger_item(&self, idx: usize) {
@@ -1096,5 +1234,11 @@ mod tests {
         assert!(ps.contains("https://aka.ms/getwinget"));
         assert!(ps.contains("M2Team.NanaZip") && ps.contains("voidtools.Everything"));
         assert!(ps.contains("--silent --accept-package-agreements"));
+        let dl =
+            build_offline_winget_download_script(&["M2Team.NanaZip"], "D:\\KHC-Toolbox").unwrap();
+        assert!(dl.contains("winget download --id"));
+        let loc = build_install_local_folder_script("D:\\KHC-Toolbox\\Installers").unwrap();
+        assert!(loc.contains("msiexec.exe") && loc.contains("Add-AppxPackage"));
+        assert!(build_upgrade_all_apps_script().contains("winget upgrade --all --silent"));
     }
 }
