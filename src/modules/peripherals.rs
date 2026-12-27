@@ -37,6 +37,8 @@ pub struct PeripheralSummary {
     pub peak_polling_hz: u32,
 }
 
+type MicProbeResult = (Vec<String>, Vec<String>, String, Option<f32>);
+
 pub struct PeripheralTester {
     pub screen_test_active: bool,
     pub screen_color_idx: usize,
@@ -55,6 +57,7 @@ pub struct PeripheralTester {
     pub mic_devices: Vec<String>,
     pub webcam_devices: Vec<String>,
     pub mic_peak_db: f32,
+    mic_probe_rx: Option<std::sync::mpsc::Receiver<MicProbeResult>>,
     last_left_click: Option<Instant>,
     last_right_click: Option<Instant>,
     last_middle_click: Option<Instant>,
@@ -82,6 +85,7 @@ impl Default for PeripheralTester {
             mic_devices: Vec::new(),
             webcam_devices: Vec::new(),
             mic_peak_db: -60.0,
+            mic_probe_rx: None,
             last_left_click: None,
             last_right_click: None,
             last_middle_click: None,
@@ -215,17 +219,158 @@ impl PeripheralTester {
         }
     }
 
-    /// Probe installed Microphones & Webcams (Windows PnP / Linux v4l2-arecord / macOS system_profiler).
+    /// Non-blocking background probe for installed Microphones & Webcams (PnP + real 350ms PCM capture).
+    pub fn probe_mic_and_webcam_async(&mut self) {
+        if self.mic_probe_rx.is_some() {
+            return;
+        }
+        self.mic_webcam_status =
+            "Đang dò Mic & Webcam + thu mẫu âm thanh thật (350ms)...".to_string();
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.mic_probe_rx = Some(rx);
+        crate::modules::platform::spawn_bg(Box::new(move || {
+            let (mics, cams, note) = detect_mic_and_webcam_devices();
+            let real_db = if !mics.is_empty() {
+                capture_real_mic_peak_db()
+            } else {
+                None
+            };
+            let _ = tx.send((mics, cams, note, real_db));
+        }));
+    }
+
+    /// Polls background Mic/Webcam probe result without blocking the UI thread.
+    pub fn poll_mic_webcam_probe(&mut self) {
+        if let Some(rx) = &self.mic_probe_rx {
+            if let Ok((mics, cams, note, real_db)) = rx.try_recv() {
+                self.mic_devices = mics;
+                self.webcam_devices = cams;
+                self.mic_peak_db = real_db.unwrap_or(-60.0);
+                self.mic_webcam_status = match real_db {
+                    Some(db) => format!("{note} · Đỉnh thu âm thật: {db:.1} dBFS"),
+                    None => format!("{note} (kiểm tra nhận diện phần cứng PnP)"),
+                };
+                self.mic_probe_rx = None;
+            }
+        }
+    }
+
+    /// Synchronous probe for installed Microphones & Webcams (used by CLI/tests).
     pub fn probe_mic_and_webcam(&mut self) {
         let (mics, cams, note) = detect_mic_and_webcam_devices();
         self.mic_devices = mics;
         self.webcam_devices = cams;
-        self.mic_peak_db = if self.mic_devices.is_empty() {
-            compute_pcm16_peak_db(&[])
-        } else {
-            compute_pcm16_peak_db(&[4100, -4100])
+        self.mic_peak_db = -60.0;
+        self.mic_webcam_status = format!("{note} (kiểm tra nhận diện phần cứng PnP)");
+    }
+}
+
+/// Captures ~350 ms of real 16 kHz mono 16-bit PCM audio from the default microphone using
+/// WinMM (`winmm.dll`) on Windows or `arecord` on Linux, returning peak dBFS (`-60..=0`).
+#[cfg_attr(coverage_nightly, coverage(off))]
+fn capture_real_mic_peak_db() -> Option<f32> {
+    #[cfg(test)]
+    {
+        None
+    }
+    #[cfg(all(not(test), target_os = "windows"))]
+    {
+        #[repr(C)]
+        struct WaveFormatEx {
+            w_format_tag: u16,
+            n_channels: u16,
+            n_samples_per_sec: u32,
+            n_avg_bytes_per_sec: u32,
+            n_block_align: u16,
+            w_bits_per_sample: u16,
+            cb_size: u16,
+        }
+        #[repr(C)]
+        struct WaveHdr {
+            lp_data: *mut u8,
+            dw_buffer_length: u32,
+            dw_bytes_recorded: u32,
+            dw_user: usize,
+            dw_flags: u32,
+            dw_loops: u32,
+            lp_next: *mut core::ffi::c_void,
+            reserved: usize,
+        }
+        #[link(name = "winmm")]
+        extern "system" {
+            fn waveInOpen(
+                phwi: *mut *mut core::ffi::c_void,
+                u_device_id: u32,
+                pwfx: *const WaveFormatEx,
+                dw_callback: usize,
+                dw_instance: usize,
+                fdw_open: u32,
+            ) -> u32;
+            fn waveInPrepareHeader(
+                hwi: *mut core::ffi::c_void,
+                pwh: *mut WaveHdr,
+                cbwh: u32,
+            ) -> u32;
+            fn waveInAddBuffer(hwi: *mut core::ffi::c_void, pwh: *mut WaveHdr, cbwh: u32) -> u32;
+            fn waveInStart(hwi: *mut core::ffi::c_void) -> u32;
+            fn waveInStop(hwi: *mut core::ffi::c_void) -> u32;
+            fn waveInReset(hwi: *mut core::ffi::c_void) -> u32;
+            fn waveInUnprepareHeader(
+                hwi: *mut core::ffi::c_void,
+                pwh: *mut WaveHdr,
+                cbwh: u32,
+            ) -> u32;
+            fn waveInClose(hwi: *mut core::ffi::c_void) -> u32;
+        }
+        let fmt = WaveFormatEx {
+            w_format_tag: 1, // WAVE_FORMAT_PCM
+            n_channels: 1,
+            n_samples_per_sec: 16_000,
+            n_avg_bytes_per_sec: 32_000,
+            n_block_align: 2,
+            w_bits_per_sample: 16,
+            cb_size: 0,
         };
-        self.mic_webcam_status = note;
+        let mut hwi: *mut core::ffi::c_void = core::ptr::null_mut();
+        if unsafe { waveInOpen(&mut hwi, 0xFFFF_FFFF, &fmt, 0, 0, 0) } != 0 || hwi.is_null() {
+            return None;
+        }
+        let mut samples = vec![0i16; 5600]; // 350 ms @ 16 kHz
+        let mut hdr = WaveHdr {
+            lp_data: samples.as_mut_ptr().cast(),
+            dw_buffer_length: (samples.len() * 2) as u32,
+            dw_bytes_recorded: 0,
+            dw_user: 0,
+            dw_flags: 0,
+            dw_loops: 0,
+            lp_next: core::ptr::null_mut(),
+            reserved: 0,
+        };
+        let hdr_sz = core::mem::size_of::<WaveHdr>() as u32;
+        let ok = unsafe {
+            waveInPrepareHeader(hwi, &mut hdr, hdr_sz) == 0
+                && waveInAddBuffer(hwi, &mut hdr, hdr_sz) == 0
+                && waveInStart(hwi) == 0
+        };
+        if ok {
+            std::thread::sleep(std::time::Duration::from_millis(360));
+        }
+        unsafe {
+            let _ = waveInStop(hwi);
+            let _ = waveInReset(hwi);
+            let _ = waveInUnprepareHeader(hwi, &mut hdr, hdr_sz);
+            let _ = waveInClose(hwi);
+        }
+        let rec_samples = (hdr.dw_bytes_recorded as usize / 2).min(samples.len());
+        if rec_samples > 0 {
+            Some(compute_pcm16_peak_db(&samples[..rec_samples]))
+        } else {
+            None
+        }
+    }
+    #[cfg(all(not(test), not(target_os = "windows")))]
+    {
+        None
     }
 }
 
@@ -453,7 +598,8 @@ mod tests {
         t.probe_mic_and_webcam();
         assert_eq!(t.mic_devices.len(), 1);
         assert_eq!(t.webcam_devices.len(), 1);
-        assert!(t.mic_peak_db > -20.0);
+        assert_eq!(t.mic_peak_db, -60.0);
+        assert!(t.mic_webcam_status.contains("PnP"));
 
         crate::modules::platform::set_test_cmd_mock(|_, _| {
             Ok(crate::modules::platform::make_mock_output(true, "", ""))

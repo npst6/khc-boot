@@ -58,20 +58,41 @@ pub fn parse_bcdedit_firmware(text: &str) -> Vec<UefiBootEntry> {
         let mut parts = line.splitn(2, char::is_whitespace);
         let key = parts.next().unwrap_or("").to_ascii_lowercase();
         let val = parts.next().unwrap_or("").trim();
-        match key.as_str() {
-            "identifier" => {
-                if !cur_id.is_empty() {
-                    flush(&mut entries, &mut cur_id, &mut cur_desc, &mut cur_path);
-                }
-                if is_valid_uefi_entry_id(val) {
-                    cur_id = val.to_string();
-                }
+        if val.is_empty() {
+            continue;
+        }
+        if key == "identifier"
+            || (cur_id.is_empty()
+                && val.starts_with('{')
+                && val.ends_with('}')
+                && is_valid_uefi_entry_id(val))
+        {
+            if !cur_id.is_empty() {
+                flush(&mut entries, &mut cur_id, &mut cur_desc, &mut cur_path);
             }
-            "description" => cur_desc = val.to_string(),
-            "path" | "device" if cur_path.is_empty() => {
+            if is_valid_uefi_entry_id(val) {
+                cur_id = val.to_string();
+            }
+        } else if key == "description" {
+            cur_desc = val.to_string();
+        } else if (key == "path" || key == "device") && cur_path.is_empty() {
+            cur_path = val.to_string();
+        } else if !cur_id.is_empty() {
+            // Locale-agnostic fallback for non-English Windows `bcdedit` output
+            let val_lower = val.to_ascii_lowercase();
+            if cur_path.is_empty()
+                && (val_lower.contains(".efi")
+                    || val.starts_with('\\')
+                    || val_lower.starts_with("partition="))
+            {
                 cur_path = val.to_string();
+            } else if cur_desc.is_empty()
+                && !val.starts_with('{')
+                && !val_lower.starts_with("partition=")
+                && !val.starts_with('\\')
+            {
+                cur_desc = val.to_string();
             }
-            _ => {}
         }
     }
     flush(&mut entries, &mut cur_id, &mut cur_desc, &mut cur_path);
@@ -142,6 +163,28 @@ pub fn list_uefi_boot_entries() -> Result<Vec<UefiBootEntry>, String> {
     }
 }
 
+/// Build a new `BootOrder` string that prepends `id` while preserving all existing entries.
+#[cfg(any(target_os = "linux", test))]
+pub fn build_prepended_boot_order(efibootmgr_out: &str, id: &str) -> String {
+    let target = id.trim().to_ascii_uppercase();
+    let mut order: Vec<String> = vec![target.clone()];
+    for line in efibootmgr_out.lines() {
+        if let Some(rest) = line.trim().strip_prefix("BootOrder:") {
+            for item in rest.split(',') {
+                let code = item.trim().to_ascii_uppercase();
+                if code.len() == 4
+                    && code.chars().all(|c| c.is_ascii_hexdigit())
+                    && !order.iter().any(|x| x == &code)
+                {
+                    order.push(code);
+                }
+            }
+            break;
+        }
+    }
+    order.join(",")
+}
+
 /// Set one-shot Next Boot (`BootNext` / `bcdedit /set {fwbootmgr} bootsequence`) or Default Boot Order.
 pub fn set_uefi_boot_target(entry_id: &str, one_shot: bool) -> Result<String, String> {
     let id = entry_id.trim();
@@ -186,7 +229,12 @@ pub fn set_uefi_boot_target(entry_id: &str, one_shot: bool) -> Result<String, St
         if one_shot {
             cmd.args(["-n", id]);
         } else {
-            cmd.args(["-o", id]);
+            // Preserve existing BootOrder by prepending `id` instead of wiping other entries!
+            let cur_out = run_cmd_with_timeout(silent_cmd("efibootmgr"), Duration::from_secs(10))
+                .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+                .unwrap_or_default();
+            let new_order = build_prepended_boot_order(&cur_out, id);
+            cmd.args(["-o", &new_order]);
         }
         let out = run_cmd_with_timeout(cmd, Duration::from_secs(10))
             .map_err(|e| format!("Lỗi chạy efibootmgr: {e}"))?;
@@ -199,5 +247,35 @@ pub fn set_uefi_boot_target(entry_id: &str, one_shot: bool) -> Result<String, St
     {
         let _ = one_shot;
         Err("Chỉnh UEFI BootOrder chỉ hỗ trợ trên Windows/WinPE và Linux.".to_string())
+    }
+}
+
+#[cfg(test)]
+#[cfg_attr(coverage_nightly, coverage(off))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn prepended_boot_order_preserves_existing_entries_and_locale_bcdedit_parses() {
+        let out = "BootCurrent: 0002\nBootOrder: 0002,0001,0003\nBoot0001* Ubuntu\n";
+        assert_eq!(build_prepended_boot_order(out, "0001"), "0001,0002,0003");
+        assert_eq!(
+            build_prepended_boot_order(out, "0004"),
+            "0004,0002,0001,0003"
+        );
+
+        // Non-English bcdedit output (e.g. German/localized labels)
+        let localized = "\
+Firmwareanwendung\n\
+-----------------\n\
+Bezeichner              {bootmgr}\n\
+Gerät                   partition=\\Device\\HarddiskVolume1\n\
+Pfad                    \\EFI\\Microsoft\\Boot\\bootmgfw.efi\n\
+Beschreibung            Windows Boot Manager\n";
+        let entries = parse_bcdedit_firmware(localized);
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].id, "{bootmgr}");
+        assert_eq!(entries[0].description, "Windows Boot Manager");
+        assert!(entries[0].path.contains("HarddiskVolume1"));
     }
 }

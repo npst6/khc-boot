@@ -60,6 +60,7 @@ struct AppSettings {
     iso_repo_dir: String,
     auto_update: bool,
     ui_zoom: f32,
+    lang: ui::i18n::Lang,
 }
 
 fn settings_file_path() -> std::path::PathBuf {
@@ -69,13 +70,21 @@ fn settings_file_path() -> std::path::PathBuf {
 fn load_settings() -> Option<AppSettings> {
     let text = std::fs::read_to_string(settings_file_path()).ok()?;
     use modules::platform::{json_get_bool, json_get_f32, json_get_str};
+    if !text.trim_start().starts_with('{') {
+        return None;
+    }
     Some(AppSettings {
-        dark_mode: json_get_bool(&text, "dark_mode")?,
-        technician_name: json_get_str(&text, "technician_name")?,
-        report_dir: json_get_str(&text, "report_dir")?,
-        iso_repo_dir: json_get_str(&text, "iso_repo_dir")?,
-        auto_update: json_get_bool(&text, "auto_update").unwrap_or(true),
+        dark_mode: json_get_bool(&text, "dark_mode").unwrap_or(true),
+        technician_name: json_get_str(&text, "technician_name")
+            .unwrap_or_else(|| "Kỹ thuật viên".to_string()),
+        report_dir: json_get_str(&text, "report_dir")
+            .unwrap_or_else(|| default_user_dir("KHC-Boot-Reports")),
+        iso_repo_dir: json_get_str(&text, "iso_repo_dir").unwrap_or_default(),
+        auto_update: json_get_bool(&text, "auto_update").unwrap_or(false),
         ui_zoom: json_get_f32(&text, "ui_zoom").unwrap_or(1.0),
+        lang: json_get_str(&text, "lang")
+            .map(|s| ui::i18n::Lang::from_code(&s))
+            .unwrap_or_default(),
     })
 }
 
@@ -87,13 +96,14 @@ fn save_settings(s: &AppSettings) {
     }
     use modules::platform::json_escape;
     let json = format!(
-        "{{\n  \"dark_mode\": {},\n  \"technician_name\": {},\n  \"report_dir\": {},\n  \"iso_repo_dir\": {},\n  \"auto_update\": {},\n  \"ui_zoom\": {:.2}\n}}\n",
+        "{{\n  \"dark_mode\": {},\n  \"technician_name\": {},\n  \"report_dir\": {},\n  \"iso_repo_dir\": {},\n  \"auto_update\": {},\n  \"ui_zoom\": {:.2},\n  \"lang\": {}\n}}\n",
         s.dark_mode,
         json_escape(&s.technician_name),
         json_escape(&s.report_dir),
         json_escape(&s.iso_repo_dir),
         s.auto_update,
-        s.ui_zoom
+        s.ui_zoom,
+        json_escape(s.lang.code())
     );
     let tmp = path.with_extension("json.tmp");
     if std::fs::write(&tmp, &json).is_ok() {
@@ -119,6 +129,7 @@ pub struct KhcBootApp {
     pub(crate) usb_scan_ticks: u8,
     pub(crate) dwm_sync_frames: u8,
     pub dark_mode: bool,
+    pub lang: ui::i18n::Lang,
     pub low_spec_mode: bool,
     pub ui_zoom: f32,
     pub is_admin: bool,
@@ -191,7 +202,8 @@ impl KhcBootApp {
         gpu_shader: Option<Arc<Mutex<GpuShaderRenderer>>>,
     ) -> Self {
         let dark_mode = saved.as_ref().map(|s| s.dark_mode).unwrap_or(true);
-        let auto_update = saved.as_ref().map(|s| s.auto_update).unwrap_or(true);
+        let lang = saved.as_ref().map(|s| s.lang).unwrap_or_default();
+        let auto_update = saved.as_ref().map(|s| s.auto_update).unwrap_or(false);
         let ui_zoom = saved
             .as_ref()
             .map(|s| s.ui_zoom.clamp(0.75, 1.75))
@@ -206,7 +218,7 @@ impl KhcBootApp {
             .as_ref()
             .map(|s| s.report_dir.clone())
             .filter(|s| !s.trim().is_empty())
-            .unwrap_or_else(|| default_user_dir("KHC Boot-Reports"));
+            .unwrap_or_else(|| default_user_dir("KHC-Boot-Reports"));
         let technician_name = saved
             .as_ref()
             .map(|s| s.technician_name.clone())
@@ -231,6 +243,7 @@ impl KhcBootApp {
             usb_scan_ticks: 0,
             dwm_sync_frames: 3,
             dark_mode,
+            lang,
             low_spec_mode,
             ui_zoom,
             is_admin: is_elevated(),
@@ -531,6 +544,7 @@ impl KhcBootApp {
             iso_repo_dir: self.usb_boot.iso_repo_dir.clone(),
             auto_update: self.auto_update,
             ui_zoom: self.ui_zoom,
+            lang: self.lang,
         });
     }
 }
@@ -650,6 +664,19 @@ fn show_windows_error_box(title: &str, msg: &str) {
     }
 }
 
+#[cfg(target_os = "windows")]
+#[cfg_attr(coverage_nightly, coverage(off))]
+fn attach_parent_console_for_cli() {
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn AttachConsole(dw_process_id: u32) -> i32;
+    }
+    const ATTACH_PARENT_PROCESS: u32 = 0xFFFF_FFFF;
+    unsafe {
+        let _ = AttachConsole(ATTACH_PARENT_PROCESS);
+    }
+}
+
 #[cfg_attr(coverage_nightly, coverage(off))]
 fn main() -> eframe::Result<()> {
     // AUD-08: Always persist redacted crash info to ~/.khc-boot/khc-boot.log before panic = "abort"
@@ -657,6 +684,15 @@ fn main() -> eframe::Result<()> {
         modules::platform::append_app_log("PANIC", &format!("{info}"));
     }));
     let args: Vec<String> = std::env::args().collect();
+    if args.iter().any(|a| {
+        matches!(
+            a.as_str(),
+            "--version" | "-V" | "--self-test" | "--diag-report"
+        )
+    }) {
+        #[cfg(target_os = "windows")]
+        attach_parent_console_for_cli();
+    }
     if args.iter().any(|a| a == "--version" || a == "-V") {
         println!("KHC Boot v{}", env!("CARGO_PKG_VERSION"));
         return Ok(());
@@ -676,12 +712,29 @@ fn main() -> eframe::Result<()> {
             .cloned()
             .unwrap_or_else(|| modules::platform::default_user_dir("KHC-Boot-Reports"));
         let probe = HardwareProbe::new();
+        let pro_diag = ProDiagState::default();
+        pro_diag.start_smart_scan();
+        pro_diag.start_main_driver_scan();
+        pro_diag.start_battery_scan();
+        for _ in 0..80 {
+            if !pro_diag.is_scanning_smart()
+                && !pro_diag.is_scanning_main()
+                && !pro_diag.is_scanning_battery()
+            {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        let main_rep = pro_diag.main_report().to_string();
+        let driver_error_count = main_rep.matches("[LOI Code").count();
         let rep = modules::report::InspectionReport {
             created_at: modules::platform::now_timestamp(false),
             customer_name: "CLI Auto".to_string(),
             technician_name: "KHC Boot CLI".to_string(),
             device_serial: "-".to_string(),
-            notes: "Automated headless diagnostic report".to_string(),
+            notes:
+                "Automated headless diagnostic report (Hardware + SMART + Main/Driver + Battery)"
+                    .to_string(),
             hardware: probe.snapshot.clone(),
             ram_test_result: "Chưa chạy (CLI nhanh)".to_string(),
             disk_bench: None,
@@ -693,7 +746,13 @@ fn main() -> eframe::Result<()> {
                 double_click_faults: 0,
                 peak_polling_hz: 0,
             },
-            pro_diag: Default::default(),
+            pro_diag: modules::report::ProDiagReportSummary {
+                main_driver_report: main_rep,
+                smart_report: pro_diag.smart_report().to_string(),
+                battery_report: pro_diag.battery_report().to_string(),
+                driver_error_count,
+                ..Default::default()
+            },
         };
         match modules::report::export_report(&out_dir, &rep) {
             Ok((html, json)) => {
@@ -754,7 +813,6 @@ fn main() -> eframe::Result<()> {
     res
 }
 
-#[cfg(test)]
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 #[path = "main_tests.rs"]

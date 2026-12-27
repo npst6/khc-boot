@@ -1052,7 +1052,14 @@ fn collect_important_files(
             break;
         }
         let path = entry.path();
-        if path.is_dir() {
+        // Use symlink_metadata so NTFS junctions (`Application Data`, `My Documents`) are NEVER followed!
+        let Ok(meta) = fs::symlink_metadata(&path) else {
+            continue;
+        };
+        if meta.file_type().is_symlink() {
+            continue;
+        }
+        if meta.is_dir() {
             let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
             if name == "appdata"
                 || name == "windows"
@@ -1062,7 +1069,7 @@ fn collect_important_files(
                 continue;
             }
             collect_important_files(&path, depth + 1, max_depth, limit, out, truncated);
-        } else if path.is_file() && is_important_customer_file(&path) {
+        } else if meta.is_file() && is_important_customer_file(&path) {
             out.push(path);
         }
     }
@@ -1083,12 +1090,18 @@ fn copy_folder_recursive(src: &Path, dst: &Path, depth: usize, max_depth: usize)
     let mut failed = 0usize;
     for entry in rd.flatten() {
         let p = entry.path();
+        let Ok(meta) = fs::symlink_metadata(&p) else {
+            continue;
+        };
+        if meta.file_type().is_symlink() {
+            continue;
+        }
         let target = dst.join(entry.file_name());
-        if p.is_dir() {
+        if meta.is_dir() {
             let (c_ok, c_fail) = copy_folder_recursive(&p, &target, depth + 1, max_depth);
             ok += c_ok;
             failed += c_fail;
-        } else if p.is_file() {
+        } else if meta.is_file() {
             if fs::copy(&p, &target).is_ok() {
                 ok += 1;
             } else {

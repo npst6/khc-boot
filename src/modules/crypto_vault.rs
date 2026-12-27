@@ -13,7 +13,19 @@ use std::path::Path;
 const MAGIC: &[u8; 8] = b"KHCENC01";
 const HEADER_LEN: usize = 40;
 const DEFAULT_CHUNK_SIZE: usize = 64 * 1024;
-pub const DEFAULT_PBKDF2_ITERS: u32 = 100_000;
+pub const DEFAULT_PBKDF2_ITERS: u32 = 300_000;
+const MIN_PBKDF2_ITERS: u32 = 1_000;
+const MIN_PASSWORD_LEN: usize = 8;
+
+fn is_same_file_path(src: &Path, dst: &Path) -> bool {
+    if src == dst {
+        return true;
+    }
+    match (std::fs::canonicalize(src), std::fs::canonicalize(dst)) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => false,
+    }
+}
 
 fn zeroize(buf: &mut [u8]) {
     for b in buf.iter_mut() {
@@ -314,6 +326,20 @@ impl Poly1305 {
     }
 }
 
+impl Drop for Poly1305 {
+    fn drop(&mut self) {
+        for v in self
+            .r
+            .iter_mut()
+            .chain(self.s.iter_mut())
+            .chain(self.h.iter_mut())
+        {
+            unsafe { core::ptr::write_volatile(v, 0) };
+        }
+        core::sync::atomic::compiler_fence(core::sync::atomic::Ordering::SeqCst);
+    }
+}
+
 fn poly1305_aead_tag(key: &[u8; 32], nonce: &[u8; 12], aad: &[u8], ct: &[u8]) -> [u8; 16] {
     let mut blk0 = chacha20_block(key, 0, nonce);
     let mut otk = [0u8; 32];
@@ -381,61 +407,89 @@ pub fn encrypt_file_streaming(
     password: &str,
     iterations: u32,
 ) -> Result<u64, String> {
-    if password.len() < 4 {
-        return Err("Mật khẩu mã hóa tối thiểu 4 ký tự.".to_string());
+    if password.len() < MIN_PASSWORD_LEN {
+        return Err(format!(
+            "Mật khẩu mã hóa tối thiểu {MIN_PASSWORD_LEN} ký tự để chống dò mật khẩu."
+        ));
     }
+    if is_same_file_path(src, dst) {
+        return Err(
+            "CHẶN AN TOÀN: Tệp đích không được trùng với tệp nguồn (tránh mất dữ liệu)!"
+                .to_string(),
+        );
+    }
+    let iters = iterations.max(MIN_PBKDF2_ITERS);
     let mut salt = [0u8; 16];
     let mut base_nonce = [0u8; 8];
     fill_os_random(&mut salt)?;
     fill_os_random(&mut base_nonce)?;
-    let key = SecretKey(pbkdf2_hmac_sha256(password.as_bytes(), &salt, iterations));
+    let key = SecretKey(pbkdf2_hmac_sha256(password.as_bytes(), &salt, iters));
 
     let mut header = [0u8; HEADER_LEN];
     header[0..8].copy_from_slice(MAGIC);
-    header[8..12].copy_from_slice(&iterations.to_le_bytes());
+    header[8..12].copy_from_slice(&iters.to_le_bytes());
     header[12..16].copy_from_slice(&(DEFAULT_CHUNK_SIZE as u32).to_le_bytes());
     header[16..32].copy_from_slice(&salt);
     header[32..40].copy_from_slice(&base_nonce);
 
     let mut inp = File::open(src).map_err(fmt_err)?;
-    let mut out = File::create(dst).map_err(fmt_err)?;
-    out.write_all(&header).map_err(fmt_err)?;
-
-    let mut buf = vec![0u8; DEFAULT_CHUNK_SIZE];
-    let mut chunk_idx = 0u32;
+    let tmp_dst = dst.with_extension("khcenc.tmp");
+    let mut out = File::create(&tmp_dst).map_err(fmt_err)?;
     let mut total = 0u64;
-    loop {
-        let mut filled = 0usize;
-        while filled < buf.len() {
-            let n = inp.read(&mut buf[filled..]).map_err(fmt_err)?;
-            if n == 0 {
+    let res: Result<(), String> = (|| {
+        out.write_all(&header).map_err(fmt_err)?;
+        let mut buf = vec![0u8; DEFAULT_CHUNK_SIZE];
+        let mut chunk_idx = 0u32;
+        loop {
+            let mut filled = 0usize;
+            while filled < buf.len() {
+                let n = inp.read(&mut buf[filled..]).map_err(fmt_err)?;
+                if n == 0 {
+                    break;
+                }
+                filled += n;
+            }
+            let is_final = filled < buf.len();
+            let nonce = chunk_nonce(&base_nonce, chunk_idx);
+            let aad = chunk_aad(&header, chunk_idx, is_final);
+            let (ct, tag) = aead_encrypt(&key.0, &nonce, &aad, &buf[..filled]);
+            out.write_all(&(filled as u32).to_le_bytes())
+                .map_err(fmt_err)?;
+            out.write_all(&[u8::from(is_final)]).map_err(fmt_err)?;
+            out.write_all(&ct).map_err(fmt_err)?;
+            out.write_all(&tag).map_err(fmt_err)?;
+            total += filled as u64;
+            if is_final {
                 break;
             }
-            filled += n;
+            chunk_idx = chunk_idx
+                .checked_add(1)
+                .ok_or_else(|| "Tệp vượt quá giới hạn chunk mã hóa.".to_string())?;
         }
-        let is_final = filled < buf.len();
-        let nonce = chunk_nonce(&base_nonce, chunk_idx);
-        let aad = chunk_aad(&header, chunk_idx, is_final);
-        let (ct, tag) = aead_encrypt(&key.0, &nonce, &aad, &buf[..filled]);
-        out.write_all(&(filled as u32).to_le_bytes())
-            .map_err(fmt_err)?;
-        out.write_all(&[u8::from(is_final)]).map_err(fmt_err)?;
-        out.write_all(&ct).map_err(fmt_err)?;
-        out.write_all(&tag).map_err(fmt_err)?;
-        total += filled as u64;
-        if is_final {
-            break;
-        }
-        chunk_idx = chunk_idx
-            .checked_add(1)
-            .ok_or_else(|| "Tệp vượt quá giới hạn chunk mã hóa.".to_string())?;
+        zeroize(&mut buf);
+        out.flush().map_err(fmt_err)
+    })();
+    drop(key);
+    drop(out);
+    if let Err(e) = res {
+        let _ = std::fs::remove_file(&tmp_dst);
+        return Err(e);
     }
-    out.flush().map_err(fmt_err)?;
+    if dst.exists() {
+        let _ = std::fs::remove_file(dst);
+    }
+    std::fs::rename(&tmp_dst, dst).map_err(|e| {
+        let _ = std::fs::remove_file(&tmp_dst);
+        fmt_err(e)
+    })?;
     Ok(total)
 }
 
 /// Decrypts & authenticates a `.khcenc` file. Fails closed & removes partial output if tampered.
 pub fn decrypt_file_streaming(src: &Path, dst: &Path, password: &str) -> Result<u64, String> {
+    if is_same_file_path(src, dst) {
+        return Err("CHẶN AN TOÀN: Tệp giải mã không được trùng với tệp nguồn!".to_string());
+    }
     let mut inp = File::open(src).map_err(fmt_err)?;
     let mut header = [0u8; HEADER_LEN];
     inp.read_exact(&mut header)
@@ -444,8 +498,8 @@ pub fn decrypt_file_streaming(src: &Path, dst: &Path, password: &str) -> Result<
         return Err("Không đúng định dạng mã hóa KHCENC01.".to_string());
     }
     let iterations = u32::from_le_bytes([header[8], header[9], header[10], header[11]]);
-    if !(1..=2_000_000).contains(&iterations) {
-        return Err("Số vòng PBKDF2 trong header không hợp lệ (chặn DoS).".to_string());
+    if !(MIN_PBKDF2_ITERS..=2_000_000).contains(&iterations) {
+        return Err("Số vòng PBKDF2 trong header không hợp lệ (chặn hạ cấp/DoS).".to_string());
     }
     let chunk_size = u32::from_le_bytes([header[12], header[13], header[14], header[15]]) as usize;
     if !(1024..=16 * 1024 * 1024).contains(&chunk_size) {
@@ -457,7 +511,8 @@ pub fn decrypt_file_streaming(src: &Path, dst: &Path, password: &str) -> Result<
     base_nonce.copy_from_slice(&header[32..40]);
     let key = SecretKey(pbkdf2_hmac_sha256(password.as_bytes(), &salt, iterations));
 
-    let mut out = File::create(dst).map_err(fmt_err)?;
+    let tmp_dst = dst.with_extension("khcdec.tmp");
+    let mut out = File::create(&tmp_dst).map_err(fmt_err)?;
     let mut chunk_idx = 0u32;
     let mut total = 0u64;
     let res: Result<(), String> = (|| {
@@ -478,12 +533,20 @@ pub fn decrypt_file_streaming(src: &Path, dst: &Path, password: &str) -> Result<
             inp.read_exact(&mut tag).map_err(fmt_err)?;
             let nonce = chunk_nonce(&base_nonce, chunk_idx);
             let aad = chunk_aad(&header, chunk_idx, is_final);
-            let pt = aead_decrypt(&key.0, &nonce, &aad, &ct, &tag)?;
+            let mut pt = aead_decrypt(&key.0, &nonce, &aad, &ct, &tag)?;
             if !pt.is_empty() {
                 out.write_all(&pt).map_err(fmt_err)?;
                 total += pt.len() as u64;
+                zeroize(&mut pt);
             }
             if is_final {
+                let mut trailing = [0u8; 1];
+                if inp.read(&mut trailing).map_err(fmt_err)? != 0 {
+                    return Err(
+                        "Phát hiện dữ liệu thừa gắn nối sau chunk cuối (tệp bị can thiệp)!"
+                            .to_string(),
+                    );
+                }
                 break;
             }
             chunk_idx = chunk_idx
@@ -493,11 +556,18 @@ pub fn decrypt_file_streaming(src: &Path, dst: &Path, password: &str) -> Result<
         out.flush().map_err(fmt_err)
     })();
     drop(key);
+    drop(out);
     if let Err(e) = res {
-        drop(out);
-        let _ = std::fs::remove_file(dst);
+        let _ = std::fs::remove_file(&tmp_dst);
         return Err(e);
     }
+    if dst.exists() {
+        let _ = std::fs::remove_file(dst);
+    }
+    std::fs::rename(&tmp_dst, dst).map_err(|e| {
+        let _ = std::fs::remove_file(&tmp_dst);
+        fmt_err(e)
+    })?;
     Ok(total)
 }
 
@@ -556,6 +626,18 @@ mod tests {
         let n_dec = decrypt_file_streaming(&enc, &dec, "KHC-Pass#2026").unwrap();
         assert_eq!(n_dec, payload.len() as u64);
         assert_eq!(std::fs::read(&dec).unwrap(), payload);
+
+        // Safety guards: short password (<8), src == dst, and trailing-byte tamper MUST fail closed
+        assert!(encrypt_file_streaming(&src, &enc, "1234", 1_000).is_err());
+        assert!(encrypt_file_streaming(&src, &src, "KHC-Pass#2026", 1_000).is_err());
+        assert!(decrypt_file_streaming(&enc, &enc, "KHC-Pass#2026").is_err());
+        let mut tampered = std::fs::read(&enc).unwrap();
+        tampered.push(0x99);
+        let enc_trail = dir.join("trail.khcenc");
+        std::fs::write(&enc_trail, &tampered).unwrap();
+        let dec_trail = dir.join("trail.bin");
+        assert!(decrypt_file_streaming(&enc_trail, &dec_trail, "KHC-Pass#2026").is_err());
+        assert!(!dec_trail.exists());
 
         let _ = std::fs::remove_dir_all(&dir);
     }

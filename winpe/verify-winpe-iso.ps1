@@ -72,8 +72,11 @@ try {
   $cert = [System.Security.Cryptography.X509Certificates.X509Certificate2]::new(
     [System.Security.Cryptography.X509Certificates.X509Certificate]::CreateFromSignedFile($bootx64)
   )
-  if (-not $cert.Subject -or ($cert.Subject -notmatch 'Microsoft')) {
-    throw "EFI\BOOT\BOOTX64.EFI khong mang chu ky Microsoft Secure Boot (Signer=$($cert.Subject))!"
+  $chain = New-Object System.Security.Cryptography.X509Certificates.X509Chain
+  $chain.ChainPolicy.RevocationMode = [System.Security.Cryptography.X509Certificates.X509RevocationMode]::NoCheck
+  $chainOk = $chain.Build($cert)
+  if (-not $cert.Subject -or ($cert.Subject -notmatch 'Microsoft') -or (-not $chainOk)) {
+    throw "EFI\BOOT\BOOTX64.EFI khong mang chu ky Microsoft Secure Boot hop le (Signer=$($cert.Subject), ChainOK=$chainOk)!"
   }
   Write-Host "  [OK] UEFI Secure Boot Authenticode: $($cert.Subject)" -ForegroundColor Green
   $wimPath = Join-Path "$drv\" "sources\boot.wim"

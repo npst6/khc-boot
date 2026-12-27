@@ -633,6 +633,12 @@ impl KhcBootApp {
                 }
                 let has_phys =
                     !self.usb_boot.is_running() && !self.usb_boot.physical_usbs.is_empty();
+                let can_upd_boot = has_phys && !self.usb_boot.creator_iso_path.trim().is_empty();
+                if apple_button_enabled(ui, can_upd_boot, "Cập nhật Boot ẩn (Giữ Data)", p.blue)
+                    .clicked()
+                {
+                    self.usb_boot.update_hidden_boot_preserve_data_async();
+                }
                 if apple_button_enabled(ui, has_phys, "Khóa USB Chỉ-Đọc (Chống Virus)", p.orange)
                     .clicked()
                 {

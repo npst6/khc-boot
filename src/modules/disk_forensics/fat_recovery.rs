@@ -1,6 +1,6 @@
 use crate::modules::partition_pro::is_4k_aligned;
 use std::fs::{self, File};
-use std::io::Read;
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::PathBuf;
 
 /// A deleted file entry discovered in a FAT32 or exFAT volume (read-only).
@@ -69,7 +69,22 @@ fn sanitize_out_name(name: &str, fallback_idx: usize) -> String {
     }
 }
 
-/// Scan an in-memory FAT32 volume image slice for deleted file entries (0xE5).
+fn decode_lfn_chunk(ent: &[u8]) -> String {
+    let mut u16s = Vec::with_capacity(13);
+    for &(start, count) in &[(1usize, 5usize), (14, 6), (28, 2)] {
+        for i in 0..count {
+            let ch = u16::from_le_bytes([ent[start + i * 2], ent[start + i * 2 + 1]]);
+            if ch == 0x0000 || ch == 0xFFFF {
+                return String::from_utf16_lossy(&u16s);
+            }
+            u16s.push(ch);
+        }
+    }
+    String::from_utf16_lossy(&u16s)
+}
+
+/// Scan an in-memory FAT32 volume image slice for deleted file entries (0xE5),
+/// reconstructing Long File Names (LFN, attr 0x0F) when present.
 pub fn scan_fat32_deleted_entries(buf: &[u8]) -> Result<Vec<FatDeletedEntry>, String> {
     if buf.len() < 512 || buf[510] != 0x55 || buf[511] != 0xAA {
         return Err("Không phải Boot Sector FAT32 hợp lệ (thiếu chữ ký 0x55AA).".into());
@@ -100,16 +115,34 @@ pub fn scan_fat32_deleted_entries(buf: &[u8]) -> Result<Vec<FatDeletedEntry>, St
     }
 
     let mut out = Vec::new();
+    let mut lfn_parts: Vec<String> = Vec::new();
     let mut off = root_offset as usize;
     while off + 32 <= buf.len() {
         let ent = &buf[off..off + 32];
         let first = ent[0];
         let attr = ent[11];
+        if first == 0xE5 && attr == 0x0F {
+            lfn_parts.push(decode_lfn_chunk(ent));
+            off += 32;
+            continue;
+        }
         if first == 0xE5 && attr != 0x0F && (attr & 0x18) == 0 {
             let hi = u16::from_le_bytes([ent[20], ent[21]]) as u32;
             let lo = u16::from_le_bytes([ent[26], ent[27]]) as u32;
             let clus = (hi << 16) | lo;
             let size = u32::from_le_bytes([ent[28], ent[29], ent[30], ent[31]]) as u64;
+            let name = if !lfn_parts.is_empty() {
+                lfn_parts.reverse();
+                let joined = lfn_parts.concat();
+                lfn_parts.clear();
+                if joined.trim().is_empty() {
+                    format_fat_83_name(ent)
+                } else {
+                    joined
+                }
+            } else {
+                format_fat_83_name(ent)
+            };
             if clus >= 2 && size > 0 {
                 let data_off = data_start.saturating_add(
                     (clus as u64)
@@ -118,13 +151,15 @@ pub fn scan_fat32_deleted_entries(buf: &[u8]) -> Result<Vec<FatDeletedEntry>, St
                 );
                 out.push(FatDeletedEntry {
                     fs_kind: "FAT32",
-                    name: format_fat_83_name(ent),
+                    name,
                     size_bytes: size,
                     first_cluster: clus,
                     data_offset: data_off,
                     saved_path: None,
                 });
             }
+        } else {
+            lfn_parts.clear();
         }
         off += 32;
     }
@@ -223,32 +258,142 @@ fn read_prefix_bytes(path: &str, max_bytes: usize) -> Result<Vec<u8>, String> {
     Ok(buf)
 }
 
+/// Follows a FAT32 cluster chain in the FAT table (returns up to `max_clusters` cluster numbers).
+/// If the entry was zeroed on deletion, falls back to returning `[start_cluster]` contiguously.
+pub fn follow_fat32_cluster_chain(
+    f: &mut File,
+    fat_offset: u64,
+    start_cluster: u32,
+    max_clusters: usize,
+) -> Vec<u32> {
+    let mut chain = Vec::new();
+    let mut cur = start_cluster;
+    let mut b4 = [0u8; 4];
+    for _ in 0..max_clusters.max(1) {
+        if !(2..0x0FFF_FFF8).contains(&cur) {
+            break;
+        }
+        chain.push(cur);
+        let pos = fat_offset.saturating_add((cur as u64) * 4);
+        if f.seek(SeekFrom::Start(pos)).is_err() || f.read_exact(&mut b4).is_err() {
+            break;
+        }
+        let next = u32::from_le_bytes(b4) & 0x0FFF_FFFF;
+        if !(2..0x0FFF_FFF8).contains(&next) || chain.contains(&next) {
+            break;
+        }
+        cur = next;
+    }
+    chain
+}
+
 /// Auto-detect FAT32 vs exFAT volume and optionally extract deleted files to `dest_dir`.
+/// Uses bounded metadata buffer (<= 32 MiB) + streaming seek extraction (following FAT32 cluster chains
+/// when intact, falling back to contiguous sectors when zeroed) so RAM stays < 45 MB.
 pub fn run_fat_exfat_undelete(
     volume_path: &str,
     dest_dir: &str,
     limit_mb: usize,
     write_files: bool,
 ) -> Result<Vec<FatDeletedEntry>, String> {
-    let max_bytes = limit_mb.clamp(1, 512) * 1024 * 1024;
-    let buf = read_prefix_bytes(volume_path, max_bytes)?;
+    let meta_bytes = limit_mb.clamp(1, 32) * 1024 * 1024;
+    let buf = read_prefix_bytes(volume_path, meta_bytes)?;
 
-    let mut entries = if buf.len() >= 11 && &buf[3..11] == b"EXFAT   " {
+    let is_exfat = buf.len() >= 11 && &buf[3..11] == b"EXFAT   ";
+    let fat32_geom = if !is_exfat && buf.len() >= 512 {
+        let bps = u16::from_le_bytes([buf[11], buf[12]]) as u64;
+        let spc = buf[13] as u64;
+        let rsvd = u16::from_le_bytes([buf[14], buf[15]]) as u64;
+        let num_fats = buf[16] as u64;
+        let fat_sz32 = u32::from_le_bytes([buf[36], buf[37], buf[38], buf[39]]) as u64;
+        let cluster_bytes = bps.saturating_mul(spc);
+        let fat_offset = rsvd.saturating_mul(bps);
+        let data_start = rsvd
+            .saturating_add(num_fats.saturating_mul(fat_sz32))
+            .saturating_mul(bps);
+        if cluster_bytes > 0 {
+            Some((fat_offset, data_start, cluster_bytes))
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+
+    let mut entries = if is_exfat {
         scan_exfat_deleted_entries(&buf)?
     } else {
         scan_fat32_deleted_entries(&buf)?
     };
+    drop(buf);
 
     if write_files && !entries.is_empty() {
         fs::create_dir_all(dest_dir).map_err(|e| format!("Tạo thư mục lưu: {e}"))?;
+        let mut src = File::open(volume_path).map_err(|e| format!("Mở {volume_path}: {e}"))?;
+        let mut copy_buf = vec![0u8; 256 * 1024];
         for (idx, ent) in entries.iter_mut().enumerate() {
-            let start = ent.data_offset as usize;
-            let len = (ent.size_bytes as usize).min(64 * 1024 * 1024);
-            if start < buf.len() && len > 0 {
-                let end = start.saturating_add(len).min(buf.len());
-                let out_path = PathBuf::from(dest_dir).join(sanitize_out_name(&ent.name, idx + 1));
-                if fs::write(&out_path, &buf[start..end]).is_ok() {
+            let mut remain = ent.size_bytes.min(256 * 1024 * 1024);
+            if remain == 0 {
+                continue;
+            }
+            let out_path = PathBuf::from(dest_dir).join(sanitize_out_name(&ent.name, idx + 1));
+            if let Ok(mut dst) = File::create(&out_path) {
+                let mut wrote_any = false;
+                if let Some((fat_off, data_start, clus_bytes)) = fat32_geom {
+                    let max_clus = (remain.div_ceil(clus_bytes) as usize).min(65_536);
+                    let chain =
+                        follow_fat32_cluster_chain(&mut src, fat_off, ent.first_cluster, max_clus);
+                    if chain.len() > 1 {
+                        for clus in chain {
+                            if remain == 0 {
+                                break;
+                            }
+                            let off = data_start.saturating_add(
+                                (clus as u64).saturating_sub(2).saturating_mul(clus_bytes),
+                            );
+                            if src.seek(SeekFrom::Start(off)).is_err() {
+                                break;
+                            }
+                            let mut clus_rem = remain.min(clus_bytes);
+                            while clus_rem > 0 {
+                                let want = (clus_rem as usize).min(copy_buf.len());
+                                match src.read(&mut copy_buf[..want]) {
+                                    Ok(0) | Err(_) => break,
+                                    Ok(n) => {
+                                        if dst.write_all(&copy_buf[..n]).is_err() {
+                                            wrote_any = false;
+                                            remain = 0;
+                                            break;
+                                        }
+                                        wrote_any = true;
+                                        clus_rem -= n as u64;
+                                        remain -= n as u64;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                if !wrote_any && remain > 0 && src.seek(SeekFrom::Start(ent.data_offset)).is_ok() {
+                    while remain > 0 {
+                        let want = (remain as usize).min(copy_buf.len());
+                        match src.read(&mut copy_buf[..want]) {
+                            Ok(0) | Err(_) => break,
+                            Ok(n) => {
+                                if dst.write_all(&copy_buf[..n]).is_err() {
+                                    wrote_any = false;
+                                    break;
+                                }
+                                wrote_any = true;
+                                remain -= n as u64;
+                            }
+                        }
+                    }
+                }
+                if wrote_any {
                     ent.saved_path = Some(out_path);
+                } else {
+                    let _ = fs::remove_file(&out_path);
                 }
             }
         }
@@ -333,12 +478,38 @@ pub fn scan_lost_partitions(buf: &[u8], base_lba: u64) -> Vec<FoundPartition> {
     found
 }
 
-/// Read up to `limit_mb` from a disk/image path and locate lost partitions (read-only).
+/// Stream-scan up to `limit_mb` (up to 4096 MB) from a disk/image path using a 4 MiB sliding
+/// buffer (< 5 MB RAM) to locate lost partitions (read-only).
 pub fn run_lost_partition_scan(
     source_path: &str,
     limit_mb: usize,
 ) -> Result<Vec<FoundPartition>, String> {
-    let max_bytes = limit_mb.clamp(1, 512) * 1024 * 1024;
-    let buf = read_prefix_bytes(source_path, max_bytes)?;
-    Ok(scan_lost_partitions(&buf, 0))
+    let max_bytes = (limit_mb.clamp(1, 4096) as u64) * 1024 * 1024;
+    let mut f = File::open(source_path).map_err(|e| format!("Mở {source_path}: {e}"))?;
+    const CHUNK: usize = 4 * 1024 * 1024;
+    let mut buf = vec![0u8; CHUNK];
+    let mut scanned: u64 = 0;
+    let mut all = Vec::new();
+    while scanned < max_bytes {
+        let want = ((max_bytes - scanned) as usize).min(CHUNK);
+        let mut filled = 0usize;
+        while filled < want {
+            match f.read(&mut buf[filled..want]) {
+                Ok(0) => break,
+                Ok(n) => filled += n,
+                Err(e) => return Err(format!("Đọc dữ liệu từ {source_path}: {e}")),
+            }
+        }
+        if filled < 512 {
+            break;
+        }
+        let aligned = filled & !511;
+        let base_lba = scanned / 512;
+        all.extend(scan_lost_partitions(&buf[..aligned], base_lba));
+        scanned += aligned as u64;
+        if filled < want {
+            break;
+        }
+    }
+    Ok(all)
 }

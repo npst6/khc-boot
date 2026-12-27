@@ -111,21 +111,26 @@ pub fn scan_disk_usage_top(
     (total_bytes, items)
 }
 
-/// Fast 4 KiB head + 4 KiB tail fingerprint (skips 99% of non-matching same-size files).
-fn quick_head_tail_fp(path: &Path, size: u64) -> Option<([u8; 64], [u8; 64])> {
+/// Fast 4 KiB head + 4 KiB tail fingerprint (hashed via SHA-256; skips 99% of non-matching same-size files).
+fn quick_head_tail_fp(path: &Path, size: u64) -> Option<([u8; 32], [u8; 32])> {
     let mut f = File::open(path).ok()?;
-    let mut head = [0u8; 64];
-    let n1 = f.read(&mut head).ok()?;
+    let mut buf = [0u8; 4096];
+    let n1 = f.read(&mut buf).ok()?;
     if n1 == 0 {
         return None;
     }
-    let mut tail = [0u8; 64];
-    if size > 64 {
-        let _ = f.seek(SeekFrom::Start(size.saturating_sub(64)));
-        let _ = f.read(&mut tail);
+    let mut h1 = crate::modules::updater::Sha256Hasher::new();
+    h1.update(&buf[..n1]);
+    let head = h1.finalize_bytes();
+    let tail = if size > 4096 {
+        let _ = f.seek(SeekFrom::Start(size.saturating_sub(4096)));
+        let n2 = f.read(&mut buf).unwrap_or(0);
+        let mut h2 = crate::modules::updater::Sha256Hasher::new();
+        h2.update(&buf[..n2]);
+        h2.finalize_bytes()
     } else {
-        tail = head;
-    }
+        head
+    };
     Some((head, tail))
 }
 
@@ -174,7 +179,7 @@ pub fn find_duplicate_files(root: &Path, min_bytes: u64, max_files: usize) -> (u
             continue;
         }
         // Stage 2: quick head+tail sample
-        let mut by_fp: HashMap<([u8; 64], [u8; 64]), Vec<PathBuf>> = HashMap::new();
+        let mut by_fp: HashMap<([u8; 32], [u8; 32]), Vec<PathBuf>> = HashMap::new();
         for p in paths {
             if let Some(fp) = quick_head_tail_fp(&p, sz) {
                 by_fp.entry(fp).or_default().push(p);
@@ -291,8 +296,79 @@ pub fn parse_mft_live_file_size(raw_rec: &[u8], sector_bytes: usize) -> Option<(
     best_name.map(|(_, parent_ref, name)| (parent_ref, name, data_size))
 }
 
-/// WizTree-style pure-Rust NTFS `$MFT` fast disk usage scanner (reads `$MFT` sequentially in 1 MiB bursts).
-/// Works on live Windows volumes (`\\.\C:` when elevated/WinPE) and raw NTFS `.img` files on all 3 OSes.
+/// Extracts non-resident `$DATA (0x80)` cluster runs `(lcn, cluster_count)` from `$MFT` Record 0
+/// so fragmented `$MFT` volumes are scanned completely across all extents.
+fn parse_mft0_data_runs(rec0: &[u8], sector_size: usize) -> Vec<(u64, u64)> {
+    let mut rec = rec0.to_vec();
+    if &rec[0..4] != b"FILE" || !apply_ntfs_usa_fixup_with_sector(&mut rec, sector_size) {
+        return Vec::new();
+    }
+    let first_attr = u16::from_le_bytes([rec[20], rec[21]]) as usize;
+    let mut off = first_attr;
+    while off + 16 <= rec.len() {
+        let attr_type = u32::from_le_bytes([rec[off], rec[off + 1], rec[off + 2], rec[off + 3]]);
+        if attr_type == 0xFFFF_FFFF {
+            break;
+        }
+        let attr_len =
+            u32::from_le_bytes([rec[off + 4], rec[off + 5], rec[off + 6], rec[off + 7]]) as usize;
+        if attr_len < 16 || off + attr_len > rec.len() {
+            break;
+        }
+        let non_resident = rec[off + 8];
+        let name_len = rec[off + 9];
+        if attr_type == 0x80 && name_len == 0 && non_resident == 1 && attr_len >= 40 {
+            let run_off = u16::from_le_bytes([rec[off + 32], rec[off + 33]]) as usize;
+            if run_off < attr_len {
+                let runs_slice = &rec[off + run_off..off + attr_len];
+                let mut out = Vec::new();
+                let mut cur_lcn: i64 = 0;
+                let mut pos = 0usize;
+                while pos < runs_slice.len() {
+                    let hdr = runs_slice[pos];
+                    if hdr == 0 {
+                        break;
+                    }
+                    let len_sz = (hdr & 0x0F) as usize;
+                    let off_sz = (hdr >> 4) as usize;
+                    pos += 1;
+                    if len_sz == 0
+                        || len_sz > 8
+                        || off_sz > 8
+                        || pos + len_sz + off_sz > runs_slice.len()
+                    {
+                        break;
+                    }
+                    let mut clus_len = 0u64;
+                    for b in 0..len_sz {
+                        clus_len |= (runs_slice[pos + b] as u64) << (b * 8);
+                    }
+                    pos += len_sz;
+                    if off_sz > 0 {
+                        let mut rel: i64 = 0;
+                        for b in 0..off_sz {
+                            rel |= (runs_slice[pos + b] as i64) << (b * 8);
+                        }
+                        if (runs_slice[pos + off_sz - 1] & 0x80) != 0 && off_sz < 8 {
+                            rel |= !0i64 << (off_sz * 8);
+                        }
+                        cur_lcn = cur_lcn.saturating_add(rel);
+                        if cur_lcn > 0 && clus_len > 0 {
+                            out.push((cur_lcn as u64, clus_len));
+                        }
+                    }
+                    pos += off_sz;
+                }
+                return out;
+            }
+        }
+        off += attr_len;
+    }
+    Vec::new()
+}
+
+/// WizTree-style pure-Rust NTFS `$MFT` fast disk usage scanner (reads ALL fragmented `$MFT` extents
+/// via Record 0's `$DATA` runlist in 1 MiB bursts). Works on live Windows volumes (`\\.\C:`) and raw `.img`.
 #[cfg(any(target_os = "windows", test))]
 pub fn scan_ntfs_mft_usage_top(
     volume_path: &Path,
@@ -311,43 +387,76 @@ pub fn scan_ntfs_mft_usage_top(
     f.seek(SeekFrom::Start(mft_offset))
         .map_err(|e| format!("Không tìm tới $MFT: {e}"))?;
 
+    // Read Record 0 to discover all fragmented `$MFT` data runs (falls back to single contiguous run on synthetic images)
+    let mut rec0 = vec![0u8; rec_sz];
+    let runs: Vec<(u64, u64)> = if f.read_exact(&mut rec0).is_ok() {
+        let parsed = parse_mft0_data_runs(&rec0, sec_sz);
+        if parsed.is_empty() {
+            vec![(
+                boot.mft_lcn,
+                (max_records as u64 * rec_sz as u64)
+                    .div_ceil(boot.cluster_size)
+                    .max(1),
+            )]
+        } else {
+            parsed
+        }
+    } else {
+        vec![(
+            boot.mft_lcn,
+            (max_records as u64 * rec_sz as u64)
+                .div_ceil(boot.cluster_size)
+                .max(1),
+        )]
+    };
+
     let mut dirs: HashMap<u64, (u64, String)> = HashMap::new();
     let mut files: Vec<(u64, String, u64)> = Vec::new();
     let recs_per_chunk = (1024 * 1024 / rec_sz).max(1);
     let mut buf = vec![0u8; recs_per_chunk * rec_sz];
     let mut rec_id: u64 = 0;
 
-    while (rec_id as usize) < max_records {
-        let mut filled = 0usize;
-        while filled < buf.len() {
-            match f.read(&mut buf[filled..]) {
-                Ok(0) => break,
-                Ok(n) => filled += n,
-                Err(_) => break,
-            }
-        }
-        let n_recs = filled / rec_sz;
-        if n_recs == 0 {
-            break;
-        }
-        let mut any_file_sig = false;
-        for i in 0..n_recs {
-            if (rec_id as usize) >= max_records {
+    'extents: for (run_lcn, run_clusters) in runs {
+        let mut ext_off = run_lcn.saturating_mul(boot.cluster_size);
+        let mut ext_remain = run_clusters.saturating_mul(boot.cluster_size);
+        while ext_remain >= rec_sz as u64 && (rec_id as usize) < max_records {
+            if f.seek(SeekFrom::Start(ext_off)).is_err() {
                 break;
             }
-            let slice = &buf[i * rec_sz..(i + 1) * rec_sz];
-            if &slice[0..4] == b"FILE" {
-                any_file_sig = true;
-                if let Some((p_ref, name)) = parse_mft_dir_record_with_sector(slice, sec_sz) {
-                    dirs.insert(rec_id, (p_ref, name));
-                } else if let Some(file_info) = parse_mft_live_file_size(slice, sec_sz) {
-                    files.push(file_info);
+            let want = (ext_remain as usize).min(buf.len());
+            let mut filled = 0usize;
+            while filled < want {
+                match f.read(&mut buf[filled..want]) {
+                    Ok(0) => break,
+                    Ok(n) => filled += n,
+                    Err(_) => break,
                 }
             }
-            rec_id += 1;
-        }
-        if !any_file_sig {
-            break;
+            let n_recs = filled / rec_sz;
+            if n_recs == 0 {
+                break;
+            }
+            let mut any_file_sig = false;
+            for i in 0..n_recs {
+                if (rec_id as usize) >= max_records {
+                    break 'extents;
+                }
+                let slice = &buf[i * rec_sz..(i + 1) * rec_sz];
+                if &slice[0..4] == b"FILE" {
+                    any_file_sig = true;
+                    if let Some((p_ref, name)) = parse_mft_dir_record_with_sector(slice, sec_sz) {
+                        dirs.insert(rec_id, (p_ref, name));
+                    } else if let Some(file_info) = parse_mft_live_file_size(slice, sec_sz) {
+                        files.push(file_info);
+                    }
+                }
+                rec_id += 1;
+            }
+            ext_off = ext_off.saturating_add((n_recs * rec_sz) as u64);
+            ext_remain = ext_remain.saturating_sub((n_recs * rec_sz) as u64);
+            if !any_file_sig {
+                break;
+            }
         }
     }
 
@@ -384,10 +493,25 @@ pub fn scan_ntfs_mft_usage_top(
         e.1 += 1;
     }
 
+    let vp_str = volume_path.to_string_lossy();
+    let vol_prefix = if vp_str.len() >= 6 && vp_str.starts_with(r"\\.\") {
+        let ch = vp_str.as_bytes()[4] as char;
+        if ch.is_ascii_alphabetic() {
+            format!("{}:\\", ch.to_ascii_uppercase())
+        } else {
+            String::new()
+        }
+    } else {
+        String::new()
+    };
     let mut items: Vec<DirUsageItem> = agg
         .into_iter()
         .map(|((is_dir, name), (size_bytes, file_count))| DirUsageItem {
-            path: PathBuf::from(&name),
+            path: if vol_prefix.is_empty() {
+                PathBuf::from(&name)
+            } else {
+                PathBuf::from(format!("{vol_prefix}{name}"))
+            },
             name,
             is_dir,
             size_bytes,

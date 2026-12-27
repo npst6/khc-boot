@@ -66,11 +66,27 @@ pub(super) fn encode_uri_segment(name: &str) -> String {
     out
 }
 
+fn ct_eq_str(a: &str, b: &str) -> bool {
+    let (ab, bb) = (a.as_bytes(), b.as_bytes());
+    if ab.len() != bb.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (&x, &y) in ab.iter().zip(bb.iter()) {
+        diff |= x ^ y;
+    }
+    diff == 0
+}
+
 #[cfg_attr(coverage_nightly, coverage(off))]
 fn ensure_canonical_inside_root(root: &Path, joined: PathBuf) -> Option<PathBuf> {
-    if let (Ok(c_root), Ok(c_target)) = (fs::canonicalize(root), fs::canonicalize(&joined)) {
-        if !c_target.starts_with(&c_root) {
-            return None;
+    if root.exists() {
+        let c_root = fs::canonicalize(root).ok()?;
+        if joined.exists() {
+            let c_target = fs::canonicalize(&joined).ok()?;
+            if !c_target.starts_with(&c_root) {
+                return None;
+            }
         }
     }
     Some(joined)
@@ -93,6 +109,37 @@ pub(super) fn safe_join_rel(root: &Path, req_path: &str) -> Option<PathBuf> {
 }
 
 const MAX_CONCURRENT_HTTP: usize = 32;
+const MAX_PIN_FAILS: u8 = 8;
+const PIN_LOCKOUT_SECS: u64 = 60;
+
+type PinLimiter = Arc<Mutex<std::collections::HashMap<std::net::IpAddr, (u8, std::time::Instant)>>>;
+
+fn check_pin_rate_limit(limiter: &PinLimiter, ip: std::net::IpAddr) -> bool {
+    let mut map = lock_mut(limiter);
+    if let Some((fails, last)) = map.get(&ip) {
+        if *fails >= MAX_PIN_FAILS && last.elapsed() < Duration::from_secs(PIN_LOCKOUT_SECS) {
+            return false;
+        }
+    }
+    if map.len() > 256 {
+        map.retain(|_, (_, t)| t.elapsed() < Duration::from_secs(PIN_LOCKOUT_SECS));
+    }
+    true
+}
+
+fn record_pin_attempt(limiter: &PinLimiter, ip: std::net::IpAddr, ok: bool) {
+    let mut map = lock_mut(limiter);
+    if ok {
+        map.remove(&ip);
+    } else {
+        let entry = map.entry(ip).or_insert((0, std::time::Instant::now()));
+        if entry.1.elapsed() >= Duration::from_secs(PIN_LOCKOUT_SECS) {
+            entry.0 = 0;
+        }
+        entry.0 = entry.0.saturating_add(1);
+        entry.1 = std::time::Instant::now();
+    }
+}
 
 #[cfg_attr(coverage_nightly, coverage(off))]
 pub(super) fn run_http_loop(
@@ -104,9 +151,10 @@ pub(super) fn run_http_loop(
     status: Arc<Mutex<String>>,
 ) {
     let active = Arc::new(AtomicUsize::new(0));
+    let limiter: PinLimiter = Arc::new(Mutex::new(std::collections::HashMap::new()));
     while running.load(Ordering::Relaxed) {
         match listener.accept() {
-            Ok((mut stream, _addr)) => {
+            Ok((mut stream, addr)) => {
                 if !running.load(Ordering::Relaxed) {
                     break;
                 }
@@ -121,8 +169,11 @@ pub(super) fn run_http_loop(
                 let root_clone = root.clone();
                 let pin_clone = pin.clone();
                 let act_clone = Arc::clone(&active);
+                let lim_clone = Arc::clone(&limiter);
+                let peer_ip = addr.ip();
                 crate::modules::platform::spawn_bg(Box::new(move || {
-                    let _ = handle_http_client(stream, &root_clone, &pin_clone);
+                    let _ =
+                        handle_http_client(stream, &root_clone, &pin_clone, peer_ip, &lim_clone);
                     act_clone.fetch_sub(1, Ordering::Relaxed);
                 }));
             }
@@ -176,7 +227,13 @@ fn write_short_http_response(stream: &mut TcpStream, resp: &str) -> std::io::Res
 }
 
 #[cfg_attr(coverage_nightly, coverage(off))]
-fn handle_http_client(mut stream: TcpStream, root: &Path, pin: &str) -> std::io::Result<()> {
+fn handle_http_client(
+    mut stream: TcpStream,
+    root: &Path,
+    pin: &str,
+    peer_ip: std::net::IpAddr,
+    limiter: &PinLimiter,
+) -> std::io::Result<()> {
     let _ = stream.set_nonblocking(false);
     let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(30)));
@@ -186,6 +243,7 @@ fn handle_http_client(mut stream: TcpStream, root: &Path, pin: &str) -> std::io:
         return Ok(());
     };
     let mut range_hdr: Option<String> = None;
+    let mut pin_hdr: Option<String> = None;
     for hdr in lines {
         if hdr.is_empty() {
             break;
@@ -193,6 +251,10 @@ fn handle_http_client(mut stream: TcpStream, root: &Path, pin: &str) -> std::io:
         let lower = hdr.to_ascii_lowercase();
         if let Some(rest) = lower.strip_prefix("range: bytes=") {
             range_hdr = Some(rest.trim().to_string());
+        } else if lower.starts_with("x-khc-pin:") {
+            if let Some((_, v)) = hdr.split_once(':') {
+                pin_hdr = Some(v.trim().to_string());
+            }
         }
     }
     let mut parts = req_line.split_whitespace();
@@ -209,11 +271,28 @@ fn handle_http_client(mut stream: TcpStream, root: &Path, pin: &str) -> std::io:
         None => (raw_path, ""),
     };
     if !pin.is_empty() {
-        let ok = query_str
-            .split('&')
-            .any(|kv| kv.strip_prefix("pin=").map(|v| v == pin).unwrap_or(false));
+        if !check_pin_rate_limit(limiter, peer_ip) {
+            let body = "KHC Boot HTTP LAN: Qua nhieu lan sai PIN, vui long thu lai sau 60s";
+            let resp = format!(
+                "HTTP/1.1 429 Too Many Requests\r\nRetry-After: {PIN_LOCKOUT_SECS}\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            );
+            return write_short_http_response(&mut stream, &resp);
+        }
+        let hdr_ok = pin_hdr
+            .as_deref()
+            .map(|v| ct_eq_str(v, pin))
+            .unwrap_or(false);
+        let q_ok = query_str.split('&').any(|kv| {
+            kv.strip_prefix("pin=")
+                .map(|v| ct_eq_str(v, pin))
+                .unwrap_or(false)
+        });
+        let ok = hdr_ok || q_ok;
+        record_pin_attempt(limiter, peer_ip, ok);
         if !ok {
-            let body = "KHC Boot HTTP LAN: Can ma PIN (vd: /?pin=XXXX)";
+            let body = "KHC Boot HTTP LAN: Can ma PIN (header X-KHC-Pin hoac /?pin=XXXX)";
             let resp = format!(
                 "HTTP/1.1 401 Unauthorized\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
                 body.len(),

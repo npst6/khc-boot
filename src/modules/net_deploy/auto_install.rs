@@ -310,6 +310,12 @@ pub fn build_auto_install_plan(
         let src_str = img_path.to_string_lossy().into_owned();
         let raw_info = super::win_deploy::inspect_wim_editions(&src_str);
         let editions = parse_dism_editions(&raw_info);
+        if editions.is_empty() {
+            return Err(format!(
+                "CHẶN AN TOÀN: Tệp {} không chứa ảnh cài đặt Windows hợp lệ (install.wim/esd)!",
+                img_path.display()
+            ));
+        }
         let (ed_idx, ed_name) = select_best_windows_edition(&editions, None);
         Ok(AutoInstallPlan {
             source_label: format!("Ảnh Windows cục bộ: {}", img_path.display()),

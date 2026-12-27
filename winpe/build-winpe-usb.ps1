@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
   KHC Boot-WinPE-Pro Builder: Builds a clean Win11PE amd64 ISO from Microsoft ADK
   with WMI/PowerShell/StorageWMI/Wi-Fi + Vietnamese Fonts + Drivers + khc-boot.exe.
@@ -218,7 +218,13 @@ try {
       if ($LASTEXITCODE -ne 0) { throw "Tai Mesa3D that bai (exit $LASTEXITCODE)" }
       $mesaActualHash = (Get-FileHash -Algorithm SHA256 -Path $mesaArc).Hash.ToLowerInvariant()
       Write-Host "  + Mesa3D SHA-256: $mesaActualHash"
-      if ($MesaSha256 -and ($mesaActualHash -ne $MesaSha256.Trim().ToLowerInvariant())) {
+      if (-not $MesaSha256) {
+        if ($env:CI -eq "true") {
+          Remove-Item $mesaArc -Force -ErrorAction SilentlyContinue
+          throw "CHẶN AN TOÀN (CI): Bắt buộc truyền -MesaSha256 để xác minh Mesa3D!"
+        }
+        Write-Warning "Chua truyen -MesaSha256 de ghim hash Mesa3D (khuyen nghi truyen -MesaSha256 '$mesaActualHash' cho lan build sau)."
+      } elseif ($mesaActualHash -ne $MesaSha256.Trim().ToLowerInvariant()) {
         Remove-Item $mesaArc -Force -ErrorAction SilentlyContinue
         throw "CHẶN AN TOÀN: SHA-256 Mesa3D khong khop ($mesaActualHash != $MesaSha256)!"
       }

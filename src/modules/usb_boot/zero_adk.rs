@@ -446,6 +446,25 @@ try {{
     if ((Test-Path $srcDll) -and -not (Test-Path $dstDll)) {{ Copy-Item $srcDll $dstDll -Force }}
   }}
   $mesaCache = Join-Path $env:TEMP "KHC-Boot-Mesa3D-x64"
+  if (-not (Test-Path (Join-Path $mesaCache "opengl32.dll"))) {{
+    Write-Host "  + Chưa có Mesa3D LLVMpipe trong cache, đang tự tải từ GitHub (pal1000/mesa-dist-win)..."
+    New-Item -ItemType Directory -Force -Path $mesaCache | Out-Null
+    $mesaZip = Join-Path $env:TEMP "khc-mesa3d.7z"
+    $mesaUrl = "https://github.com/pal1000/mesa-dist-win/releases/download/25.0.0/mesa3d-25.0.0-release-mingw.7z"
+    & curl.exe -fL --connect-timeout 20 --max-time 180 -o "$mesaZip" "$mesaUrl" 2>$null
+    if ((Test-Path $mesaZip) -and ((Get-Item $mesaZip).Length -gt 1048576)) {{
+      $sevenZ = @("C:\Program Files\7-Zip\7z.exe","C:\Program Files (x86)\7-Zip\7z.exe") | Where-Object {{ Test-Path $_ }} | Select-Object -First 1
+      if ($sevenZ) {{
+        & $sevenZ e "$mesaZip" "-o$mesaCache" "x64/opengl32.dll" "x64/libgallium_wgl.dll" "x64/libglapi.dll" -y | Out-Null
+      }} else {{
+        & tar.exe -xf "$mesaZip" -C "$mesaCache" 2>$null
+        Get-ChildItem -Path $mesaCache -Recurse -Include "opengl32.dll","libgallium_wgl.dll","libglapi.dll" | Where-Object {{ $_.DirectoryName -like "*x64*" }} | ForEach-Object {{ Copy-Item $_.FullName (Join-Path $mesaCache $_.Name) -Force }}
+      }}
+      Remove-Item $mesaZip -Force -ErrorAction SilentlyContinue
+    }} else {{
+      Write-Warning "Không tải được Mesa3D (máy offline). Nếu WinPE báo thiếu OpenGL 3.3, hãy đặt opengl32.dll (Mesa3D x64) vào $mesaCache rồi dựng lại."
+    }}
+  }}
   foreach ($mDll in @("opengl32.dll","libgallium_wgl.dll","libglapi.dll")) {{
     $srcM = Join-Path $mesaCache $mDll
     if (Test-Path $srcM) {{ Copy-Item $srcM (Join-Path $sys32Mnt $mDll) -Force }}
@@ -473,6 +492,15 @@ try {{
   if ($driverDir -and (Test-Path $driverDir)) {{
     Write-Host "  + Đang nhúng driver bổ sung từ $driverDir..."
     & dism.exe /Image:"$mntDir" /Add-Driver /Driver:"$driverDir" /Recurse | Out-Null
+  }}
+  foreach ($dLtr in [char[]]([int][char]'C'..[int][char]'Z')) {{
+    foreach ($sub in @("Drivers","KHC-Toolbox\Drivers")) {{
+      $usbDrv = "$dLtr`:\$sub"
+      if ((Test-Path $usbDrv) -and ($usbDrv -ne $driverDir)) {{
+        Write-Host "  + Tự động phát hiện & nhúng kho driver từ $usbDrv..."
+        & dism.exe /Image:"$mntDir" /Add-Driver /Driver:"$usbDrv" /Recurse | Out-Null
+      }}
+    }}
   }}
 
   & dism.exe /Image:"$mntDir" /Set-ScratchSpace:512 | Out-Null

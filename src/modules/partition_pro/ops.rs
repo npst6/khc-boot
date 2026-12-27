@@ -272,15 +272,144 @@ pub(super) fn run_resize_partition(disk: u32, part: u32, size_bytes: u64) -> (St
             Err(e) => (format!("Lỗi chạy Resize-Partition: {e}"), Vec::new()),
         }
     }
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(target_os = "linux")]
+    {
+        let dev = format!("/dev/sd{}", (b'a' + (disk as u8).min(25)) as char);
+        let size_mb = (size_bytes / (1024 * 1024)).max(16);
+        let mut cmd = silent_cmd("parted");
+        cmd.args([
+            "-s",
+            &dev,
+            "resizepart",
+            &part.to_string(),
+            &format!("{size_mb}MiB"),
+        ]);
+        match run_cmd_with_timeout(cmd, Duration::from_secs(60)) {
+            Ok(o) if o.status.success() => (
+                format!("Resize {dev} Part {part} ({size_mb} MiB) qua parted THÀNH CÔNG!"),
+                vec![String::from_utf8_lossy(&o.stdout).trim().to_string()],
+            ),
+            Ok(o) => (
+                format!("parted resizepart thất bại (mã {:?})", o.status.code()),
+                vec![String::from_utf8_lossy(&o.stderr).trim().to_string()],
+            ),
+            Err(e) => (format!("Lỗi chạy parted (cần root): {e}"), Vec::new()),
+        }
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let slice = format!("disk{disk}s{part}");
+        let size_mb = (size_bytes / (1024 * 1024)).max(16);
+        let mut cmd = silent_cmd("diskutil");
+        cmd.args(["resizeVolume", &slice, &format!("{size_mb}M")]);
+        match run_cmd_with_timeout(cmd, Duration::from_secs(60)) {
+            Ok(o) if o.status.success() => (
+                format!("Resize {slice} ({size_mb} MB) qua diskutil THÀNH CÔNG!"),
+                vec![String::from_utf8_lossy(&o.stdout).trim().to_string()],
+            ),
+            Ok(o) => (
+                format!("diskutil resizeVolume thất bại (mã {:?})", o.status.code()),
+                vec![String::from_utf8_lossy(&o.stderr).trim().to_string()],
+            ),
+            Err(e) => (format!("Lỗi chạy diskutil: {e}"), Vec::new()),
+        }
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
     {
         let _ = (disk, part, size_bytes);
         (
-            "Resize phân vùng trực tiếp bằng StorageWMI chỉ hỗ trợ trên Windows / WinPE."
-                .to_string(),
+            "Resize phân vùng chưa hỗ trợ trên hệ điều hành này.".to_string(),
             Vec::new(),
         )
     }
+}
+
+/// Pure-Rust Protective MBR + Primary GPT Partition Table (LBA 0..33 = 17 KiB) backup with SHA-256 sidecar.
+/// Allows 1-second recovery of accidental partition-table corruption before risky resize/convert operations.
+pub fn backup_partition_table_sectors(
+    raw_disk_path: &std::path::Path,
+    backup_file: &std::path::Path,
+) -> Result<String, String> {
+    use std::io::Read;
+    const GPT_HEADER_AREA_LEN: usize = 34 * 512; // LBA 0 (MBR) + LBA 1 (GPT Header) + LBA 2..33 (128 GPT Entries)
+    let mut src = std::fs::File::open(raw_disk_path)
+        .map_err(|e| format!("Không mở được ổ nguồn {}: {e}", raw_disk_path.display()))?;
+    let mut buf = vec![0u8; GPT_HEADER_AREA_LEN];
+    src.read_exact(&mut buf)
+        .map_err(|e| format!("Không đọc đủ 17 KiB bảng phân vùng (LBA 0..33): {e}"))?;
+    let mut hasher = crate::modules::updater::Sha256Hasher::new();
+    hasher.update(&buf);
+    let sha = hasher.finalize_hex();
+    if let Some(parent) = backup_file.parent() {
+        if !parent.as_os_str().is_empty() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+    }
+    std::fs::write(backup_file, &buf)
+        .map_err(|e| format!("Lỗi ghi bản sao bảng phân vùng: {e}"))?;
+    let sha_path = backup_file.with_extension("gptbak.sha256");
+    let _ = std::fs::write(&sha_path, format!("{sha}\n"));
+    crate::modules::platform::append_app_log(
+        "PART_TABLE_BACKUP",
+        &format!(
+            "Saved 17 KiB MBR+GPT from {} -> {} (sha256={})",
+            raw_disk_path.display(),
+            backup_file.display(),
+            &sha[..16]
+        ),
+    );
+    Ok(sha)
+}
+
+/// Verifies SHA-256 sidecar (when present) and restores a 17 KiB MBR+GPT partition-table backup.
+#[cfg(test)]
+pub fn restore_partition_table_sectors(
+    backup_file: &std::path::Path,
+    raw_disk_path: &std::path::Path,
+) -> Result<String, String> {
+    use std::io::Write;
+    const GPT_HEADER_AREA_LEN: usize = 34 * 512;
+    let data = std::fs::read(backup_file)
+        .map_err(|e| format!("Không đọc được tệp sao lưu bảng phân vùng: {e}"))?;
+    if data.len() != GPT_HEADER_AREA_LEN {
+        return Err(format!(
+            "Tệp sao lưu bảng phân vùng sai kích thước ({} != {GPT_HEADER_AREA_LEN} bytes)!",
+            data.len()
+        ));
+    }
+    let mut hasher = crate::modules::updater::Sha256Hasher::new();
+    hasher.update(&data);
+    let actual_sha = hasher.finalize_hex();
+    let sha_path = backup_file.with_extension("gptbak.sha256");
+    if let Ok(expected) = std::fs::read_to_string(&sha_path) {
+        let exp = expected.trim().to_ascii_lowercase();
+        if !exp.is_empty() && exp != actual_sha {
+            return Err("CHẶN AN TOÀN: SHA-256 tệp sao lưu bảng phân vùng không khớp!".to_string());
+        }
+    }
+    let mut dst = std::fs::OpenOptions::new()
+        .write(true)
+        .open(raw_disk_path)
+        .map_err(|e| {
+            format!(
+                "Không mở được ổ đích {} để khôi phục: {e}",
+                raw_disk_path.display()
+            )
+        })?;
+    dst.write_all(&data)
+        .map_err(|e| format!("Lỗi ghi khôi phục bảng phân vùng: {e}"))?;
+    dst.flush()
+        .map_err(|e| format!("Lỗi flush bảng phân vùng: {e}"))?;
+    crate::modules::platform::append_app_log(
+        "PART_TABLE_RESTORE",
+        &format!(
+            "Restored 17 KiB MBR+GPT {} -> {} (sha256={})",
+            backup_file.display(),
+            raw_disk_path.display(),
+            &actual_sha[..16]
+        ),
+    );
+    Ok(actual_sha)
 }
 
 pub(super) fn run_create_partition(
@@ -312,11 +441,58 @@ pub(super) fn run_create_partition(
             Err(e) => (format!("Lỗi tạo phân vùng: {e}"), Vec::new()),
         }
     }
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(target_os = "linux")]
+    {
+        let _ = letter;
+        let dev = format!("/dev/sd{}", (b'a' + (disk as u8).min(25)) as char);
+        let parted_fs = match fs_kind.to_ascii_uppercase().as_str() {
+            "NTFS" => "ntfs",
+            "FAT32" => "fat32",
+            "EXFAT" => "fat32",
+            _ => "ext4",
+        };
+        let mut cmd = silent_cmd("parted");
+        cmd.args(["-s", &dev, "mkpart", label, parted_fs, "0%", "100%"]);
+        match run_cmd_with_timeout(cmd, Duration::from_secs(60)) {
+            Ok(o) if o.status.success() => (
+                format!("Tạo phân vùng ({parted_fs} · {label}) trên {dev} bằng parted THÀNH CÔNG!"),
+                vec![String::from_utf8_lossy(&o.stdout).trim().to_string()],
+            ),
+            Ok(o) => (
+                format!("parted mkpart thất bại (mã {:?})", o.status.code()),
+                vec![String::from_utf8_lossy(&o.stderr).trim().to_string()],
+            ),
+            Err(e) => (format!("Lỗi chạy parted (cần root): {e}"), Vec::new()),
+        }
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let _ = letter;
+        let dev = format!("disk{disk}");
+        let mac_fs = match fs_kind.to_ascii_uppercase().as_str() {
+            "FAT32" => "MS-DOS FAT32",
+            "EXFAT" => "ExFAT",
+            _ => "APFS",
+        };
+        let mut cmd = silent_cmd("diskutil");
+        cmd.args(["eraseDisk", mac_fs, label, &dev]);
+        match run_cmd_with_timeout(cmd, Duration::from_secs(60)) {
+            Ok(o) if o.status.success() => (
+                format!("Định dạng {dev} ({mac_fs} · {label}) qua diskutil THÀNH CÔNG!"),
+                vec![String::from_utf8_lossy(&o.stdout).trim().to_string()],
+            ),
+            Ok(o) => (
+                format!("diskutil thất bại (mã {:?})", o.status.code()),
+                vec![String::from_utf8_lossy(&o.stderr).trim().to_string()],
+            ),
+            Err(e) => (format!("Lỗi chạy diskutil: {e}"), Vec::new()),
+        }
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
     {
         let _ = (disk, fs_kind, label, letter);
         (
-            "Tạo phân vùng bằng New-Partition chỉ hỗ trợ trên Windows / WinPE.".to_string(),
+            "Tạo phân vùng chưa hỗ trợ trên hệ điều hành này.".to_string(),
             Vec::new(),
         )
     }
@@ -855,4 +1031,40 @@ pub(super) fn run_format_volume(vol_num: u32, fs: &str, raw_label: &str) -> (Str
         &format!("Đã định dạng nhanh Volume {vol_num} sang {}!", fs.trim()),
         "Định dạng Volume (diskpart format) chỉ hỗ trợ trên Windows / WinPE.",
     )
+}
+
+#[cfg(test)]
+#[cfg_attr(coverage_nightly, coverage(off))]
+mod part_table_tests {
+    use super::*;
+
+    #[test]
+    fn partition_table_17kib_backup_verify_and_restore_work() {
+        let dir = std::env::temp_dir().join(format!("khc_gpt_bak_{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let disk = dir.join("disk.img");
+        let bak = dir.join("disk.gptbak");
+        let mut orig = vec![0xA5u8; 64 * 1024];
+        orig[510] = 0x55;
+        orig[511] = 0xAA;
+        orig[512..520].copy_from_slice(b"EFI PART");
+        std::fs::write(&disk, &orig).unwrap();
+
+        let sha = backup_partition_table_sectors(&disk, &bak).unwrap();
+        assert_eq!(sha.len(), 64);
+
+        let mut wiped = vec![0u8; 64 * 1024];
+        std::fs::write(&disk, &wiped).unwrap();
+        let sha2 = restore_partition_table_sectors(&bak, &disk).unwrap();
+        assert_eq!(sha, sha2);
+        wiped = std::fs::read(&disk).unwrap();
+        assert_eq!(&wiped[512..520], b"EFI PART");
+
+        let mut bad_bak = std::fs::read(&bak).unwrap();
+        bad_bak[0] ^= 0xFF;
+        std::fs::write(&bak, &bad_bak).unwrap();
+        assert!(restore_partition_table_sectors(&bak, &disk).is_err());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

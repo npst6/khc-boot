@@ -14,6 +14,8 @@ pub struct GpuShaderRenderer {
     vram_pattern_16mb: Option<Vec<u8>>,
     vram_oom_capped: bool,
     pub vram_allocated_mb: usize,
+    pub renderer_name: String,
+    pub is_software_renderer: bool,
 }
 
 const VERT_SRC_330: &str = r#"#version 330 core
@@ -133,6 +135,13 @@ impl GpuShaderRenderer {
             let u_extreme = gl.get_uniform_location(program, "u_extreme");
             let u_has_vram = gl.get_uniform_location(program, "u_has_vram");
             let u_vram_tex = gl.get_uniform_location(program, "u_vram_tex");
+            let renderer_name = gl.get_parameter_string(glow::RENDERER);
+            let r_low = renderer_name.to_ascii_lowercase();
+            let is_software_renderer = r_low.contains("llvmpipe")
+                || r_low.contains("softpipe")
+                || r_low.contains("microsoft basic")
+                || r_low.contains("gdi generic")
+                || r_low.contains("swiftshader");
             Ok(Self {
                 program,
                 vao,
@@ -144,6 +153,8 @@ impl GpuShaderRenderer {
                 vram_pattern_16mb: None,
                 vram_oom_capped: false,
                 vram_allocated_mb: 0,
+                renderer_name,
+                is_software_renderer,
             })
         }
     }
@@ -152,7 +163,7 @@ impl GpuShaderRenderer {
     /// and checks gl.get_error() so GL_OUT_OF_MEMORY stops cleanly on low-VRAM GPUs.
     #[cfg_attr(coverage_nightly, coverage(off))]
     fn sync_vram_pressure(&mut self, gl: &glow::Context, target_mb: usize) {
-        let target_slots = (target_mb / 16).min(64);
+        let target_slots = (target_mb / 16).min(256);
         if target_slots < self.vram_textures.len() {
             self.vram_oom_capped = false;
         }

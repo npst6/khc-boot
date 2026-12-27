@@ -83,7 +83,7 @@ impl DiskBenchState {
     }
 
     pub fn start_async(&self, free_gb_hint: Option<f64>) {
-        let mb = self.size_mb.clamp(16, 1024);
+        let mb = self.size_mb.clamp(16, 4096);
         if let Some(free_gb) = free_gb_hint {
             let need_gb = (mb as f64 * 2.0) / 1024.0;
             if free_gb < need_gb {

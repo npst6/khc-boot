@@ -4,13 +4,31 @@
   "usage": "Extract official vendor .inf/.sys/.cat packages into winpe/offline-drivers/<folder>/ and run winpe/run-all-winpe.ps1. All .inf packages are auto-injected into boot.wim and indexed in drivers-manifest.json.",
   "packs": [
     {
-      "id": "intel-vmd-rst",
+      "id": "intel-vmd-rst-11-13",
       "vendor": "Intel",
       "category": "Storage",
       "folder": "intel-vmd-rst",
-      "applies_to": "Intel Core 11th-15th Gen (VMD / RST NVMe)",
+      "applies_to": "Intel Core 11th-13th Gen (VMD / RST NVMe)",
       "official_url": "https://www.intel.com/content/www/us/en/download/720755/intel-rapid-storage-technology-driver-installation-software-with-intel-optane-memory-11th-up-to-13th-gen-platforms.html",
       "extract_hint": "SetupRST.exe -extractdrivers winpe\\offline-drivers\\intel-vmd-rst"
+    },
+    {
+      "id": "intel-vmd-rst-14-15-ultra",
+      "vendor": "Intel",
+      "category": "Storage",
+      "folder": "intel-vmd-rst-ultra",
+      "applies_to": "Intel Core 14th Gen & Core Ultra Series 1/2 (Meteor/Arrow/Lunar Lake VMD NVMe)",
+      "official_url": "https://www.intel.com/content/www/us/en/download/849936/intel-rapid-storage-technology-driver-installation-software-with-intel-optane-memory-12th-to-15th-gen-platforms.html",
+      "extract_hint": "SetupRST.exe -extractdrivers winpe\\offline-drivers\\intel-vmd-rst-ultra"
+    },
+    {
+      "id": "intel-serial-io-i2c-touchpad",
+      "vendor": "Intel",
+      "category": "Input/HID",
+      "folder": "intel-serial-io-i2c",
+      "applies_to": "Intel Serial IO I2C / HID Touchpad (Laptop Gen 11-15 / Core Ultra)",
+      "official_url": "https://www.catalog.update.microsoft.com/Search.aspx?q=Intel+Serial+IO+I2C+Host+Controller",
+      "extract_hint": "Download official Microsoft Update Catalog .cab, expand -F:* into winpe\\offline-drivers\\intel-serial-io-i2c"
     },
     {
       "id": "amd-raid-nvme",

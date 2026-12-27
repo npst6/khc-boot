@@ -2,6 +2,20 @@
 
 All notable changes to **KHC Boot** are documented in this file.
 
+## [3.9.0] - 2026-12-28
+### Added
+- **1-Click Hidden Boot Partition Update (Preserve 100% Data):** Safely updates ONLY the hidden FAT32 boot partition of a Dual-Partition USB from a new ISO without touching customer ISOs, drivers, or data on Partition 2 (`update_hidden_boot_preserve_data_async`).
+- **Standalone PXE LAN Boot (`ProxyDHCP` UDP 4011 + TFTP RFC 7440 `windowsize`):** Built-in pure-Rust PXE 2.1 ProxyDHCP responder (UEFI x64/ARM64/IA32 + Legacy BIOS, `yiaddr=0.0.0.0`) + windowed TFTP bursts (up to 16 packets/ACK) requiring zero router Option 66/67 configuration.
+- **1-Click 17 KiB MBR+GPT Partition Table Backup (`LBA 0..33` + SHA-256):** Saves Protective MBR, Primary GPT Header, and 128 partition entries with fail-closed SHA-256 verification before risky partition edits.
+- **Bilingual `VI / EN` Shell & Persistence:** TopBar `VI / EN` toggle switching sidebar/shell labels immediately and persisting `lang` in `settings.json`.
+- **Real Hardware Mic Capture & Software GPU Detection:** Background WinMM `waveInOpen` 350 ms PCM16 real dBFS measurement; detects `llvmpipe`/`Microsoft Basic Render`/`GDI Generic` software OpenGL and warns clearly in GPU Stress.
+- **Expanded Hardware & Cross-Platform Support:** Added Intel Core Ultra 14th–15th Gen VMD/RST & Serial IO I2C Touchpad to `vendor-drivers-catalog.json`; auto-inject `<USB>:\Drivers` & `KHC-Toolbox\Drivers` in Zero-ADK WinPE; Linux `parted` & macOS `diskutil` resize/create partition backends; ALSA HDA/USB audio drivers preserved in `KHC-Boot-Live.iso`.
+
+### Security & Hardening
+- **Crypto Vault:** Blocks `src == dst` data loss, atomic `.tmp` + rename writes, min 8-char password & 300,000 PBKDF2 iterations, trailing-byte tamper detection, and `Drop` zeroize for `Poly1305`.
+- **UEFI, Raw USB & HTTP LAN:** Linux `efibootmgr` prepends `BootOrder` (never wipes other entries) + locale-agnostic `bcdedit` parser; Head+Mid+Tail SHA-256 read-back detects fake-capacity USB drives; macOS `diskutil info` blocks all internal disks; constant-time HTTP PIN + `X-KHC-Pin` header + 429 rate-limit lockout + fail-closed canonicalize.
+- **Forensics & Diagnostics:** Fragmented NTFS `$MFT` data-runlist scanning, APFS OMAP B-Tree resolution + 256 MiB batch scan, ext4 depth-5 extents + triple indirect + streaming extract, FAT32 LFN (`0x0F`) + cluster chain + 4 MiB streaming lost-partition scan, 64-bit GPU VRAM registry probe, Win32 `GetTokenInformation(TokenElevation)`, symlink/junction loop protection, complete WinTune `UndoRestore`, double-quoted `/unattend:` + `finally Dismount-DiskImage`, and unsigned `.exe` quarantine.
+
 ## [3.6.0] - 2026-12-27
 ### Added
 - **Universal App Search & 1-Click Silent Install:** Search any app directly via Winget (Windows), Homebrew (macOS), or Apt (Linux) with package source badge (`winget`/`msstore`), `Cài ngay` & `Tải Offline` buttons.

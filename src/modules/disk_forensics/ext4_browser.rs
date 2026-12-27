@@ -86,8 +86,115 @@ fn read_inode_bytes(
     Ok(raw)
 }
 
-/// Reads file/directory data blocks from an ext2/ext3/ext4 inode (supports both ext4 extent tree
-/// depth 0..1 and classic ext2/3 direct blocks 0..11).
+fn collect_ext4_extents(
+    f: &mut File,
+    part_offset: u64,
+    sb: Ext4Super,
+    node: &[u8],
+    out: &mut Vec<u8>,
+    total_size: usize,
+    recursion: u8,
+) -> Result<(), String> {
+    if node.len() < 12 || recursion > 5 || out.len() >= total_size {
+        return Ok(());
+    }
+    if u16::from_le_bytes([node[0], node[1]]) != 0xF30A {
+        return Ok(());
+    }
+    let entries = u16::from_le_bytes([node[2], node[3]]) as usize;
+    let depth = u16::from_le_bytes([node[6], node[7]]);
+    let max_entries = ((node.len().saturating_sub(12)) / 12).min(entries);
+    if depth == 0 {
+        for e in 0..max_entries {
+            if out.len() >= total_size {
+                break;
+            }
+            let off = 12 + e * 12;
+            let ee_len = u16::from_le_bytes([node[off + 4], node[off + 5]]) as u64;
+            let len_blks = if ee_len > 32768 {
+                ee_len - 32768
+            } else {
+                ee_len
+            };
+            let start_hi = u16::from_le_bytes([node[off + 6], node[off + 7]]) as u64;
+            let start_lo =
+                u32::from_le_bytes([node[off + 8], node[off + 9], node[off + 10], node[off + 11]])
+                    as u64;
+            let phys_blk = start_lo | (start_hi << 32);
+            let bytes_to_read =
+                ((len_blks * sb.block_size) as usize).min(total_size.saturating_sub(out.len()));
+            if bytes_to_read == 0 {
+                break;
+            }
+            let mut chunk = vec![0u8; bytes_to_read];
+            read_exact_at(f, part_offset + phys_blk * sb.block_size, &mut chunk)?;
+            out.extend_from_slice(&chunk);
+        }
+    } else {
+        let mut child_buf = vec![0u8; sb.block_size as usize];
+        for e in 0..max_entries {
+            if out.len() >= total_size {
+                break;
+            }
+            let off = 12 + e * 12;
+            let leaf_lo =
+                u32::from_le_bytes([node[off + 4], node[off + 5], node[off + 6], node[off + 7]])
+                    as u64;
+            let leaf_hi = u16::from_le_bytes([node[off + 8], node[off + 9]]) as u64;
+            let child_blk = leaf_lo | (leaf_hi << 32);
+            if child_blk == 0 {
+                continue;
+            }
+            read_exact_at(f, part_offset + child_blk * sb.block_size, &mut child_buf)?;
+            collect_ext4_extents(
+                f,
+                part_offset,
+                sb,
+                &child_buf,
+                out,
+                total_size,
+                recursion + 1,
+            )?;
+        }
+    }
+    Ok(())
+}
+
+fn read_ext2_indirect(
+    f: &mut File,
+    part_offset: u64,
+    sb: Ext4Super,
+    blk: u64,
+    level: u8,
+    out: &mut Vec<u8>,
+    total_size: usize,
+) -> Result<(), String> {
+    if blk == 0 || out.len() >= total_size {
+        return Ok(());
+    }
+    if level == 0 {
+        let take = (sb.block_size as usize).min(total_size - out.len());
+        let mut chunk = vec![0u8; take];
+        read_exact_at(f, part_offset + blk * sb.block_size, &mut chunk)?;
+        out.extend_from_slice(&chunk);
+        return Ok(());
+    }
+    let mut ptr_buf = vec![0u8; sb.block_size as usize];
+    read_exact_at(f, part_offset + blk * sb.block_size, &mut ptr_buf)?;
+    for &[b0, b1, b2, b3] in ptr_buf.as_chunks::<4>().0 {
+        if out.len() >= total_size {
+            break;
+        }
+        let child = u32::from_le_bytes([b0, b1, b2, b3]) as u64;
+        if child != 0 {
+            read_ext2_indirect(f, part_offset, sb, child, level - 1, out, total_size)?;
+        }
+    }
+    Ok(())
+}
+
+/// Reads file/directory data blocks from an ext2/ext3/ext4 inode (supports ext4 extent trees
+/// of any depth up to 5, plus classic ext2/3 direct blocks 0..11 and single/double indirect blocks).
 fn read_inode_data(
     f: &mut File,
     part_offset: u64,
@@ -109,41 +216,12 @@ fn read_inode_data(
     let total_size = ((size_lo | (size_hi << 32)) as usize).min(max_bytes);
     let flags = u32::from_le_bytes([inode[32], inode[33], inode[34], inode[35]]);
     let i_block = &inode[40..100];
-    let mut out = Vec::with_capacity(total_size);
+    let mut out = Vec::with_capacity(total_size.min(4 * 1024 * 1024));
 
     if (flags & 0x0008_0000) != 0 && u16::from_le_bytes([i_block[0], i_block[1]]) == 0xF30A {
-        // ext4 Extent tree
-        let entries = u16::from_le_bytes([i_block[2], i_block[3]]) as usize;
-        let depth = u16::from_le_bytes([i_block[6], i_block[7]]);
-        if depth == 0 {
-            for e in 0..entries.min(4) {
-                let off = 12 + e * 12;
-                let ee_len = u16::from_le_bytes([i_block[off + 4], i_block[off + 5]]) as u64;
-                let len_blks = if ee_len > 32768 {
-                    ee_len - 32768
-                } else {
-                    ee_len
-                };
-                let start_hi = u16::from_le_bytes([i_block[off + 6], i_block[off + 7]]) as u64;
-                let start_lo = u32::from_le_bytes([
-                    i_block[off + 8],
-                    i_block[off + 9],
-                    i_block[off + 10],
-                    i_block[off + 11],
-                ]) as u64;
-                let phys_blk = start_lo | (start_hi << 32);
-                let bytes_to_read =
-                    ((len_blks * sb.block_size) as usize).min(total_size.saturating_sub(out.len()));
-                if bytes_to_read == 0 {
-                    break;
-                }
-                let mut chunk = vec![0u8; bytes_to_read];
-                read_exact_at(f, part_offset + phys_blk * sb.block_size, &mut chunk)?;
-                out.extend_from_slice(&chunk);
-            }
-        }
+        collect_ext4_extents(f, part_offset, sb, i_block, &mut out, total_size, 0)?;
     } else {
-        // Classic ext2/ext3 direct blocks (up to 12 blocks)
+        // Classic ext2/ext3 direct blocks (0..11) + single indirect (12) + double indirect (13)
         for b in 0..12 {
             if out.len() >= total_size {
                 break;
@@ -154,16 +232,124 @@ fn read_inode_data(
                 i_block[b * 4 + 2],
                 i_block[b * 4 + 3],
             ]) as u64;
-            if blk == 0 {
-                continue;
-            }
-            let take = (sb.block_size as usize).min(total_size - out.len());
-            let mut chunk = vec![0u8; take];
-            read_exact_at(f, part_offset + blk * sb.block_size, &mut chunk)?;
-            out.extend_from_slice(&chunk);
+            read_ext2_indirect(f, part_offset, sb, blk, 0, &mut out, total_size)?;
         }
+        let s_ind = u32::from_le_bytes([i_block[48], i_block[49], i_block[50], i_block[51]]) as u64;
+        read_ext2_indirect(f, part_offset, sb, s_ind, 1, &mut out, total_size)?;
+        let d_ind = u32::from_le_bytes([i_block[52], i_block[53], i_block[54], i_block[55]]) as u64;
+        read_ext2_indirect(f, part_offset, sb, d_ind, 2, &mut out, total_size)?;
+        let t_ind = u32::from_le_bytes([i_block[56], i_block[57], i_block[58], i_block[59]]) as u64;
+        read_ext2_indirect(f, part_offset, sb, t_ind, 3, &mut out, total_size)?;
     }
     Ok(out)
+}
+
+/// Streams file data blocks from an ext2/ext3/ext4 inode directly to a `Write` sink without
+/// holding large files in RAM (supports ext4 extents up to depth 5 & ext2/3 direct+indirect).
+fn stream_inode_to_writer(
+    f: &mut File,
+    part_offset: u64,
+    sb: Ext4Super,
+    inode: &[u8],
+    sink: &mut dyn Write,
+    max_bytes: u64,
+) -> Result<u64, String> {
+    if inode.len() < 128 {
+        return Err("Inode ext4 quá ngắn.".to_string());
+    }
+    let size_lo = u32::from_le_bytes([inode[4], inode[5], inode[6], inode[7]]) as u64;
+    let mode = u16::from_le_bytes([inode[0], inode[1]]);
+    let is_reg = (mode & 0xF000) == 0x8000;
+    let size_hi = if is_reg {
+        u32::from_le_bytes([inode[108], inode[109], inode[110], inode[111]]) as u64
+    } else {
+        0
+    };
+    let total_size = (size_lo | (size_hi << 32)).min(max_bytes);
+    if total_size <= 4 * 1024 * 1024 {
+        let data = read_inode_data(f, part_offset, sb, inode, total_size as usize)?;
+        sink.write_all(&data).map_err(fmt_err)?;
+        return Ok(data.len() as u64);
+    }
+    // For large files (> 4 MiB), stream extent runs in 256 KiB chunks to keep RAM < 1 MB
+    let flags = u32::from_le_bytes([inode[32], inode[33], inode[34], inode[35]]);
+    let i_block = &inode[40..100];
+    if (flags & 0x0008_0000) != 0 && u16::from_le_bytes([i_block[0], i_block[1]]) == 0xF30A {
+        let mut written = 0u64;
+        let mut copy_buf = vec![0u8; 256 * 1024];
+        let mut stack: Vec<(Vec<u8>, u8)> = vec![(i_block.to_vec(), 0)];
+        while let Some((node, rec)) = stack.pop() {
+            if node.len() < 12 || rec > 5 || written >= total_size {
+                continue;
+            }
+            if u16::from_le_bytes([node[0], node[1]]) != 0xF30A {
+                continue;
+            }
+            let entries = u16::from_le_bytes([node[2], node[3]]) as usize;
+            let depth = u16::from_le_bytes([node[6], node[7]]);
+            let max_e = ((node.len().saturating_sub(12)) / 12).min(entries);
+            if depth == 0 {
+                for e in 0..max_e {
+                    if written >= total_size {
+                        break;
+                    }
+                    let off = 12 + e * 12;
+                    let ee_len = u16::from_le_bytes([node[off + 4], node[off + 5]]) as u64;
+                    let len_blks = if ee_len > 32768 {
+                        ee_len - 32768
+                    } else {
+                        ee_len
+                    };
+                    let hi = u16::from_le_bytes([node[off + 6], node[off + 7]]) as u64;
+                    let lo = u32::from_le_bytes([
+                        node[off + 8],
+                        node[off + 9],
+                        node[off + 10],
+                        node[off + 11],
+                    ]) as u64;
+                    let phys_off = part_offset + (lo | (hi << 32)) * sb.block_size;
+                    let mut remain = (len_blks * sb.block_size).min(total_size - written);
+                    let mut cur_off = phys_off;
+                    while remain > 0 {
+                        let take = (remain as usize).min(copy_buf.len());
+                        read_exact_at(f, cur_off, &mut copy_buf[..take])?;
+                        sink.write_all(&copy_buf[..take]).map_err(fmt_err)?;
+                        cur_off += take as u64;
+                        remain -= take as u64;
+                        written += take as u64;
+                    }
+                }
+            } else {
+                for e in (0..max_e).rev() {
+                    let off = 12 + e * 12;
+                    let lo = u32::from_le_bytes([
+                        node[off + 4],
+                        node[off + 5],
+                        node[off + 6],
+                        node[off + 7],
+                    ]) as u64;
+                    let hi = u16::from_le_bytes([node[off + 8], node[off + 9]]) as u64;
+                    let child_blk = lo | (hi << 32);
+                    if child_blk != 0 {
+                        let mut child_buf = vec![0u8; sb.block_size as usize];
+                        read_exact_at(f, part_offset + child_blk * sb.block_size, &mut child_buf)?;
+                        stack.push((child_buf, rec + 1));
+                    }
+                }
+            }
+        }
+        Ok(written)
+    } else {
+        let data = read_inode_data(
+            f,
+            part_offset,
+            sb,
+            inode,
+            total_size.min(64 * 1024 * 1024) as usize,
+        )?;
+        sink.write_all(&data).map_err(fmt_err)?;
+        Ok(data.len() as u64)
+    }
 }
 
 /// Lists files inside a Linux ext2/ext3/ext4 partition (up to depth 4) directly from Windows/WinPE
@@ -182,7 +368,7 @@ pub fn browse_ext4_files(
     let mut stack: Vec<(u32, String, usize)> = vec![(2, String::new(), 0)]; // inode #2 = root `/`
 
     while let Some((dir_ino, prefix, depth)) = stack.pop() {
-        if out.len() >= max_entries || depth > 4 {
+        if out.len() >= max_entries || depth > 12 {
             continue;
         }
         let Ok(inode_raw) = read_inode_bytes(&mut f, part_offset, sb, dir_ino) else {
@@ -253,14 +439,22 @@ pub fn extract_ext4_file(
         File::open(source).map_err(|e| format!("Không mở được nguồn ext4 {source}: {e}"))?;
     let sb = parse_ext4_super(&mut f, part_offset)?;
     let inode_raw = read_inode_bytes(&mut f, part_offset, sb, entry.inode)?;
-    let data = read_inode_data(&mut f, part_offset, sb, &inode_raw, 64 * 1024 * 1024)?;
 
     let safe_rel = sanitize_rel_path(&entry.path, &format!("inode_{}.bin", entry.inode));
     let out_path = dest_dir.join(&safe_rel);
     if let Some(p) = out_path.parent() {
         fs::create_dir_all(p).map_err(fmt_err)?;
     }
-    fs::write(&out_path, &data).map_err(fmt_err)?;
+    let mut out_file = File::create(&out_path).map_err(fmt_err)?;
+    stream_inode_to_writer(
+        &mut f,
+        part_offset,
+        sb,
+        &inode_raw,
+        &mut out_file,
+        512 * 1024 * 1024,
+    )?;
+    out_file.flush().map_err(fmt_err)?;
     Ok(out_path)
 }
 

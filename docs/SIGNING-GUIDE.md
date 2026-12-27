@@ -16,5 +16,5 @@ Do `dism.exe /Mount-Image` bắt buộc quyền Administrator của Windows:
 1. Chuột phải vào `winpe\RUN-BUILD-WINPE.bat` → chọn **Run as administrator**.
 2. Script sẽ tự động:
    - Mount `winpe.wim`, nhúng `WinPE-SecureStartup` (BitLocker), `WinPE-WinReCfg`, `WinPE-SRT`, `WinPE-ArchiveTools`, `WinPE-WMI`, `WinPE-PowerShell`, `WinPE-StorageWMI`.
-   - Bơm toàn bộ driver đã ký (37 gói `209.1 MB` trong `D:\Dev-Data\Cache\KHC-Boot-Drivers-WinPE`, bao gồm Intel VMD/NVMe/LAN/Wi-Fi).
+   - Bơm toàn bộ driver đã ký từ thư mục `-DriversDir` (mặc định `drivers_out\`, gồm Intel VMD/NVMe/LAN/Wi-Fi).
    - Nhúng `khc-boot.exe` mới nhất và chạy kiểm chứng `winpe\verify-winpe-iso.ps1`.

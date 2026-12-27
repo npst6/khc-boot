@@ -44,16 +44,41 @@ pub fn json_escape(s: &str) -> String {
     out
 }
 
-/// Finds the slice immediately after `"key":` (skipping whitespace) inside a JSON snippet.
+/// Proper JSON key scanner: skips string literal contents (respecting escapes) so a `"key":`
+/// sequence inside a string value can NEVER falsely match an object key.
 pub fn json_value_after<'a>(json: &'a str, key: &str) -> Option<&'a str> {
-    let pat = format!("\"{key}\"");
-    let mut rest = json;
-    while let Some(pos) = rest.find(&pat) {
-        let after = rest[pos + pat.len()..].trim_start();
-        if let Some(val) = after.strip_prefix(':') {
-            return Some(val.trim_start());
+    let bytes = json.as_bytes();
+    let mut i = 0usize;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'"' => {
+                // Parse string token boundaries
+                let start = i;
+                i += 1;
+                while i < bytes.len() {
+                    if bytes[i] == b'\\' {
+                        i = (i + 2).min(bytes.len());
+                        continue;
+                    }
+                    if bytes[i] == b'"' {
+                        i += 1;
+                        break;
+                    }
+                    i += 1;
+                }
+                let raw_tok = &json[start..i];
+                // Check if this string token is followed by ':' (making it an object key)
+                let after = json[i..].trim_start();
+                if let Some(val) = after.strip_prefix(':') {
+                    if let Some((decoded, _)) = json_parse_str_lit(raw_tok) {
+                        if decoded == key {
+                            return Some(val.trim_start());
+                        }
+                    }
+                }
+            }
+            _ => i += 1,
         }
-        rest = &rest[pos + pat.len()..];
     }
     None
 }
@@ -357,15 +382,36 @@ pub fn pick_file_dialog(title: &str) -> Option<String> {
     }
     #[cfg(all(not(test), not(target_os = "windows"), not(target_os = "macos")))]
     {
-        let mut c = silent_cmd("zenity");
-        c.args(["--file-selection", &format!("--title={title}")]);
-        let out = run_cmd_with_timeout(c, std::time::Duration::from_secs(120)).ok()?;
-        let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
-        if out.status.success() && !s.is_empty() {
-            Some(s)
-        } else {
-            None
+        for (bin, args) in [
+            (
+                "zenity",
+                vec!["--file-selection".to_string(), format!("--title={title}")],
+            ),
+            (
+                "kdialog",
+                vec![
+                    "--getopenfilename".to_string(),
+                    ".".to_string(),
+                    "--title".to_string(),
+                    title.to_string(),
+                ],
+            ),
+            (
+                "yad",
+                vec!["--file".to_string(), format!("--title={title}")],
+            ),
+        ] {
+            let mut c = silent_cmd(bin);
+            c.args(&args);
+            if let Ok(out) = run_cmd_with_timeout(c, std::time::Duration::from_secs(120)) {
+                let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
+                if out.status.success() && !s.is_empty() {
+                    return Some(s);
+                }
+                return None;
+            }
         }
+        None
     }
 }
 
@@ -451,19 +497,44 @@ pub fn pick_folder_dialog(title: &str) -> Option<String> {
     }
     #[cfg(all(not(test), not(target_os = "windows"), not(target_os = "macos")))]
     {
-        let mut c = silent_cmd("zenity");
-        c.args([
-            "--file-selection",
-            "--directory",
-            &format!("--title={title}"),
-        ]);
-        let out = run_cmd_with_timeout(c, std::time::Duration::from_secs(120)).ok()?;
-        let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
-        if out.status.success() && !s.is_empty() {
-            Some(s)
-        } else {
-            None
+        for (bin, args) in [
+            (
+                "zenity",
+                vec![
+                    "--file-selection".to_string(),
+                    "--directory".to_string(),
+                    format!("--title={title}"),
+                ],
+            ),
+            (
+                "kdialog",
+                vec![
+                    "--getexistingdirectory".to_string(),
+                    ".".to_string(),
+                    "--title".to_string(),
+                    title.to_string(),
+                ],
+            ),
+            (
+                "yad",
+                vec![
+                    "--file".to_string(),
+                    "--directory".to_string(),
+                    format!("--title={title}"),
+                ],
+            ),
+        ] {
+            let mut c = silent_cmd(bin);
+            c.args(&args);
+            if let Ok(out) = run_cmd_with_timeout(c, std::time::Duration::from_secs(120)) {
+                let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
+                if out.status.success() && !s.is_empty() {
+                    return Some(s);
+                }
+                return None;
+            }
         }
+        None
     }
 }
 
@@ -607,12 +678,6 @@ fn spawn_power_cmd(mut cmd: Command) -> Result<(), String> {
         .spawn()
         .map(|_| ())
         .map_err(fmt_err)
-}
-
-#[cfg(target_os = "windows")]
-#[cfg_attr(coverage_nightly, coverage(off))]
-fn robocopy_spawn_err(e: std::io::Error) -> String {
-    format!("Lỗi chạy robocopy: {e}")
 }
 
 #[cfg_attr(coverage_nightly, coverage(off))]
@@ -879,7 +944,11 @@ fn append_app_log_in(dir: &Path, category: &str, message: &str) {
     let path = dir.join("khc-boot.log");
     if let Ok(meta) = std::fs::metadata(&path) {
         if meta.len() > 1024 * 1024 {
-            let _ = std::fs::remove_file(&path);
+            let rotated = path.with_extension("log.1");
+            let _ = std::fs::remove_file(&rotated);
+            if std::fs::rename(&path, &rotated).is_err() {
+                let _ = std::fs::remove_file(&path);
+            }
         }
     }
     if let Ok(mut f) = std::fs::OpenOptions::new()
@@ -1012,14 +1081,52 @@ pub fn open_target(target: &str) -> Result<(), String> {
 }
 
 /// Cross-platform check for Administrator (Windows) or root (Linux / macOS).
+/// On Windows, queries Win32 `GetTokenInformation(TokenElevation)` directly (instant, zero subprocess,
+/// works reliably on WinPE and Windows machines where `LanmanServer` is disabled).
 pub fn is_elevated() -> bool {
     #[cfg(target_os = "windows")]
     {
-        silent_cmd("net")
-            .args(["session"])
-            .output()
-            .map(|o| o.status.success())
-            .unwrap_or(false)
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn GetCurrentProcess() -> *mut core::ffi::c_void;
+            fn CloseHandle(h_object: *mut core::ffi::c_void) -> i32;
+        }
+        #[link(name = "advapi32")]
+        extern "system" {
+            fn OpenProcessToken(
+                process_handle: *mut core::ffi::c_void,
+                desired_access: u32,
+                token_handle: *mut *mut core::ffi::c_void,
+            ) -> i32;
+            fn GetTokenInformation(
+                token_handle: *mut core::ffi::c_void,
+                token_information_class: u32,
+                token_information: *mut core::ffi::c_void,
+                token_information_length: u32,
+                return_length: *mut u32,
+            ) -> i32;
+        }
+        const TOKEN_QUERY: u32 = 0x0008;
+        const TOKEN_ELEVATION_CLASS: u32 = 20;
+        let mut token: *mut core::ffi::c_void = core::ptr::null_mut();
+        if unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) } == 0
+            || token.is_null()
+        {
+            return false;
+        }
+        let mut elevated: u32 = 0;
+        let mut ret_len: u32 = 0;
+        let ok = unsafe {
+            GetTokenInformation(
+                token,
+                TOKEN_ELEVATION_CLASS,
+                (&mut elevated as *mut u32).cast(),
+                core::mem::size_of::<u32>() as u32,
+                &mut ret_len,
+            )
+        };
+        unsafe { CloseHandle(token) };
+        ok != 0 && elevated != 0
     }
     #[cfg(not(target_os = "windows"))]
     {
@@ -1115,7 +1222,7 @@ pub fn copy_large_file(src: &Path, dst_dir: &Path) -> Result<PathBuf, String> {
         .ok_or_else(|| "Đường dẫn tệp nguồn không hợp lệ".to_string())?;
     let dst_file = dst_dir.join(fname);
 
-    #[cfg(target_os = "windows")]
+    #[cfg(all(target_os = "windows", not(test)))]
     {
         let src_dir = src
             .parent()
@@ -1123,19 +1230,18 @@ pub fn copy_large_file(src: &Path, dst_dir: &Path) -> Result<PathBuf, String> {
             .unwrap_or_default();
         let dst_str = dst_dir.to_string_lossy().to_string();
         let name_str = fname.to_string_lossy().to_string();
-        let st = silent_cmd("robocopy")
-            .args([&src_dir, &dst_str, &name_str, "/J", "/NP", "/R:1", "/W:1"])
-            .status()
-            .map_err(robocopy_spawn_err)?;
-        if st.code().unwrap_or(99) < 8 {
+        let mut cmd = silent_cmd("robocopy");
+        cmd.args([&src_dir, &dst_str, &name_str, "/J", "/NP", "/R:1", "/W:1"]);
+        let out = run_cmd_with_timeout(cmd, std::time::Duration::from_secs(1800))?;
+        if out.status.code().unwrap_or(99) < 8 {
             return Ok(dst_file);
         }
-        Err(format!("robocopy lỗi (mã {:?})", st.code()))
+        Err(format!("robocopy lỗi (mã {:?})", out.status.code()))
     }
 
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(any(not(target_os = "windows"), test))]
     {
-        fs::copy(src, &dst_file).map_err(|e| e.to_string())?;
+        std::fs::copy(src, &dst_file).map_err(|e| e.to_string())?;
         Ok(dst_file)
     }
 }

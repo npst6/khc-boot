@@ -43,6 +43,7 @@ fn new_headless_app_for_test() -> KhcBootApp {
             iso_repo_dir: std::env::temp_dir().to_string_lossy().into_owned(),
             auto_update: false,
             ui_zoom: 1.0,
+            lang: ui::i18n::Lang::Vi,
         }),
         None,
     );

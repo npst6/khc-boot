@@ -1629,9 +1629,47 @@ fn download_ms_catalog_esd(
 
     let res = download_direct_file(dir, &esd_url, out_filename, label);
     if res.contains("Tải thành công") && !sha1.is_empty() {
-        format!("{res} · Microsoft Catalog SHA-1: {sha1}")
+        let esd_path = dir.join(out_filename);
+        let verify_note = verify_downloaded_sha1(&esd_path, &sha1);
+        format!("{res}{verify_note}")
     } else {
         res
+    }
+}
+
+fn verify_downloaded_sha1(path: &std::path::Path, expected_sha1: &str) -> String {
+    #[cfg(target_os = "windows")]
+    {
+        let escaped = crate::modules::platform::ps_escape_single_quoted(&path.to_string_lossy());
+        let script = format!(
+            "$h = [System.Security.Cryptography.SHA1]::Create(); $fs = [System.IO.File]::OpenRead('{escaped}'); try {{ ([System.BitConverter]::ToString($h.ComputeHash($fs)) -replace '-','').ToLowerInvariant() }} finally {{ $fs.Dispose(); $h.Dispose() }}"
+        );
+        let mut cmd = silent_cmd("powershell");
+        cmd.args(["-NoProfile", "-Command", &script]);
+        match crate::modules::platform::run_cmd_with_timeout(
+            cmd,
+            std::time::Duration::from_secs(120),
+        ) {
+            Ok(o) if o.status.success() => {
+                let got = String::from_utf8_lossy(&o.stdout)
+                    .trim()
+                    .to_ascii_lowercase();
+                if got == expected_sha1.trim().to_ascii_lowercase() {
+                    format!(" · SHA-1 Microsoft KHỚP ({})", &got[..12.min(got.len())])
+                } else {
+                    let _ = std::fs::remove_file(path);
+                    format!(
+                        " · LỖI SHA-1 KHÔNG KHỚP (đã xóa tệp lỗi: got {got} != expected {expected_sha1})!"
+                    )
+                }
+            }
+            _ => format!(" · Microsoft Catalog SHA-1: {expected_sha1} (chưa đối chiếu được)"),
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = path;
+        format!(" · Microsoft Catalog SHA-1: {expected_sha1}")
     }
 }
 
@@ -1647,8 +1685,9 @@ fn verify_downloaded_authenticode(path: &std::path::Path) -> String {
             return String::new();
         }
         let escaped = crate::modules::platform::ps_escape_single_quoted(&path.to_string_lossy());
+        // Use .NET X509Certificate2 directly (avoids Microsoft.PowerShell.Security module failure under -NoProfile)
         let script = format!(
-            "$s = Get-AuthenticodeSignature -LiteralPath '{escaped}'; Write-Output \"$($s.Status)|$($s.SignerCertificate.Subject)\""
+            "try {{ $c = [System.Security.Cryptography.X509Certificates.X509Certificate2]::CreateFromSignedFile('{escaped}'); $ch = New-Object System.Security.Cryptography.X509Certificates.X509Chain; $ch.ChainPolicy.RevocationMode = 'NoCheck'; $ok = $ch.Build($c); if($ok){{ Write-Output \"Valid|$($c.Subject)\" }} else {{ Write-Output \"Untrusted|$($c.Subject)\" }} }} catch {{ Write-Output 'Unsigned|None' }}"
         );
         let mut cmd = silent_cmd("powershell");
         cmd.args(["-NoProfile", "-Command", &script]);
@@ -1661,7 +1700,18 @@ fn verify_downloaded_authenticode(path: &std::path::Path) -> String {
                 if raw.starts_with("Valid|") {
                     format!(" · Chữ ký số hợp lệ ({raw})")
                 } else {
-                    format!(" · CẢNH BÁO chữ ký số: {raw}")
+                    // Fail-closed quarantine: rename unsigned/untrusted .exe so user cannot accidentally double-click it
+                    let quarantined = path.with_extension("exe.unsigned.quarantine");
+                    if std::fs::rename(path, &quarantined).is_ok() {
+                        format!(
+                            " · CHẶN AN TOÀN: tệp chưa có chữ ký số hợp lệ ({raw}) — đã cách ly thành {}",
+                            quarantined.display()
+                        )
+                    } else {
+                        format!(
+                            " · CẢNH BÁO tệp chưa có chữ ký số hợp lệ ({raw}) — kiểm tra kỹ trước khi chạy!"
+                        )
+                    }
                 }
             }
             _ => " · Chưa xác minh được chữ ký số Authenticode".to_string(),

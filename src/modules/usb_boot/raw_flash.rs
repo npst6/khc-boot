@@ -86,21 +86,27 @@ if ($LASTEXITCODE -ne 0) {{ throw "diskpart clean thất bại (cần chạy KHC
             _ => return "Không đọc được dung lượng tệp ISO!".to_string(),
         };
         let dev_str = disk.letters.trim();
-        let valid_dev = if cfg!(target_os = "macos") {
-            dev_str.starts_with("/dev/disk")
-                && dev_str["/dev/disk".len()..]
-                    .chars()
-                    .all(|c| c.is_ascii_digit())
-                && dev_str != "/dev/disk0"
-        } else {
-            dev_str.starts_with("/dev/sd")
-                && dev_str.len() >= 8
-                && dev_str[7..].chars().all(|c| c.is_ascii_lowercase())
-        };
-        if !valid_dev {
+        if !is_valid_unix_raw_device(dev_str, cfg!(target_os = "macos")) {
             return format!(
                 "CHẶN AN TOÀN: Thiết bị '{dev_str}' không phải ổ USB rời hợp lệ! Hãy bấm Quét lại USB."
             );
+        }
+        // Extra macOS safety: reject any internal disk (Apple Silicon often uses disk0..disk3 internally)
+        #[cfg(target_os = "macos")]
+        {
+            let mut info = silent_cmd("diskutil");
+            info.args(["info", dev_str]);
+            if let Ok(o) = run_cmd_with_timeout(info, Duration::from_secs(10)) {
+                let txt = String::from_utf8_lossy(&o.stdout);
+                if txt.contains("Device Location:           Internal")
+                    || txt.contains("Internal:                  Yes")
+                    || (txt.contains("Internal") && !txt.contains("External"))
+                {
+                    return format!(
+                        "CHẶN AN TOÀN: {dev_str} là ổ cứng nội bộ (Internal), từ chối ghi Raw ISO!"
+                    );
+                }
+            }
         }
         crate::modules::platform::append_app_log(
             "USB_FLASH",
@@ -150,9 +156,11 @@ if ($LASTEXITCODE -ne 0) {{ throw "diskpart clean thất bại (cần chạy KHC
             if let (Ok(mut s_v), Ok(mut d_v)) =
                 (fs::File::open(iso_path), fs::File::open(&write_dev))
             {
-                let check_len = (total_bytes as usize).min(4 * 1024 * 1024);
-                return match verify_written_head_sha256(&mut s_v, &mut d_v, check_len) {
-                    Ok(sha) => format!("{msg} [Read-Back SHA-256 OK: {}..]", &sha[..12]),
+                return match verify_written_samples_sha256(&mut s_v, &mut d_v, total_bytes) {
+                    Ok(sha) => format!(
+                        "{msg} [Read-Back Head+Mid+Tail SHA-256 OK: {}..]",
+                        &sha[..12]
+                    ),
                     Err(e) => e,
                 };
             }
@@ -263,6 +271,67 @@ fn stream_iso_to_physical_drive(
     )
 }
 
+/// Validates a Unix raw block device path for USB flashing (Linux: `/dev/sdX`, `/dev/nvmeXnY`, `/dev/mmcblkX`;
+/// macOS: `/dev/diskN` with `N >= 1`).
+#[cfg(any(target_os = "linux", target_os = "macos", test))]
+pub(super) fn is_valid_unix_raw_device(dev_str: &str, is_macos: bool) -> bool {
+    if is_macos {
+        if let Some(num) = dev_str.strip_prefix("/dev/disk") {
+            return !num.is_empty() && num.chars().all(|c| c.is_ascii_digit()) && num != "0";
+        }
+        return false;
+    }
+    if let Some(rest) = dev_str.strip_prefix("/dev/sd") {
+        return !rest.is_empty() && rest.chars().all(|c| c.is_ascii_lowercase());
+    }
+    if let Some(rest) = dev_str.strip_prefix("/dev/nvme") {
+        if let Some((ctrl, ns)) = rest.split_once('n') {
+            return !ctrl.is_empty()
+                && !ns.is_empty()
+                && ctrl.chars().all(|c| c.is_ascii_digit())
+                && ns.chars().all(|c| c.is_ascii_digit());
+        }
+    }
+    if let Some(rest) = dev_str.strip_prefix("/dev/mmcblk") {
+        return !rest.is_empty() && rest.chars().all(|c| c.is_ascii_digit());
+    }
+    false
+}
+
+/// Verifies Head (up to 4 MiB) + Mid (1 MiB) + Tail (1 MiB) samples via SHA-256 to catch
+/// fake-capacity USB drives that silently wrap or return zeros beyond the first few megabytes.
+pub(super) fn verify_written_samples_sha256<R1, R2>(
+    src: &mut R1,
+    dst: &mut R2,
+    total_bytes: u64,
+) -> Result<String, String>
+where
+    R1: std::io::Read + std::io::Seek,
+    R2: std::io::Read + std::io::Seek,
+{
+    use std::io::SeekFrom;
+    let head_len = (total_bytes as usize).min(4 * 1024 * 1024);
+    let head_sha = verify_written_head_sha256(src, dst, head_len)?;
+    const SAMPLE: u64 = 1024 * 1024;
+    if total_bytes > 6 * 1024 * 1024 {
+        let mid_off = (total_bytes / 2) & !4095;
+        let tail_off = total_bytes.saturating_sub(SAMPLE) & !4095;
+        for (label, off) in [("Mid", mid_off), ("Tail", tail_off)] {
+            let len = (total_bytes.saturating_sub(off)).min(SAMPLE) as usize;
+            if len == 0 {
+                continue;
+            }
+            src.seek(SeekFrom::Start(off))
+                .map_err(|e| format!("Lỗi seek ISO ({label}): {e}"))?;
+            dst.seek(SeekFrom::Start(off))
+                .map_err(|e| format!("Lỗi seek USB ({label}): {e}"))?;
+            verify_written_head_sha256(src, dst, len)
+                .map_err(|e| format!("[{label} @ {} MB] {e}", off / (1024 * 1024)))?;
+        }
+    }
+    Ok(head_sha)
+}
+
 /// Reads back the first `max_bytes` (e.g. 4 MiB covering MBR/GPT + El Torito/EFI boot headers)
 /// from both the source ISO and the written USB raw device and compares SHA-256 hashes.
 /// Detects fake-capacity or dead-flash USB drives whose write-cache reports Ok but reads back zeros.
@@ -352,12 +421,53 @@ pub(super) fn stream_iso_to_device(
     drop(src);
     if msg.contains("HOÀN TẤT 100%") {
         if let (Ok(mut s_v), Ok(mut d_v)) = (fs::File::open(iso_path), fs::File::open(dst_path)) {
-            let check_len = (total_bytes as usize).min(4 * 1024 * 1024);
-            return match verify_written_head_sha256(&mut s_v, &mut d_v, check_len) {
-                Ok(sha) => format!("{msg} [Read-Back SHA-256 OK: {}..]", &sha[..12]),
+            return match verify_written_samples_sha256(&mut s_v, &mut d_v, total_bytes) {
+                Ok(sha) => format!(
+                    "{msg} [Read-Back Head+Mid+Tail SHA-256 OK: {}..]",
+                    &sha[..12]
+                ),
                 Err(e) => e,
             };
         }
     }
     msg
+}
+
+#[cfg(test)]
+#[cfg_attr(coverage_nightly, coverage(off))]
+mod tests {
+    use super::*;
+    use std::io::Cursor;
+
+    #[test]
+    fn unix_raw_device_validator_and_fake_usb_tail_detection_work() {
+        assert!(is_valid_unix_raw_device("/dev/sdb", false));
+        assert!(is_valid_unix_raw_device("/dev/nvme1n1", false));
+        assert!(is_valid_unix_raw_device("/dev/mmcblk0", false));
+        assert!(!is_valid_unix_raw_device("/dev/sdb1", false));
+        assert!(is_valid_unix_raw_device("/dev/disk2", true));
+        assert!(!is_valid_unix_raw_device("/dev/disk0", true));
+
+        // Simulate 7 MiB ISO where fake-capacity USB matches first 4 MiB but zeroes the tail!
+        let sz = 7 * 1024 * 1024;
+        let iso: Vec<u8> = (0..sz).map(|i| ((i * 17) & 0xFF) as u8).collect();
+        let mut good_usb = iso.clone();
+        assert!(verify_written_samples_sha256(
+            &mut Cursor::new(&iso),
+            &mut Cursor::new(&good_usb),
+            sz as u64
+        )
+        .is_ok());
+
+        // Corrupt tail (> 6 MiB) -> MUST fail!
+        let tail_start = sz - 65536;
+        good_usb[tail_start..].fill(0);
+        let err = verify_written_samples_sha256(
+            &mut Cursor::new(&iso),
+            &mut Cursor::new(&good_usb),
+            sz as u64,
+        )
+        .unwrap_err();
+        assert!(err.contains("Tail") && err.contains("SHA-256"));
+    }
 }

@@ -452,6 +452,23 @@ impl KhcBootApp {
         ui.add_space(8.0);
 
         show_card(ui, self.dark_mode, &mut |ui| {
+            let sw_renderer_note = self.gpu_shader.as_ref().and_then(|s| {
+                s.lock().ok().and_then(|g| {
+                    if g.is_software_renderer {
+                        Some(g.renderer_name.clone())
+                    } else {
+                        None
+                    }
+                })
+            });
+            if let Some(ref sw_name) = sw_renderer_note {
+                ui.colored_label(
+                    p.orange,
+                    format!(
+                        "CẢNH BÁO: Đang dùng Software OpenGL ({sw_name}) — bài test đang chạy trên CPU, không tải GPU phần cứng!"
+                    ),
+                );
+            }
             let shader_tag = if self.gpu_shader.is_some() {
                 "GLSL Hardware Shader (100% GPU Core)"
             } else {

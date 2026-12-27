@@ -172,7 +172,12 @@ fn query_windows_wmi_summary() -> String {
 $ErrorActionPreference='SilentlyContinue'
 $mb = Get-CimInstance Win32_BaseBoard | Select-Object -First 1
 $bios = Get-CimInstance Win32_BIOS | Select-Object -First 1
-$gpus = Get-CimInstance Win32_VideoController | ForEach-Object { "$($_.Name) ($([math]::Round($_.AdapterRAM/1GB,1)) GB)" }
+$gpus = Get-CimInstance Win32_VideoController | ForEach-Object {
+  $vram = [uint64]$_.AdapterRAM
+  $regMem = (Get-ItemProperty 'HKLM:\SYSTEM\ControlSet001\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}\0*' -Name 'HardwareInformation.qwMemorySize' -ErrorAction SilentlyContinue | Where-Object { $_.'HardwareInformation.qwMemorySize' -gt $vram } | Select-Object -First 1).'HardwareInformation.qwMemorySize'
+  if ($regMem) { $vram = [uint64]$regMem }
+  "$($_.Name) ($([math]::Round($vram/1GB,1)) GB)"
+}
 $rams = Get-CimInstance Win32_PhysicalMemory | ForEach-Object { "$($_.Manufacturer) $([math]::Round($_.Capacity/1GB,0))GB @ $($_.Speed)MHz" }
 $pds = Get-CimInstance -Namespace root\Microsoft\Windows\Storage -ClassName MSFT_PhysicalDisk | ForEach-Object { "$($_.FriendlyName) | Health=$($_.HealthStatus) | Size=$([math]::Round($_.Size/1GB,0))GB" }
 $bat = Get-CimInstance Win32_Battery | Select-Object -First 1
@@ -218,10 +223,11 @@ echo "Mainboard : $(cat /sys/class/dmi/id/board_vendor 2>/dev/null) $(cat /sys/c
 echo "BIOS      : $(cat /sys/class/dmi/id/bios_version 2>/dev/null)"
 echo "GPU       : $(lspci 2>/dev/null | grep -iE 'vga|3d|display' | cut -d: -f3 | tr '\n' ';')"
 echo "Disks     : $(lsblk -dn -o NAME,SIZE,MODEL 2>/dev/null | tr '\n' ';')"
-if [ -d /sys/class/power_supply/BAT0 ]; then
-  echo "Battery   : $(cat /sys/class/power_supply/BAT0/capacity 2>/dev/null)% ($(cat /sys/class/power_supply/BAT0/status 2>/dev/null))"
+BAT_DIR=$(ls -d /sys/class/power_supply/BAT* /sys/class/power_supply/CMB* 2>/dev/null | head -n1)
+if [ -n "$BAT_DIR" ] && [ -d "$BAT_DIR" ]; then
+  echo "Battery   : $(cat "$BAT_DIR/capacity" 2>/dev/null)% ($(cat "$BAT_DIR/status" 2>/dev/null))"
 else
-  echo "Battery   : Desktop / No BAT0"
+  echo "Battery   : Desktop / No Battery"
 fi
 "#;
         let mut cmd = silent_cmd("sh");

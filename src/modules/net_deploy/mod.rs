@@ -1,5 +1,6 @@
 mod auto_install;
 mod http_server;
+mod proxy_dhcp;
 mod tftp_server;
 mod win_deploy;
 pub mod wintune_slim;
@@ -383,6 +384,12 @@ impl NetDeployState {
     /// Runs Zero-USB, Zero-WinPE Direct-ISO Windows Repair (keep files/apps) or Clean Reinstall right on this PC.
     pub fn run_direct_iso_reinstall_async(&mut self, dry_run: bool) {
         if self.is_deploy_running() {
+            return;
+        }
+        if !dry_run && !self.direct_iso_confirm {
+            lock_mut(&self.deploy_shared).status =
+                "CHẶN AN TOÀN: Hãy tick xác nhận trước khi cài/sửa Windows trực tiếp từ ISO!"
+                    .to_string();
             return;
         }
         let xml_path = std::env::temp_dir().join("khc_direct_unattend.xml");
@@ -961,9 +968,31 @@ impl NetDeployState {
             Ok(socket) => {
                 let _ = socket.set_read_timeout(Some(Duration::from_millis(300)));
                 running.store(true, Ordering::SeqCst);
+                let proxy_note = match UdpSocket::bind(("0.0.0.0", 4011)) {
+                    Ok(psock) => {
+                        let _ = psock.set_read_timeout(Some(Duration::from_millis(300)));
+                        let srv_ip = self
+                            .http_bind_ip
+                            .parse::<std::net::Ipv4Addr>()
+                            .ok()
+                            .filter(|ip| !ip.is_unspecified())
+                            .unwrap_or(std::net::Ipv4Addr::new(127, 0, 0, 1));
+                        let p_run = Arc::clone(&running);
+                        let p_hits = Arc::clone(&hits);
+                        let p_st = Arc::clone(&status);
+                        crate::modules::platform::spawn_bg(Box::new(move || {
+                            proxy_dhcp::run_proxy_dhcp_loop(psock, srv_ip, p_run, p_hits, p_st);
+                        }));
+                        " + ProxyDHCP (UDP 4011)"
+                    }
+                    Err(_) => "",
+                };
                 {
                     let mut s = lock_mut(&status);
-                    *s = format!("ĐANG CHẠY PXE TFTP (UDP {port}) — gốc: {}", root.display());
+                    *s = format!(
+                        "ĐANG CHẠY PXE TFTP (UDP {port}){proxy_note} — gốc: {}",
+                        root.display()
+                    );
                 }
                 crate::modules::platform::spawn_bg(Box::new(move || {
                     run_tftp_loop(socket, root, running, hits, status);

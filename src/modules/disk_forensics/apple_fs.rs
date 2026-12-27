@@ -168,6 +168,79 @@ fn browse_hfs_plus(
     })
 }
 
+/// Resolves a physical block address from an APFS Object Map (`omap_phys_t` -> `omap_tree_oid` B-Tree).
+/// Allows locating APFS volume superblocks (`APSB`) anywhere on multi-TB containers without linear scanning.
+fn resolve_apfs_omap_paddr(
+    f: &mut File,
+    part_offset: u64,
+    block_size: u64,
+    omap_phys_blk: u64,
+    target_oid: u64,
+) -> Option<u64> {
+    if omap_phys_blk == 0 || target_oid == 0 {
+        return None;
+    }
+    let mut blk = vec![0u8; block_size as usize];
+    read_at(f, part_offset + omap_phys_blk * block_size, &mut blk).ok()?;
+    // omap_phys_t: om_tree_oid at offset 48 (after 32B obj_phys_t + 16B flags/snap/tree_type/snap_type)
+    let tree_blk = le64(&blk, 48);
+    if tree_blk == 0 {
+        return None;
+    }
+    let mut cur_blk = tree_blk;
+    for _ in 0..8 {
+        read_at(f, part_offset + cur_blk * block_size, &mut blk).ok()?;
+        let btn_flags = le16(&blk, 32);
+        let btn_level = le16(&blk, 34);
+        let btn_nkeys = le32(&blk, 36) as usize;
+        if btn_nkeys == 0 || btn_nkeys > 512 {
+            return None;
+        }
+        let toc_off = 56 + le16(&blk, 40) as usize;
+        let toc_len = le16(&blk, 42) as usize;
+        let key_area = toc_off + toc_len;
+        let val_end = if (btn_flags & 0x0001) != 0 {
+            block_size as usize - 40
+        } else {
+            block_size as usize
+        };
+        let is_fixed = (btn_flags & 0x0004) != 0;
+        let entry_sz = if is_fixed { 4 } else { 8 };
+        let mut best_child: Option<u64> = None;
+        let mut found_paddr: Option<u64> = None;
+        for ki in 0..btn_nkeys {
+            let te = toc_off + ki * entry_sz;
+            if te + entry_sz > key_area || key_area > val_end {
+                break;
+            }
+            let (k_off, v_off) = if is_fixed {
+                (le16(&blk, te) as usize, le16(&blk, te + 2) as usize)
+            } else {
+                (le16(&blk, te) as usize, le16(&blk, te + 4) as usize)
+            };
+            let kp = key_area + k_off;
+            if kp + 16 > val_end || v_off == 0 || v_off > val_end {
+                continue;
+            }
+            let vp = val_end - v_off;
+            let k_oid = le64(&blk, kp);
+            if btn_level == 0 {
+                if k_oid == target_oid && vp + 16 <= val_end {
+                    // omap_val_t: flags(4), size(4), paddr(8)
+                    found_paddr = Some(le64(&blk, vp + 8));
+                }
+            } else if k_oid <= target_oid && vp + 8 <= val_end {
+                best_child = Some(le64(&blk, vp));
+            }
+        }
+        if btn_level == 0 {
+            return found_paddr;
+        }
+        cur_blk = best_child?;
+    }
+    None
+}
+
 /// Parses an APFS container (`NXSB`) — extracts container capacity, all APFS volume names (`APSB`),
 /// encryption status, and unencrypted file entries (inode/drec/extent B-Tree leaf nodes) directly
 /// inside WinPE/Windows with 0 kernel drivers.
@@ -185,9 +258,46 @@ fn browse_apfs_container(
     }
 
     let file_len = f.metadata().map(|m| m.len()).unwrap_or(0);
-    let max_scan_blocks = ((file_len.saturating_sub(part_offset)) / block_size).min(4096);
+    let total_avail_blocks = file_len.saturating_sub(part_offset) / block_size;
+    // Scan up to 65,536 blocks (256 MiB for 4 KiB blocks) in 1 MiB sequential batches to stay fast & < 2 MiB RAM
+    let max_scan_blocks = total_avail_blocks.min(65_536);
     let mut vol_names: Vec<String> = Vec::new();
     let mut encrypted_vols = 0usize;
+
+    // Step 1: Walk Container OMAP (`nx_omap_oid` at +160, `nx_fs_oid[]` at +184) to discover APFS
+    // volumes located anywhere on multi-TB containers beyond the 256 MiB prefix window.
+    let nx_omap_oid = le64(nx, 160);
+    if nx_omap_oid > 0 {
+        let mut vblk = vec![0u8; block_size as usize];
+        for vi in 0..8 {
+            let fs_oid = le64(nx, 184 + vi * 8);
+            if fs_oid == 0 {
+                break;
+            }
+            if let Some(paddr) =
+                resolve_apfs_omap_paddr(f, part_offset, block_size, nx_omap_oid, fs_oid)
+            {
+                if read_at(f, part_offset + paddr * block_size, &mut vblk).is_ok()
+                    && &vblk[32..36] == b"APSB"
+                {
+                    if (le64(&vblk, 72) & 0x01) == 0 {
+                        encrypted_vols += 1;
+                    }
+                    if vblk.len() >= 768 {
+                        let raw_name = &vblk[704..768];
+                        let end = raw_name
+                            .iter()
+                            .position(|&b| b == 0)
+                            .unwrap_or(raw_name.len());
+                        let vname = String::from_utf8_lossy(&raw_name[..end]).trim().to_string();
+                        if !vname.is_empty() && !vol_names.contains(&vname) {
+                            vol_names.push(vname);
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     // Collect APFS File-System B-Tree records across scanned blocks:
     // dir_entries: (parent_oid, child_oid, name), extents: oid -> Vec<(phys_off, len)>, sizes: oid -> u64
@@ -196,127 +306,142 @@ fn browse_apfs_container(
     let mut inode_sizes: HashMap<u64, u64> = HashMap::new();
     let mut dir_names: HashMap<u64, (u64, String)> = HashMap::new();
 
-    let mut blk = vec![0u8; block_size as usize];
-    for bi in 1..max_scan_blocks {
-        if read_at(f, part_offset + bi * block_size, &mut blk).is_err() {
+    let batch_blocks = (1024 * 1024 / block_size).max(1);
+    let mut batch_buf = vec![0u8; (batch_blocks * block_size) as usize];
+    let mut cur_bi = 1u64;
+    while cur_bi < max_scan_blocks {
+        let count = batch_blocks.min(max_scan_blocks - cur_bi);
+        let byte_len = (count * block_size) as usize;
+        if read_at(
+            f,
+            part_offset + cur_bi * block_size,
+            &mut batch_buf[..byte_len],
+        )
+        .is_err()
+        {
             break;
         }
-        // Check for APFS Volume Superblock ("APSB" at +32)
-        if &blk[32..36] == b"APSB" {
-            let flags = le64(&blk, 72);
-            if (flags & 0x01) == 0 {
-                // Bit 0 clear = encrypted in APFS (APFS_FS_UNENCRYPTED = 0x1)
-                encrypted_vols += 1;
-            }
-            if blk.len() >= 768 {
-                let raw_name = &blk[704..768];
-                let end = raw_name
-                    .iter()
-                    .position(|&b| b == 0)
-                    .unwrap_or(raw_name.len());
-                let vname = String::from_utf8_lossy(&raw_name[..end]).trim().to_string();
-                if !vname.is_empty() && !vol_names.contains(&vname) {
-                    vol_names.push(vname);
+        for sub in 0..(count as usize) {
+            let blk = &batch_buf[sub * (block_size as usize)..(sub + 1) * (block_size as usize)];
+            // Check for APFS Volume Superblock ("APSB" at +32)
+            if &blk[32..36] == b"APSB" {
+                let flags = le64(blk, 72);
+                if (flags & 0x01) == 0 {
+                    // Bit 0 clear = encrypted in APFS (APFS_FS_UNENCRYPTED = 0x1)
+                    encrypted_vols += 1;
                 }
-            }
-            continue;
-        }
-
-        // Check for APFS B-Tree Leaf Node (o_type low 16 bits == 0x0002/0x0003, o_subtype == 0x000E = FSTREE)
-        let o_type = le32(&blk, 24) & 0xFFFF;
-        let o_subtype = le32(&blk, 28);
-        if (o_type == 0x0002 || o_type == 0x0003) && o_subtype == 0x000E {
-            let btn_flags = le16(&blk, 32);
-            let btn_level = le16(&blk, 34);
-            let btn_nkeys = le32(&blk, 36) as usize;
-            if (btn_flags & 0x0002) == 0 || btn_level != 0 || btn_nkeys == 0 || btn_nkeys > 256 {
+                if blk.len() >= 768 {
+                    let raw_name = &blk[704..768];
+                    let end = raw_name
+                        .iter()
+                        .position(|&b| b == 0)
+                        .unwrap_or(raw_name.len());
+                    let vname = String::from_utf8_lossy(&raw_name[..end]).trim().to_string();
+                    if !vname.is_empty() && !vol_names.contains(&vname) {
+                        vol_names.push(vname);
+                    }
+                }
                 continue;
             }
-            let toc_off = 56 + le16(&blk, 40) as usize;
-            let toc_len = le16(&blk, 42) as usize;
-            let key_area = toc_off + toc_len;
-            let val_end = if (btn_flags & 0x0001) != 0 {
-                block_size as usize - 40 // root node has btree_info_t trailer (40 bytes)
-            } else {
-                block_size as usize
-            };
-            let is_fixed = (btn_flags & 0x0004) != 0;
-            let entry_sz = if is_fixed { 4 } else { 8 };
-            for ki in 0..btn_nkeys {
-                let te = toc_off + ki * entry_sz;
-                if te + entry_sz > key_area || key_area > val_end {
-                    break;
-                }
-                let (k_off, k_len, v_off, v_len) = if is_fixed {
-                    (
-                        le16(&blk, te) as usize,
-                        8usize,
-                        le16(&blk, te + 2) as usize,
-                        8usize,
-                    )
-                } else {
-                    (
-                        le16(&blk, te) as usize,
-                        le16(&blk, te + 2) as usize,
-                        le16(&blk, te + 4) as usize,
-                        le16(&blk, te + 6) as usize,
-                    )
-                };
-                let kp = key_area + k_off;
-                if kp + k_len > val_end || k_len < 8 || v_off == 0 || v_off > val_end {
-                    continue;
-                }
-                let vp = val_end - v_off;
-                if vp + v_len > val_end {
-                    continue;
-                }
-                let obj_id_and_type = le64(&blk, kp);
-                let rec_type = (obj_id_and_type >> 60) as u8;
-                let oid = obj_id_and_type & 0x0FFF_FFFF_FFFF_FFFF;
 
-                match rec_type {
-                    // 3 = APFS_TYPE_INODE
-                    3 if v_len >= 92 => {
-                        let uncomp_sz = le64(&blk, vp + 72);
-                        if uncomp_sz > 0 {
-                            inode_sizes.insert(oid, uncomp_sz);
-                        }
+            // Check for APFS B-Tree Leaf Node (o_type low 16 bits == 0x0002/0x0003, o_subtype == 0x000E = FSTREE)
+            let o_type = le32(blk, 24) & 0xFFFF;
+            let o_subtype = le32(blk, 28);
+            if (o_type == 0x0002 || o_type == 0x0003) && o_subtype == 0x000E {
+                let btn_flags = le16(blk, 32);
+                let btn_level = le16(blk, 34);
+                let btn_nkeys = le32(blk, 36) as usize;
+                if (btn_flags & 0x0002) == 0 || btn_level != 0 || btn_nkeys == 0 || btn_nkeys > 256
+                {
+                    continue;
+                }
+                let toc_off = 56 + le16(blk, 40) as usize;
+                let toc_len = le16(blk, 42) as usize;
+                let key_area = toc_off + toc_len;
+                let val_end = if (btn_flags & 0x0001) != 0 {
+                    block_size as usize - 40 // root node has btree_info_t trailer (40 bytes)
+                } else {
+                    block_size as usize
+                };
+                let is_fixed = (btn_flags & 0x0004) != 0;
+                let entry_sz = if is_fixed { 4 } else { 8 };
+                for ki in 0..btn_nkeys {
+                    let te = toc_off + ki * entry_sz;
+                    if te + entry_sz > key_area || key_area > val_end {
+                        break;
                     }
-                    // 8 = APFS_TYPE_FILE_EXTENT
-                    8 if v_len >= 16 => {
-                        let len_and_flags = le64(&blk, vp);
-                        let ext_len = len_and_flags & 0x00FF_FFFF_FFFF_FFFF;
-                        let phys_blk = le64(&blk, vp + 8);
-                        if ext_len > 0 && phys_blk > 0 {
-                            file_extents
-                                .entry(oid)
-                                .or_default()
-                                .push((part_offset + phys_blk * block_size, ext_len));
-                        }
+                    let (k_off, k_len, v_off, v_len) = if is_fixed {
+                        (
+                            le16(blk, te) as usize,
+                            8usize,
+                            le16(blk, te + 2) as usize,
+                            8usize,
+                        )
+                    } else {
+                        (
+                            le16(blk, te) as usize,
+                            le16(blk, te + 2) as usize,
+                            le16(blk, te + 4) as usize,
+                            le16(blk, te + 6) as usize,
+                        )
+                    };
+                    let kp = key_area + k_off;
+                    if kp + k_len > val_end || k_len < 8 || v_off == 0 || v_off > val_end {
+                        continue;
                     }
-                    // 9 = APFS_TYPE_DIR_REC (drec_hashed_key: 8B hdr + 4B name_len_hash + UTF-8 name)
-                    9 if k_len >= 13 && v_len >= 18 => {
-                        let name_len = (le32(&blk, kp + 8) & 0x03FF) as usize;
-                        let n_start = kp + 12;
-                        let n_end = (n_start + name_len).min(kp + k_len);
-                        let raw_n = &blk[n_start..n_end];
-                        let trimmed = raw_n.strip_suffix(&[0]).unwrap_or(raw_n);
-                        let name = String::from_utf8_lossy(trimmed).into_owned();
-                        let child_id = le64(&blk, vp);
-                        let flags = le16(&blk, vp + 16) & 0x0F;
-                        if !name.is_empty() {
-                            if flags == 4 {
-                                // DT_DIR
-                                dir_names.insert(child_id, (oid, name));
-                            } else {
-                                dir_entries.push((oid, child_id, name));
+                    let vp = val_end - v_off;
+                    if vp + v_len > val_end {
+                        continue;
+                    }
+                    let obj_id_and_type = le64(blk, kp);
+                    let rec_type = (obj_id_and_type >> 60) as u8;
+                    let oid = obj_id_and_type & 0x0FFF_FFFF_FFFF_FFFF;
+
+                    match rec_type {
+                        // 3 = APFS_TYPE_INODE
+                        3 if v_len >= 92 => {
+                            let uncomp_sz = le64(blk, vp + 72);
+                            if uncomp_sz > 0 {
+                                inode_sizes.insert(oid, uncomp_sz);
                             }
                         }
+                        // 8 = APFS_TYPE_FILE_EXTENT
+                        8 if v_len >= 16 => {
+                            let len_and_flags = le64(blk, vp);
+                            let ext_len = len_and_flags & 0x00FF_FFFF_FFFF_FFFF;
+                            let phys_blk = le64(blk, vp + 8);
+                            if ext_len > 0 && phys_blk > 0 {
+                                file_extents
+                                    .entry(oid)
+                                    .or_default()
+                                    .push((part_offset + phys_blk * block_size, ext_len));
+                            }
+                        }
+                        // 9 = APFS_TYPE_DIR_REC (drec_hashed_key: 8B hdr + 4B name_len_hash + UTF-8 name)
+                        9 if k_len >= 13 && v_len >= 18 => {
+                            let name_len = (le32(blk, kp + 8) & 0x03FF) as usize;
+                            let n_start = kp + 12;
+                            let n_end = (n_start + name_len).min(kp + k_len);
+                            let raw_n = &blk[n_start..n_end];
+                            let trimmed = raw_n.strip_suffix(&[0]).unwrap_or(raw_n);
+                            let name = String::from_utf8_lossy(trimmed).into_owned();
+                            let child_id = le64(blk, vp);
+                            let flags = le16(blk, vp + 16) & 0x0F;
+                            if !name.is_empty() {
+                                if flags == 4 {
+                                    // DT_DIR
+                                    dir_names.insert(child_id, (oid, name));
+                                } else {
+                                    dir_entries.push((oid, child_id, name));
+                                }
+                            }
+                        }
+                        _ => {}
                     }
-                    _ => {}
                 }
             }
         }
+        cur_bi += count;
     }
 
     let mut files = Vec::new();

@@ -117,6 +117,28 @@ jobs:
         run: |
           ./target/release/khc-boot.exe --version
           cp target/release/khc-boot.exe khc-boot-windows-arm64.exe
+      - name: Sign Windows ARM64 binary via SignPath OSS (when secrets configured)
+        if: ${{ env.HAS_SIGNPATH == 'true' }}
+        env:
+          HAS_SIGNPATH: ${{ secrets.SIGNPATH_API_TOKEN != '' && secrets.SIGNPATH_ORG_ID != '' }}
+        uses: signpath/github-action-submit-signing-request@v2
+        with:
+          api-token: '${{ secrets.SIGNPATH_API_TOKEN }}'
+          organization-id: '${{ secrets.SIGNPATH_ORG_ID }}'
+          project-slug: 'khc-boot'
+          signing-policy-slug: 'release-signing'
+          artifact-configuration-slug: 'windows-exe'
+          github-artifact-id: ''
+          input-artifact-path: 'khc-boot-windows-arm64.exe'
+          output-artifact-path: 'signed-arm64/khc-boot-windows-arm64.exe'
+          wait-for-completion: true
+      - name: Promote signed ARM64 binary if produced
+        shell: bash
+        run: |
+          if [ -f signed-arm64/khc-boot-windows-arm64.exe ]; then
+            mv signed-arm64/khc-boot-windows-arm64.exe khc-boot-windows-arm64.exe
+            echo "Authenticode signed ARM64 binary promoted."
+          fi
       - uses: actions/upload-artifact@v7
         with:
           name: khc-boot-windows-arm64.exe
@@ -194,7 +216,7 @@ jobs:
             local BIN="$1"
             local OUT="$2"
             local VER="${GITHUB_REF_NAME#v}"
-            [ -n "$VER" ] || VER="3.5.1"
+            [ -n "$VER" ] || VER="$(grep -m1 '^version = ' Cargo.toml | cut -d'"' -f2)"
             local APP="KHC-Boot.app"
             rm -rf "$APP"
             mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
@@ -331,11 +353,11 @@ jobs:
         with:
           path: dist
           merge-multiple: true
-      - name: Verify all 4 OS binaries & generate SHA256SUMS.txt
+      - name: Verify all 6 OS binaries & generate SHA256SUMS.txt
         working-directory: dist
         run: |
           ls -lh
-          for f in khc-boot-windows-x64.exe khc-boot-linux-x64 khc-boot-macos-arm64 khc-boot-macos-x64 KHC-Boot-Live.iso; do
+          for f in khc-boot-windows-x64.exe khc-boot-windows-arm64.exe khc-boot-linux-x64 khc-boot-linux-arm64 khc-boot-macos-arm64 khc-boot-macos-x64 KHC-Boot-Live.iso; do
             test -s "$f" || { echo "::error::Missing or empty $f"; exit 1; }
           done
           cp ../docs/HUONG-DAN-SU-DUNG.md ./HUONG-DAN-SU-DUNG.md

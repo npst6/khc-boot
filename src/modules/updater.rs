@@ -712,9 +712,20 @@ fn run_self_update() -> String {
     }
 
     let suffix = select_asset_suffix();
-    let Some(asset) = rel.assets.iter().find(|a| {
-        a.name.ends_with(suffix) || (cfg!(target_os = "windows") && a.name.ends_with(".exe"))
-    }) else {
+    let Some(asset) = rel
+        .assets
+        .iter()
+        .find(|a| a.name.ends_with(suffix))
+        .or_else(|| {
+            if cfg!(all(target_os = "windows", target_arch = "x86_64")) {
+                rel.assets
+                    .iter()
+                    .find(|a| a.name.ends_with(".exe") && !a.name.contains("arm64"))
+            } else {
+                None
+            }
+        })
+    else {
         return format!("Bản {} chưa có tệp cài cho hệ điều hành này.", rel.tag_name);
     };
 

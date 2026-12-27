@@ -798,20 +798,31 @@ impl KhcBootApp {
             ui.label(&self.peripherals.audio_status);
             ui.add_space(6.0);
             ui.separator();
+            self.peripherals.poll_mic_webcam_probe();
             crate::ui::theme::hwrap(ui, &mut |ui| {
-                crate::ui::theme::strong(ui, "Microphone (dB) & Webcam:");
+                crate::ui::theme::strong(ui, "Microphone & Webcam (PnP):");
                 if crate::ui::theme::btn(ui, "Kiểm tra Mic & Webcam") {
-                    self.peripherals.probe_mic_and_webcam();
+                    self.peripherals.probe_mic_and_webcam_async();
                 }
-                let db_norm = ((self.peripherals.mic_peak_db + 60.0) / 60.0).clamp(0.0, 1.0);
-                ui.allocate_ui(egui::vec2(180.0, 20.0), |ui| {
-                    apple_progress(
-                        ui,
-                        db_norm,
-                        p.green,
-                        Some(&format!("{:.0} dB", self.peripherals.mic_peak_db)),
-                    );
-                });
+                let detected = !self.peripherals.mic_devices.is_empty()
+                    || !self.peripherals.webcam_devices.is_empty();
+                let badge = if detected {
+                    format!(
+                        "Nhận diện: {} Mic · {} Cam",
+                        self.peripherals.mic_devices.len(),
+                        self.peripherals.webcam_devices.len()
+                    )
+                } else {
+                    "Chưa dò / 0 thiết bị".to_string()
+                };
+                ui.colored_label(
+                    if detected {
+                        p.green
+                    } else {
+                        egui::Color32::GRAY
+                    },
+                    badge,
+                );
             });
             ui.label(&self.peripherals.mic_webcam_status);
             if !self.peripherals.mic_devices.is_empty()

@@ -337,7 +337,7 @@ fn tftp_protocol_options_error_packet_and_loop_shutdown_work() {
         .unwrap();
     let client_addr = client.local_addr().unwrap();
     let file_path = dir.join("boot.efi");
-    let srv_handle = thread::spawn(move || serve_tftp_file(file_path, client_addr, 1024, true));
+    let srv_handle = thread::spawn(move || serve_tftp_file(file_path, client_addr, 1024, true, 1));
     let mut rbuf = [0u8; 1500];
     if let Ok((n, srv_addr)) = client.recv_from(&mut rbuf) {
         // Expect OACK (opcode 6), reply ACK block 0

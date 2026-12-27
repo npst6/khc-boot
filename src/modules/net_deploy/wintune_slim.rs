@@ -66,13 +66,23 @@ pub fn build_wintune_script(
     );
     if preset == WinTunePreset::UndoRestore {
         s.push_str(
-            "# Undo: Restore Microsoft defaults for Telemetry, Services, Update & Context Menu\r\n\
+            "# Undo: Restore Microsoft defaults for Telemetry, AI/Copilot, Services, Update, DNS & Power\r\n\
              reg delete 'HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\DataCollection' /v AllowTelemetry /f | Out-Null\r\n\
+             reg delete 'HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\CloudContent' /v DisableWindowsConsumerFeatures /f | Out-Null\r\n\
+             reg delete 'HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsCopilot' /v TurnOffWindowsCopilot /f | Out-Null\r\n\
+             reg delete 'HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsAI' /v DisableAIDataAnalysis /f | Out-Null\r\n\
+             reg delete 'HKLM\\SYSTEM\\CurrentControlSet\\Control\\BitLocker' /v PreventDeviceEncryption /f | Out-Null\r\n\
+             reg delete 'HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsUpdate' /v DeferFeatureUpdates /f | Out-Null\r\n\
              reg delete 'HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsUpdate' /v DeferFeatureUpdatesPeriodInDays /f | Out-Null\r\n\
              reg delete 'HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsUpdate' /v DeferQualityUpdatesPeriodInDays /f | Out-Null\r\n\
              reg delete 'HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsUpdate\\AU' /v NoAutoUpdate /f | Out-Null\r\n\
+             reg delete 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\BackgroundAccessApplications' /v GlobalUserDisabled /f | Out-Null\r\n\
+             reg delete 'HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile' /v NetworkThrottlingIndex /f | Out-Null\r\n\
+             reg delete 'HKCU\\System\\GameConfigStore' /v GameDVR_Enabled /f | Out-Null\r\n\
              reg delete 'HKCU\\Software\\Classes\\CLSID\\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}' /f | Out-Null\r\n\
-             foreach($svc in @('DiagTrack','SysMain','WSearch')){ Set-Service -Name $svc -StartupType Automatic }\r\n\
+             foreach($svc in @('DiagTrack','dmwappushservice','MapsBroker','RetailDemo')){ Set-Service -Name $svc -StartupType Manual }\r\n\
+             Set-Service -Name 'DiagTrack' -StartupType Automatic\r\n\
+             Get-NetAdapter | Where-Object Status -eq 'Up' | ForEach-Object { Set-DnsClientServerAddress -InterfaceIndex $_.ifIndex -ResetServerAddresses }\r\n\
              powercfg /setactive 381b4222-f694-41f0-9685-ff5bb260df2e | Out-Null\r\n\
              Write-Output 'HOAN TAT HOAN TAC MAC DINH MICROSOFT.'\r\n",
         );
@@ -237,8 +247,9 @@ pub fn build_direct_iso_reinstall_script(
     };
     if mode == DirectIsoInstallMode::CleanReinstallNoUsb {
         if let Some(xml) = unattend_xml_path.filter(|s| !s.trim().is_empty()) {
-            let xml_q = ps_escape_single_quoted(xml.trim());
-            args.push_str(&format!(" /unattend:'{xml_q}'"));
+            // Use escaped double quotes (`\"`) so Win32 CommandLineToArgvW handles spaces in %TEMP%
+            let xml_q = xml.trim().replace('"', "");
+            args.push_str(&format!(" /unattend:`\"{xml_q}`\""));
         }
     }
     Ok(format!(
@@ -246,17 +257,21 @@ pub fn build_direct_iso_reinstall_script(
          $iso='{iso_q}'\r\n\
          Write-Output \"[KHC Direct Install] Dang mount ISO: $iso ...\"\r\n\
          $img = Mount-DiskImage -ImagePath $iso -PassThru\r\n\
-         Start-Sleep -Seconds 1\r\n\
-         $drv = ($img | Get-Volume | Select-Object -First 1).DriveLetter\r\n\
-         if (-not $drv) {{ throw 'Khong lay duoc ky tu o ISO sau khi mount.' }}\r\n\
-         $prep = \"${{drv}}:\\sources\\setupprep.exe\"\r\n\
-         if (Test-Path $prep) {{\r\n\
-           Write-Output \"[KHC Direct Install] Khoi chay $prep /product server {args}\"\r\n\
-           Start-Process -FilePath $prep -ArgumentList \"/product server {args}\" -Wait\r\n\
-         }} else {{\r\n\
-           $setup = \"${{drv}}:\\setup.exe\"\r\n\
-           Write-Output \"[KHC Direct Install] Khoi chay $setup {args}\"\r\n\
-           Start-Process -FilePath $setup -ArgumentList \"{args}\" -Wait\r\n\
+         try {{\r\n\
+           Start-Sleep -Seconds 1\r\n\
+           $drv = ($img | Get-Volume | Select-Object -First 1).DriveLetter\r\n\
+           if (-not $drv) {{ throw 'Khong lay duoc ky tu o ISO sau khi mount.' }}\r\n\
+           $prep = \"${{drv}}:\\sources\\setupprep.exe\"\r\n\
+           if (Test-Path $prep) {{\r\n\
+             Write-Output \"[KHC Direct Install] Khoi chay $prep /product server {args}\"\r\n\
+             Start-Process -FilePath $prep -ArgumentList \"/product server {args}\" -Wait\r\n\
+           }} else {{\r\n\
+             $setup = \"${{drv}}:\\setup.exe\"\r\n\
+             Write-Output \"[KHC Direct Install] Khoi chay $setup {args}\"\r\n\
+             Start-Process -FilePath $setup -ArgumentList \"{args}\" -Wait\r\n\
+           }}\r\n\
+         }} finally {{\r\n\
+           Dismount-DiskImage -ImagePath $iso -ErrorAction SilentlyContinue | Out-Null\r\n\
          }}\r\n"
     ))
 }
@@ -296,7 +311,9 @@ mod tests {
         )
         .unwrap();
         assert!(
-            clean.contains("/auto clean") && clean.contains("/unattend:'C:\\Temp\\unattend.xml'")
+            clean.contains("/auto clean")
+                && clean.contains("/unattend:`\"C:\\Temp\\unattend.xml`\"")
+                && clean.contains("Dismount-DiskImage")
         );
     }
 

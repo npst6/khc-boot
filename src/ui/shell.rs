@@ -248,8 +248,34 @@ impl KhcBootApp {
                         ui.painter()
                             .rect_filled(h_rect, egui::Rounding::same(8.0), h_bg);
                         paint_icon(ui.painter(), h_rect.shrink(6.0), UiIcon::Help, p.blue);
-                        if h_resp.on_hover_text("Hướng dẫn nhanh").clicked() {
+                        if h_resp.on_hover_text(self.lang.tr("Hướng dẫn nhanh", "Quick Guide")).clicked() {
                             self.help_guide_open = !self.help_guide_open;
+                        }
+
+                        if ui
+                            .add_sized(
+                                [30.0, 26.0],
+                                egui::Button::new(
+                                    egui::RichText::new(self.lang.code().to_ascii_uppercase())
+                                        .size(11.0)
+                                        .strong(),
+                                )
+                                .rounding(egui::Rounding::same(7.0)),
+                            )
+                            .on_hover_text("Đổi ngôn ngữ / Switch Language (VI / EN)")
+                            .clicked()
+                        {
+                            self.lang = self.lang.toggle();
+                            self.persist_settings();
+                            self.toast_msg = Some((
+                                self.lang
+                                    .tr(
+                                        "Đã chuyển ngôn ngữ: Tiếng Việt",
+                                        "Language switched: English (EN)",
+                                    )
+                                    .to_string(),
+                                Instant::now(),
+                            ));
                         }
 
                         // Apple Segmented Control (Sáng | Tối)
@@ -362,42 +388,48 @@ impl KhcBootApp {
             .show(ctx, |ui| {
                 // Apple macOS 7-destination sidebar (zero scrolling, spacious 34px rows, grouped sub-views in top segmented bar)
                 type SidebarItem<'a> = (Tab, UiIcon, &'a str, &'a [Tab]);
+                let l = self.lang;
                 let sidebar_items: [SidebarItem<'_>; 7] = [
-                    (Tab::Launcher, UiIcon::Home, "Trang chủ", &[Tab::Launcher]),
+                    (
+                        Tab::Launcher,
+                        UiIcon::Home,
+                        l.tr("Trang chủ", "Home"),
+                        &[Tab::Launcher],
+                    ),
                     (
                         Tab::NetDeploy,
                         UiIcon::Window,
-                        "Cài Windows",
+                        l.tr("Cài Windows", "Install Windows"),
                         &[Tab::NetDeploy],
                     ),
                     (
                         Tab::Downloader,
                         UiIcon::Download,
-                        "Phần mềm & ISO",
+                        l.tr("Phần mềm & ISO", "Apps & ISOs"),
                         &[Tab::Downloader],
                     ),
                     (
                         Tab::UsbBoot,
                         UiIcon::Usb,
-                        "USB & WinPE ISO",
+                        l.tr("USB & WinPE ISO", "USB & WinPE ISO"),
                         &[Tab::UsbBoot],
                     ),
                     (
                         Tab::Forensics,
                         UiIcon::Disk,
-                        "Ổ đĩa & Dữ liệu",
+                        l.tr("Ổ đĩa & Dữ liệu", "Disks & Data"),
                         &[Tab::Forensics, Tab::Partition, Tab::Disk],
                     ),
                     (
                         Tab::OfflineWin,
                         UiIcon::Shield,
-                        "Sửa lỗi & Cứu hộ",
+                        l.tr("Sửa lỗi & Cứu hộ", "Repair & Rescue"),
                         &[Tab::OfflineWin, Tab::Rescue, Tab::WinPeShell],
                     ),
                     (
                         Tab::ProDiag,
                         UiIcon::Pulse,
-                        "Kiểm tra máy",
+                        l.tr("Kiểm tra máy", "Diagnostics"),
                         &[
                             Tab::ProDiag,
                             Tab::Hardware,
@@ -415,9 +447,9 @@ impl KhcBootApp {
                         sidebar_items.iter().enumerate()
                     {
                         let section_hdr = match idx {
-                            0 => Some("TỔNG QUAN"),
-                            1 => Some("CÀI ĐẶT & KHỞI ĐỘNG"),
-                            4 => Some("CỨU HỘ & KIỂM TRA"),
+                            0 => Some(l.tr("TỔNG QUAN", "OVERVIEW")),
+                            1 => Some(l.tr("CÀI ĐẶT & KHỞI ĐỘNG", "DEPLOY & BOOT")),
+                            4 => Some(l.tr("CỨU HỘ & KIỂM TRA", "RESCUE & DIAGNOSTICS")),
                             _ => None,
                         };
                         if let Some(hdr) = section_hdr {

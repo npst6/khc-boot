@@ -3,8 +3,8 @@
 # bootable KHC-Boot-Live.iso:
 #   - Debian Bookworm + Kernel 6.12 LTS (bookworm-backports) for 2024-2026 Wi-Fi/NVMe/I2C hardware
 #   - Full Wi-Fi firmware (Intel, Realtek, Atheros, Broadcom, misc-nonfree)
-#   - Full Rescue Desktop: Xorg + Openbox + tint2 Taskbar + nm-applet Wi-Fi GUI + PCManFM + Firefox ESR
-#   - Pro Tools: KHC Boot GUI (auto-launched), GParted, Partclone + zstd, TestDisk/PhotoRec,
+#   - Rescue Desktop: Xorg + Openbox + tint2 Taskbar + nmtui Wi-Fi + zenity + xterm
+#   - Pro Tools: KHC Boot GUI (auto-launched), Partclone + zstd, TestDisk/PhotoRec,
 #     ddrescue, chntpw (Windows password reset), dislocker (BitLocker), smartmontools, nvme-cli
 #   - Includes /EFI/BOOT/{BOOTX64.EFI,grubx64.efi,mmx64.efi} on ISO root for Dual-Partition USB boot!
 set -euo pipefail
@@ -43,7 +43,7 @@ apt-get install -y --no-install-recommends \
   firmware-iwlwifi firmware-realtek firmware-atheros firmware-brcm80211 \
   wpasupplicant network-manager iproute2 iputils-ping curl ca-certificates \
   xserver-xorg-core xserver-xorg-video-fbdev xserver-xorg-video-vesa xserver-xorg-input-all \
-  xinit openbox tint2 xterm arandr x11-xserver-utils \
+  xinit openbox tint2 xterm arandr x11-xserver-utils zenity alsa-utils \
   libgl1-mesa-dri libgl1-mesa-glx fonts-dejavu-core \
   partclone zstd testdisk gddrescue chntpw dislocker wimtools \
   smartmontools nvme-cli hdparm stress-ng memtester parted gdisk ntfs-3g exfatprogs dosfstools e2fsprogs btrfs-progs xfsprogs hfsprogs hfsutils fuse3 cryptsetup mdadm lvm2 \
@@ -52,12 +52,13 @@ apt-get install -y --no-install-recommends \
 apt-get clean
 rm -rf /var/lib/apt/lists/* /usr/share/doc/* /usr/share/man/* /usr/share/info/* /var/cache/apt/* /var/log/*
 find /usr/share/locale -mindepth 1 -maxdepth 1 ! -name 'en*' ! -name 'vi*' -exec rm -rf {} + 2>/dev/null || true
-# Strip heavy non-rescue kernel drivers & GPU firmware (saves ~120-160 MB compressed, keeps NVMe/AHCI/USB/Wi-Fi/LAN/fbdev)
+# Strip heavy non-rescue kernel drivers & GPU firmware (saves ~120-160 MB compressed, keeps NVMe/AHCI/USB/Wi-Fi/LAN/fbdev & minimal HDA/USB ALSA sound)
 rm -rf /usr/lib/modules/*/kernel/drivers/gpu/drm/amd \
        /usr/lib/modules/*/kernel/drivers/gpu/drm/nouveau \
        /usr/lib/modules/*/kernel/drivers/gpu/drm/xe \
        /usr/lib/modules/*/kernel/drivers/media \
-       /usr/lib/modules/*/kernel/drivers/sound \
+       /usr/lib/modules/*/kernel/drivers/sound/firewire \
+       /usr/lib/modules/*/kernel/drivers/sound/soc \
        /usr/lib/modules/*/kernel/drivers/infiniband \
        /usr/lib/modules/*/kernel/drivers/isdn \
        /usr/lib/modules/*/kernel/drivers/bluetooth \
@@ -121,8 +122,8 @@ EOF
 cat > /root/Desktop/Remote-Support.desktop <<'EOF'
 [Desktop Entry]
 Type=Application
-Name=Remote Support (RustDesk 1-Click)
-Exec=xterm -e bash -c 'echo "=== KHC Boot Remote Support (RustDesk Open-Source) ==="; URL=$(curl -fsSL https://api.github.com/repos/rustdesk/rustdesk/releases/latest | grep -oE "https://[^\"]+x86_64\.AppImage" | head -n1); [ -n "$URL" ] && curl -fSL "$URL" -o /tmp/rustdesk.AppImage && chmod +x /tmp/rustdesk.AppImage && /tmp/rustdesk.AppImage --appimage-extract-and-run || echo "Can ket noi mang LAN/Wi-Fi/USB Tethering truoc!"; exec bash'
+Name=Remote Support (RustDesk Open-Source)
+Exec=xterm -e bash -c 'echo "=== KHC Boot Remote Support (RustDesk Open-Source) ==="; URL=$(curl -fsSL https://api.github.com/repos/rustdesk/rustdesk/releases/latest | grep -oE "https://[^\"]+x86_64\.AppImage" | head -n1); if [ -n "$URL" ]; then curl -fSL "$URL" -o /tmp/rustdesk.AppImage && sha256sum /tmp/rustdesk.AppImage && read -r -p "Kiem tra SHA-256 o tren. Nhan y de chay: " ANS && [ "$ANS" = "y" ] && chmod +x /tmp/rustdesk.AppImage && /tmp/rustdesk.AppImage --appimage-extract-and-run; else echo "Can ket noi mang LAN/Wi-Fi/USB Tethering truoc!"; fi; exec bash'
 Icon=preferences-desktop-remote-desktop
 Terminal=false
 EOF
@@ -244,7 +245,7 @@ terminal_output console serial
 set default=0
 set timeout=3
 
-menuentry "KHC Boot Rescue OS (Full Desktop + Wi-Fi 6E/7 + GParted + Partclone + KHC Boot)" {
+menuentry "KHC Boot Rescue OS (Desktop + Wi-Fi 6E/7 + Partclone + TestDisk + KHC Boot)" {
     search --no-floppy --file --set=root /live/vmlinuz
     linux /live/vmlinuz boot=live quiet console=tty0 console=ttyS0,115200n8
     initrd /live/initrd

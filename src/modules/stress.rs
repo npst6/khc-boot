@@ -124,6 +124,7 @@ impl StressController {
         self.running = Arc::new(AtomicBool::new(true));
         self.ops.store(0, Ordering::SeqCst);
         self.frozen_elapsed_secs = 0.0;
+        self.peak_freq_mhz = 0;
         self.throttling_detected = false;
         self.started_at = Some(Instant::now());
 
@@ -259,6 +260,7 @@ fn count_bit_error(errors: &mut usize) {
 impl Drop for StressController {
     fn drop(&mut self) {
         self.stop_cpu();
+        self.cancel_ram_test();
     }
 }
 
@@ -293,9 +295,21 @@ impl Drop for PinGuard {
 fn lock_memory(ptr: *const u8, len: usize) -> bool {
     #[link(name = "kernel32")]
     extern "system" {
+        fn GetCurrentProcess() -> *mut core::ffi::c_void;
+        fn SetProcessWorkingSetSize(
+            h_process: *mut core::ffi::c_void,
+            dw_minimum_working_set_size: usize,
+            dw_maximum_working_set_size: usize,
+        ) -> i32;
         fn VirtualLock(lp_address: *const core::ffi::c_void, dw_size: usize) -> i32;
     }
-    unsafe { VirtualLock(ptr as *const core::ffi::c_void, len) != 0 }
+    unsafe {
+        // Expand working set quota so VirtualLock can pin buffers larger than default ~200 KB
+        let min_ws = len.saturating_add(16 * 1024 * 1024);
+        let max_ws = min_ws.saturating_add(32 * 1024 * 1024);
+        let _ = SetProcessWorkingSetSize(GetCurrentProcess(), min_ws, max_ws);
+        VirtualLock(ptr as *const core::ffi::c_void, len) != 0
+    }
 }
 
 #[cfg(target_os = "windows")]
@@ -379,11 +393,17 @@ fn verify_ram_3pass_inner(
     if cancel.load(Ordering::Relaxed) {
         return Err("CANCELLED".to_string());
     }
-    for slot in &mut buf {
+    for (i, slot) in buf.iter_mut().enumerate() {
+        if (i & 0x7_FFFF) == 0 && cancel.load(Ordering::Relaxed) {
+            return Err("CANCELLED".to_string());
+        }
         verify_slot_eq(*slot, 0xAAAA_AAAA_AAAA_AAAA, &mut errors);
         *slot = 0x5555_5555_5555_5555;
     }
-    for &w in &buf {
+    for (i, &w) in buf.iter().enumerate() {
+        if (i & 0x7_FFFF) == 0 && cancel.load(Ordering::Relaxed) {
+            return Err("CANCELLED".to_string());
+        }
         verify_slot_eq(w, 0x5555_5555_5555_5555, &mut errors);
     }
     on_progress(33.0);

@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
   Flashes KHC-Boot-WinPE-Lite.iso + Drivers + khc-boot.exe onto a 2 GB USB (< 4 GB safety lock).
 #>
@@ -41,6 +41,10 @@ try {
   $diskNum = $usb.Number
   $sizeGb  = [math]::Round($usb.Size / 1GB, 2)
   Write-Host "[1/4] Da khoa dung USB 2 GB: Disk $diskNum ($($usb.FriendlyName) - $sizeGb GB)" -ForegroundColor Cyan
+  if ($env:KHC_FORCE_FLASH -ne "1") {
+    $ans = Read-Host "CANH BAO: Toan bo du lieu tren Disk $diskNum ($($usb.FriendlyName)) se bi XOA SACH! Go YES de tiep tuc"
+    if ($ans -ne "YES") { throw "Da huy thao tac theo yeu cau nguoi dung." }
+  }
 
   # Format FAT32 + Active (boots both UEFI and Legacy BIOS)
   Write-Host "[2/4] Dang tao phan vung FAT32 bootable (UEFI + Legacy) -> ${TargetLetter}: ..." -ForegroundColor Cyan
@@ -66,6 +70,7 @@ exit
     $isoDrive = ($mounted | Get-Volume).DriveLetter
     if (-not $isoDrive) { throw "Khong lay duoc ky tu o sau khi mount ISO!" }
     & robocopy.exe "${isoDrive}:\" "${TargetLetter}:\" /E /MT:8 /R:1 /W:1 /NFL /NDL /NJH /NJS | Out-Null
+    if ($LASTEXITCODE -ge 8) { throw "robocopy nap ISO vao USB that bai (exit $LASTEXITCODE — kiem tra dung luong USB)!" }
   } finally {
     Dismount-DiskImage -ImagePath $IsoPath | Out-Null
   }
@@ -88,6 +93,7 @@ exit
   if (Test-Path $DriverDir) {
     New-Item -ItemType Directory -Force -Path "${TargetLetter}:\Drivers" | Out-Null
     & robocopy.exe $DriverDir "${TargetLetter}:\Drivers" /E /MT:8 /R:1 /W:1 /NFL /NDL /NJH /NJS | Out-Null
+    if ($LASTEXITCODE -ge 8) { throw "robocopy chep Drivers vao USB that bai (exit $LASTEXITCODE — het dung luong USB 2 GB)!" }
   }
 
   $freeMb = [math]::Round(((Get-Volume -DriveLetter $TargetLetter).SizeRemaining / 1MB), 1)

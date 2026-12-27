@@ -5,14 +5,14 @@
 Chạy mượt trên **cả máy đời cũ cấu hình yếu**, dùng được trên **Windows 10/11, USB cứu hộ, Linux và macOS** — không quảng cáo, không báo nhầm virus, tải về mở lên dùng ngay.
 
 <!-- AUTO:META:START -->
-**Version:** `v3.8.0` · **Binary:** `~2.0 MB` · **Tests:** `121` unit tests · **Modules:** `19` Rust modules
+**Version:** `v3.9.0` · **Binary:** `2.71 MB` · **Tests:** `126` unit tests · **Modules:** `19` Rust modules
 <!-- AUTO:META:END -->
 
 > 🌐 **Trang giới thiệu & hướng dẫn có hình:** https://npst6.github.io/khc-boot/  
 > 📖 **Hướng dẫn từng bước cho người mới:** [docs/HUONG-DAN-SU-DUNG.md](docs/HUONG-DAN-SU-DUNG.md) · ⬇ **Tải miễn phí bản mới nhất:** [GitHub Releases](https://github.com/npst6/khc-boot/releases/latest)
 
 <p align="center">
-  <img src="website/assets/khc-liquid-glass-ui.png" alt="Giao diện KHC Boot v3.5.1 Sáng & Tối rõ nét" width="100%" />
+  <img src="website/assets/khc-boot-ui.png" alt="Giao diện KHC Boot Sáng & Tối rõ nét" width="100%" />
 </p>
 
 ---

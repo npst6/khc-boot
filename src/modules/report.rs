@@ -37,15 +37,25 @@ pub struct InspectionReport {
     pub pro_diag: ProDiagReportSummary,
 }
 
+fn is_smart_unhealthy(smart_lower: &str) -> bool {
+    smart_lower.contains("unhealthy")
+        || smart_lower.contains("failing")
+        || (smart_lower.contains("failed")
+            && !smart_lower.contains("failed reads: 0")
+            && !smart_lower.contains("failed: 0"))
+}
+
+fn is_smart_warning(smart_lower: &str) -> bool {
+    smart_lower.contains("warning") && !smart_lower.contains("no warning")
+}
+
 pub fn compute_verdict(r: &InspectionReport) -> (&'static str, &'static str) {
     let has_driver_err =
         r.pro_diag.driver_error_count > 0 || r.pro_diag.main_driver_report.contains("[LOI Code");
     let overheat =
         r.pro_diag.peak_cpu_temp_c >= 90.0 || r.pro_diag.gpu_telemetry.peak_temp_c >= 90.0;
     let smart_lower = r.pro_diag.smart_report.to_ascii_lowercase();
-    let smart_unhealthy = smart_lower.contains("unhealthy")
-        || smart_lower.contains("failed")
-        || smart_lower.contains("failing");
+    let smart_unhealthy = is_smart_unhealthy(&smart_lower);
     let ram_failed = r.ram_test_result.contains("LỖI") || r.ram_test_result.contains("LOI");
     let ram_oom = r.ram_test_result.contains("KHÔNG ĐỦ RAM");
     if ram_failed
@@ -57,7 +67,7 @@ pub fn compute_verdict(r: &InspectionReport) -> (&'static str, &'static str) {
         ("CẦN XỬ LÝ / CÓ LỖI", "#dc2626")
     } else if r.pro_diag.bitlocker_active
         || r.hardware.deep_wmi_report.contains("CANH BAO")
-        || smart_lower.contains("warning")
+        || is_smart_warning(&smart_lower)
         || ram_oom
     {
         ("ĐẠT (CÓ CẢNH BÁO)", "#d97706")
@@ -75,12 +85,9 @@ pub fn compute_grade_score(r: &InspectionReport) -> (u8, &'static str, &'static 
     } else if r.ram_test_result.contains("KHÔNG ĐỦ RAM") {
         score -= 10;
     }
-    if smart_lower.contains("unhealthy")
-        || smart_lower.contains("failed")
-        || smart_lower.contains("failing")
-    {
+    if is_smart_unhealthy(&smart_lower) {
         score -= 40;
-    } else if smart_lower.contains("warning") {
+    } else if is_smart_warning(&smart_lower) {
         score -= 15;
     }
     if r.pro_diag.peak_cpu_temp_c >= 90.0 || r.pro_diag.gpu_telemetry.peak_temp_c >= 90.0 {
@@ -246,6 +253,7 @@ h1{{margin:0 0 6px;color:#0958d9}} .meta{{color:#555;font-size:13px;margin-botto
 .badge{{display:inline-block;padding:4px 12px;border-radius:6px;color:#fff;font-weight:700;font-size:13px;margin-bottom:12px}}
 table{{width:100%;border-collapse:collapse;margin:10px 0 18px;break-inside:avoid}}
 th,td{{border:1px solid #ccc;padding:6px 10px;text-align:left;font-size:13px}} th{{background:#f3f4f6;width:220px}}
+pre{{white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word}}
 pre{{background:#f8fafc;border:1px solid #e2e8f0;padding:10px;font-size:12px;white-space:pre-wrap}}
 .scorebar{{height:8px;width:260px;background:#e2e8f0;border-radius:99px;overflow:hidden;margin:6px 0}}
 .scorebar>div{{height:100%;border-radius:99px}}
@@ -340,8 +348,21 @@ pre{{background:#f8fafc;border:1px solid #e2e8f0;padding:10px;font-size:12px;whi
 pub fn render_json_report(r: &InspectionReport) -> String {
     let (verdict, _) = compute_verdict(r);
     let (score, grade, _) = compute_grade_score(r);
+    let fp = compute_report_fingerprint(r);
+    let stamp_id = format!("KHC-{}", fp[..12].to_ascii_uppercase());
+    let bench_seq_r = r
+        .disk_bench
+        .as_ref()
+        .map(|b| b.seq_read_mb_s)
+        .unwrap_or(0.0);
+    let bench_seq_w = r
+        .disk_bench
+        .as_ref()
+        .map(|b| b.seq_write_mb_s)
+        .unwrap_or(0.0);
     format!(
-        "{{\n  \"created_at\": {},\n  \"customer_name\": {},\n  \"technician_name\": {},\n  \"device_serial\": {},\n  \"notes\": {},\n  \"verdict\": {},\n  \"score\": {score},\n  \"grade\": {},\n  \"host_name\": {},\n  \"os_name\": {},\n  \"cpu_brand\": {},\n  \"cpu_threads\": {},\n  \"ram_total_gb\": {:.2},\n  \"ram_test_result\": {},\n  \"gpu_fps\": {:.1},\n  \"peak_cpu_temp_c\": {:.1},\n  \"driver_error_count\": {},\n  \"bitlocker_active\": {}\n}}\n",
+        "{{\n  \"stamp_id\": {},\n  \"created_at\": {},\n  \"customer_name\": {},\n  \"technician_name\": {},\n  \"device_serial\": {},\n  \"notes\": {},\n  \"verdict\": {},\n  \"score\": {score},\n  \"grade\": {},\n  \"host_name\": {},\n  \"os_name\": {},\n  \"cpu_brand\": {},\n  \"cpu_threads\": {},\n  \"ram_total_gb\": {:.2},\n  \"ram_test_result\": {},\n  \"disk_bench_seq_read_mb_s\": {:.1},\n  \"disk_bench_seq_write_mb_s\": {:.1},\n  \"gpu_fps\": {:.1},\n  \"peak_cpu_temp_c\": {:.1},\n  \"driver_error_count\": {},\n  \"bitlocker_active\": {},\n  \"double_click_faults\": {},\n  \"smart_report\": {},\n  \"battery_report\": {}\n}}\n",
+        json_escape(&stamp_id),
         json_escape(&r.created_at),
         json_escape(&r.customer_name),
         json_escape(&r.technician_name),
@@ -355,10 +376,15 @@ pub fn render_json_report(r: &InspectionReport) -> String {
         r.hardware.cpu_threads,
         r.hardware.ram_total_gb,
         json_escape(&r.ram_test_result),
+        bench_seq_r,
+        bench_seq_w,
         r.pro_diag.gpu_fps,
         r.pro_diag.peak_cpu_temp_c,
         r.pro_diag.driver_error_count,
         r.pro_diag.bitlocker_active,
+        r.peripherals.double_click_faults,
+        json_escape(clean_report_block(&r.pro_diag.smart_report)),
+        json_escape(clean_report_block(&r.pro_diag.battery_report)),
     )
 }
 

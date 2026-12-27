@@ -274,9 +274,9 @@ fn is_protected_format_drive_with(
 fn run_windows_profile_backup(dest: &str) -> String {
     #[cfg(target_os = "windows")]
     {
-        // WinPE-aware backup: if running from X:\ (WinPE), scan ALL drives C..Z containing \Users
+        // WinPE-aware backup: namespace per-drive usernames (`C_Admin`) to avoid collisions and check robocopy exit code (>= 8 = error)
         let cmd = format!(
-            "$dest='{}'; $roots=@(); if ($env:SystemDrive -eq 'X:') {{ foreach($d in [char[]]([int][char]'C'..[int][char]'Z')){{ if($d -ne 'X' -and (Test-Path \"$d`:\\Users\")){{ $roots += Get-ChildItem \"$d`:\\Users\" -Directory | Where-Object {{ $_.Name -notin @('Default','Default User','Public','All Users') }} | Select-Object -ExpandProperty FullName }} }} }} else {{ $roots=@($env:USERPROFILE) }}; if($roots.Count -eq 0){{ Write-Output 'Khong tim thay thu muc nguoi dung de sao luu!'; exit }}; foreach($u in $roots){{ $uname=Split-Path $u -Leaf; foreach($f in @('Desktop','Documents','Downloads')){{ $s=Join-Path $u $f; if(Test-Path $s){{ robocopy $s (Join-Path (Join-Path $dest $uname) $f) /E /R:1 /W:1 /MT:8 /NFL /NDL /NJH /NJS | Out-Null }} }} }}; Write-Output \"Sao luu Desktop/Documents/Downloads ($($roots.Count) tai khoan) HOAN TAT!\"",
+            "$dest='{}'; $roots=@(); if ($env:SystemDrive -eq 'X:') {{ foreach($d in [char[]]([int][char]'C'..[int][char]'Z')){{ if($d -ne 'X' -and (Test-Path \"$d`:\\Users\")){{ $roots += Get-ChildItem \"$d`:\\Users\" -Directory | Where-Object {{ $_.Name -notin @('Default','Default User','Public','All Users') }} | Select-Object -ExpandProperty FullName }} }} }} else {{ $roots=@($env:USERPROFILE) }}; if($roots.Count -eq 0){{ Write-Output 'Khong tim thay thu muc nguoi dung de sao luu!'; exit 1 }}; $errs=0; foreach($u in $roots){{ $drv=$u.Substring(0,1); $uname=$drv + '_' + (Split-Path $u -Leaf); foreach($f in @('Desktop','Documents','Downloads')){{ $s=Join-Path $u $f; if(Test-Path $s){{ robocopy $s (Join-Path (Join-Path $dest $uname) $f) /E /XJ /R:1 /W:1 /MT:8 /NFL /NDL /NJH /NJS | Out-Null; if($LASTEXITCODE -ge 8){{ $errs++ }} }} }} }}; if($errs -gt 0){{ Write-Output \"CANH BAO: Sao luu xong nhung co $errs thu muc bi loi (kiem tra dung luong USB dich)!\" }} else {{ Write-Output \"Sao luu Desktop/Documents/Downloads ($($roots.Count) tai khoan) HOAN TAT!\" }}",
             dest.replace('\'', "''")
         );
         match run_out("powershell", &["-NoProfile", "-Command", &cmd], 600) {
@@ -352,11 +352,15 @@ fn run_export_oem_key_and_wifi(dest_dir: &str) -> String {
         // Locale-independent Wi-Fi export via XML (works on Vietnamese, English, Japanese, etc. Windows)
         let script = r#"
 $ErrorActionPreference='SilentlyContinue'
+$inWinPe = ($env:SystemDrive -eq 'X:')
 $key = (Get-CimInstance -ClassName SoftwareLicensingService).OA3xOriginalProductKey
 Write-Output "=== KEY BAN QUYEN OEM TRONG BIOS/MAINBOARD ==="
 Write-Output $(if ($key) { "OEM Product Key: $key" } else { "Khong co OEM Key nhung trong BIOS (hoac ban quyen ky thuat so Digital License)." })
 Write-Output ""
 Write-Output "=== MAT KHAU WI-FI DA LUU TREN MAY ==="
+if ($inWinPe) {
+  Write-Output "(Luu y: Dang chay trong WinPE X:\ — ho so Wi-Fi cua Windows cu nam o C:\ProgramData\Microsoft\Wlansvc\Profiles\Interfaces, netsh chi doc duoc phien WinPE hien tai.)"
+}
 $tmpWifi = Join-Path $env:TEMP ("khc_boot_wifi_" + $PID)
 New-Item -ItemType Directory -Force -Path $tmpWifi | Out-Null
 netsh wlan export profile key=clear folder="$tmpWifi" | Out-Null
@@ -443,9 +447,16 @@ fn run_sfc_and_dism(win_drive: char) -> String {
             .unwrap_or(false);
         let (d_out, s_out) = if in_winpe {
             let img_arg = format!("/Image:{win_drive}:\\");
+            let scratch_dir = format!("{win_drive}:\\Windows\\Temp");
+            let _ = fs::create_dir_all(&scratch_dir);
+            let scratch_arg = format!("/ScratchDir:{scratch_dir}");
             let off_boot = format!("/offbootdir={win_drive}:\\");
             let off_win = format!("/offwindir={win_drive}:\\Windows");
-            let d = run_out("dism", &[&img_arg, "/Cleanup-Image", "/RestoreHealth"], 600);
+            let d = run_out(
+                "dism",
+                &[&img_arg, "/Cleanup-Image", "/RestoreHealth", &scratch_arg],
+                600,
+            );
             let s = run_out("sfc", &["/scannow", &off_boot, &off_win], 600);
             (d, s)
         } else {
@@ -549,10 +560,15 @@ fn run_mbr2gpt(disk: u32, convert: bool) -> String {
                 .trim()
                 .to_string();
                 if o.status.success() {
-                    format!("MBR2GPT ({mode} Disk {disk}) THÀNH CÔNG!\n{txt}")
+                    let hint = if convert {
+                        "\nLƯU Ý QUAN TRỌNG: Hãy vào BIOS đổi chế độ khởi động từ Legacy/CSM sang UEFI ngay sau khi khởi động lại!"
+                    } else {
+                        ""
+                    };
+                    format!("MBR2GPT ({mode} Disk {disk}) THÀNH CÔNG!{hint}\n{txt}")
                 } else {
                     format!(
-                        "MBR2GPT ({mode} Disk {disk}) không đạt ({}):\n{txt}",
+                        "MBR2GPT ({mode} Disk {disk}) không đạt ({}) — kiểm tra tắt BitLocker và tối đa 3 phân vùng Primary:\n{txt}",
                         o.status
                     )
                 }
@@ -571,7 +587,7 @@ fn run_quick_format(drive: char, fs_kind: &str) -> String {
     #[cfg(target_os = "windows")]
     {
         let script = format!(
-            "Format-Volume -DriveLetter '{drive}' -FileSystem '{fs_kind}' -NewFileSystemLabel 'DATA' -Confirm:$false | Out-String"
+            "$vol = Get-Volume -DriveLetter '{drive}' -ErrorAction Stop; if ('{fs_kind}' -eq 'FAT32' -and $vol.Size -gt 34359738368) {{ throw 'Windows khong cho Format FAT32 tren phan vung > 32 GB — hay chon exFAT hoac NTFS!' }}; Format-Volume -DriveLetter '{drive}' -FileSystem '{fs_kind}' -NewFileSystemLabel 'DATA' -Confirm:$false | Out-String"
         );
         match run_out("powershell", &["-NoProfile", "-Command", &script], 120) {
             Ok(o) if o.status.success() => {

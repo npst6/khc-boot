@@ -177,18 +177,30 @@ fn is_launchable_tool(path: &Path) -> bool {
 }
 
 fn scan_custom_tools(dir: &Path, depth: usize, max_depth: usize, out: &mut Vec<CustomTool>) {
+    if out.len() >= 256 {
+        return;
+    }
     let Ok(rd) = fs::read_dir(dir) else {
         return;
     };
     for entry in rd.flatten() {
+        if out.len() >= 256 {
+            break;
+        }
         let path = entry.path();
+        let Ok(meta) = fs::symlink_metadata(&path) else {
+            continue;
+        };
+        if meta.file_type().is_symlink() {
+            continue;
+        }
         if is_launchable_tool(&path) {
             let name = path
                 .file_stem()
                 .map(|n| n.to_string_lossy().to_string())
                 .unwrap_or_else(default_tool_name);
             out.push(CustomTool { name, path });
-        } else if path.is_dir() && depth < max_depth {
+        } else if meta.is_dir() && depth < max_depth {
             scan_custom_tools(&path, depth + 1, max_depth, out);
         }
     }
@@ -199,7 +211,7 @@ fn scan_custom_tools(dir: &Path, depth: usize, max_depth: usize, out: &mut Vec<C
 fn collect_windows_drive_tool_dirs(roots: &mut Vec<PathBuf>) {
     for letter in b'C'..=b'Z' {
         let drv = letter as char;
-        for sub in ["Apps", "Tools", "Portable"] {
+        for sub in ["Apps", "Tools", "Portable", "KHC-Toolbox\\Portable"] {
             let p = PathBuf::from(format!("{drv}:\\{sub}"));
             if p.is_dir() && !roots.contains(&p) {
                 roots.push(p);

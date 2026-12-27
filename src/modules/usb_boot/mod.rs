@@ -567,6 +567,109 @@ impl UsbBootState {
         ))
     }
 
+    /// Generates a safe PowerShell script to update ONLY the Hidden Boot Partition (FAT32)
+    /// of a Dual-Partition USB from a new ISO while 100% preserving the Data Partition (ISOs, Drivers, Files).
+    pub fn build_update_hidden_boot_ps(disk_num: u32, iso_path: &str) -> Result<String, String> {
+        if disk_num > 32 {
+            return Err(format!("Số Disk USB không hợp lệ: {disk_num}."));
+        }
+        let iso = iso_path.trim();
+        if iso.is_empty() || !iso.to_ascii_lowercase().ends_with(".iso") {
+            return Err("Hãy chọn tệp .iso Boot mới hợp lệ để cập nhật phân vùng Boot ẩn.".into());
+        }
+        let iso_q = crate::modules::platform::ps_escape_single_quoted(iso);
+        Ok(format!(
+            "$ErrorActionPreference='Stop'\r\n\
+             $disk = Get-Disk -Number {disk_num} -ErrorAction Stop\r\n\
+             if ($disk.BusType -ne 'USB') {{ throw 'CHAN AN TOAN: Disk {disk_num} khong phai o USB!' }}\r\n\
+             $bootPart = Get-Partition -DiskNumber {disk_num} | Where-Object {{ $_.Size -lt 6GB -and ($_.MbrType -in @(11,12,23) -or $_.GptType -eq '{{c12a7328-f81f-11d2-ba4b-00a0c93ec93b}}') }} | Select-Object -First 1\r\n\
+             if (-not $bootPart) {{ throw 'Khong tim thay phan vung Boot FAT32 an tren USB Disk {disk_num}!' }}\r\n\
+             $used = (Get-Volume | Where-Object {{ $_.DriveLetter }}).DriveLetter\r\n\
+             $tmpLtr = ([char[]]([char]'Z'..[char]'N') | Where-Object {{ $used -notcontains $_ }} | Select-Object -First 1).ToString()\r\n\
+             $wasHidden = -not [bool]$bootPart.DriveLetter\r\n\
+             if ($wasHidden) {{ Set-Partition -DiskNumber {disk_num} -PartitionNumber $bootPart.PartitionNumber -NewDriveLetter $tmpLtr }} else {{ $tmpLtr = $bootPart.DriveLetter.ToString() }}\r\n\
+             $img = Mount-DiskImage -ImagePath '{iso_q}' -PassThru\r\n\
+             try {{\r\n\
+               Start-Sleep -Seconds 1\r\n\
+               $isoLtr = ($img | Get-Volume | Select-Object -First 1).DriveLetter\r\n\
+               if (-not $isoLtr) {{ throw 'Khong mount duoc ISO!' }}\r\n\
+               & robocopy.exe \"${{isoLtr}}:\\\" \"${{tmpLtr}}:\\\" /E /MT:8 /R:1 /W:1 /NFL /NDL /NJH /NJS | Out-Null\r\n\
+               if ($LASTEXITCODE -ge 8) {{ throw \"robocopy loi (exit $LASTEXITCODE)!\" }}\r\n\
+               Write-Output \"HOAN TAT: Da cap nhat phan vung Boot an tren Disk {disk_num} (giu nguyen 100% phan vung Data & kho ISO)!\"\r\n\
+             }} finally {{\r\n\
+               Dismount-DiskImage -ImagePath '{iso_q}' -ErrorAction SilentlyContinue | Out-Null\r\n\
+               if ($wasHidden) {{ Remove-PartitionAccessPath -DiskNumber {disk_num} -PartitionNumber $bootPart.PartitionNumber -AccessPath \"${{tmpLtr}}:\\\" -ErrorAction SilentlyContinue }}\r\n\
+             }}\r\n"
+        ))
+    }
+
+    /// Updates ONLY the Hidden Boot Partition of the selected USB from `creator_iso_path`,
+    /// preserving Partition 2 (Data / ISOs / Drivers / Tools) untouched.
+    pub fn update_hidden_boot_preserve_data_async(&self) {
+        if self.is_running() {
+            return;
+        }
+        let Some(disk) = self.physical_usbs.get(self.selected_phys_idx).cloned() else {
+            lock_mut(&self.shared).status =
+                "Chưa chọn ổ USB vật lý nào! Bấm 'Quét lại USB & ISO' trước.".to_string();
+            return;
+        };
+        let ps = match Self::build_update_hidden_boot_ps(disk.disk_number, &self.creator_iso_path) {
+            Ok(s) => s,
+            Err(e) => {
+                lock_mut(&self.shared).status = e;
+                return;
+            }
+        };
+        {
+            let mut g = lock_mut(&self.shared);
+            g.running = true;
+            g.status = format!(
+                "Đang cập nhật phân vùng Boot ẩn trên USB Disk {} (giữ nguyên 100% Data & ISO)...",
+                disk.disk_number
+            );
+        }
+        let shared = Arc::clone(&self.shared);
+        crate::modules::platform::spawn_bg(Box::new(move || {
+            crate::modules::platform::append_app_log(
+                "USB_UPDATE_HIDDEN_BOOT",
+                &format!("Disk {} ({})", disk.disk_number, disk.name),
+            );
+            #[cfg(target_os = "windows")]
+            let msg = {
+                let mut cmd = silent_cmd("powershell");
+                cmd.args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", &ps]);
+                match run_cmd_with_timeout(cmd, Duration::from_secs(300)) {
+                    Ok(o) if o.status.success() => {
+                        let out = String::from_utf8_lossy(&o.stdout).trim().to_string();
+                        if out.is_empty() {
+                            format!(
+                                "HOÀN TẤT: Đã cập nhật phân vùng Boot ẩn trên USB Disk {} (giữ nguyên Data)!",
+                                disk.disk_number
+                            )
+                        } else {
+                            out
+                        }
+                    }
+                    Ok(o) => format!(
+                        "Lỗi cập nhật phân vùng Boot ẩn: {}",
+                        String::from_utf8_lossy(&o.stderr).trim()
+                    ),
+                    Err(e) => format!("Lỗi chạy PowerShell cập nhật Boot ẩn: {e}"),
+                }
+            };
+            #[cfg(not(target_os = "windows"))]
+            let msg = {
+                let _ = ps;
+                "Cập nhật phân vùng Boot ẩn (giữ nguyên Data) hỗ trợ trên Windows / WinPE."
+                    .to_string()
+            };
+            let mut g = lock_mut(&shared);
+            g.running = false;
+            g.status = msg;
+        }));
+    }
+
     /// Lock or unlock the selected physical USB disk as Read-Only (`diskpart attributes disk set/clear readonly`).
     pub fn set_selected_usb_readonly_async(&self, readonly: bool) {
         if self.is_running() {

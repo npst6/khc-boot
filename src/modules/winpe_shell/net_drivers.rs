@@ -230,12 +230,17 @@ fn detect_macos_wifi_device() -> Option<String> {
 pub(super) fn run_hot_load_drivers() -> String {
     #[cfg(target_os = "windows")]
     {
-        let mut loaded_from = Vec::new();
+        let mut ok_dirs = Vec::new();
+        let mut fail_dirs = Vec::new();
         let mut dirs = vec![PathBuf::from("X:\\KHC_Boot\\Drivers")];
         for c in b'C'..=b'Z' {
             let p = PathBuf::from(format!("{}:\\Drivers", c as char));
             if p.is_dir() {
                 dirs.push(p);
+            }
+            let p2 = PathBuf::from(format!("{}:\\KHC-Toolbox\\Drivers", c as char));
+            if p2.is_dir() {
+                dirs.push(p2);
             }
         }
         for d in dirs {
@@ -243,17 +248,32 @@ pub(super) fn run_hot_load_drivers() -> String {
                 let pattern = format!("{}\\*.inf", d.display());
                 let mut c = silent_cmd("pnputil");
                 c.args(["/add-driver", &pattern, "/subdirs", "/install"]);
-                let _ = run_cmd_with_timeout(c, Duration::from_secs(30));
-                loaded_from.push(d.display().to_string());
+                match run_cmd_with_timeout(c, Duration::from_secs(180)) {
+                    Ok(o) if o.status.success() || o.status.code() == Some(3010) => {
+                        ok_dirs.push(d.display().to_string());
+                    }
+                    Ok(o) => {
+                        fail_dirs.push(format!("{} (mã {:?})", d.display(), o.status.code()));
+                    }
+                    Err(e) => {
+                        fail_dirs.push(format!("{} ({e})", d.display()));
+                    }
+                }
             }
         }
         let mut sc = silent_cmd("pnputil");
         sc.args(["/scan-devices"]);
-        let _ = run_cmd_with_timeout(sc, Duration::from_secs(15));
-        if loaded_from.is_empty() {
+        let _ = run_cmd_with_timeout(sc, Duration::from_secs(20));
+        if ok_dirs.is_empty() && fail_dirs.is_empty() {
             "Đã quét lại PnP (không thấy thư mục Drivers\\ trên USB).".to_string()
+        } else if fail_dirs.is_empty() {
+            format!("Đã nạp nóng Driver THÀNH CÔNG từ: {}", ok_dirs.join(", "))
         } else {
-            format!("Đã nạp nóng Driver từ: {}", loaded_from.join(", "))
+            format!(
+                "Nạp Driver xong: OK=[{}] · Lỗi/Hết giờ=[{}]",
+                ok_dirs.join(", "),
+                fail_dirs.join("; ")
+            )
         }
     }
     #[cfg(not(target_os = "windows"))]

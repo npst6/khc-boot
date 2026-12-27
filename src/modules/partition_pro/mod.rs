@@ -9,10 +9,11 @@ use crate::modules::platform::lock_mut;
 use crate::modules::platform::{run_cmd_with_timeout, silent_cmd};
 use crate::modules::rescue::sanitize_drive_letter;
 use ops::{
-    query_visual_disks, run_change_drive_letter, run_clean_convert_disk, run_convert_fat32_to_ntfs,
-    run_create_partition, run_delete_partition, run_extend_volume, run_format_volume,
-    run_list_volumes, run_mbr2gpt, run_os_migration, run_resize_partition,
-    run_set_partition_active, run_set_volume_hidden, run_set_volume_label, run_shrink_volume,
+    backup_partition_table_sectors, query_visual_disks, run_change_drive_letter,
+    run_clean_convert_disk, run_convert_fat32_to_ntfs, run_create_partition, run_delete_partition,
+    run_extend_volume, run_format_volume, run_list_volumes, run_mbr2gpt, run_os_migration,
+    run_resize_partition, run_set_partition_active, run_set_volume_hidden, run_set_volume_label,
+    run_shrink_volume,
 };
 use std::sync::{Arc, Mutex};
 #[cfg(target_os = "linux")]
@@ -293,6 +294,45 @@ impl PartitionProState {
     #[cfg(not(target_os = "linux"))]
     pub fn set_status_msg(&self, msg: &str) {
         lock_mut(&self.shared).status = msg.to_string();
+    }
+
+    /// 1-click backup of the selected disk's Protective MBR + Primary GPT (LBA 0..33 = 17 KiB) + SHA-256.
+    pub fn start_backup_partition_table_async(&self, disk_num: u32) {
+        if self.is_busy() {
+            return;
+        }
+        {
+            let mut g = lock_mut(&self.shared);
+            g.busy = true;
+            g.status =
+                format!("Đang sao lưu bảng phân vùng MBR+GPT (17 KB) của Disk {disk_num}...");
+        }
+        let shared = Arc::clone(&self.shared);
+        crate::modules::platform::spawn_bg(Box::new(move || {
+            let dev_str = if cfg!(target_os = "windows") {
+                format!(r"\\.\PhysicalDrive{disk_num}")
+            } else if cfg!(target_os = "macos") {
+                format!("/dev/disk{disk_num}")
+            } else {
+                format!("/dev/sd{}", (b'a' + (disk_num as u8).min(25)) as char)
+            };
+            let out_dir =
+                std::path::PathBuf::from(crate::modules::platform::default_user_dir(".khc-boot"))
+                    .join("gpt-backups");
+            let out_file = out_dir.join(format!("disk{disk_num}_mbr_gpt.gptbak"));
+            let msg =
+                match backup_partition_table_sectors(std::path::Path::new(&dev_str), &out_file) {
+                    Ok(sha) => format!(
+                        "HOÀN TẤT: Đã sao lưu 17 KB MBR+GPT Disk {disk_num} -> {} (SHA-256: {}..)",
+                        out_file.display(),
+                        &sha[..12]
+                    ),
+                    Err(e) => format!("Lỗi sao lưu bảng phân vùng (cần quyền Admin/root): {e}"),
+                };
+            let mut g = lock_mut(&shared);
+            g.busy = false;
+            g.status = msg;
+        }));
     }
 
     #[cfg(test)]

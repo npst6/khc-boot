@@ -416,20 +416,37 @@ impl KhcBootApp {
                     210.0,
                 );
                 if !self.partition_pro.is_busy()
+                    && apple_button(ui, "Sao lưu bảng GPT/MBR (17 KB)", p.green).clicked()
+                {
+                    let d_num = self
+                        .partition_pro
+                        .disks()
+                        .get(self.partition_pro.selected_disk_idx)
+                        .map(|d| d.number)
+                        .unwrap_or(0);
+                    self.partition_pro.start_backup_partition_table_async(d_num);
+                }
+                if !self.partition_pro.is_busy()
                     && apple_button(ui, "Sao lưu Partclone + zstd", p.blue).clicked()
                 {
                     self.partition_pro.start_smart_partclone_backup_async();
                 }
                 if ui
                     .button("GParted (Move-Left / Merge)")
-                    .on_hover_text("Mở GParted trên KHC-Boot-Live (Linux) để di chuyển phân vùng sang trái hoặc gộp không liền kề.")
+                    .on_hover_text("Mở GParted trên Linux (nếu đã cài) để di chuyển phân vùng sang trái hoặc gộp không liền kề.")
                     .clicked()
                 {
                     #[cfg(target_os = "linux")]
-                    let _ = std::process::Command::new("gparted").spawn();
+                    {
+                        if std::process::Command::new("gparted").spawn().is_err() {
+                            self.partition_pro.set_status_msg(
+                                "Chưa cài GParted trên máy Linux này (dùng 'sudo apt install gparted' hoặc công cụ parted có sẵn).",
+                            );
+                        }
+                    }
                     #[cfg(not(target_os = "linux"))]
                     self.partition_pro.set_status_msg(
-                        "Move phân vùng sang trái / gộp không liền kề cần chạy GParted có sẵn trong KHC-Boot-Live ISO (Linux Live).",
+                        "Move phân vùng sang trái / gộp không liền kề cần chạy GParted trên Linux (sudo apt install gparted).",
                     );
                 }
             });
