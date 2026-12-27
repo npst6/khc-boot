@@ -5,7 +5,7 @@
 Chạy mượt trên **cả máy đời cũ cấu hình yếu**, dùng được trên **Windows 10/11, USB cứu hộ, Linux và macOS** — không quảng cáo, không báo nhầm virus, tải về mở lên dùng ngay.
 
 <!-- AUTO:META:START -->
-**Version:** `v3.7.0` · **Binary:** `~2.0 MB` · **Tests:** `121` unit tests · **Modules:** `19` Rust modules
+**Version:** `v3.7.1` · **Binary:** `2.71 MB` · **Tests:** `121` unit tests · **Modules:** `19` Rust modules
 <!-- AUTO:META:END -->
 
 > 🌐 **Trang giới thiệu & hướng dẫn có hình:** https://npst6.github.io/khc-boot/  
