@@ -771,162 +771,166 @@ impl KhcBootApp {
                     ),
                 ];
 
+                let footer_h = 206.0_f32;
+                let nav_h = (ui.available_height() - footer_h).max(140.0);
                 egui::ScrollArea::vertical()
                     .id_salt("sidebar_nav_scroll")
-                    .max_height(ui.available_height() - 122.0)
+                    .max_height(nav_h)
+                    .auto_shrink([false, false])
                     .show(ui, |ui| {
-                        for (g_idx, (group_title, items)) in nav_groups.iter().enumerate() {
-                            if g_idx > 0 {
-                                ui.add_space(8.0);
-                            }
-                            ui.label(egui::RichText::new(*group_title).size(10.5).strong().weak());
-                            ui.add_space(2.0);
-                            for &(tab, label) in *items {
-                                let selected = self.active_tab == tab;
-                                let btn = egui::Button::new(
-                                    egui::RichText::new(label).size(13.0).color(if selected {
-                                        egui::Color32::WHITE
+                        ui.with_layout(egui::Layout::top_down_justified(egui::Align::LEFT), |ui| {
+                            ui.spacing_mut().item_spacing.y = 3.0;
+                            for (g_idx, (group_title, items)) in nav_groups.iter().enumerate() {
+                                if g_idx > 0 {
+                                    ui.add_space(7.0);
+                                }
+                                ui.label(
+                                    egui::RichText::new(*group_title).size(10.0).strong().weak(),
+                                );
+                                ui.add_space(1.0);
+                                for &(tab, label) in *items {
+                                    let selected = self.active_tab == tab;
+                                    let btn = egui::Button::new(
+                                        egui::RichText::new(label).size(12.5).color(if selected {
+                                            egui::Color32::WHITE
+                                        } else {
+                                            ui.visuals().text_color()
+                                        }),
+                                    )
+                                    .min_size(egui::vec2(196.0, 28.0))
+                                    .rounding(egui::Rounding::same(8.0))
+                                    .stroke(egui::Stroke::NONE)
+                                    .fill(if selected {
+                                        p.blue
                                     } else {
-                                        ui.visuals().text_color()
-                                    }),
-                                )
-                                .rounding(egui::Rounding::same(8.0))
-                                .stroke(egui::Stroke::NONE)
-                                .fill(if selected {
-                                    p.blue
-                                } else {
-                                    egui::Color32::TRANSPARENT
-                                });
-                                if ui.add_sized([204.0, 30.0], btn).clicked() {
-                                    self.active_tab = tab;
+                                        egui::Color32::TRANSPARENT
+                                    });
+                                    if ui.add(btn).clicked() {
+                                        self.active_tab = tab;
+                                    }
                                 }
                             }
-                        }
-                    });
-
-                ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT), |ui| {
-                    ui.add_space(4.0);
-                    ui.checkbox(&mut self.auto_update, "Tự cập nhật App & USB")
-                        .on_hover_text("Tự động kiểm tra, tải & cài bản mới (xác minh SHA-256) khi mở app hoặc cắm USB KHC Boot.");
-                    ui.horizontal(|ui| {
-                        ui.label(egui::RichText::new("Zoom:").size(11.5).weak());
-                        if ui.small_button("−").clicked() {
-                            self.ui_zoom = (self.ui_zoom - 0.125).clamp(0.75, 1.75);
-                            ctx.set_pixels_per_point(self.ui_zoom);
-                        }
-                        if ui
-                            .small_button(format!("{}%", (self.ui_zoom * 100.0).round() as u32))
-                            .clicked()
-                        {
-                            self.ui_zoom = 1.0;
-                            ctx.set_pixels_per_point(1.0);
-                        }
-                        if ui.small_button("+").clicked() {
-                            self.ui_zoom = (self.ui_zoom + 0.125).clamp(0.75, 1.75);
-                            ctx.set_pixels_per_point(self.ui_zoom);
-                        }
-                    });
-                    ui.add_space(4.0);
-                    ui.columns(2, |cols| {
-                        let light_sel = !self.dark_mode;
-                        let dark_sel = self.dark_mode;
-                        if cols[0]
-                            .add_sized(
-                                [98.0, 26.0],
-                                egui::Button::new(egui::RichText::new("Sáng").size(12.0).color(
-                                    if light_sel {
-                                        egui::Color32::WHITE
-                                    } else {
-                                        cols[0].visuals().text_color()
-                                    },
-                                ))
-                                .fill(if light_sel {
-                                    p.blue
-                                } else {
-                                    egui::Color32::TRANSPARENT
-                                }),
-                            )
-                            .clicked()
-                            && self.dark_mode
-                        {
-                            self.dark_mode = false;
-                            apply_app_style(ctx, false);
-                        }
-                        if cols[1]
-                            .add_sized(
-                                [98.0, 26.0],
-                                egui::Button::new(egui::RichText::new("Tối").size(12.0).color(
-                                    if dark_sel {
-                                        egui::Color32::WHITE
-                                    } else {
-                                        cols[1].visuals().text_color()
-                                    },
-                                ))
-                                .fill(if dark_sel {
-                                    p.blue
-                                } else {
-                                    egui::Color32::TRANSPARENT
-                                }),
-                            )
-                            .clicked()
-                            && !self.dark_mode
-                        {
-                            self.dark_mode = true;
-                            apply_app_style(ctx, true);
-                        }
-                    });
-
-                    let upd_status = self.updater.status();
-                    if !upd_status.is_empty() {
-                        ui.label(egui::RichText::new(upd_status).size(11.0).weak());
-                    }
-                    if self.updater.is_busy() {
-                        ui.horizontal(|ui| {
-                            ui.spinner();
-                            ui.label("Đang kiểm tra...");
                         });
-                    } else if ui
+                    });
+
+                ui.separator();
+                // Compact pinned sidebar footer (zero overlap with nav ScrollArea)
+                let s = &self.probe.snapshot;
+                let ram_pct = if s.ram_total_gb > 0.0 {
+                    (s.ram_used_gb / s.ram_total_gb) as f32
+                } else {
+                    0.0
+                };
+                ui.label(
+                    egui::RichText::new(format!(
+                        "CPU {:.0}%  ·  RAM {:.1}/{:.0} GB",
+                        s.cpu_usage_pct, s.ram_used_gb, s.ram_total_gb
+                    ))
+                    .size(11.0)
+                    .weak(),
+                );
+                ui.add(
+                    egui::ProgressBar::new((s.cpu_usage_pct / 100.0).clamp(0.0, 1.0))
+                        .desired_height(4.0)
+                        .fill(if s.cpu_usage_pct > 85.0 {
+                            p.red
+                        } else {
+                            p.blue
+                        }),
+                );
+                ui.add(
+                    egui::ProgressBar::new(ram_pct.clamp(0.0, 1.0))
+                        .desired_height(4.0)
+                        .fill(if ram_pct > 0.85 { p.orange } else { p.green }),
+                );
+                ui.add_space(4.0);
+                ui.columns(2, |cols| {
+                    let light_sel = !self.dark_mode;
+                    let dark_sel = self.dark_mode;
+                    if cols[0]
                         .add_sized(
-                            [208.0, 27.0],
-                            egui::Button::new(
-                                egui::RichText::new("↓  Cập nhật nhanh (~2 MB)").size(12.0),
-                            ),
+                            [96.0, 25.0],
+                            egui::Button::new(egui::RichText::new("☀ Sáng").size(12.0).color(
+                                if light_sel {
+                                    egui::Color32::WHITE
+                                } else {
+                                    cols[0].visuals().text_color()
+                                },
+                            ))
+                            .fill(if light_sel {
+                                p.blue
+                            } else {
+                                egui::Color32::TRANSPARENT
+                            }),
                         )
                         .clicked()
+                        && self.dark_mode
                     {
-                        self.updater.check_and_download_async();
+                        self.dark_mode = false;
+                        apply_app_style(ctx, false);
                     }
-
-                    ui.separator();
-                    let s = &self.probe.snapshot;
-                    let ram_pct = if s.ram_total_gb > 0.0 {
-                        (s.ram_used_gb / s.ram_total_gb) as f32
-                    } else {
-                        0.0
-                    };
-                    ui.label(
-                        egui::RichText::new(format!(
-                            "CPU {:.0}%  ·  RAM {:.1}/{:.0} GB",
-                            s.cpu_usage_pct, s.ram_used_gb, s.ram_total_gb
-                        ))
-                        .size(11.5)
-                        .weak(),
-                    );
-                    ui.add(
-                        egui::ProgressBar::new((s.cpu_usage_pct / 100.0).clamp(0.0, 1.0))
-                            .desired_height(4.0)
-                            .fill(if s.cpu_usage_pct > 85.0 {
-                                p.red
-                            } else {
+                    if cols[1]
+                        .add_sized(
+                            [96.0, 25.0],
+                            egui::Button::new(egui::RichText::new("☾ Tối").size(12.0).color(
+                                if dark_sel {
+                                    egui::Color32::WHITE
+                                } else {
+                                    cols[1].visuals().text_color()
+                                },
+                            ))
+                            .fill(if dark_sel {
                                 p.blue
+                            } else {
+                                egui::Color32::TRANSPARENT
                             }),
-                    );
-                    ui.add(
-                        egui::ProgressBar::new(ram_pct.clamp(0.0, 1.0))
-                            .desired_height(4.0)
-                            .fill(if ram_pct > 0.85 { p.orange } else { p.green }),
-                    );
+                        )
+                        .clicked()
+                        && !self.dark_mode
+                    {
+                        self.dark_mode = true;
+                        apply_app_style(ctx, true);
+                    }
                 });
+                ui.add_space(3.0);
+                ui.horizontal(|ui| {
+                    ui.label(egui::RichText::new("Zoom:").size(11.0).weak());
+                    if ui.small_button("−").clicked() {
+                        self.ui_zoom = (self.ui_zoom - 0.125).clamp(0.75, 1.75);
+                        ctx.set_pixels_per_point(self.ui_zoom);
+                    }
+                    if ui
+                        .small_button(format!("{}%", (self.ui_zoom * 100.0).round() as u32))
+                        .clicked()
+                    {
+                        self.ui_zoom = 1.0;
+                        ctx.set_pixels_per_point(1.0);
+                    }
+                    if ui.small_button("+").clicked() {
+                        self.ui_zoom = (self.ui_zoom + 0.125).clamp(0.75, 1.75);
+                        ctx.set_pixels_per_point(self.ui_zoom);
+                    }
+                });
+                ui.checkbox(&mut self.auto_update, "Tự cập nhật App & USB")
+                    .on_hover_text("Tự động kiểm tra, tải & cài bản mới (xác minh SHA-256) khi mở app hoặc cắm USB KHC Boot.");
+                let upd_status = self.updater.status();
+                if !upd_status.is_empty() {
+                    ui.label(egui::RichText::new(upd_status).size(10.5).weak());
+                }
+                if self.updater.is_busy() {
+                    ui.horizontal(|ui| {
+                        ui.spinner();
+                        ui.label("Đang kiểm tra...");
+                    });
+                } else if ui
+                    .add_sized(
+                        [204.0, 25.0],
+                        egui::Button::new(egui::RichText::new("↓  Cập nhật nhanh").size(12.0)),
+                    )
+                    .clicked()
+                {
+                    self.updater.check_and_download_async();
+                }
             });
 
         egui::CentralPanel::default()

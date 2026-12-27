@@ -496,8 +496,14 @@ pub fn apply_app_style(ctx: &egui::Context, dark: bool) {
         visuals.override_text_color = Some(egui::Color32::from_rgb(29, 29, 31)); // Apple #1D1D1F
         visuals.widgets.noninteractive.bg_fill = p.card_bg;
         visuals.widgets.noninteractive.bg_stroke = p.card_stroke;
-        visuals.widgets.inactive.bg_fill = egui::Color32::from_rgb(236, 236, 241);
-        visuals.widgets.hovered.bg_fill = egui::Color32::from_rgb(224, 224, 232);
+        visuals.widgets.inactive.bg_fill = egui::Color32::WHITE;
+        visuals.widgets.inactive.weak_bg_fill = egui::Color32::from_rgb(232, 232, 238);
+        visuals.widgets.inactive.bg_stroke =
+            egui::Stroke::new(1.0_f32, egui::Color32::from_rgba_unmultiplied(0, 0, 0, 52));
+        visuals.widgets.hovered.bg_fill = egui::Color32::from_rgb(228, 232, 240);
+        visuals.widgets.hovered.weak_bg_fill = egui::Color32::from_rgb(224, 226, 234);
+        visuals.widgets.hovered.bg_stroke =
+            egui::Stroke::new(1.0_f32, egui::Color32::from_rgba_unmultiplied(0, 0, 0, 95));
     }
     ctx.set_visuals(visuals);
 
