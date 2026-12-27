@@ -762,8 +762,8 @@ impl KhcBootApp {
         if self.deploy_subtab == 0 {
             show_card(ui, self.dark_mode, &mut |ui| {
                 ui.strong(
-                "⚡ 0. CÀI WINDOWS TỰ ĐỘNG 1 NÚT BẤM (Dành cho người dùng không cần biết kỹ thuật)",
-            );
+                    "⚡ 0. CÀI WINDOWS TỰ ĐỘNG 1 NÚT BẤM (Nhanh · Gọn · Vào thẳng màn hình chính)",
+                );
                 ui.label(
                 egui::RichText::new(
                     "Tự chọn ổ SSD nội bộ (khóa bảo vệ USB) → Tự tìm & check file ISO/ESD Windows chuẩn (hoặc tự tải từ Microsoft) → Tự gom Driver cũ → Cài Win + Tắt BitLocker 24H2 + Tối ưu + Cài sẵn Chrome/EVKey/7-Zip → Bỏ qua OOBE vào thẳng màn hình Desktop mới!",

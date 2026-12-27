@@ -1,6 +1,6 @@
 # KHC Boot
 
-**Bộ công cụ Cài Windows, Cài Phần Mềm, Cứu Dữ Liệu & Kiểm Tra Máy Tính miễn phí — chỉ 1 tệp duy nhất siêu nhẹ (< 2.5 MB), người không biết gì về máy tính cũng dùng được.**
+**Bộ công cụ Cài Windows, Cài Phần Mềm, Cứu Dữ Liệu & Kiểm Tra Máy Tính miễn phí — chỉ 1 tệp duy nhất siêu nhẹ (< 2.5 MB), đơn giản, trực quan cho mọi người dùng.**
 
 Chạy mượt trên **cả máy đời cũ cấu hình yếu**, dùng được trên **Windows 10/11, USB cứu hộ, Linux và macOS** — không quảng cáo, không báo nhầm virus, tải về mở lên dùng ngay.
 

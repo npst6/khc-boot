@@ -555,7 +555,7 @@ impl KhcBootApp {
             .show(ctx, |ui| {
                 ui.label(
                     egui::RichText::new(
-                        "Không cần biết kỹ thuật — chỉ cần chọn đúng việc bạn muốn làm rồi bấm 'Mở ngay →' (hoặc bấm Ctrl+K để tìm nhanh).",
+                        "Chọn nhanh việc bạn muốn làm rồi bấm 'Mở ngay →' (hoặc nhấn Ctrl+K để tìm ngay bất kỳ tính năng nào).",
                     )
                     .small()
                     .weak(),

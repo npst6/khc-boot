@@ -1,11 +1,11 @@
 # Hướng Dẫn Sử Dụng KHC Boot (Nhanh · Dễ Hiểu · 1 Nút Bấm)
 
-> Dành cho cả **người dùng phổ thông không biết gì về máy tính** lẫn **kỹ thuật viên sửa máy**.  
+> Thiết kế gọn gàng, trực quan cho cả **người dùng phổ thông** lẫn **kỹ thuật viên sửa máy**.  
 > KHC Boot chạy **100% trong RAM** sau khi khởi động: vào tới giao diện là bạn có thể **rút USB ra cắm sang máy khác** mà máy đầu vẫn hoạt động bình thường!
 
 ---
 
-## 0. Bắt Đầu Trong 30 Giây (Không Cần Biết Kỹ Thuật — Chỉ Nhìn Bảng & Bấm Đúng Nút)
+## 0. Bắt Đầu Nhanh Trong 30 Giây (Chọn Đúng Nhu Cầu · Bấm Đúng Nút)
 
 | Bạn đang muốn làm gì? | Mở mục nào? | Bấm đúng nút này là xong! |
 | :--- | :--- | :--- |
@@ -53,7 +53,7 @@
 
 ---
 
-## 3. Cài Windows Tự Động 1 Nút Bấm (Không cần biết kỹ thuật)
+## 3. Cài Windows Tự Động 1 Nút Bấm (Nhanh · Tự Động Hoàn Toàn)
 
 1. Mở tab **Cài Win Online**.
 2. Ngay khung đầu tiên: **⚡ 0. CÀI WINDOWS TỰ ĐỘNG 1 NÚT BẤM**.
