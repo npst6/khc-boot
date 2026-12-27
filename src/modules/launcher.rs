@@ -120,7 +120,7 @@ Mẹo: Mở KHC Boot, bấm phím F1 (hoặc nút '? Hướng dẫn') để xem 
     Ok(root)
 }
 
-#[cfg(any(target_os = "windows", test))]
+#[cfg(target_os = "windows")]
 fn is_helper_noise_exe(stem_lower: &str) -> bool {
     ["unins", "uninstall", "crashpad", "vc_redist", "elevate"]
         .iter()
