@@ -129,7 +129,7 @@ pub fn apple_page_header(
     ui.add_space(10.0);
 }
 
-/// Apple Glass Metric Tile with a subtle top color accent strip.
+/// Apple macOS Sequoia Metric Tile (clean dot accent, large crisp value, zero garish stripes).
 pub fn metric_tile(
     ui: &mut egui::Ui,
     dark: bool,
@@ -139,13 +139,14 @@ pub fn metric_tile(
     accent: egui::Color32,
 ) {
     apple_card(dark).show(ui, |ui| {
-        let (bar_rect, _) =
-            ui.allocate_exact_size(egui::vec2(ui.available_width(), 3.0), egui::Sense::hover());
-        ui.painter().rect_filled(bar_rect, 2.0, accent);
+        ui.horizontal(|ui| {
+            let (dot_rect, _) = ui.allocate_exact_size(egui::vec2(7.0, 7.0), egui::Sense::hover());
+            ui.painter().circle_filled(dot_rect.center(), 3.5, accent);
+            ui.label(egui::RichText::new(label).size(10.5).strong().weak());
+        });
         ui.add_space(4.0);
-        ui.label(egui::RichText::new(label).size(10.5).strong().weak());
+        ui.label(egui::RichText::new(value).size(22.0).strong());
         ui.add_space(1.0);
-        ui.label(egui::RichText::new(value).size(20.0).strong());
         ui.label(egui::RichText::new(sub).size(11.5).weak());
     });
 }

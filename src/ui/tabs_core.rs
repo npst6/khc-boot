@@ -158,9 +158,28 @@ impl KhcBootApp {
                         });
                     });
                     ui.add_space(6.0);
-                    if apple_button(ui, "Mở ngay →", *accent).clicked() {
-                        quick_nav = Some(*tab);
-                    }
+                    ui.horizontal(|ui| {
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            let pill_bg = if self.dark_mode {
+                                egui::Color32::from_rgba_unmultiplied(255, 255, 255, 16)
+                            } else {
+                                egui::Color32::from_rgba_unmultiplied(0, 0, 0, 12)
+                            };
+                            let btn = egui::Button::new(
+                                egui::RichText::new("Mở  ›")
+                                    .size(12.0)
+                                    .strong()
+                                    .color(p.blue),
+                            )
+                            .fill(pill_bg)
+                            .stroke(egui::Stroke::NONE)
+                            .rounding(egui::Rounding::same(99.0))
+                            .min_size(egui::vec2(64.0, 24.0));
+                            if ui.add(btn).clicked() {
+                                quick_nav = Some(*tab);
+                            }
+                        });
+                    });
                 });
                 col.add_space(8.0);
             }
@@ -171,10 +190,9 @@ impl KhcBootApp {
         ui.add_space(6.0);
 
         ui.label(
-            egui::RichText::new("Tất cả công cụ tích hợp (100% thuần Rust)")
+            egui::RichText::new("Tất cả công cụ tích hợp")
                 .strong()
-                .size(15.0)
-                .color(p.blue),
+                .size(15.0),
         );
         ui.add_space(6.0);
 
@@ -237,32 +255,42 @@ impl KhcBootApp {
         ];
 
         let mut next_tab: Option<Tab> = None;
-        let avail_w = ui.available_width();
-        let cols = if avail_w < 580.0 { 1 } else { 2 };
-        ui.columns(cols, |columns| {
+        show_card(ui, self.dark_mode, &mut |ui| {
             for (i, (tab, title, desc)) in builtin_cards.iter().enumerate() {
-                let col = &mut columns[i % cols];
-                apple_card(self.dark_mode).show(col, |ui| {
-                    ui.horizontal(|ui| {
+                if i > 0 {
+                    ui.separator();
+                }
+                ui.horizontal(|ui| {
+                    ui.vertical(|ui| {
+                        ui.spacing_mut().item_spacing.y = 1.0;
                         ui.strong(*title);
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if ui
-                                .add(
-                                    egui::Button::new(
-                                        egui::RichText::new("Mở").color(egui::Color32::WHITE),
-                                    )
-                                    .rounding(egui::Rounding::same(8.0))
-                                    .fill(p.blue),
-                                )
-                                .clicked()
-                            {
-                                next_tab = Some(*tab);
-                            }
-                        });
+                        ui.label(egui::RichText::new(*desc).size(11.5).weak());
                     });
-                    ui.label(egui::RichText::new(*desc).small().weak());
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let pill_bg = if self.dark_mode {
+                            egui::Color32::from_rgba_unmultiplied(255, 255, 255, 14)
+                        } else {
+                            egui::Color32::from_rgba_unmultiplied(0, 0, 0, 10)
+                        };
+                        if ui
+                            .add(
+                                egui::Button::new(
+                                    egui::RichText::new("Mở  ›")
+                                        .size(12.0)
+                                        .strong()
+                                        .color(p.blue),
+                                )
+                                .fill(pill_bg)
+                                .stroke(egui::Stroke::NONE)
+                                .rounding(egui::Rounding::same(99.0))
+                                .min_size(egui::vec2(62.0, 24.0)),
+                            )
+                            .clicked()
+                        {
+                            next_tab = Some(*tab);
+                        }
+                    });
                 });
-                col.add_space(8.0);
             }
         });
 

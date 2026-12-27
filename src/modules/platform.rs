@@ -122,6 +122,45 @@ pub fn json_get_f32(json: &str, key: &str) -> Option<f32> {
     v[..end].parse().ok()
 }
 
+/// Syncs Windows 11 native titlebar color with Apple Light/Dark theme via DWM (no black bar on Light UI).
+#[cfg_attr(coverage_nightly, coverage(off))]
+pub fn sync_windows_titlebar_theme(dark: bool) {
+    #[cfg(target_os = "windows")]
+    {
+        #[link(name = "user32")]
+        extern "system" {
+            fn GetActiveWindow() -> *mut core::ffi::c_void;
+            fn GetForegroundWindow() -> *mut core::ffi::c_void;
+        }
+        #[link(name = "dwmapi")]
+        extern "system" {
+            fn DwmSetWindowAttribute(
+                hwnd: *mut core::ffi::c_void,
+                dw_attribute: u32,
+                pv_attribute: *const core::ffi::c_void,
+                cb_attribute: u32,
+            ) -> i32;
+        }
+        let mut hwnd = unsafe { GetActiveWindow() };
+        if hwnd.is_null() {
+            hwnd = unsafe { GetForegroundWindow() };
+        }
+        if !hwnd.is_null() {
+            let dark_flag: i32 = i32::from(dark);
+            // COLORREF is 0x00BBGGRR: Dark=#161619, Light=#ECECF1
+            let caption_color: u32 = if dark { 0x0019_1616 } else { 0x00F1_ECEC };
+            unsafe {
+                let _ = DwmSetWindowAttribute(hwnd, 20, &dark_flag as *const _ as _, 4);
+                let _ = DwmSetWindowAttribute(hwnd, 35, &caption_color as *const _ as _, 4);
+            }
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = dark;
+    }
+}
+
 /// Zero-dependency native OS file picker dialog (Win32 `GetOpenFileNameW` / macOS `osascript` / Linux `zenity`).
 #[cfg_attr(coverage_nightly, coverage(off))]
 pub fn pick_file_dialog(title: &str) -> Option<String> {
