@@ -203,17 +203,17 @@
 
         <div class="edition-grid">
           <div class="edition-card">
-            <div class="ed-badge">CHẠY TRỰC TIẾP</div>
+            <div class="ed-badge">CHẠY TRỰC TIẾP · 6 KIẾN TRÚC</div>
             <h3>KHC Boot Portable</h3>
-            <div class="ed-size">&lt; 2.50 MB <span>/ tệp .exe · Linux · macOS</span></div>
-            <p class="ed-desc">Chạy ngay trên Windows, Linux hoặc macOS đang hoạt động để test phần cứng, tạo USB Boot, sao ảnh, cứu dữ liệu.</p>
+            <div class="ed-size">&lt; 2.50 MB <span>/ Win · Linux · macOS (x64 &amp; ARM64)</span></div>
+            <p class="ed-desc">Chạy ngay trên Windows, Linux hoặc macOS (cả x64 &amp; ARM64) để test phần cứng, tạo USB Boot, cài phần mềm, sao ảnh, cứu dữ liệu.</p>
             <ul>
-              <li>✓ Không cần cài đặt, chạy tức thì</li>
-              <li>✓ Đủ 15 tab công cụ + Command Palette <code>Ctrl+K</code></li>
-              <li>✓ Tạo USB Boot 1 chạm cho máy khác</li>
-              <li>✓ Xuất biên bản kiểm tra phần cứng HTML</li>
+              <li>✓ Không cần cài đặt — <strong>tự cập nhật âm thầm</strong> tại chỗ (SHA-256, 0 giới hạn API)</li>
+              <li>✓ Đủ 15 tab + <code>Ctrl+K</code> + cửa sổ <strong>⚙ Cài đặt &amp; Nhật ký (Log Viewer)</strong></li>
+              <li>✓ Tìm &amp; cài mọi app (Winget/Brew/Apt), chọn thư mục gốc &amp; nút <strong>Hủy tải/cài</strong></li>
+              <li>✓ Test USB/SSD giả dung lượng, PIN HTTP LAN &amp; xuất biên bản HTML</li>
             </ul>
-            <a class="btn btn-outline btn-block" href="https://github.com/npst6/khc-boot/releases" target="_blank" rel="noopener">Tải bản Portable ↗</a>
+            <a class="btn btn-outline btn-block" href="https://github.com/npst6/khc-boot/releases/latest" target="_blank" rel="noopener">Tải bản Portable v3.7.1 ↗</a>
           </div>
 
           <div class="edition-card featured">
@@ -234,12 +234,12 @@
           <div class="edition-card">
             <div class="ed-badge">MÁY CŨ 512 MB · 1.5 GB RAM</div>
             <h3>Live Ultra-Light &amp; WinPE Lite</h3>
-            <div class="ed-size">~280–403 MB <span>/ Hỗ trợ cả máy cũ 512 MB RAM</span></div>
+            <div class="ed-size">~280–397 MB <span>/ Hỗ trợ cả máy cũ 512 MB RAM</span></div>
             <p class="ed-desc">Chế độ <strong>Ultra-Light GUI Rescue</strong> chạy KHC Boot đồ họa chỉ tốn ~220 MB RAM cho máy cổ 512 MB RAM, cùng WinPE Lite cho máy 1.5 GB RAM.</p>
             <ul>
               <li>✓ Chế độ <strong>Ultra-Light GUI (512 MB RAM)</strong> &amp; Console Rescue</li>
               <li>✓ Chạy mượt trong RAM (<code>toram</code>) — rút USB vẫn dùng</li>
-              <li>✓ Giữ nguyên 314 gói driver WHQL &amp; Secure Boot</li>
+              <li>✓ Chuẩn Debian live-boot / El Torito — dùng tốt trên cả USB đa ISO</li>
               <li>✓ Tự nhận thêm công cụ trong USB <code>\Apps\</code></li>
             </ul>
             <a class="btn btn-outline btn-block" href="https://github.com/npst6/khc-boot/releases/latest" target="_blank" rel="noopener">Tải KHC-Boot-Live.iso ↗</a>
@@ -380,7 +380,7 @@
         <div class="guide-panel" id="guide-toolbox">
           <h3>KHC-Toolbox (1 Thư Mục) · Cài App 1 Chạm · WinTune · SlimISO · WizTree <code>$MFT</code> &amp; Vault</h3>
           <ol class="steps">
-            <li><strong>⚡ Tự tải mới nhất &amp; Cài App im lặng (Win · macOS · Linux):</strong> Mở tab <strong>Tải OS &amp; Cài App</strong> → chọn gói nhanh (<em>Gói Máy Khách</em> · <em>Thay App Mặc Định Win</em> · <em>Gói Dev &amp; Rust</em>) hoặc tick từng app → bấm <strong>Tự Tải &amp; Cài Im Lặng</strong> (tự nâng quyền Admin &amp; cài bản mới nhất qua <code>winget</code> / <code>brew</code> / <code>apt</code>).</li>
+            <li><strong>⚡ Tìm mọi App &amp; Cài im lặng (Win · macOS · Linux):</strong> Mở tab <strong>Tải OS &amp; Cài App</strong> → gõ tìm trực tiếp mọi app trên <code>winget</code> / <code>brew</code> / <code>apt</code> hoặc chọn từ danh mục VN/Kế toán/Đa ngành &amp; 47+ ứng dụng đã kiểm chứng sống → bấm <strong>Tự Tải &amp; Cài Im Lặng</strong> (có nút <strong>Hủy tải/cài</strong> bất cứ lúc nào).</li>
             <li><strong>Kho Offline 1 thư mục <code>KHC-Toolbox\</code>:</strong> Bấm <strong>Khởi tạo KHC-Toolbox\</strong> → <strong>Tải Offline → Installers\</strong> để lưu sẵn toàn bộ bộ cài vào USB; sang máy không có mạng chỉ cần bấm <strong>Cài kho Installers\</strong>. Bấm <strong>Cập nhật mọi App</strong> để nâng cấp toàn bộ phần mềm trên máy 1 chạm.</li>
             <li><strong>Cài / Sửa Win không cần USB (Direct-ISO):</strong> Vào <strong>Cài Win Online → Cài Win 1 Nút</strong> → chọn file <code>.iso</code> Windows 10/11 → chọn <em>Sửa lỗi giữ nguyên dữ liệu</em> hoặc <em>Cài mới sạch</em> (<code>setupprep /product server</code> tự Bypass TPM/RAM/SecureBoot).</li>
             <li><strong>KHC WinTune Pro &amp; SlimISO:</strong> Chuyển sang sub-tab <strong>WinTune &amp; SlimISO</strong> → chọn preset tối ưu (có nút <strong>Hoàn tác mặc định</strong>) hoặc nén gọn <code>install.wim</code> theo chế độ <strong>LZX nhanh (~5p)</strong> / <strong>LZMS siêu gọn (~35p)</strong> giữ nguyên 100% Windows Update.</li>
@@ -425,6 +425,10 @@
           <details class="faq-item">
             <summary>6. Có thể dùng thêm các phần mềm Portable quen tay trên USB KHC Boot không?</summary>
             <p><strong>Hoàn toàn được.</strong> Thả bất kỳ tệp <code>.exe</code> portable nào vào thư mục <code>\Apps\</code>, <code>\Tools\</code> hoặc <code>\Portable\</code> ở gốc USB, KHC Boot sẽ tự quét qua các ổ <code>C:</code>–<code>Z:</code> và hiển thị nút mở nhanh ngay trong ứng dụng.</p>
+          </details>
+          <details class="faq-item">
+            <summary>7. KHC Boot tự động cập nhật như thế nào trên Windows, Linux và macOS?</summary>
+            <p>Khi bật tùy chọn tự cập nhật trong cửa sổ <strong>⚙ Cài đặt &amp; Nhật ký</strong> (mặc định bật), KHC Boot tự kiểm tra bản mới ngầm (có fallback không giới hạn GitHub API), tải đúng kiến trúc x64/ARM64, xác minh <strong>SHA-256</strong> và tự thay file thực thi tại chỗ không bật popup làm phiền — lần mở tiếp theo sẽ dùng ngay bản mới.</p>
           </details>
         </div>
       </div>
