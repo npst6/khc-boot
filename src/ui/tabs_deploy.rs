@@ -30,6 +30,53 @@ impl KhcBootApp {
         status_banner(ui, &self.downloader.status(), p.blue);
         ui.add_space(6.0);
         show_card(ui, self.dark_mode, &mut |ui| {
+            use crate::modules::downloader::POST_INSTALL_APPS;
+            ui.strong("⚡ Cài App Tự Động Sau Cài Win (Tick chọn → Tự tải bản mới nhất · Tự cấp quyền Admin · Cài im lặng)");
+            ui.horizontal_wrapped(|ui| {
+                if ui.small_button("Gói Máy Khách").clicked() {
+                    self.downloader.apply_app_preset(1);
+                }
+                if ui.small_button("Thay App Mặc Định Win").clicked() {
+                    self.downloader.apply_app_preset(2);
+                }
+                if ui.small_button("Gói Dev & Rust").clicked() {
+                    self.downloader.apply_app_preset(4);
+                }
+                if ui.small_button("Bỏ chọn hết").clicked() {
+                    self.downloader.apply_app_preset(0);
+                }
+                let picked = self.downloader.app_selected.iter().filter(|&&b| b).count();
+                if !self.downloader.is_running()
+                    && apple_button_enabled(
+                        ui,
+                        picked > 0,
+                        &format!("⚡ Tự Tải & Cài Im Lặng ({picked} app · Tự Cấp Quyền)"),
+                        p.green,
+                    )
+                    .clicked()
+                {
+                    self.downloader.start_batch_silent_install_async();
+                }
+            });
+            ui.add_space(4.0);
+            let cols = 3usize;
+            let per_col = POST_INSTALL_APPS.len().div_ceil(cols);
+            ui.columns(cols, |columns| {
+                for (c, col_ui) in columns.iter_mut().enumerate() {
+                    let start = c * per_col;
+                    let end = (start + per_col).min(POST_INSTALL_APPS.len());
+                    for (i, &(label, _, _)) in
+                        POST_INSTALL_APPS.iter().enumerate().take(end).skip(start)
+                    {
+                        if let Some(flag) = self.downloader.app_selected.get_mut(i) {
+                            col_ui.checkbox(flag, label);
+                        }
+                    }
+                }
+            });
+        });
+        ui.add_space(6.0);
+        show_card(ui, self.dark_mode, &mut |ui| {
             ui.strong("★ Tải thẳng tệp ISO / ESD / WIM từ URL (Chạy ngay trong WinPE — Không cần trình duyệt, hỗ trợ Resume)");
             ui.horizontal_wrapped(|ui| {
                 labeled_input_hint(

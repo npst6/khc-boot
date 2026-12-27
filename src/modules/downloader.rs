@@ -25,12 +25,89 @@ struct SharedDl {
     status: String,
 }
 
+/// Curated 1-click post-install apps: `(display_label, winget_id, preset_mask)`.
+/// Bitmask: `1` = Chuẩn Máy Khách, `2` = Thay App Mặc Định Win, `4` = Dev & Rust.
+pub const POST_INSTALL_APPS: &[(&str, &str, u8)] = &[
+    ("NanaZip (Thay giải nén Win)", "M2Team.NanaZip", 3),
+    ("Everything (Tìm file <0.1s)", "voidtools.Everything", 3),
+    ("SumatraPDF (Đọc PDF 0.1s)", "SumatraPDF.SumatraPDF", 3),
+    ("qView (Thay Photos nhẹ)", "jurplel.qView", 3),
+    ("Google Chrome", "Google.Chrome", 1),
+    ("RustDesk (Hỗ trợ từ xa)", "RustDesk.RustDesk", 1),
+    ("LocalSend (AirDrop Wi-Fi)", "LocalSend.LocalSend", 3),
+    ("mpv.net (Thay VLC 4K/HDR)", "mpv.net", 2),
+    ("ShareX (Chụp & Quay màn hình)", "ShareX.ShareX", 2),
+    (
+        "System Informer (TaskMgr Pro)",
+        "WinsiderSS.SystemInformer",
+        2,
+    ),
+    ("Microsoft PowerToys", "Microsoft.PowerToys", 2),
+    ("HWiNFO64 (Cảm biến chính xác)", "REALiX.HWiNFO", 2),
+    ("Fan Control (Thay Fan Xpert)", "Rem0o.FanControl", 2),
+    ("OpenRGB (Thay AURA/RGB nặng)", "CalcProgrammer1.OpenRGB", 2),
+    ("Git for Windows", "Git.Git", 4),
+    ("VS Code", "Microsoft.VisualStudioCode", 4),
+    ("Zed Editor (Thuần Rust)", "ZedIndustries.Zed", 4),
+    (
+        "Rust CLI (rg·fd·bat·eza·yazi)",
+        "BurntSushi.ripgrep.MSVC",
+        4,
+    ),
+];
+
 pub struct DownloaderState {
     pub save_dir: String,
     pub custom_url: String,
     pub custom_filename: String,
     pub items: Vec<DownloadItem>,
+    pub app_selected: Vec<bool>,
     shared: Arc<Mutex<SharedDl>>,
+}
+
+/// Builds a self-elevating (1-click UAC) PowerShell script that bootstraps `winget` on fresh Windows
+/// and silently installs the latest official version of each requested `winget` package ID.
+pub fn build_silent_winget_script(ids: &[&str]) -> Result<String, String> {
+    if ids.is_empty() {
+        return Err("Hãy tick chọn ít nhất 1 ứng dụng cần cài.".into());
+    }
+    let quoted_ids: Vec<String> = ids
+        .iter()
+        .filter(|id| {
+            !id.is_empty()
+                && id
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
+        })
+        .map(|id| format!("'{id}'"))
+        .collect();
+    if quoted_ids.is_empty() {
+        return Err("Danh sách mã gói winget không hợp lệ.".into());
+    }
+    Ok(format!(
+        "$ErrorActionPreference='Continue'\r\n\
+         $isAdm = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)\r\n\
+         if (-not $isAdm) {{\r\n\
+           Start-Process powershell -Verb RunAs -Wait -ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-File',\"`\"$PSCommandPath`\"\")\r\n\
+           exit $LASTEXITCODE\r\n\
+         }}\r\n\
+         if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {{\r\n\
+           Write-Output '[KHC] Dang cai Microsoft App Installer (winget)...'\r\n\
+           $pkg = Join-Path $env:TEMP 'khc_winget.msixbundle'\r\n\
+           Invoke-WebRequest -UseBasicParsing -Uri 'https://aka.ms/getwinget' -OutFile $pkg\r\n\
+           Add-AppxPackage -Path $pkg -ErrorAction SilentlyContinue\r\n\
+           Remove-Item $pkg -Force -ErrorAction SilentlyContinue\r\n\
+         }}\r\n\
+         $ids = @({})\r\n\
+         $ok = 0\r\n\
+         foreach ($id in $ids) {{\r\n\
+           Write-Output \"[KHC] Dang tai & cai ban moi nhat: $id ...\"\r\n\
+           winget install --id $id -e --silent --accept-package-agreements --accept-source-agreements --force | Out-Null\r\n\
+           if ($LASTEXITCODE -eq 0 -or $LASTEXITCODE -eq -1978335189) {{ $ok++ }}\r\n\
+         }}\r\n\
+         Write-Output \"HOAN TAT: $ok/$($ids.Count) app da cai/cap nhat ban moi nhat!\"\r\n",
+        quoted_ids.join(",")
+    ))
 }
 
 /// Detects whether a destination path points inside the 512 MB WinPE RAM disk (`X:\`).
@@ -256,14 +333,6 @@ impl Default for DownloaderState {
                 out_filename: "",
             },
             DownloadItem {
-                name: "LocalSend (~58k★ MIT — Chia sẻ File LAN/Wi-Fi Đa nền tảng như AirDrop)",
-                category: "Ứng dụng Mã nguồn mở (GitHub Stars)",
-                desc: "Gửi ảnh, driver, ISO trực tiếp qua Wi-Fi/LAN giữa Windows, macOS, Linux, iOS, Android không cần USB",
-                kind: DownloadKind::OpenBrowser,
-                url: "https://github.com/localsend/localsend/releases/latest",
-                out_filename: "",
-            },
-            DownloadItem {
                 name: "Krokiet / Czkawka (~36k★ Rust + Slint — Dọn File Trùng & Ảnh Giống Nhau)",
                 category: "Ứng dụng Mã nguồn mở (GitHub Stars)",
                 desc: "Bản GUI thuần Rust + Slint gọn nhẹ (0 cần GTK), quét file trùng, ảnh tương tự, thư mục rỗng siêu tốc",
@@ -390,6 +459,11 @@ impl Default for DownloaderState {
             custom_url: String::new(),
             custom_filename: String::new(),
             items,
+            app_selected: POST_INSTALL_APPS
+                .iter()
+                .enumerate()
+                .map(|(i, _)| i < 4)
+                .collect(),
             shared: Arc::new(Mutex::new(SharedDl {
                 running: false,
                 status: "Chọn hệ điều hành chính chủ cần tải về kho ISO / USB (hỗ trợ tải thẳng trong WinPE!).".to_string(),
@@ -408,6 +482,102 @@ impl DownloaderState {
             .lock()
             .map(|g| g.status.clone())
             .unwrap_or_default()
+    }
+
+    pub fn apply_app_preset(&mut self, mask: u8) {
+        self.app_selected = POST_INSTALL_APPS
+            .iter()
+            .map(|(_, _, m)| mask != 0 && (*m & mask) != 0)
+            .collect();
+    }
+
+    /// Launches a self-elevating (UAC) PowerShell script that ensures `winget` is installed
+    /// and silently downloads + installs the latest official version of every selected app.
+    pub fn start_batch_silent_install_async(&self) {
+        let mut ids: Vec<&'static str> = Vec::new();
+        for (i, &sel) in self.app_selected.iter().enumerate() {
+            if sel {
+                if let Some(&(_, id, _)) = POST_INSTALL_APPS.get(i) {
+                    ids.push(id);
+                    if id == "BurntSushi.ripgrep.MSVC" {
+                        ids.extend_from_slice(&[
+                            "sharkdp.fd",
+                            "sharkdp.bat",
+                            "eza-community.eza",
+                            "sxyazi.yazi",
+                            "Starship.Starship",
+                        ]);
+                    }
+                }
+            }
+        }
+        let script = match build_silent_winget_script(&ids) {
+            Ok(s) => s,
+            Err(e) => {
+                lock_mut(&self.shared).status = e;
+                return;
+            }
+        };
+        {
+            let mut g = lock_mut(&self.shared);
+            if g.running {
+                return;
+            }
+            g.running = true;
+            g.status = format!(
+                "Đang tự cấp quyền Admin & cài im lặng {} ứng dụng bản mới nhất...",
+                ids.len()
+            );
+        }
+        let shared = Arc::clone(&self.shared);
+        let n_apps = ids.len();
+        thread::spawn(move || {
+            let msg = if cfg!(target_os = "windows") {
+                let ps_path =
+                    std::env::temp_dir().join(format!("khc_appinstall_{}.ps1", std::process::id()));
+                if let Err(e) = std::fs::write(&ps_path, &script) {
+                    format!("Không ghi được kịch bản cài app: {e}")
+                } else {
+                    let mut cmd = silent_cmd("powershell");
+                    cmd.args([
+                        "-NoProfile",
+                        "-ExecutionPolicy",
+                        "Bypass",
+                        "-File",
+                        &ps_path.to_string_lossy(),
+                    ]);
+                    let res = crate::modules::platform::run_cmd_with_timeout(
+                        cmd,
+                        std::time::Duration::from_secs(1800),
+                    );
+                    let _ = std::fs::remove_file(&ps_path);
+                    match res {
+                        Ok(o) if o.status.success() => format!(
+                            "HOÀN TẤT: Đã tải & cài im lặng {n_apps} ứng dụng bản mới nhất! {}",
+                            String::from_utf8_lossy(&o.stdout)
+                                .lines()
+                                .last()
+                                .unwrap_or("")
+                                .trim()
+                        ),
+                        Ok(o) => format!(
+                            "Cài đặt hoàn tất có cảnh báo ({}): {}",
+                            o.status,
+                            String::from_utf8_lossy(&o.stderr).trim()
+                        ),
+                        Err(e) => format!("Lỗi chạy trình cài tự động: {e}"),
+                    }
+                }
+            } else {
+                format!(
+                    "Chế độ cài tự động winget hỗ trợ Windows 10/11 ({n_apps} gói đã chọn: {}).",
+                    ids.join(", ")
+                )
+            };
+            let mut g = lock_mut(&shared);
+            g.running = false;
+            g.status = msg;
+        });
     }
 
     pub fn trigger_item(&self, idx: usize) {
@@ -916,5 +1086,15 @@ mod tests {
 
         clear_test_cmd_mock();
         let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn silent_winget_batch_script_elevates_bootstraps_and_installs() {
+        assert!(build_silent_winget_script(&[]).is_err());
+        let ps = build_silent_winget_script(&["M2Team.NanaZip", "voidtools.Everything"]).unwrap();
+        assert!(ps.contains("-Verb RunAs"));
+        assert!(ps.contains("https://aka.ms/getwinget"));
+        assert!(ps.contains("M2Team.NanaZip") && ps.contains("voidtools.Everything"));
+        assert!(ps.contains("--silent --accept-package-agreements"));
     }
 }

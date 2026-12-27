@@ -213,6 +213,7 @@ pub fn find_duplicate_files(root: &Path, min_bytes: u64, max_files: usize) -> (u
 }
 
 /// Parses a single in-use, non-directory NTFS `$MFT` file record and returns `(parent_ref, name, size_bytes)`.
+#[cfg(any(target_os = "windows", test))]
 pub fn parse_mft_live_file_size(raw_rec: &[u8], sector_bytes: usize) -> Option<(u64, String, u64)> {
     if raw_rec.len() < 48 || &raw_rec[0..4] != b"FILE" {
         return None;
@@ -291,6 +292,7 @@ pub fn parse_mft_live_file_size(raw_rec: &[u8], sector_bytes: usize) -> Option<(
 
 /// WizTree-style pure-Rust NTFS `$MFT` fast disk usage scanner (reads `$MFT` sequentially in 1 MiB bursts).
 /// Works on live Windows volumes (`\\.\C:` when elevated/WinPE) and raw NTFS `.img` files on all 3 OSes.
+#[cfg(any(target_os = "windows", test))]
 pub fn scan_ntfs_mft_usage_top(
     volume_path: &Path,
     max_records: usize,
