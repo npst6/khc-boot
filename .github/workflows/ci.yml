@@ -44,7 +44,9 @@ jobs:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
-          components: rustfmt
+          components: rustfmt, clippy
+      - name: Ensure Linux GUI dev libs
+        run: dpkg -s libgtk-3-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev libssl-dev pkg-config >/dev/null 2>&1 || (sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends pkg-config libgtk-3-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev libssl-dev)
       - name: Check formatting (rustfmt)
         run: cargo fmt --all -- --check
       - name: Static Pre-Audit (unsafe/FFI, raw disk/EFI)
@@ -81,7 +83,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: taiki-e/install-action@cargo-audit
       - name: Audit Cargo.lock for known CVEs
-        run: cargo audit
+        run: cargo-audit audit
 
   # ─────────────────────────────────────────────────────────────
   # STAGE 2: Isolated Cross-Platform Lint & Test (parallel by OS)

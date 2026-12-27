@@ -265,22 +265,32 @@ jobs:
           [ -f "$OVMF_FW" ] || OVMF_FW="/usr/share/OVMF/OVMF_CODE_4M.fd"
           qemu-img create -f raw disk4k.img 64M
 
+          KVM_ARGS=""
+          QEMU_TIMEOUT=240
+          POLL_SECS=230
+          if [ -r /dev/kvm ] && [ -w /dev/kvm ]; then
+            KVM_ARGS="-enable-kvm -cpu host"
+            QEMU_TIMEOUT=120
+            POLL_SECS=110
+          fi
+          echo "QEMU mode: KVM_ARGS='${KVM_ARGS:-TCG software}' timeout=${QEMU_TIMEOUT}s"
+
           # Launch BOTH UEFI OVMF (with virtual 4Kn NVMe disk & 1536MB low-RAM budget) and Legacy BIOS VMs concurrently
-          timeout 120s qemu-system-x86_64 \
+          timeout "${QEMU_TIMEOUT}s" qemu-system-x86_64 $KVM_ARGS \
             -bios "$OVMF_FW" -m 1536 -smp 2 -cdrom KHC-Boot-Live.iso -boot d \
             -drive file=disk4k.img,format=raw,if=none,id=nvme0 \
             -device nvme,drive=nvme0,serial=KHC4KN01,logical_block_size=4096,physical_block_size=4096 \
             -nographic -serial stdio -monitor none > qemu-uefi.log 2>&1 &
           PID_UEFI=$!
 
-          timeout 120s qemu-system-x86_64 \
+          timeout "${QEMU_TIMEOUT}s" qemu-system-x86_64 $KVM_ARGS \
             -m 1536 -smp 2 -cdrom KHC-Boot-Live.iso -boot d \
             -nographic -serial stdio -monitor none > qemu-legacy.log 2>&1 &
           PID_LEGACY=$!
 
           UEFI_OK=0
           LEGACY_OK=0
-          for i in $(seq 1 110); do
+          for i in $(seq 1 "$POLL_SECS"); do
             [ "$UEFI_OK" -eq 0 ] && grep -q "KHC_BOOT_OK" qemu-uefi.log 2>/dev/null && UEFI_OK=1 && kill "$PID_UEFI" 2>/dev/null || true
             [ "$LEGACY_OK" -eq 0 ] && grep -q "KHC_BOOT_OK" qemu-legacy.log 2>/dev/null && LEGACY_OK=1 && kill "$PID_LEGACY" 2>/dev/null || true
             if [ "$UEFI_OK" -eq 1 ] && [ "$LEGACY_OK" -eq 1 ]; then
