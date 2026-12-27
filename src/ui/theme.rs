@@ -211,10 +211,26 @@ pub fn apple_card(dark: bool) -> egui::Frame {
         .inner_margin(egui::Margin::symmetric(16.0, 12.0))
 }
 
-/// Non-generic Apple macOS card container (flat elevated surface, zero heavy blur shadow lag).
+fn paint_top_specular(ui: &egui::Ui, rect: egui::Rect) {
+    ui.painter().line_segment(
+        [
+            egui::pos2(rect.left() + 12.0, rect.top() + 0.5),
+            egui::pos2(rect.right() - 12.0, rect.top() + 0.5),
+        ],
+        egui::Stroke::new(
+            1.0_f32,
+            egui::Color32::from_rgba_unmultiplied(255, 255, 255, 20),
+        ),
+    );
+}
+
+/// Non-generic Apple macOS card container (flat elevated surface + subtle Dark Mode top specular edge).
 #[inline(never)]
 pub fn show_card(ui: &mut egui::Ui, dark: bool, add_contents: &mut dyn FnMut(&mut egui::Ui)) {
-    apple_card(dark).show(ui, |ui| add_contents(ui));
+    let r = apple_card(dark).show(ui, |ui| add_contents(ui));
+    if dark {
+        paint_top_specular(ui, r.response.rect);
+    }
 }
 
 /// Apple macOS elevated card with crisp `1.5px` accent border highlight on hover.
@@ -233,6 +249,8 @@ pub fn show_hover_card(
             egui::Rounding::same(12.0),
             egui::Stroke::new(1.5_f32, col),
         );
+    } else if dark {
+        paint_top_specular(ui, r.response.rect);
     }
 }
 
@@ -388,6 +406,12 @@ pub fn apple_button_enabled(
         .rounding(egui::Rounding::same(8.0))
         .min_size(egui::vec2(0.0, 28.0)),
     )
+}
+
+/// Non-generic plain label helper (eliminates 50+ inline `WidgetText::from` + `Label::new` copies).
+#[inline(never)]
+pub fn lbl(ui: &mut egui::Ui, text: &str) {
+    ui.label(text);
 }
 
 /// Non-generic strong section heading helper (eliminates 70+ inline `WidgetText::strong` copies).
@@ -879,7 +903,7 @@ pub fn apply_app_style(ctx: &egui::Context, dark: bool) {
     visuals.widgets.open.rounding = egui::Rounding::same(9.0);
 
     visuals.selection.bg_fill = p.blue;
-    visuals.selection.stroke = egui::Stroke::new(1.0_f32, egui::Color32::WHITE);
+    visuals.selection.stroke = egui::Stroke::new(1.5_f32, p.blue);
 
     if dark {
         visuals.panel_fill = p.canvas_bg;
@@ -908,6 +932,8 @@ pub fn apply_app_style(ctx: &egui::Context, dark: bool) {
         visuals.override_text_color = Some(egui::Color32::from_rgb(18, 18, 22)); // Pure crisp ink (>17:1)
         visuals.widgets.noninteractive.bg_fill = p.card_bg;
         visuals.widgets.noninteractive.bg_stroke = p.card_stroke;
+        visuals.widgets.noninteractive.fg_stroke =
+            egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(78, 78, 88));
         visuals.widgets.inactive.bg_fill = egui::Color32::WHITE;
         visuals.widgets.inactive.weak_bg_fill = egui::Color32::from_rgb(238, 238, 243);
         visuals.widgets.inactive.bg_stroke =

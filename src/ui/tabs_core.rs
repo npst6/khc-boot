@@ -25,41 +25,79 @@ impl KhcBootApp {
                 if small_btn(ui, true, "Quét lại Tools") {
                     self.launcher = ToolLauncher::discover();
                 }
+                if !self.usb_boot.usb_drives.is_empty()
+                    && apple_button(
+                        ui,
+                        &format!("⚡ Đã cắm {} USB → USB Boot", self.usb_boot.usb_drives.len()),
+                        p.green,
+                    )
+                    .clicked()
+                {
+                    self.active_tab = Tab::UsbBoot;
+                }
             });
         });
 
-        // Compact 1-line Apple System Status Strip (calm, zero visual clutter)
+        // About This Mac — 4 compact mini metric cards with status dots
         let snap = self.probe.snapshot.clone();
-        show_card(ui, self.dark_mode, &mut |ui| {
-            crate::ui::theme::hwrap(ui, &mut |ui| {
-                ui.label(
-                    egui::RichText::new(format!(
-                        "CPU {:.0}% ({} luồng · {} MHz)",
-                        snap.cpu_usage_pct, snap.cpu_threads, snap.cpu_freq_mhz
-                    ))
-                    .strong()
-                    .size(12.5),
-                );
-                ui.label(egui::RichText::new("·").weak());
-                ui.label(
-                    egui::RichText::new(format!(
-                        "RAM {:.1} / {:.0} GB",
-                        snap.ram_used_gb, snap.ram_total_gb
-                    ))
-                    .size(12.5),
-                );
-                ui.label(egui::RichText::new("·").weak());
-                ui.label(egui::RichText::new(format!("{} ổ đĩa", snap.disks.len())).size(12.5));
-                ui.label(egui::RichText::new("·").weak());
-                ui.label(
-                    egui::RichText::new(format!(
-                        "{} (Uptime {:.1}h)",
-                        snap.os_name, snap.uptime_hours
-                    ))
-                    .size(12.5)
-                    .weak(),
-                );
-            });
+        let cpu_col = if snap.cpu_usage_pct > 80.0 {
+            p.red
+        } else if snap.cpu_usage_pct > 55.0 {
+            p.orange
+        } else {
+            p.green
+        };
+        let ram_pct = if snap.ram_total_gb > 0.0 {
+            (snap.ram_used_gb / snap.ram_total_gb) * 100.0
+        } else {
+            0.0
+        };
+        let ram_col = if ram_pct > 85.0 {
+            p.red
+        } else if ram_pct > 65.0 {
+            p.orange
+        } else {
+            p.blue
+        };
+        let metrics = [
+            (
+                "CPU",
+                format!("{:.0}%", snap.cpu_usage_pct),
+                format!("{} luồng · {} MHz", snap.cpu_threads, snap.cpu_freq_mhz),
+                cpu_col,
+            ),
+            (
+                "RAM",
+                format!("{:.1} / {:.0} GB", snap.ram_used_gb, snap.ram_total_gb),
+                format!("Đang dùng {:.0}%", ram_pct),
+                ram_col,
+            ),
+            (
+                "Ổ đĩa",
+                format!("{} ổ vật lý", snap.disks.len()),
+                format!("{} USB cắm sẵn", self.usb_boot.usb_drives.len()),
+                p.purple,
+            ),
+            (
+                "Hệ điều hành",
+                snap.os_name.clone(),
+                format!("Uptime {:.1} giờ", snap.uptime_hours),
+                p.teal,
+            ),
+        ];
+        ui.columns(4, |cols| {
+            for (i, (k, val, sub, dot_col)) in metrics.iter().enumerate() {
+                show_card(&mut cols[i], self.dark_mode, &mut |ui| {
+                    ui.horizontal(|ui| {
+                        let (dr, _) =
+                            ui.allocate_exact_size(egui::vec2(8.0, 8.0), egui::Sense::hover());
+                        ui.painter().circle_filled(dr.center(), 4.0, *dot_col);
+                        ui.label(egui::RichText::new(*k).size(11.5).weak());
+                    });
+                    ui.label(egui::RichText::new(val).strong().size(15.0));
+                    ui.label(egui::RichText::new(sub).size(11.0).weak());
+                });
+            }
         });
         ui.add_space(14.0);
 
@@ -293,21 +331,21 @@ impl KhcBootApp {
         ui.heading("Thông số phần cứng realtime");
         ui.add_space(6.0);
         egui::Grid::new("hw_grid").striped(true).show(ui, |ui| {
-            ui.label("Tên máy / HĐH:");
+            crate::ui::theme::lbl(ui, "Tên máy / HĐH:");
             ui.label(format!(
                 "{}  |  {} {}  |  Uptime: {:.1} giờ",
                 s.host_name, s.os_name, s.os_version, s.uptime_hours
             ));
             ui.end_row();
 
-            ui.label("CPU:");
+            crate::ui::theme::lbl(ui, "CPU:");
             ui.label(format!(
                 "{} ({} luồng · {} MHz · Tải: {:.1}%)",
                 s.cpu_brand, s.cpu_threads, s.cpu_freq_mhz, s.cpu_usage_pct
             ));
             ui.end_row();
 
-            ui.label("RAM:");
+            crate::ui::theme::lbl(ui, "RAM:");
             let pct = if s.ram_total_gb > 0.0 {
                 (s.ram_used_gb / s.ram_total_gb) * 100.0
             } else {
@@ -341,7 +379,7 @@ impl KhcBootApp {
         crate::ui::theme::hwrap(ui, &mut |ui| {
             if self.probe.is_wmi_running() {
                 ui.spinner();
-                ui.label("Đang quét sâu phần cứng trên luồng nền...");
+                crate::ui::theme::lbl(ui, "Đang quét sâu phần cứng trên luồng nền...");
             } else if ui
                 .button("Quét sâu phần cứng (Mainboard · Serial · GPU · Khe RAM · Độ chai Pin · BitLocker)")
                 .clicked()
@@ -363,14 +401,14 @@ impl KhcBootApp {
         show_card(ui, self.dark_mode, &mut |ui| {
             crate::ui::theme::strong(ui, "1. CPU Stress Test (có hẹn giờ tự dừng an toàn)");
             crate::ui::theme::hwrap(ui, &mut |ui| {
-                ui.label("Số luồng CPU:");
+                crate::ui::theme::lbl(ui, "Số luồng CPU:");
                 ui.add(egui::Slider::new(
                     &mut self.stress.target_threads,
                     1..=self.probe.snapshot.cpu_threads.max(1),
                 ));
             });
             crate::ui::theme::hwrap(ui, &mut |ui| {
-                ui.label("Hẹn giờ tự dừng:");
+                crate::ui::theme::lbl(ui, "Hẹn giờ tự dừng:");
                 ui.selectable_value(&mut self.stress.duration_limit_secs, 15, "15 giây");
                 ui.selectable_value(&mut self.stress.duration_limit_secs, 60, "60 giây");
                 ui.selectable_value(&mut self.stress.duration_limit_secs, 300, "5 phút");
@@ -429,7 +467,7 @@ impl KhcBootApp {
         show_card(ui, self.dark_mode, &mut |ui| {
             crate::ui::theme::strong(ui, "2. Kiểm tra bộ nhớ RAM 3 vòng (0xAA/0x55 · Address-XOR · Bit-Flip · Khóa RAM thật)");
             crate::ui::theme::hwrap(ui, &mut |ui| {
-                ui.label("Dung lượng test (MB):");
+                crate::ui::theme::lbl(ui, "Dung lượng test (MB):");
                 ui.add(egui::Slider::new(&mut self.stress.ram_test_mb, 64..=2048));
                 if self.stress.is_ram_running() {
                     ui.spinner();
@@ -454,15 +492,15 @@ impl KhcBootApp {
         ui.add_space(8.0);
         show_card(ui, self.dark_mode, &mut |ui| {
             crate::ui::theme::hwrap(ui, &mut |ui| {
-                ui.label("Thư mục / ổ đĩa:");
+                crate::ui::theme::lbl(ui, "Thư mục / ổ đĩa:");
                 ui.text_edit_singleline(&mut self.disk_bench.target_dir);
             });
             crate::ui::theme::hwrap(ui, &mut |ui| {
-                ui.label("Kích thước tệp thử (MB):");
+                crate::ui::theme::lbl(ui, "Kích thước tệp thử (MB):");
                 ui.add(egui::Slider::new(&mut self.disk_bench.size_mb, 32..=512));
                 if self.disk_bench.is_running() {
                     ui.spinner();
-                    ui.label("Đang đo trên luồng nền...");
+                    crate::ui::theme::lbl(ui, "Đang đo trên luồng nền...");
                 } else {
                     if apple_button(ui, "Chạy đo tốc độ (Seq + 4K QD8)", p.blue).clicked() {
                         let free_hint = self.free_gb_for_path(&self.disk_bench.target_dir);
@@ -794,19 +832,19 @@ impl KhcBootApp {
         ui.add_space(8.0);
         show_card(ui, self.dark_mode, &mut |ui| {
             egui::Grid::new("rep_form").show(ui, |ui| {
-                ui.label("Khách hàng:");
+                crate::ui::theme::lbl(ui, "Khách hàng:");
                 ui.text_edit_singleline(&mut self.customer_name);
                 ui.end_row();
-                ui.label("Kỹ thuật viên:");
+                crate::ui::theme::lbl(ui, "Kỹ thuật viên:");
                 ui.text_edit_singleline(&mut self.technician_name);
                 ui.end_row();
-                ui.label("Serial / Mã máy:");
+                crate::ui::theme::lbl(ui, "Serial / Mã máy:");
                 ui.text_edit_singleline(&mut self.device_serial);
                 ui.end_row();
-                ui.label("Ghi chú:");
+                crate::ui::theme::lbl(ui, "Ghi chú:");
                 ui.text_edit_singleline(&mut self.report_notes);
                 ui.end_row();
-                ui.label("Thư mục lưu:");
+                crate::ui::theme::lbl(ui, "Thư mục lưu:");
                 ui.text_edit_singleline(&mut self.report_dir);
                 ui.end_row();
             });

@@ -93,7 +93,7 @@ impl KhcBootApp {
                     self.winpe_shell.scan_wifi_async();
                 }
                 labeled_input(ui, "SSID:", &mut self.winpe_shell.selected_ssid, 160.0);
-                ui.label("Mật khẩu:");
+                crate::ui::theme::lbl(ui, "Mật khẩu:");
                 ui.add_sized(
                     [150.0, 24.0],
                     egui::TextEdit::singleline(&mut self.winpe_shell.wifi_password).password(true),
@@ -115,7 +115,7 @@ impl KhcBootApp {
                     egui::TextEdit::singleline(&mut self.winpe_shell.smb_unc_path),
                 );
                 labeled_input(ui, "User:", &mut self.winpe_shell.smb_user, 80.0);
-                ui.label("Pass:");
+                crate::ui::theme::lbl(ui, "Pass:");
                 ui.add_sized(
                     [80.0, 24.0],
                     egui::TextEdit::singleline(&mut self.winpe_shell.smb_pass).password(true),
@@ -494,7 +494,7 @@ impl KhcBootApp {
                     "Tải Cực Đại 100% TDP (140-step Raymarching + VRAM)",
                 );
                 if self.pro_diag.gpu_extreme_mode {
-                    ui.label("VRAM:");
+                    crate::ui::theme::lbl(ui, "VRAM:");
                     ui.add(
                         egui::DragValue::new(&mut self.gpu_vram_target_mb)
                             .range(0..=1024)
@@ -568,7 +568,7 @@ impl KhcBootApp {
             crate::ui::theme::hwrap(ui, &mut |ui| {
                 if self.pro_diag.is_benching_cpu_ram() {
                     ui.spinner();
-                    ui.label("Đang chấm điểm...");
+                    crate::ui::theme::lbl(ui, "Đang chấm điểm...");
                 } else if crate::ui::theme::btn(ui, "Chấm điểm CPU & RAM (~2 giây)") {
                     self.pro_diag
                         .start_cpu_ram_bench(self.probe.snapshot.cpu_threads);
@@ -584,13 +584,13 @@ impl KhcBootApp {
             crate::ui::theme::hwrap(ui, &mut |ui| {
                 if self.pro_diag.is_scanning_main() {
                     ui.spinner();
-                    ui.label("Đang quét...");
+                    crate::ui::theme::lbl(ui, "Đang quét...");
                 } else if crate::ui::theme::btn(ui, "Quét MAIN & Lỗi Driver") {
                     self.pro_diag.start_main_driver_scan();
                 }
                 if self.pro_diag.is_installing_drivers() {
                     ui.spinner();
-                    ui.label("Đang tải & cài driver Microsoft...");
+                    crate::ui::theme::lbl(ui, "Đang tải & cài driver Microsoft...");
                 } else if ui
                     .button("Tự cài Driver thiếu (Microsoft Update)")
                     .clicked()

@@ -48,7 +48,7 @@ impl KhcBootApp {
                         self.offline_win.check_bitlocker_status_async();
                     }
                     labeled_input(ui, "Ổ khóa:", &mut self.offline_win.bitlocker_drive, 36.0);
-                    ui.label("Recovery Key (48 số):");
+                    crate::ui::theme::lbl(ui, "Recovery Key (48 số):");
                     ui.add_sized(
                         [260.0, 24.0],
                         egui::TextEdit::singleline(&mut self.offline_win.recovery_key)
@@ -231,7 +231,7 @@ impl KhcBootApp {
                 let editions = self.offline_win.wim_editions();
                 if !editions.is_empty() {
                     crate::ui::theme::hwrap(ui, &mut |ui| {
-                        ui.label("Chọn bản Windows:");
+                        crate::ui::theme::lbl(ui, "Chọn bản Windows:");
                         for ed in &editions {
                             ui.radio_value(
                                 &mut self.offline_win.wim_selected_index,
@@ -330,7 +330,7 @@ impl KhcBootApp {
                 if !self.offline_win.detected_linux_parts.is_empty() {
                     let parts = self.offline_win.detected_linux_parts.clone();
                     crate::ui::theme::hwrap(ui, &mut |ui| {
-                        ui.label("Chọn nhanh:");
+                        crate::ui::theme::lbl(ui, "Chọn nhanh:");
                         for line in parts.iter().take(12) {
                             if let Some(dev) = line.split_whitespace().next() {
                                 if ui.small_button(line).clicked() {
@@ -581,7 +581,7 @@ impl KhcBootApp {
                             self.offline_win.set_uefi_boot_path_async();
                         }
                     }
-                    ui.label("· Ổ trắng Disk #:");
+                    crate::ui::theme::lbl(ui, "· Ổ trắng Disk #:");
                     ui.add(
                         egui::DragValue::new(&mut self.offline_win.prep_blank_disk_num)
                             .range(0..=32),

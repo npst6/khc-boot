@@ -775,26 +775,38 @@ impl KhcBootApp {
                 );
                 ui.separator();
                 ui::theme::vscroll(ui, "khc_help_scroll", 370.0, &mut |ui| {
-                    for &(title, steps, tab, sub) in items {
-                        ui.horizontal(|ui| {
-                            ui.vertical(|ui| {
-                                ui.strong(title);
-                                ui.label(egui::RichText::new(steps).small().weak());
+                    ui::theme::show_card(ui, self.dark_mode, &mut |ui| {
+                        for (i, &(title, steps, tab, sub)) in items.iter().enumerate() {
+                            let (ic, acc) = match tab {
+                                Tab::NetDeploy => (UiIcon::Window, p.blue),
+                                Tab::Downloader => (UiIcon::Download, p.green),
+                                Tab::UsbBoot => (UiIcon::Usb, p.purple),
+                                Tab::Forensics => (UiIcon::Search, p.orange),
+                                Tab::OfflineWin => (UiIcon::Lock, p.teal),
+                                _ => (UiIcon::Disk, p.blue),
+                            };
+                            ui.horizontal(|ui| {
+                                ui::theme::vector_icon_badge(ui, ic, acc, 28.0);
+                                ui.add_space(4.0);
+                                ui.vertical(|ui| {
+                                    ui.spacing_mut().item_spacing.y = 1.0;
+                                    crate::ui::theme::strong(ui, title);
+                                    ui.label(egui::RichText::new(steps).size(11.5).weak());
+                                });
+                                ui.with_layout(
+                                    egui::Layout::right_to_left(egui::Align::Center),
+                                    |ui| {
+                                        if ui::theme::small_btn(ui, true, "Mở ngay ›") {
+                                            jump = Some((tab, sub));
+                                        }
+                                    },
+                                );
                             });
-                            ui.with_layout(
-                                egui::Layout::right_to_left(egui::Align::Center),
-                                |ui| {
-                                    if ui
-                                        .button(egui::RichText::new("Mở ngay →").color(p.blue))
-                                        .clicked()
-                                    {
-                                        jump = Some((tab, sub));
-                                    }
-                                },
-                            );
-                        });
-                        ui.separator();
-                    }
+                            if i + 1 < items.len() {
+                                ui.separator();
+                            }
+                        }
+                    });
                 });
                 ui.horizontal(|ui| {
                     if crate::ui::theme::btn(ui, "Đóng (Esc)") {

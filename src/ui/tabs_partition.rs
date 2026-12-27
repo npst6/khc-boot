@@ -1,7 +1,7 @@
 use crate::modules::partition_pro::PartRole;
 use crate::ui::theme::{
-    apple_button, apple_button_enabled, apple_page_header, apple_toggle, copyable_log,
-    labeled_input, palette, show_card, small_btn, status_pill,
+    apple_button, apple_button_enabled, apple_page_header, apple_toggle, copyable_log, empty_state,
+    labeled_input, palette, show_card, small_btn, status_pill, UiIcon,
 };
 use crate::KhcBootApp;
 use eframe::egui;
@@ -53,7 +53,12 @@ impl KhcBootApp {
         // 1) Visual Partition Bars (clickable blocks!)
         if disks.is_empty() {
             show_card(ui, self.dark_mode, &mut |ui| {
-                ui.label("Bấm 'Quét sơ đồ ổ đĩa & phân vùng' để hiển thị thanh đồ họa trực quan của tất cả ổ NVMe / SATA / USB.");
+                empty_state(
+                    ui,
+                    UiIcon::Disk,
+                    "Chưa quét sơ đồ ổ đĩa",
+                    "Bấm 'Quét sơ đồ ổ đĩa & phân vùng' để hiển thị thanh Apple Storage Bar trực quan của tất cả ổ NVMe / SATA / USB.",
+                );
             });
         } else {
             for (d_idx, disk) in disks.iter().enumerate() {
@@ -254,7 +259,7 @@ impl KhcBootApp {
                     &mut self.partition_pro.migrate_src_drive,
                     36.0,
                 );
-                ui.label("Ổ SSD đích (Disk #):");
+                crate::ui::theme::lbl(ui, "Ổ SSD đích (Disk #):");
                 ui.add(
                     egui::DragValue::new(&mut self.partition_pro.migrate_dst_disk).range(0..=32),
                 );
@@ -324,9 +329,9 @@ impl KhcBootApp {
                 "Đổi / Gán / Gỡ Ký Tự Ổ Đĩa (Mount phân vùng EFI S: / Recovery trong WinPE)",
             );
             crate::ui::theme::hwrap(ui, &mut |ui| {
-                ui.label("Volume #:");
+                crate::ui::theme::lbl(ui, "Volume #:");
                 ui.add(egui::DragValue::new(&mut self.partition_pro.vol_letter_num).range(0..=64));
-                ui.label("Ký tự (A-Z):");
+                crate::ui::theme::lbl(ui, "Ký tự (A-Z):");
                 ui.add_sized(
                     [36.0, 24.0],
                     egui::TextEdit::singleline(&mut self.partition_pro.vol_new_letter),
@@ -351,7 +356,7 @@ impl KhcBootApp {
                     if small_btn(ui, ok, "Mở rộng Volume (Extend)") {
                         self.partition_pro.extend_volume_async();
                     }
-                    ui.label("Shrink (MB):");
+                    crate::ui::theme::lbl(ui, "Shrink (MB):");
                     ui.add(
                         egui::DragValue::new(&mut self.partition_pro.shrink_desired_mb)
                             .range(100..=10_000_000)

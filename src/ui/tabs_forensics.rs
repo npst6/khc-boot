@@ -83,7 +83,7 @@ impl KhcBootApp {
                     }
                 });
                 crate::ui::theme::hwrap(ui, &mut |ui| {
-                    ui.label("Giới hạn quét (MB):");
+                    crate::ui::theme::lbl(ui, "Giới hạn quét (MB):");
                     ui.add(
                         egui::DragValue::new(&mut self.forensics.scan_limit_mb)
                             .range(8..=16_384)
@@ -161,14 +161,14 @@ impl KhcBootApp {
                     labeled_input(ui, "Lưu về:", &mut self.forensics.carve_dest, 200.0);
                 });
                 crate::ui::theme::hwrap(ui, &mut |ui| {
-                    ui.label("Quét tối đa:");
+                    crate::ui::theme::lbl(ui, "Quét tối đa:");
                     ui.add(
                         egui::DragValue::new(&mut self.forensics.carve_limit_mb)
                             .range(4..=16_384)
                             .speed(32)
                             .suffix(" MB"),
                     );
-                    ui.label("Số tệp tối đa:");
+                    crate::ui::theme::lbl(ui, "Số tệp tối đa:");
                     ui.add(
                         egui::DragValue::new(&mut self.forensics.carve_max_files).range(1..=5000),
                     );
@@ -539,9 +539,9 @@ impl KhcBootApp {
                 ui.add_space(4.0);
                 crate::ui::theme::hwrap(ui, &mut |ui| {
                     labeled_input(ui, "Ổ / Tệp ảnh:", &mut self.forensics.hex_source, 200.0);
-                    ui.label("LBA:");
+                    crate::ui::theme::lbl(ui, "LBA:");
                     ui.add(egui::DragValue::new(&mut self.forensics.hex_lba).speed(1));
-                    ui.label("Số sector:");
+                    crate::ui::theme::lbl(ui, "Số sector:");
                     ui.add(egui::DragValue::new(&mut self.forensics.hex_sectors).range(1..=4));
                     if !self.forensics.is_busy() {
                         if small_btn(ui, true, "MBR (0)") {
@@ -584,7 +584,7 @@ impl KhcBootApp {
                         180.0,
                         "vd: \\\\.\\PhysicalDrive1 hoặc linux.img",
                     );
-                    ui.label("Offset (byte):");
+                    crate::ui::theme::lbl(ui, "Offset (byte):");
                     ui.add(egui::DragValue::new(&mut self.forensics.ext4_part_offset).speed(4096));
                     labeled_input(ui, "Lọc:", &mut self.forensics.ext4_filter, 100.0);
                     if !self.forensics.is_busy()
@@ -630,7 +630,7 @@ impl KhcBootApp {
                         180.0,
                         "vd: \\\\.\\PhysicalDrive1 hoặc mac.img",
                     );
-                    ui.label("Offset:");
+                    crate::ui::theme::lbl(ui, "Offset:");
                     ui.add(egui::DragValue::new(&mut self.forensics.apple_part_offset).speed(4096));
                     labeled_input(ui, "Lọc:", &mut self.forensics.apple_filter, 95.0);
                     if !self.forensics.is_busy()
@@ -685,7 +685,7 @@ impl KhcBootApp {
                         egui::TextEdit::singleline(&mut self.forensics.raid_disk2)
                             .hint_text("Đĩa 2 (RAID-5)"),
                     );
-                    ui.label("Stripe:");
+                    crate::ui::theme::lbl(ui, "Stripe:");
                     ui.add(
                         egui::DragValue::new(&mut self.forensics.raid_stripe_kb)
                             .range(4..=1024)
@@ -730,7 +730,7 @@ impl KhcBootApp {
                         }
                     }
                     labeled_input(ui, "Đích:", &mut self.forensics.vault_dst, 195.0);
-                    ui.label("Mật khẩu:");
+                    crate::ui::theme::lbl(ui, "Mật khẩu:");
                     ui.add_sized(
                         [130.0, 24.0],
                         egui::TextEdit::singleline(&mut self.forensics.vault_password)

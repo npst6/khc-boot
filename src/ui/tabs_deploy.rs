@@ -596,7 +596,7 @@ impl KhcBootApp {
                 }
             });
             crate::ui::theme::hwrap(ui, &mut |ui| {
-                ui.label("Chế độ nạp USB:");
+                crate::ui::theme::lbl(ui, "Chế độ nạp USB:");
                 ui.radio_value(
                     &mut self.usb_boot.creator_flash_mode,
                     UsbFlashMode::Auto,
@@ -706,7 +706,7 @@ impl KhcBootApp {
             let mut ask_del_idx: Option<usize> = None;
             let mut cancel_del = false;
             if self.usb_boot.usb_isos.is_empty() {
-                ui.label("Chưa có file .iso/.wim nào trên gốc USB này.");
+                crate::ui::theme::lbl(ui, "Chưa có file .iso/.wim nào trên gốc USB này.");
             } else {
                 for (i, iso) in self.usb_boot.usb_isos.iter().enumerate() {
                     crate::ui::theme::hwrap(ui, &mut |ui| {
@@ -752,7 +752,7 @@ impl KhcBootApp {
             });
             let mut copy_idx: Option<usize> = None;
             if self.usb_boot.repo_isos.is_empty() {
-                ui.label("Không tìm thấy file .iso nào trong thư mục này.");
+                crate::ui::theme::lbl(ui, "Không tìm thấy file .iso nào trong thư mục này.");
             } else {
                 for (i, iso) in self.usb_boot.repo_isos.iter().enumerate() {
                     crate::ui::theme::hwrap(ui, &mut |ui| {
@@ -800,7 +800,7 @@ impl KhcBootApp {
                 );
                 if self.rescue.is_running() {
                     ui.spinner();
-                    ui.label("Đang xử lý...");
+                    crate::ui::theme::lbl(ui, "Đang xử lý...");
                 } else {
                     if crate::ui::theme::btn(ui, "Sao lưu Desktop/Docs/Downloads") {
                         self.rescue.start_backup_async();
@@ -852,7 +852,7 @@ impl KhcBootApp {
                 {
                     self.rescue.start_list_partitions_async();
                 }
-                ui.label("Disk #:");
+                crate::ui::theme::lbl(ui, "Disk #:");
                 ui.add(egui::DragValue::new(&mut self.rescue.mbr2gpt_disk).range(0..=32));
                 if !self.rescue.is_running() {
                     if crate::ui::theme::btn(ui, "Kiểm tra MBR→GPT") {
@@ -1131,7 +1131,7 @@ impl KhcBootApp {
                         72.0,
                         "trống=mở",
                     );
-                    ui.label("Cổng:");
+                    crate::ui::theme::lbl(ui, "Cổng:");
                     ui.add(
                         egui::DragValue::new(&mut self.net_deploy.http_port).range(1024..=65535),
                     );
@@ -1158,7 +1158,7 @@ impl KhcBootApp {
                         &mut self.net_deploy.tftp_root,
                         280.0,
                     );
-                    ui.label("UDP:");
+                    crate::ui::theme::lbl(ui, "UDP:");
                     ui.add(egui::DragValue::new(&mut self.net_deploy.tftp_port).range(69..=65535));
                     let lbl = if self.net_deploy.is_tftp_running() {
                         "Dừng PXE TFTP"
@@ -1179,7 +1179,7 @@ impl KhcBootApp {
                 crate::ui::theme::strong(ui, "Clone hàng loạt qua mạng LAN (Multi-PC Streaming Partclone + zstd — Không tốn ổ tạm):");
                 crate::ui::theme::hwrap(ui, &mut |ui| {
                     labeled_input(ui, "Tệp ảnh:", &mut self.net_deploy.lan_clone_image, 165.0);
-                    ui.label("FS:");
+                    crate::ui::theme::lbl(ui, "FS:");
                     for fs in ["ntfs", "ext4", "fat32", "dd"] {
                         ui.radio_value(&mut self.net_deploy.lan_clone_fs, fs.to_string(), fs);
                     }
@@ -1225,9 +1225,9 @@ impl KhcBootApp {
                     }
                 });
                 crate::ui::theme::hwrap(ui, &mut |ui| {
-                    ui.label("Ổ đĩa đích (Disk #):");
+                    crate::ui::theme::lbl(ui, "Ổ đĩa đích (Disk #):");
                     ui.add(egui::DragValue::new(&mut self.net_deploy.target_disk).range(0..=32));
-                    ui.label("Edition Index:");
+                    crate::ui::theme::lbl(ui, "Edition Index:");
                     ui.add(egui::DragValue::new(&mut self.net_deploy.edition_index).range(1..=12));
                     labeled_input(ui, "Tên máy:", &mut self.net_deploy.computer_name, 120.0);
                     if crate::ui::theme::btn(ui, "Quét ổ đĩa") {
@@ -1249,115 +1249,133 @@ impl KhcBootApp {
                         "VD: C",
                     );
                 });
-                let opts = &mut self.net_deploy.pro_opts;
-                for (flag, lbl) in [
-                    (
-                        &mut self.net_deploy.enable_unattend,
-                        "Tự nạp Unattend.xml (bỏ qua đăng nhập Microsoft Account, đặt múi giờ Việt Nam)",
-                    ),
-                    (
-                        &mut self.net_deploy.enable_auto_driver,
-                        "Tự cài 100% Driver chính chủ (Microsoft Update + pnputil) ngay khi vào Win lần đầu",
-                    ),
-                ] {
-                    ui.checkbox(flag, lbl);
+                let adv_id = egui::Id::new("khc_net_deploy_adv_open");
+                let mut adv_open = ui
+                    .ctx()
+                    .data(|d| d.get_temp::<bool>(adv_id).unwrap_or(false));
+                let adv_lbl = if adv_open {
+                    "▾ Ẩn tùy chỉnh nâng cao (9 tinh chỉnh + 20 App hậu kỳ + Xuất XML)"
+                } else {
+                    "▸ Tùy chỉnh nâng cao (9 tinh chỉnh Win11 + 20 App hậu kỳ + Xuất XML)"
+                };
+                if small_btn(ui, true, adv_lbl) {
+                    adv_open = !adv_open;
+                    ui.ctx().data_mut(|d| d.insert_temp(adv_id, adv_open));
                 }
-                crate::ui::theme::hwrap(ui, &mut |ui| {
+                if adv_open {
+                    ui.add_space(4.0);
+                    let opts = &mut self.net_deploy.pro_opts;
                     for (flag, lbl) in [
                         (
-                            &mut opts.disable_bitlocker_auto_encrypt,
-                            "Tắt BitLocker tự mã hóa (Win 11 24H2+)",
+                            &mut self.net_deploy.enable_unattend,
+                            "Tự nạp Unattend.xml (bỏ qua đăng nhập Microsoft Account, đặt múi giờ Việt Nam)",
                         ),
                         (
-                            &mut opts.bypass_win11_reqs,
-                            "Bypass TPM / SecureBoot / RAM / MS Account",
-                        ),
-                        (
-                            &mut opts.skip_oobe_autologon,
-                            "Bỏ qua OOBE & AutoLogon vào thẳng Desktop",
-                        ),
-                        (
-                            &mut opts.debloat_remove_bloat_apps,
-                            "Gỡ sạch App rác Windows (Teams/Clipchamp/Bing/Xbox)",
-                        ),
-                        (&mut opts.remove_onedrive, "Gỡ hẳn OneDrive"),
-                        (
-                            &mut opts.disable_copilot_recall_widgets,
-                            "Tắt Copilot / Recall AI / Widgets",
-                        ),
-                        (
-                            &mut opts.disable_telemetry_ads,
-                            "Tắt Telemetry & Quảng cáo Start",
-                        ),
-                        (&mut opts.enable_high_perf_power, "High Performance"),
-                        (
-                            &mut opts.apply_pro_tweaks,
-                            "Tinh chỉnh chuẩn thợ (Menu Win10, đuôi file, This PC)",
+                            &mut self.net_deploy.enable_auto_driver,
+                            "Tự cài 100% Driver chính chủ (Microsoft Update + pnputil) ngay khi vào Win lần đầu",
                         ),
                     ] {
                         ui.checkbox(flag, lbl);
                     }
-                });
-                crate::ui::theme::hwrap(ui, &mut |ui| {
-                    for (flag, lbl) in [
-                        (
-                            &mut opts.run_post_apps_auto,
-                            "Tự cài phần mềm hậu kỳ (winget chính chủ):",
-                        ),
-                        (&mut opts.app_7zip, "7-Zip"),
-                        (&mut opts.app_vcredist, "VC++"),
-                        (&mut opts.app_chrome, "Chrome"),
-                        (&mut opts.app_firefox, "Firefox"),
-                        (&mut opts.app_evkey_vn, "EVKey"),
-                        (&mut opts.app_notepadpp, "Notepad++"),
-                        (&mut opts.app_libreoffice, "LibreOffice"),
-                        (&mut opts.app_vlc, "VLC"),
-                        (&mut opts.app_localsend, "LocalSend"),
-                        (&mut opts.app_powertoys, "PowerToys"),
-                        (&mut opts.app_sharex, "ShareX"),
-                        (&mut opts.app_bleachbit, "BleachBit"),
-                        (&mut opts.app_unigetui, "UniGetUI"),
-                        (&mut opts.app_sumatrapdf, "SumatraPDF"),
-                        (&mut opts.app_bitwarden, "Bitwarden"),
-                        (&mut opts.app_flow_launcher, "Flow Launcher"),
-                        (&mut opts.app_obs, "OBS Studio"),
-                        (&mut opts.app_qbittorrent, "qBittorrent"),
-                        (&mut opts.app_win_terminal, "Win Terminal"),
-                        (&mut opts.app_vscode, "VS Code"),
-                    ] {
-                        ui.checkbox(flag, lbl);
+                    crate::ui::theme::hwrap(ui, &mut |ui| {
+                        for (flag, lbl) in [
+                            (
+                                &mut opts.disable_bitlocker_auto_encrypt,
+                                "Tắt BitLocker tự mã hóa (Win 11 24H2+)",
+                            ),
+                            (
+                                &mut opts.bypass_win11_reqs,
+                                "Bypass TPM / SecureBoot / RAM / MS Account",
+                            ),
+                            (
+                                &mut opts.skip_oobe_autologon,
+                                "Bỏ qua OOBE & AutoLogon vào thẳng Desktop",
+                            ),
+                            (
+                                &mut opts.debloat_remove_bloat_apps,
+                                "Gỡ sạch App rác Windows (Teams/Clipchamp/Bing/Xbox)",
+                            ),
+                            (&mut opts.remove_onedrive, "Gỡ hẳn OneDrive"),
+                            (
+                                &mut opts.disable_copilot_recall_widgets,
+                                "Tắt Copilot / Recall AI / Widgets",
+                            ),
+                            (
+                                &mut opts.disable_telemetry_ads,
+                                "Tắt Telemetry & Quảng cáo Start",
+                            ),
+                            (&mut opts.enable_high_perf_power, "High Performance"),
+                            (
+                                &mut opts.apply_pro_tweaks,
+                                "Tinh chỉnh chuẩn thợ (Menu Win10, đuôi file, This PC)",
+                            ),
+                        ] {
+                            ui.checkbox(flag, lbl);
+                        }
+                    });
+                    crate::ui::theme::hwrap(ui, &mut |ui| {
+                        for (flag, lbl) in [
+                            (
+                                &mut opts.run_post_apps_auto,
+                                "Tự cài phần mềm hậu kỳ (winget chính chủ):",
+                            ),
+                            (&mut opts.app_7zip, "7-Zip"),
+                            (&mut opts.app_vcredist, "VC++"),
+                            (&mut opts.app_chrome, "Chrome"),
+                            (&mut opts.app_firefox, "Firefox"),
+                            (&mut opts.app_evkey_vn, "EVKey"),
+                            (&mut opts.app_notepadpp, "Notepad++"),
+                            (&mut opts.app_libreoffice, "LibreOffice"),
+                            (&mut opts.app_vlc, "VLC"),
+                            (&mut opts.app_localsend, "LocalSend"),
+                            (&mut opts.app_powertoys, "PowerToys"),
+                            (&mut opts.app_sharex, "ShareX"),
+                            (&mut opts.app_bleachbit, "BleachBit"),
+                            (&mut opts.app_unigetui, "UniGetUI"),
+                            (&mut opts.app_sumatrapdf, "SumatraPDF"),
+                            (&mut opts.app_bitwarden, "Bitwarden"),
+                            (&mut opts.app_flow_launcher, "Flow Launcher"),
+                            (&mut opts.app_obs, "OBS Studio"),
+                            (&mut opts.app_qbittorrent, "qBittorrent"),
+                            (&mut opts.app_win_terminal, "Win Terminal"),
+                            (&mut opts.app_vscode, "VS Code"),
+                        ] {
+                            ui.checkbox(flag, lbl);
+                        }
+                    });
+                    ui.separator();
+                    crate::ui::theme::hwrap(ui, &mut |ui| {
+                        crate::ui::theme::strong(ui, "★ Xuất gói tùy biến ISO gốc Microsoft:");
+                        labeled_input(
+                            ui,
+                            "User:",
+                            &mut self.net_deploy.pro_opts.local_username,
+                            80.0,
+                        );
+                        labeled_input(
+                            ui,
+                            "Xuất ra (hoặc gốc USB cài Win):",
+                            &mut self.net_deploy.unattend_export_dir,
+                            200.0,
+                        );
+                        if apple_button(ui, "Xuất autounattend.xml + Debloat", p.teal).clicked() {
+                            self.net_deploy.export_custom_unattend_pack();
+                        }
+                    });
+                    if !self.net_deploy.unattend_export_status.is_empty() {
+                        ui.label(
+                            egui::RichText::new(&self.net_deploy.unattend_export_status)
+                                .small()
+                                .color(p.green),
+                        );
                     }
-                });
-                ui.separator();
-                crate::ui::theme::hwrap(ui, &mut |ui| {
-                    crate::ui::theme::strong(ui, "★ Xuất gói tùy biến ISO gốc Microsoft:");
-                    labeled_input(
-                        ui,
-                        "User:",
-                        &mut self.net_deploy.pro_opts.local_username,
-                        80.0,
-                    );
-                    labeled_input(
-                        ui,
-                        "Xuất ra (hoặc gốc USB cài Win):",
-                        &mut self.net_deploy.unattend_export_dir,
-                        200.0,
-                    );
-                    if apple_button(ui, "Xuất autounattend.xml + Debloat", p.teal).clicked() {
-                        self.net_deploy.export_custom_unattend_pack();
-                    }
-                });
-                if !self.net_deploy.unattend_export_status.is_empty() {
-                    ui.label(
-                        egui::RichText::new(&self.net_deploy.unattend_export_status)
-                            .small()
-                            .color(p.green),
-                    );
                 }
-                ui.checkbox(
-                &mut self.net_deploy.confirm_wipe,
-                "Xác nhận xóa sạch ổ đĩa đích để chia lại chuẩn UEFI GPT (Bắt buộc trước khi cài thật)",
-            );
+                ui.add_space(4.0);
+                apple_toggle(
+                    ui,
+                    &mut self.net_deploy.confirm_wipe,
+                    "Xác nhận xóa sạch ổ đĩa đích để chia lại chuẩn UEFI GPT (Bắt buộc trước khi cài thật)",
+                );
 
                 let disks = self.net_deploy.physical_disks();
                 if !disks.is_empty() {
@@ -1416,7 +1434,7 @@ impl KhcBootApp {
                     "KHC WinTune Pro (Tối ưu Offline · Có Hoàn Tác) & KHC SlimISO Builder",
                 );
                 crate::ui::theme::hwrap(ui, &mut |ui| {
-                    ui.label("Preset:");
+                    crate::ui::theme::lbl(ui, "Preset:");
                     for (v, lbl) in [
                         (WinTunePreset::Standard, "Standard An Toàn"),
                         (WinTunePreset::LaptopBattery, "Laptop Pin Trâu"),
@@ -1429,7 +1447,7 @@ impl KhcBootApp {
                     }
                 });
                 crate::ui::theme::hwrap(ui, &mut |ui| {
-                    ui.label("Windows Update:");
+                    crate::ui::theme::lbl(ui, "Windows Update:");
                     for (v, lbl) in [
                         (UpdatePolicy::Default, "Mặc định"),
                         (UpdatePolicy::SecurityOnly, "Chỉ Security"),
@@ -1457,7 +1475,7 @@ impl KhcBootApp {
                         180.0,
                         "D:\\Win11.iso",
                     );
-                    ui.label("Idx:");
+                    crate::ui::theme::lbl(ui, "Idx:");
                     ui.add(
                         egui::DragValue::new(&mut self.net_deploy.slim_opts.edition_index)
                             .range(1..=16),
