@@ -75,7 +75,7 @@ impl HardwareProbe {
         self.sys.refresh_memory();
         let cpus = self.sys.cpus();
         self.snapshot.cpu_threads = cpus.len();
-        self.snapshot.cpu_freq_mhz = cpus.first().map(|c| c.frequency()).unwrap_or(0);
+        self.snapshot.cpu_freq_mhz = cpus.iter().map(|c| c.frequency()).max().unwrap_or(0);
         self.snapshot.cpu_usage_pct = if cpus.is_empty() {
             0.0
         } else {

@@ -82,4 +82,8 @@ jobs:
             echo "::error::install scripts must fail-closed when EXPECTED SHA-256 is empty!"
             exit 1
           fi
-          echo "OK: Updater fail-closed, 4Kn pad & GitHub Actions versions clean"
+          if [ -f .github/workflows/release.yml ]; then
+            echo "::error::Duplicate release.yml must not coexist with release-multi-os.yml (clobbers SHA256SUMS.txt)!"
+            exit 1
+          fi
+          echo "OK: Updater fail-closed, 4Kn pad, single release workflow & GitHub Actions versions clean"

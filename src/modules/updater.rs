@@ -40,13 +40,39 @@ fn parse_gh_release(raw: &[u8]) -> Result<GhRelease, String> {
         .ok_or_else(|| "Thiếu trường tag_name trong JSON.".to_string())?;
     let mut assets = Vec::new();
     if let Some(mut cur) = json_value_after(text, "assets") {
-        while let Some(pos) = cur.find("\"browser_download_url\"") {
-            let chunk_start = cur[..pos].rfind('{').unwrap_or(0);
-            let chunk_end = cur[pos..]
-                .find('}')
-                .map(|e| pos + e + 1)
-                .unwrap_or(cur.len());
-            let obj = &cur[chunk_start..chunk_end];
+        while let Some(obj_start) = cur.find('{') {
+            let mut depth = 0usize;
+            let mut in_str = false;
+            let mut esc = false;
+            let mut obj_end = None;
+            for (idx, b) in cur[obj_start..].bytes().enumerate() {
+                if in_str {
+                    if esc {
+                        esc = false;
+                    } else if b == b'\\' {
+                        esc = true;
+                    } else if b == b'"' {
+                        in_str = false;
+                    }
+                    continue;
+                }
+                match b {
+                    b'"' => in_str = true,
+                    b'{' => depth += 1,
+                    b'}' => {
+                        depth = depth.saturating_sub(1);
+                        if depth == 0 {
+                            obj_end = Some(obj_start + idx + 1);
+                            break;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            let Some(end) = obj_end else {
+                break;
+            };
+            let obj = &cur[obj_start..end];
             if let (Some(name), Some(url)) = (
                 json_get_str(obj, "name"),
                 json_get_str(obj, "browser_download_url"),
@@ -56,7 +82,10 @@ fn parse_gh_release(raw: &[u8]) -> Result<GhRelease, String> {
                     browser_download_url: url,
                 });
             }
-            cur = &cur[chunk_end..];
+            cur = &cur[end..];
+            if cur.trim_start().starts_with(']') {
+                break;
+            }
         }
     }
     Ok(GhRelease { tag_name, assets })

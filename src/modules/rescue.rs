@@ -30,7 +30,7 @@ pub struct RescueState {
 impl Default for RescueState {
     fn default() -> Self {
         Self {
-            backup_dest: default_user_dir("KHC Boot-Backup"),
+            backup_dest: default_user_dir("KHC-Boot-Backup"),
             boot_win_drive: "C".to_string(),
             boot_efi_drive: "S".to_string(),
             mbr2gpt_disk: 0,
