@@ -4,7 +4,7 @@ All notable changes to **KHC Boot** are documented in this file.
 
 ## [3.5.1] - 2026-12-27
 ### Added
-- **Apple Liquid Glass (macOS Tahoe) UI** with 4x MSAA, static hinted Windows fonts, Win32 DWM titlebar theme sync, Segmented Sub-Tabs across Deploy/Forensics/OfflineWin, and `F1` 100% Offline Beginner Help Guide modal with symptom search in `Ctrl+K`.
+- **Modern Translucent Dark/Light UI** with 4x MSAA (Auto 0-MSAA on low-spec/WinPE), static hinted Windows fonts, Win32 DWM titlebar theme sync, Segmented Sub-Tabs across Deploy/Forensics/OfflineWin, and `F1` 100% Offline Help Guide modal with symptom search in `Ctrl+K`.
 - **Zero-Touch 1-Click Windows 11 25H2 Pro Auto-Install** (verified E2E on QEMU UEFI without TPM straight to Desktop) + **Direct-ISO 0-USB Repair & Clean Reinstall** (`setupprep.exe /product server`).
 - **KHC WinTune Pro (100% Offline, Undoable via System Restore Point)** & **KHC SlimISO** (fast LZX ~5m & ultra-compact LZMS ~35m, preserves Windows Update).
 - **KHC-Toolbox (1-Folder Manager)** & Cross-Platform 1-Click Silent App Installer (`winget` / `brew` / `apt`·`dnf`·`pacman`), offline `Installers\` downloader, smart `.msi/.msix/.exe` (Inno/NSIS/WiX) batch installer, `winget upgrade --all`, and 1-click `↑ Elevate Admin/Root` toolbar button.

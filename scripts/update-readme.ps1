@@ -66,8 +66,8 @@ $treeLines = @(
   '```text',
   'khc-boot/',
   '|-- src/',
-  '|   |-- main.rs                  # App shell, Apple macOS Sequoia sidebar & event loop',
-  '|   |-- ui/                      # Modular Apple UI (theme, tabs_core, tabs_diag, tabs_deploy)',
+  '|   |-- main.rs                  # App shell, sidebar & event loop',
+  '|   |-- ui/                      # Modular Dark/Light UI (theme, shell, tabs_*)',
   '|   \-- modules/'
 )
 for ($i = 0; $i -lt $modNames.Count; $i++) {

@@ -298,7 +298,7 @@ impl KhcBootApp {
                             self.updater.check_and_download_async();
                         }
 
-                        // 1-Click Quick Pass CTA (Liquid Glass pill)
+                        // 1-Click Quick Pass CTA pill
                         if self.quick_pass == QuickPassStage::RunningAll {
                             ui.spinner();
                         } else if ui
@@ -432,7 +432,7 @@ impl KhcBootApp {
                 if !self.low_spec_mode {
                     ui::theme::paint_liquid_glass_ambient(ui, self.dark_mode);
                 }
-                // Apple macOS Sequoia floating toast banner (auto-dismisses after 4s)
+                // Floating toast banner (auto-dismisses after 4s)
                 if let Some((ref msg, since)) = self.toast_msg.clone() {
                     if since.elapsed() < Duration::from_secs(4) {
                         ui::theme::status_banner(ui, msg, p.green);
@@ -789,9 +789,9 @@ impl KhcBootApp {
                 apply_app_style(ctx, self.dark_mode);
                 self.toast_msg = Some((
                     if self.dark_mode {
-                        "Đã chuyển sang giao diện Tối (Apple Dark)".to_string()
+                        "Đã chuyển sang giao diện Tối".to_string()
                     } else {
-                        "Đã chuyển sang giao diện Sáng (Apple Light)".to_string()
+                        "Đã chuyển sang giao diện Sáng".to_string()
                     },
                     Instant::now(),
                 ));

@@ -58,8 +58,8 @@ Chạy mượt trên **cả máy đời cũ cấu hình yếu**, dùng được 
 ```text
 khc-boot/
 |-- src/
-|   |-- main.rs                  # App shell, Apple macOS Sequoia sidebar & event loop
-|   |-- ui/                      # Modular Apple UI (theme, tabs_core, tabs_diag, tabs_deploy)
+|   |-- main.rs                  # App shell, sidebar & event loop
+|   |-- ui/                      # Modular Dark/Light UI (theme, shell, tabs_*)
 |   \-- modules/
 |       |-- crypto_vault.rs      # Pure-Rust ChaCha20-Poly1305 AEAD (RFC 8439) + PBKDF2-SHA256 .khcenc File Vault
 |       |-- disk_bench.rs        # Unbuffered Direct I/O SSD Bench (Sequential + Multi-Thread 4K QD8)
