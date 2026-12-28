@@ -45,6 +45,7 @@ fn new_headless_app_for_test() -> KhcBootApp {
             ui_zoom: 1.0,
             lang: ui::i18n::Lang::Vi,
             pro_mode: true,
+            accent_idx: 0,
         }),
         None,
     );

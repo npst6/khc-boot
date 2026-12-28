@@ -168,10 +168,68 @@ pub fn vector_icon_badge(ui: &mut egui::Ui, icon: UiIcon, accent: egui::Color32,
     paint_icon(ui.painter(), rect.shrink(box_sz * 0.2), icon, accent);
 }
 
+use std::sync::atomic::{AtomicU8, Ordering};
+
+static ACCENT_IDX: AtomicU8 = AtomicU8::new(0);
+
+pub const ACCENT_PRESETS: [(&str, egui::Color32, egui::Color32); 5] = [
+    (
+        "Xanh dương",
+        egui::Color32::from_rgb(10, 132, 255),
+        egui::Color32::from_rgb(0, 113, 227),
+    ),
+    (
+        "Tím Indigo",
+        egui::Color32::from_rgb(142, 97, 255),
+        egui::Color32::from_rgb(108, 66, 218),
+    ),
+    (
+        "Xanh ngọc",
+        egui::Color32::from_rgb(48, 196, 216),
+        egui::Color32::from_rgb(18, 144, 166),
+    ),
+    (
+        "Cam",
+        egui::Color32::from_rgb(255, 149, 10),
+        egui::Color32::from_rgb(218, 114, 0),
+    ),
+    (
+        "Hồng Rose",
+        egui::Color32::from_rgb(255, 79, 139),
+        egui::Color32::from_rgb(214, 45, 106),
+    ),
+];
+
+pub fn set_accent_idx(idx: u8) {
+    ACCENT_IDX.store(idx % (ACCENT_PRESETS.len() as u8), Ordering::Relaxed);
+}
+
+pub fn get_accent_idx() -> u8 {
+    ACCENT_IDX.load(Ordering::Relaxed)
+}
+
+/// Paints a smooth translucent macOS backdrop scrim behind floating modals (`Ctrl+K`, Settings, Help).
+#[cfg_attr(coverage_nightly, coverage(off))]
+pub fn paint_modal_backdrop(ctx: &egui::Context, dark: bool) {
+    let rect = ctx.screen_rect();
+    let scrim = if dark {
+        egui::Color32::from_rgba_unmultiplied(0, 0, 0, 125)
+    } else {
+        egui::Color32::from_rgba_unmultiplied(15, 23, 42, 65)
+    };
+    ctx.layer_painter(egui::LayerId::new(
+        egui::Order::Middle,
+        egui::Id::new("khc_modal_scrim"),
+    ))
+    .rect_filled(rect, 0.0, scrim);
+}
+
 pub fn palette(dark: bool) -> ApplePalette {
+    let (_, accent_dark, accent_light) =
+        ACCENT_PRESETS[(get_accent_idx() as usize) % ACCENT_PRESETS.len()];
     if dark {
         ApplePalette {
-            blue: egui::Color32::from_rgb(10, 132, 255), // #0A84FF macOS Sequoia Blue
+            blue: accent_dark,
             teal: egui::Color32::from_rgb(64, 200, 224), // #40C8E0
             green: egui::Color32::from_rgb(48, 209, 88), // #30D158
             yellow: egui::Color32::from_rgb(255, 214, 10), // #FFD60A
@@ -186,7 +244,7 @@ pub fn palette(dark: bool) -> ApplePalette {
         }
     } else {
         ApplePalette {
-            blue: egui::Color32::from_rgb(0, 113, 227), // #0071E3 Apple High-Contrast Blue
+            blue: accent_light,
             teal: egui::Color32::from_rgb(24, 148, 174),
             green: egui::Color32::from_rgb(30, 168, 66),
             yellow: egui::Color32::from_rgb(196, 142, 0),
@@ -233,7 +291,7 @@ pub fn show_card(ui: &mut egui::Ui, dark: bool, add_contents: &mut dyn FnMut(&mu
     }
 }
 
-/// Apple macOS elevated card with crisp `1.5px` accent border highlight on hover.
+/// Apple macOS elevated card with crisp `1.5px` accent border + subtle tinted glow on hover.
 #[inline(never)]
 pub fn show_hover_card(
     ui: &mut egui::Ui,
@@ -243,7 +301,15 @@ pub fn show_hover_card(
 ) {
     let r = apple_card(dark).show(ui, |ui| add_contents(ui));
     if r.response.hovered() {
-        let col = egui::Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 145);
+        let tint = egui::Color32::from_rgba_unmultiplied(
+            accent.r(),
+            accent.g(),
+            accent.b(),
+            if dark { 18 } else { 10 },
+        );
+        ui.painter()
+            .rect_filled(r.response.rect, egui::Rounding::same(12.0), tint);
+        let col = egui::Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 155);
         ui.painter().rect_stroke(
             r.response.rect,
             egui::Rounding::same(12.0),

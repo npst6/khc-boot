@@ -663,37 +663,62 @@ impl KhcBootApp {
                         self.toast_msg = None;
                     }
                 }
-                // Apple top Segmented Control for grouped destinations (keeps sidebar to 7 clean items)
+                // Apple top Segmented Control for grouped destinations (Basic mode shows simplified tabs)
                 let sub_group: Option<(&[Tab], &[&str])> = match self.active_tab {
-                    Tab::Forensics | Tab::Partition | Tab::Disk => Some((
-                        &[Tab::Forensics, Tab::Partition, Tab::Disk],
-                        &["Cứu Dữ Liệu", "Phân Vùng & Clone", "Đo tốc độ SSD"],
-                    )),
-                    Tab::OfflineWin | Tab::Rescue | Tab::WinPeShell => Some((
-                        &[Tab::OfflineWin, Tab::Rescue, Tab::WinPeShell],
-                        &[
-                            "BitLocker · Pass · WIM",
-                            "Cứu Hộ & Sửa Boot",
-                            "WinPE Shell & Tệp",
-                        ],
-                    )),
+                    Tab::Forensics | Tab::Partition | Tab::Disk => {
+                        if self.pro_mode {
+                            Some((
+                                &[Tab::Forensics, Tab::Partition, Tab::Disk],
+                                &["Cứu Dữ Liệu", "Phân Vùng & Clone", "Đo tốc độ SSD"],
+                            ))
+                        } else {
+                            Some((
+                                &[Tab::Forensics, Tab::Disk],
+                                &["Cứu Dữ Liệu", "Đo tốc độ SSD"],
+                            ))
+                        }
+                    }
+                    Tab::OfflineWin | Tab::Rescue | Tab::WinPeShell => {
+                        if self.pro_mode {
+                            Some((
+                                &[Tab::OfflineWin, Tab::Rescue, Tab::WinPeShell],
+                                &[
+                                    "BitLocker · Pass · WIM",
+                                    "Cứu Hộ & Sửa Boot",
+                                    "WinPE Shell & Tệp",
+                                ],
+                            ))
+                        } else {
+                            Some((
+                                &[Tab::OfflineWin, Tab::Rescue],
+                                &["Mở khóa · Pass", "Cứu Hộ & Sửa Boot"],
+                            ))
+                        }
+                    }
                     Tab::ProDiag | Tab::Hardware | Tab::Stress | Tab::Peripherals | Tab::Report => {
-                        Some((
-                            &[
-                                Tab::ProDiag,
-                                Tab::Hardware,
-                                Tab::Stress,
-                                Tab::Peripherals,
-                                Tab::Report,
-                            ],
-                            &[
-                                "Tổng thể",
-                                "Thông số",
-                                "Stress CPU/RAM",
-                                "Màn · Phím · Chuột",
-                                "Biên bản",
-                            ],
-                        ))
+                        if self.pro_mode {
+                            Some((
+                                &[
+                                    Tab::ProDiag,
+                                    Tab::Hardware,
+                                    Tab::Stress,
+                                    Tab::Peripherals,
+                                    Tab::Report,
+                                ],
+                                &[
+                                    "Tổng thể",
+                                    "Thông số",
+                                    "Stress CPU/RAM",
+                                    "Màn · Phím · Chuột",
+                                    "Biên bản",
+                                ],
+                            ))
+                        } else {
+                            Some((
+                                &[Tab::ProDiag, Tab::Peripherals, Tab::Report],
+                                &["Tổng thể", "Màn · Phím · Chuột", "Biên bản"],
+                            ))
+                        }
                     }
                     _ => None,
                 };
@@ -759,6 +784,7 @@ impl KhcBootApp {
     #[cfg_attr(coverage_nightly, coverage(off))]
     #[inline(never)]
     fn render_settings_modal(&mut self, ctx: &egui::Context) {
+        ui::theme::paint_modal_backdrop(ctx, self.dark_mode);
         let p = palette(self.dark_mode);
         let mut open = self.settings_open;
         egui::Window::new("⚙ Cài Đặt & Nhật Ký Hệ Thống")
@@ -801,6 +827,36 @@ impl KhcBootApp {
                         true,
                         &mut |ui| {
                             ui::theme::apple_toggle(ui, &mut self.auto_update, "");
+                        },
+                    );
+                    ui::theme::setting_row(
+                        ui,
+                        "Màu nhấn giao diện (Accent Color)",
+                        true,
+                        &mut |ui| {
+                            let cur = ui::theme::get_accent_idx();
+                            for (idx, (name, col_d, col_l)) in
+                                ui::theme::ACCENT_PRESETS.iter().enumerate()
+                            {
+                                let col = if self.dark_mode { *col_d } else { *col_l };
+                                let (r, resp) = ui.allocate_exact_size(
+                                    egui::vec2(20.0, 20.0),
+                                    egui::Sense::click(),
+                                );
+                                ui.painter().circle_filled(r.center(), 8.0, col);
+                                if cur as usize == idx {
+                                    ui.painter().circle_stroke(
+                                        r.center(),
+                                        9.5,
+                                        egui::Stroke::new(1.8_f32, ui.visuals().text_color()),
+                                    );
+                                }
+                                if resp.on_hover_text(*name).clicked() {
+                                    self.accent_idx = idx as u8;
+                                    ui::theme::set_accent_idx(self.accent_idx);
+                                    self.persist_settings();
+                                }
+                            }
                         },
                     );
                     ui::theme::setting_row(ui, "Cỡ chữ giao diện (HiDPI)", false, &mut |ui| {
@@ -858,6 +914,7 @@ impl KhcBootApp {
 
     #[cfg_attr(coverage_nightly, coverage(off))]
     fn render_help_guide_modal(&mut self, ctx: &egui::Context) {
+        ui::theme::paint_modal_backdrop(ctx, self.dark_mode);
         let p = palette(self.dark_mode);
         let items: &[(&str, &str, Tab, u8)] = &[
             (
@@ -995,6 +1052,7 @@ impl KhcBootApp {
 
     #[cfg_attr(coverage_nightly, coverage(off))]
     fn render_command_palette(&mut self, ctx: &egui::Context) {
+        ui::theme::paint_modal_backdrop(ctx, self.dark_mode);
         let p = palette(self.dark_mode);
         let entries: &[(&str, &str, Option<Tab>)] = &[
             (

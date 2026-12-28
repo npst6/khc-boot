@@ -198,19 +198,15 @@ impl KhcBootApp {
                     ui.add_space(8.0);
                     ui.horizontal(|ui| {
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            let (pill_bg, pill_fg) = if self.dark_mode {
-                                (
-                                    egui::Color32::from_rgb(24, 52, 88),
-                                    egui::Color32::from_rgb(104, 188, 255),
-                                )
-                            } else {
-                                (
-                                    egui::Color32::from_rgb(230, 242, 255),
-                                    egui::Color32::from_rgb(0, 98, 204),
-                                )
-                            };
+                            let pill_bg = egui::Color32::from_rgba_unmultiplied(
+                                accent.r(),
+                                accent.g(),
+                                accent.b(),
+                                if self.dark_mode { 42 } else { 28 },
+                            );
+                            let pill_fg = *accent;
                             let btn = egui::Button::new(
-                                egui::RichText::new("Mở  ›")
+                                egui::RichText::new(self.lang.tr("Mở  ›", "Open  ›"))
                                     .size(12.0)
                                     .strong()
                                     .color(pill_fg),
