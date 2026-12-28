@@ -863,7 +863,9 @@ pub fn status_banner(ui: &mut egui::Ui, text: &str, color: egui::Color32) {
         .rect_filled(bar, egui::Rounding::same(2.0), color);
 }
 
-/// Renders a monospace diagnostic block with a 1-click Copy button and 2-second "Đã sao chép ✓" toast.
+/// Renders a macOS-terminal style monospace diagnostic block with embedded header (line count +
+/// 1-click Copy button with 2-second "Đã sao chép ✓" feedback), capped 280px vertical scroll,
+/// and semantic line coloring (OK/PASS green, WARN orange, ERR/FAIL red).
 #[inline(never)]
 pub fn copyable_log(ui: &mut egui::Ui, id_salt: &str, text: &str) {
     if text.trim().is_empty() {
@@ -876,30 +878,97 @@ pub fn copyable_log(ui: &mut egui::Ui, id_salt: &str, text: &str) {
     let dark = ui.visuals().dark_mode;
     let p = palette(dark);
     let code_bg = if dark {
-        egui::Color32::from_rgb(24, 24, 29)
+        egui::Color32::from_rgb(22, 23, 28)
     } else {
-        egui::Color32::from_rgb(239, 239, 244)
+        egui::Color32::from_rgb(242, 243, 248)
     };
-    ui.horizontal(|ui| {
-        let lbl = if just_copied {
-            "Đã sao chép ✓"
-        } else {
-            "Sao chép kết quả"
-        };
-        if small_btn(ui, true, lbl) {
-            ui.ctx().copy_text(text.to_string());
-            ui.ctx().data_mut(|d| d.insert_temp(id, now + 2.0));
-        }
-    });
-    ui.add_space(4.0);
+    let hdr_bg = if dark {
+        egui::Color32::from_rgb(31, 33, 40)
+    } else {
+        egui::Color32::from_rgb(231, 233, 240)
+    };
+    let line_count = text.lines().count();
     egui::Frame::none()
         .fill(code_bg)
         .stroke(p.card_stroke)
-        .rounding(egui::Rounding::same(8.0))
-        .inner_margin(egui::Margin::symmetric(10.0, 8.0))
+        .rounding(egui::Rounding::same(10.0))
+        .inner_margin(egui::Margin::same(0.0))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
-            ui.monospace(text);
+            // Embedded terminal header bar
+            egui::Frame::none()
+                .fill(hdr_bg)
+                .rounding(egui::Rounding {
+                    nw: 10.0,
+                    ne: 10.0,
+                    sw: 0.0,
+                    se: 0.0,
+                })
+                .inner_margin(egui::Margin::symmetric(10.0, 5.0))
+                .show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.label(
+                            egui::RichText::new(format!("LOG · {line_count} dòng"))
+                                .size(10.5)
+                                .strong()
+                                .weak(),
+                        );
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            let lbl = if just_copied {
+                                "Đã sao chép ✓"
+                            } else {
+                                "Sao chép"
+                            };
+                            if small_btn(ui, true, lbl) {
+                                ui.ctx().copy_text(text.to_string());
+                                ui.ctx().data_mut(|d| d.insert_temp(id, now + 2.0));
+                            }
+                        });
+                    });
+                });
+            // Scrollable semantic-colored log body (capped at 280px so long logs never blow out page layout)
+            egui::Frame::none()
+                .inner_margin(egui::Margin::symmetric(10.0, 8.0))
+                .show(ui, |ui| {
+                    egui::ScrollArea::vertical()
+                        .id_salt((id_salt, "log_scroll"))
+                        .max_height(280.0)
+                        .auto_shrink([false, true])
+                        .show(ui, |ui| {
+                            ui.spacing_mut().item_spacing.y = 1.5;
+                            for line in text.lines() {
+                                let up = line.to_uppercase();
+                                let col = if up.contains("FAIL")
+                                    || up.contains("ERROR")
+                                    || up.contains("ERR:")
+                                    || up.contains("LỖI")
+                                    || up.contains("NGUY HIỂM")
+                                    || up.contains("CHẶN")
+                                {
+                                    Some(p.red)
+                                } else if up.contains("WARN")
+                                    || up.contains("CẢNH BÁO")
+                                    || up.contains("CHÚ Ý")
+                                {
+                                    Some(p.orange)
+                                } else if up.contains("PASS")
+                                    || up.contains("[OK]")
+                                    || up.contains("THÀNH CÔNG")
+                                    || up.contains("HOÀN TẤT")
+                                    || line.contains('✓')
+                                {
+                                    Some(p.green)
+                                } else {
+                                    None
+                                };
+                                let mut rt = egui::RichText::new(line).monospace().size(12.0);
+                                if let Some(c) = col {
+                                    rt = rt.color(c);
+                                }
+                                ui.label(rt);
+                            }
+                        });
+                });
         });
 }
 

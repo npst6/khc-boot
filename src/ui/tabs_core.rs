@@ -351,8 +351,16 @@ impl KhcBootApp {
     }
 
     pub fn ui_hardware(&mut self, ui: &mut egui::Ui) {
+        let p = palette(self.dark_mode);
         let s = &self.probe.snapshot;
-        ui.heading("Thông số phần cứng realtime");
+        apple_page_header(
+            ui,
+            "⚡",
+            p.blue,
+            "Thông số Phần cứng Realtime",
+            "CPU · RAM · Ổ đĩa · Mainboard · Serial · GPU · Độ chai Pin · BitLocker",
+            Some((&s.os_name, p.blue)),
+        );
         ui.add_space(6.0);
         egui::Grid::new("hw_grid").striped(true).show(ui, |ui| {
             crate::ui::theme::lbl(ui, "Tên máy / HĐH:");
@@ -383,7 +391,6 @@ impl KhcBootApp {
         });
 
         ui.add_space(10.0);
-        let p = palette(self.dark_mode);
         crate::ui::theme::strong(ui, "Danh sách ổ đĩa:");
         egui::Grid::new("disk_grid")
             .striped(true)
@@ -448,7 +455,18 @@ impl KhcBootApp {
 
     pub fn ui_stress(&mut self, ui: &mut egui::Ui) {
         let p = palette(self.dark_mode);
-        ui.heading("Stress Test CPU đa luồng & Kiểm tra RAM 3 vòng (Chạy nền 0 treo UI)");
+        apple_page_header(
+            ui,
+            "⚡",
+            p.orange,
+            "Stress Test CPU & Kiểm tra RAM",
+            "Tải đa luồng CPU thật + quét lỗi RAM 3 vòng trên luồng nền (0 treo UI)",
+            if self.stress.is_running() || self.stress.is_ram_running() {
+                Some(("ĐANG CHẠY", p.orange))
+            } else {
+                Some(("SẴN SÀNG", p.green))
+            },
+        );
         ui.add_space(8.0);
 
         show_card(ui, self.dark_mode, &mut |ui| {
@@ -586,7 +604,18 @@ impl KhcBootApp {
 
     pub fn ui_disk(&mut self, ui: &mut egui::Ui) {
         let p = palette(self.dark_mode);
-        ui.heading("Đo tốc độ Ổ đĩa thật (Unbuffered Direct I/O + Random 4K QD8)");
+        apple_page_header(
+            ui,
+            "💾",
+            p.teal,
+            "Đo Tốc Độ Ổ Đĩa Thật (Direct I/O)",
+            "Unbuffered Sequential Read/Write · Random 4K QD8 · Kiểm tra USB/SSD giả dung lượng",
+            if self.disk_bench.is_running() {
+                Some(("ĐANG ĐO", p.blue))
+            } else {
+                None
+            },
+        );
         ui.add_space(8.0);
         show_card(ui, self.dark_mode, &mut |ui| {
             crate::ui::theme::hwrap(ui, &mut |ui| {
@@ -685,7 +714,14 @@ impl KhcBootApp {
 
     pub fn ui_peripherals(&mut self, ctx: &egui::Context, ui: &mut egui::Ui) {
         let p = palette(self.dark_mode);
-        ui.heading("Test Màn hình · Bàn phím · Chuột · Loa (100% Offline)");
+        apple_page_header(
+            ui,
+            "🖥",
+            p.purple,
+            "Test Màn Hình · Bàn Phím · Chuột · Loa · Mic",
+            "Kiểm tra điểm chết, hở sáng, liệt phím, double-click chuột, âm thanh & webcam 100% Offline",
+            None,
+        );
         ui.add_space(8.0);
 
         show_card(ui, self.dark_mode, &mut |ui| {
@@ -1006,57 +1042,104 @@ impl KhcBootApp {
 
     pub fn ui_report(&mut self, ui: &mut egui::Ui) {
         let p = palette(self.dark_mode);
-        ui.heading("Xuất Biên Bản Kiểm Tra Phần Cứng");
+        apple_page_header(
+            ui,
+            "📄",
+            p.blue,
+            "Xuất Biên Bản Kiểm Tra Phần Cứng",
+            "Tạo biên bản bàn giao máy chuyên nghiệp định dạng HTML (in PDF A4) + JSON lưu trữ",
+            if self.last_report_html.is_some() {
+                Some(("ĐÃ XUẤT ✓", p.green))
+            } else {
+                None
+            },
+        );
+        ui.add_space(8.0);
+        // Live system summary preview before exporting
+        let s = &self.probe.snapshot;
+        show_card(ui, self.dark_mode, &mut |ui| {
+            crate::ui::theme::strong(ui, "Tóm tắt cấu hình sẽ ghi vào biên bản");
+            ui.add_space(4.0);
+            crate::ui::theme::hwrap(ui, &mut |ui| {
+                crate::ui::theme::status_pill(
+                    ui,
+                    &format!("CPU: {} ({}T)", s.cpu_brand, s.cpu_threads),
+                    p.blue,
+                );
+                crate::ui::theme::status_pill(
+                    ui,
+                    &format!("RAM: {:.1} GB", s.ram_total_gb),
+                    p.teal,
+                );
+                crate::ui::theme::status_pill(ui, &format!("Ổ đĩa: {}", s.disks.len()), p.purple);
+                crate::ui::theme::status_pill(
+                    ui,
+                    &format!("HĐH: {} {}", s.os_name, s.os_version),
+                    p.green,
+                );
+            });
+        });
         ui.add_space(8.0);
         show_card(ui, self.dark_mode, &mut |ui| {
-            egui::Grid::new("rep_form").show(ui, |ui| {
-                crate::ui::theme::lbl(ui, "Khách hàng:");
-                ui.text_edit_singleline(&mut self.customer_name);
-                ui.end_row();
-                crate::ui::theme::lbl(ui, "Kỹ thuật viên:");
-                ui.text_edit_singleline(&mut self.technician_name);
-                ui.end_row();
-                crate::ui::theme::lbl(ui, "Serial / Mã máy:");
-                ui.text_edit_singleline(&mut self.device_serial);
-                ui.end_row();
-                crate::ui::theme::lbl(ui, "Ghi chú:");
-                ui.text_edit_singleline(&mut self.report_notes);
-                ui.end_row();
-                crate::ui::theme::lbl(ui, "Thư mục lưu:");
-                ui.text_edit_singleline(&mut self.report_dir);
-                ui.end_row();
+            egui::Grid::new("rep_form")
+                .spacing([12.0, 8.0])
+                .show(ui, |ui| {
+                    crate::ui::theme::lbl(ui, "Khách hàng:");
+                    ui.add_sized(
+                        [280.0, 26.0],
+                        egui::TextEdit::singleline(&mut self.customer_name),
+                    );
+                    ui.end_row();
+                    crate::ui::theme::lbl(ui, "Kỹ thuật viên:");
+                    ui.add_sized(
+                        [280.0, 26.0],
+                        egui::TextEdit::singleline(&mut self.technician_name),
+                    );
+                    ui.end_row();
+                    crate::ui::theme::lbl(ui, "Serial / Mã máy:");
+                    ui.add_sized(
+                        [280.0, 26.0],
+                        egui::TextEdit::singleline(&mut self.device_serial),
+                    );
+                    ui.end_row();
+                    crate::ui::theme::lbl(ui, "Ghi chú:");
+                    ui.add_sized(
+                        [360.0, 26.0],
+                        egui::TextEdit::singleline(&mut self.report_notes),
+                    );
+                    ui.end_row();
+                });
+            ui.add_space(6.0);
+            crate::ui::theme::dir_input_browse(
+                ui,
+                "Thư mục lưu:",
+                &mut self.report_dir,
+                320.0,
+                "Chọn thư mục lưu biên bản",
+            );
+            ui.add_space(10.0);
+            crate::ui::theme::hwrap(ui, &mut |ui| {
+                if apple_button(ui, "Xuất Biên Bản (HTML in PDF + JSON)", p.blue).clicked() {
+                    self.export_current_report();
+                }
+                if let Some(ref html_path) = self.last_report_html {
+                    if apple_button(ui, "Mở Biên Bản HTML (In / Lưu PDF)", p.green).clicked()
+                    {
+                        let _ = open_target(html_path);
+                    }
+                }
             });
             ui.add_space(8.0);
-            if ui
-                .add(
-                    egui::Button::new(
-                        egui::RichText::new("Xuất Biên Bản (HTML in PDF + JSON)")
-                            .strong()
-                            .color(egui::Color32::WHITE),
-                    )
-                    .fill(p.blue),
-                )
-                .clicked()
+            let banner_col = if self.report_status.contains("Lỗi")
+                || self.report_status.contains("thất bại")
             {
-                self.export_current_report();
-            }
-            if let Some(ref html_path) = self.last_report_html {
-                ui.add_space(4.0);
-                if ui
-                    .add(
-                        egui::Button::new(
-                            egui::RichText::new("Mở Biên Bản HTML (In / Lưu PDF)")
-                                .color(egui::Color32::WHITE),
-                        )
-                        .fill(p.green),
-                    )
-                    .clicked()
-                {
-                    let _ = open_target(html_path);
-                }
-            }
-            ui.add_space(6.0);
-            ui.label(&self.report_status);
+                p.red
+            } else if self.last_report_html.is_some() {
+                p.green
+            } else {
+                p.blue
+            };
+            crate::ui::theme::status_banner(ui, &self.report_status, banner_col);
         });
     }
 

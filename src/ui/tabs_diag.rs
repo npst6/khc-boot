@@ -394,7 +394,18 @@ impl KhcBootApp {
 
     pub fn ui_pro_diag(&mut self, _ctx: &egui::Context, ui: &mut egui::Ui) {
         let p = palette(self.dark_mode);
-        ui.heading("Phòng Lab Chuyên Sâu: MAIN · CPU · VGA · RAM · SSD SMART · PSU · Tản · Mạng");
+        crate::ui::theme::apple_page_header(
+            ui,
+            "⚡",
+            p.blue,
+            "Phòng Lab Chẩn Đoán Chuyên Sâu",
+            "MAIN · CPU · VGA 3D · RAM · SSD SMART · Nguồn PSU · Nhiệt độ · Mạng gping",
+            if self.pro_diag.psu_combo_active || self.pro_diag.gpu_stress_active {
+                Some(("ĐANG TẢI", p.orange))
+            } else {
+                Some(("OFFLINE LAB", p.green))
+            },
+        );
         ui.add_space(8.0);
 
         show_card(ui, self.dark_mode, &mut |ui| {

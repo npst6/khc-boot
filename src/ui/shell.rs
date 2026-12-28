@@ -902,6 +902,21 @@ impl KhcBootApp {
                         self.active_tab = new_tab;
                     }
                 }
+                // Micro-fade 100ms transition on tab switch (stops repainting immediately after 100ms)
+                let fade_id = egui::Id::new("khc_tab_micro_fade");
+                let now_t = ctx.input(|i| i.time);
+                let cur_tab_id = self.active_tab as u8;
+                let (prev_tab, switched_at): (u8, f64) = ctx
+                    .data(|d| d.get_temp::<(u8, f64)>(fade_id))
+                    .unwrap_or((cur_tab_id, -1.0));
+                let switched_at = if prev_tab != cur_tab_id {
+                    ctx.data_mut(|d| d.insert_temp(fade_id, (cur_tab_id, now_t)));
+                    now_t
+                } else {
+                    switched_at
+                };
+                let fade_elapsed = (now_t - switched_at) as f32;
+                let content_rect = ui.available_rect_before_wrap();
                 egui::ScrollArea::vertical()
                     .id_salt(("khc_tab_scroll", self.active_tab as u8))
                     .auto_shrink([false, false])
@@ -940,6 +955,21 @@ impl KhcBootApp {
                             });
                         }
                     });
+                if (0.0..0.10).contains(&fade_elapsed) {
+                    let frac = 1.0 - (fade_elapsed / 0.10).clamp(0.0, 1.0);
+                    let veil_a = (frac * 120.0).round() as u8;
+                    ui.painter().rect_filled(
+                        content_rect,
+                        egui::Rounding::ZERO,
+                        egui::Color32::from_rgba_unmultiplied(
+                            p.canvas_bg.r(),
+                            p.canvas_bg.g(),
+                            p.canvas_bg.b(),
+                            veil_a,
+                        ),
+                    );
+                    ctx.request_repaint();
+                }
             });
 
         if self.cmd_palette_open {
