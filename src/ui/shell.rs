@@ -107,7 +107,11 @@ impl KhcBootApp {
             )
             .show(ctx, |ui| {
                 ui.horizontal_centered(|ui| {
-                    ui.label(egui::RichText::new("KHC Boot").strong().size(16.0));
+                    let (brand_r, _) =
+                        ui.allocate_exact_size(egui::vec2(24.0, 24.0), egui::Sense::hover());
+                    ui::theme::paint_squircle_badge(ui.painter(), brand_r, UiIcon::Shield, p.blue);
+                    ui.add_space(2.0);
+                    ui.label(egui::RichText::new("KHC Boot").strong().size(15.5));
                     let (badge, col) = if self.is_admin {
                         (
                             if cfg!(target_os = "windows") {
@@ -173,13 +177,13 @@ impl KhcBootApp {
                         }
                     }
                     ui.add_space(12.0);
-                    let search_lbl = if cfg!(target_os = "macos") {
-                        "Tìm công cụ...  ⌘K"
+                    let kbd_hint = if cfg!(target_os = "macos") {
+                        "⌘K"
                     } else {
-                        "Tìm công cụ...  Ctrl+K"
+                        "Ctrl+K"
                     };
                     let (s_rect, s_resp) =
-                        ui.allocate_exact_size(egui::vec2(220.0, 28.0), egui::Sense::click());
+                        ui.allocate_exact_size(egui::vec2(236.0, 28.0), egui::Sense::click());
                     let s_bg = if s_resp.hovered() {
                         ui.visuals().widgets.hovered.bg_fill
                     } else {
@@ -201,8 +205,26 @@ impl KhcBootApp {
                     ui.painter().text(
                         s_rect.min + egui::vec2(30.0, s_rect.height() * 0.5),
                         egui::Align2::LEFT_CENTER,
-                        search_lbl,
+                        self.lang.tr("Tìm công cụ...", "Search tools..."),
                         egui::FontId::proportional(12.0),
+                        ui.visuals().weak_text_color(),
+                    );
+                    // Spotlight-style keycap badge at right end of search pill
+                    let cap_w = if cfg!(target_os = "macos") { 26.0 } else { 42.0 };
+                    let cap_r = egui::Rect::from_min_size(
+                        egui::pos2(s_rect.right() - cap_w - 6.0, s_rect.center().y - 9.0),
+                        egui::vec2(cap_w, 18.0),
+                    );
+                    ui.painter().rect_filled(
+                        cap_r,
+                        egui::Rounding::same(5.0),
+                        ui.visuals().widgets.inactive.weak_bg_fill,
+                    );
+                    ui.painter().text(
+                        cap_r.center(),
+                        egui::Align2::CENTER_CENTER,
+                        kbd_hint,
+                        egui::FontId::proportional(10.0),
                         ui.visuals().weak_text_color(),
                     );
                     if s_resp.clicked() {
@@ -1028,6 +1050,33 @@ impl KhcBootApp {
                             ui::theme::apple_toggle(ui, &mut self.auto_update, "");
                         },
                     );
+                    ui::theme::setting_row(ui, "Giao diện (Appearance)", true, &mut |ui| {
+                        if ui::theme::appearance_thumbnail_card(
+                            ui,
+                            false,
+                            !self.dark_mode,
+                            "Sáng (Light)",
+                            p.blue,
+                        ) && self.dark_mode
+                        {
+                            self.dark_mode = false;
+                            apply_app_style(ctx, false);
+                            self.persist_settings();
+                        }
+                        ui.add_space(8.0);
+                        if ui::theme::appearance_thumbnail_card(
+                            ui,
+                            true,
+                            self.dark_mode,
+                            "Tối (Dark)",
+                            p.blue,
+                        ) && !self.dark_mode
+                        {
+                            self.dark_mode = true;
+                            apply_app_style(ctx, true);
+                            self.persist_settings();
+                        }
+                    });
                     ui::theme::setting_row(
                         ui,
                         "Màu nhấn giao diện (Accent Color)",
@@ -1039,15 +1088,16 @@ impl KhcBootApp {
                             {
                                 let col = if self.dark_mode { *col_d } else { *col_l };
                                 let (r, resp) = ui.allocate_exact_size(
-                                    egui::vec2(20.0, 20.0),
+                                    egui::vec2(22.0, 22.0),
                                     egui::Sense::click(),
                                 );
-                                ui.painter().circle_filled(r.center(), 8.0, col);
+                                ui.painter().circle_filled(r.center(), 8.5, col);
                                 if cur as usize == idx {
-                                    ui.painter().circle_stroke(
+                                    // macOS Sequoia signature white center dot inside active accent swatch
+                                    ui.painter().circle_filled(
                                         r.center(),
-                                        9.5,
-                                        egui::Stroke::new(1.8_f32, ui.visuals().text_color()),
+                                        3.2,
+                                        egui::Color32::WHITE,
                                     );
                                 }
                                 if resp.on_hover_text(*name).clicked() {

@@ -188,6 +188,92 @@ pub fn paint_squircle_badge(
     );
 }
 
+/// Paints a mini macOS Sequoia desktop window preview thumbnail for Light/Dark Appearance picker.
+#[inline(never)]
+pub fn appearance_thumbnail_card(
+    ui: &mut egui::Ui,
+    preview_dark: bool,
+    selected: bool,
+    label: &str,
+    accent: egui::Color32,
+) -> bool {
+    let mut clicked = false;
+    ui.vertical(|ui| {
+        ui.spacing_mut().item_spacing.y = 4.0;
+        let (r, resp) = ui.allocate_exact_size(egui::vec2(84.0, 54.0), egui::Sense::click());
+        clicked = resp.clicked();
+        let bg = if preview_dark {
+            egui::Color32::from_rgb(28, 28, 34)
+        } else {
+            egui::Color32::from_rgb(245, 245, 248)
+        };
+        let side = if preview_dark {
+            egui::Color32::from_rgb(38, 38, 46)
+        } else {
+            egui::Color32::from_rgb(230, 230, 236)
+        };
+        let card = if preview_dark {
+            egui::Color32::from_rgb(48, 48, 56)
+        } else {
+            egui::Color32::WHITE
+        };
+        let p = ui.painter();
+        p.rect_filled(r, egui::Rounding::same(8.0), bg);
+        // Mini sidebar
+        let sb = egui::Rect::from_min_max(
+            r.min + egui::vec2(3.0, 3.0),
+            egui::pos2(r.left() + 24.0, r.bottom() - 3.0),
+        );
+        p.rect_filled(sb, egui::Rounding::same(5.0), side);
+        // macOS traffic lights (red, yellow, green)
+        for (i, c) in [
+            egui::Color32::from_rgb(255, 95, 86),
+            egui::Color32::from_rgb(255, 189, 46),
+            egui::Color32::from_rgb(39, 201, 63),
+        ]
+        .iter()
+        .enumerate()
+        {
+            p.circle_filled(sb.min + egui::vec2(4.5 + (i as f32) * 5.2, 5.0), 1.8, *c);
+        }
+        // Mini content cards + accent bar
+        let c1 = egui::Rect::from_min_max(
+            egui::pos2(r.left() + 28.0, r.top() + 8.0),
+            egui::pos2(r.right() - 5.0, r.top() + 25.0),
+        );
+        p.rect_filled(c1, egui::Rounding::same(4.0), card);
+        let pill = egui::Rect::from_min_size(c1.min + egui::vec2(4.0, 5.0), egui::vec2(20.0, 5.0));
+        p.rect_filled(pill, egui::Rounding::same(2.5), accent);
+        let c2 = egui::Rect::from_min_max(
+            egui::pos2(r.left() + 28.0, r.top() + 29.0),
+            egui::pos2(r.right() - 5.0, r.bottom() - 6.0),
+        );
+        p.rect_filled(c2, egui::Rounding::same(4.0), card);
+        // Selection ring
+        let stroke = if selected {
+            egui::Stroke::new(2.0_f32, accent)
+        } else {
+            egui::Stroke::new(
+                1.0_f32,
+                if preview_dark {
+                    egui::Color32::from_rgba_unmultiplied(255, 255, 255, 30)
+                } else {
+                    egui::Color32::from_rgba_unmultiplied(0, 0, 0, 28)
+                },
+            )
+        };
+        p.rect_stroke(r, egui::Rounding::same(8.0), stroke);
+        let mut lbl_rt = egui::RichText::new(label).size(11.0);
+        if selected {
+            lbl_rt = lbl_rt.strong().color(accent);
+        } else {
+            lbl_rt = lbl_rt.weak();
+        }
+        ui.label(lbl_rt);
+    });
+    clicked
+}
+
 /// Renders an Apple macOS System Settings outside-card section title (`12px` Semibold secondary label).
 #[inline(never)]
 pub fn apple_section_title(ui: &mut egui::Ui, title: &str) {
@@ -345,15 +431,21 @@ pub fn show_card(ui: &mut egui::Ui, dark: bool, add_contents: &mut dyn FnMut(&mu
 }
 
 /// Apple macOS elevated card with calm, restrained hover elevation (no harsh neon glow).
+/// Returns `true` if any part of the card was clicked.
 #[inline(never)]
 pub fn show_hover_card(
     ui: &mut egui::Ui,
     dark: bool,
     accent: egui::Color32,
     add_contents: &mut dyn FnMut(&mut egui::Ui),
-) {
+) -> bool {
     let r = apple_card(dark).show(ui, |ui| add_contents(ui));
-    if r.response.hovered() {
+    let hit = ui.interact(
+        r.response.rect,
+        ui.make_persistent_id(("khc_hcard", r.response.id)),
+        egui::Sense::click(),
+    );
+    if r.response.hovered() || hit.hovered() {
         let tint = if dark {
             egui::Color32::from_rgba_unmultiplied(255, 255, 255, 8)
         } else {
@@ -370,6 +462,7 @@ pub fn show_hover_card(
     } else if dark {
         paint_top_specular(ui, r.response.rect);
     }
+    hit.clicked()
 }
 
 /// Non-generic wrapper around `ui.horizontal_wrapped` to eliminate 120+ monomorphized layout copies.

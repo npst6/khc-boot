@@ -3,7 +3,7 @@ use crate::modules::platform::{now_timestamp, open_target};
 use crate::modules::report::{export_report, InspectionReport, ProDiagReportSummary};
 use crate::ui::theme::{
     apple_button, apple_page_header, apple_progress, copyable_log, palette, show_card,
-    show_hover_card, small_btn, vector_icon_badge, UiIcon,
+    show_hover_card, small_btn, UiIcon,
 };
 use crate::{KhcBootApp, Tab};
 use eframe::egui;
@@ -199,43 +199,29 @@ impl KhcBootApp {
         ui.columns(3, |cols| {
             for (idx, (tab, icon, accent, title, sub)) in quick_actions.iter().enumerate() {
                 let col = &mut cols[idx % 3];
-                show_hover_card(col, self.dark_mode, *accent, &mut |ui| {
-                    ui.set_min_height(88.0);
+                if show_hover_card(col, self.dark_mode, *accent, &mut |ui| {
+                    ui.set_min_height(74.0);
                     ui.horizontal(|ui| {
-                        vector_icon_badge(ui, *icon, *accent, 34.0);
-                        ui.add_space(4.0);
+                        let (ic_r, _) =
+                            ui.allocate_exact_size(egui::vec2(34.0, 34.0), egui::Sense::hover());
+                        crate::ui::theme::paint_squircle_badge(ui.painter(), ic_r, *icon, *accent);
+                        ui.add_space(6.0);
                         ui.vertical(|ui| {
                             ui.spacing_mut().item_spacing.y = 2.0;
                             ui.label(egui::RichText::new(*title).strong().size(13.5));
                             ui.label(egui::RichText::new(*sub).size(11.5).weak());
                         });
-                    });
-                    ui.add_space(8.0);
-                    ui.horizontal(|ui| {
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            // Apple Color Restraint: unified subtle accent pill instead of 6 competing colors
-                            let pill_bg = egui::Color32::from_rgba_unmultiplied(
-                                p.blue.r(),
-                                p.blue.g(),
-                                p.blue.b(),
-                                if self.dark_mode { 36 } else { 22 },
+                            ui.label(
+                                egui::RichText::new("›")
+                                    .size(18.0)
+                                    .color(ui.visuals().weak_text_color()),
                             );
-                            let btn = egui::Button::new(
-                                egui::RichText::new(self.lang.tr("Mở  ›", "Open  ›"))
-                                    .size(12.0)
-                                    .strong()
-                                    .color(p.blue),
-                            )
-                            .fill(pill_bg)
-                            .stroke(egui::Stroke::NONE)
-                            .rounding(egui::Rounding::same(99.0))
-                            .min_size(egui::vec2(62.0, 24.0));
-                            if ui.add(btn).clicked() {
-                                quick_nav = Some(*tab);
-                            }
                         });
                     });
-                });
+                }) {
+                    quick_nav = Some(*tab);
+                }
                 col.add_space(8.0);
             }
         });
@@ -254,36 +240,50 @@ impl KhcBootApp {
         let builtin_cards = [
             (
                 Tab::ProDiag,
+                UiIcon::Pulse,
+                p.green,
                 "MAIN · VGA · PSU · Tản nhiệt",
                 "Kiểm tra linh kiện chuyên sâu, Stress GPU OpenGL 60 FPS & nhiệt độ thời gian thực",
             ),
             (
                 Tab::Hardware,
+                UiIcon::Home,
+                p.blue,
                 "Thông số Phần cứng",
                 "Quét CPU, RAM, Ổ đĩa, Mainboard, Serial, Độ chai Pin & trạng thái BitLocker",
             ),
             (
                 Tab::Stress,
+                UiIcon::Pulse,
+                p.orange,
                 "Stress CPU & Quét RAM 3 vòng",
                 "Tải đa luồng hẹn giờ + biểu đồ realtime + quét RAM khóa trang vật lý",
             ),
             (
                 Tab::Disk,
+                UiIcon::Disk,
+                p.teal,
                 "Đo tốc độ SSD thật",
                 "Đo Sequential & Random 4K QD8 (Unbuffered Direct I/O không ảo cache)",
             ),
             (
                 Tab::Peripherals,
+                UiIcon::Window,
+                p.purple,
                 "Test Ngoại vi Offline",
                 "Màn hình 8 chế độ, Bàn phím 104, Chuột (Hz & double-click), Loa Trái/Phải",
             ),
             (
                 Tab::Downloader,
+                UiIcon::Download,
+                p.teal,
                 "Tải ISO Chính Chủ",
                 "Tải Windows 10/11, Office, Ubuntu, Fedora & bản cập nhật KHC Boot chính chủ",
             ),
             (
                 Tab::Report,
+                UiIcon::Shield,
+                p.blue,
                 "Xuất Biên bản bàn giao",
                 "Tự chấm điểm hạng A/B/C, xuất biên bản HTML in A4/PDF & JSON",
             ),
@@ -291,35 +291,45 @@ impl KhcBootApp {
 
         let mut next_tab: Option<Tab> = None;
         show_card(ui, self.dark_mode, &mut |ui| {
-            for (i, (tab, title, desc)) in builtin_cards.iter().enumerate() {
+            let pill_bg = egui::Color32::from_rgba_unmultiplied(
+                p.blue.r(),
+                p.blue.g(),
+                p.blue.b(),
+                if self.dark_mode { 36 } else { 22 },
+            );
+            for (i, (tab, icon, ic_col, title, desc)) in builtin_cards.iter().enumerate() {
                 if i > 0 {
-                    ui.separator();
+                    // Apple iOS/macOS inset separator starting after the 26px squircle icon
+                    let (sep_r, _) = ui.allocate_exact_size(
+                        egui::vec2(ui.available_width(), 6.0),
+                        egui::Sense::hover(),
+                    );
+                    ui.painter().line_segment(
+                        [
+                            egui::pos2(sep_r.left() + 36.0, sep_r.center().y),
+                            egui::pos2(sep_r.right(), sep_r.center().y),
+                        ],
+                        p.card_stroke,
+                    );
                 }
                 ui.horizontal(|ui| {
+                    let (ic_r, _) =
+                        ui.allocate_exact_size(egui::vec2(26.0, 26.0), egui::Sense::hover());
+                    crate::ui::theme::paint_squircle_badge(ui.painter(), ic_r, *icon, *ic_col);
+                    ui.add_space(4.0);
                     ui.vertical(|ui| {
                         ui.spacing_mut().item_spacing.y = 1.0;
                         ui.strong(*title);
                         ui.label(egui::RichText::new(*desc).size(11.5).weak());
                     });
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let (pill_bg, pill_fg) = if self.dark_mode {
-                            (
-                                egui::Color32::from_rgb(24, 52, 88),
-                                egui::Color32::from_rgb(104, 188, 255),
-                            )
-                        } else {
-                            (
-                                egui::Color32::from_rgb(230, 242, 255),
-                                egui::Color32::from_rgb(0, 98, 204),
-                            )
-                        };
                         if ui
                             .add(
                                 egui::Button::new(
-                                    egui::RichText::new("Mở  ›")
+                                    egui::RichText::new(self.lang.tr("Mở  ›", "Open  ›"))
                                         .size(12.0)
                                         .strong()
-                                        .color(pill_fg),
+                                        .color(p.blue),
                                 )
                                 .fill(pill_bg)
                                 .stroke(egui::Stroke::NONE)
