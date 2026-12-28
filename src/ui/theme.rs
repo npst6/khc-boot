@@ -505,6 +505,22 @@ pub fn show_hover_card(
     hit.clicked()
 }
 
+/// Non-generic fixed-width `apple_progress` wrapper (avoids duplicating `allocate_ui_with_layout<F>`).
+#[inline(never)]
+pub fn apple_progress_sized(
+    ui: &mut egui::Ui,
+    width: f32,
+    frac: f32,
+    color: egui::Color32,
+    label: Option<&str>,
+) {
+    ui.allocate_ui_with_layout(
+        egui::vec2(width, 16.0),
+        egui::Layout::left_to_right(egui::Align::Center),
+        |ui| apple_progress(ui, frac, color, label),
+    );
+}
+
 /// Non-generic wrapper around `ui.horizontal_wrapped` to eliminate 120+ monomorphized layout copies.
 #[inline(never)]
 pub fn hwrap(ui: &mut egui::Ui, add_contents: &mut dyn FnMut(&mut egui::Ui)) {

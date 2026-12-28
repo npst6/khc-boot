@@ -1,0 +1,19 @@
+# Maintainer: KHC Boot Contributors <https://github.com/npst6/khc-boot>
+pkgname=khc-boot-bin
+pkgver=3.9.0
+pkgrel=1
+pkgdesc="Open-Source Pure Rust Cross-Platform PC Diagnostics, OS Deploy & Rescue Suite"
+arch=('x86_64' 'aarch64')
+url="https://github.com/npst6/khc-boot"
+license=('MIT')
+depends=('gtk3' 'libxcb' 'libxkbcommon' 'openssl')
+provides=('khc-boot')
+conflicts=('khc-boot')
+source_x86_64=("khc-boot-${pkgver}-x86_64::https://github.com/npst6/khc-boot/releases/download/v${pkgver}/khc-boot-linux-x64")
+source_aarch64=("khc-boot-${pkgver}-aarch64::https://github.com/npst6/khc-boot/releases/download/v${pkgver}/khc-boot-linux-arm64")
+sha256sums_x86_64=('SKIP')
+sha256sums_aarch64=('SKIP')
+
+package() {
+  install -Dm755 "${srcdir}/khc-boot-${pkgver}-${CARCH}" "${pkgdir}/usr/bin/khc-boot"
+}

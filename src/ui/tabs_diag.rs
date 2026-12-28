@@ -529,17 +529,12 @@ impl KhcBootApp {
                     } else {
                         p.green
                     };
-                    ui.allocate_ui_with_layout(
-                        egui::vec2(220.0, 16.0),
-                        egui::Layout::left_to_right(egui::Align::Center),
-                        |ui| {
-                            apple_progress(
-                                ui,
-                                (temp_c / 100.0).clamp(0.05, 1.0),
-                                t_col,
-                                Some(&format!("{:.0}°C (Peak {:.0}°C)", temp_c, th.peak_c)),
-                            );
-                        },
+                    crate::ui::theme::apple_progress_sized(
+                        ui,
+                        220.0,
+                        (temp_c / 100.0).clamp(0.05, 1.0),
+                        t_col,
+                        Some(&format!("{:.0}°C (Peak {:.0}°C)", temp_c, th.peak_c)),
                     );
                 } else {
                     ui.label(format!("Nhiệt độ hệ thống: {}", th.note));

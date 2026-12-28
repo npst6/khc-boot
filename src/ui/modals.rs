@@ -46,6 +46,14 @@ impl KhcBootApp {
                             "Thư mục ISO...",
                         );
                     });
+                    ui::theme::setting_row(ui, "Proxy mạng (HTTP/HTTPS)", true, &mut |ui| {
+                        ui.add_sized(
+                            [260.0, 28.0],
+                            egui::TextEdit::singleline(&mut self.http_proxy)
+                                .hint_text("VD: http://10.0.0.1:8080 (để trống = trực tiếp)")
+                                .vertical_align(egui::Align::Center),
+                        );
+                    });
                     ui::theme::setting_row(
                         ui,
                         "Tự cập nhật âm thầm App & USB",

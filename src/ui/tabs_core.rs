@@ -459,17 +459,12 @@ impl KhcBootApp {
                     } else {
                         p.green
                     };
-                    ui.allocate_ui_with_layout(
-                        egui::vec2(140.0, 14.0),
-                        egui::Layout::left_to_right(egui::Align::Center),
-                        |ui| {
-                            apple_progress(
-                                ui,
-                                used_frac,
-                                bar_col,
-                                Some(&format!("{:.0}%", used_frac * 100.0)),
-                            );
-                        },
+                    crate::ui::theme::apple_progress_sized(
+                        ui,
+                        140.0,
+                        used_frac,
+                        bar_col,
+                        Some(&format!("{:.0}%", used_frac * 100.0)),
                     );
                     ui.label(format!("{:.1} GB / {:.1} GB", d.free_gb, d.total_gb));
                     ui.end_row();
@@ -742,12 +737,12 @@ impl KhcBootApp {
                         for (label, val, max_v, txt, col) in bars {
                             ui.label(egui::RichText::new(label).strong());
                             let frac = (val / max_v).clamp(0.02, 1.0) as f32;
-                            ui.allocate_ui_with_layout(
-                                egui::vec2(320.0, 16.0),
-                                egui::Layout::left_to_right(egui::Align::Center),
-                                |ui| {
-                                    apple_progress(ui, frac, col, Some(&txt));
-                                },
+                            crate::ui::theme::apple_progress_sized(
+                                ui,
+                                320.0,
+                                frac,
+                                col,
+                                Some(&txt),
                             );
                             ui.end_row();
                         }

@@ -675,6 +675,18 @@ fn read_pipe_to_vec(mut pipe: Option<impl std::io::Read>) -> Vec<u8> {
 }
 
 #[cfg_attr(coverage_nightly, coverage(off))]
+pub fn apply_proxy_env(proxy: &str) {
+    let p = proxy.trim();
+    if p.is_empty() {
+        std::env::remove_var("HTTP_PROXY");
+        std::env::remove_var("HTTPS_PROXY");
+    } else if p.starts_with("http://") || p.starts_with("https://") || p.starts_with("socks5://") {
+        std::env::set_var("HTTP_PROXY", p);
+        std::env::set_var("HTTPS_PROXY", p);
+    }
+}
+
+#[cfg_attr(coverage_nightly, coverage(off))]
 fn home_env_fallback() -> Option<std::ffi::OsString> {
     std::env::var_os("HOME")
 }

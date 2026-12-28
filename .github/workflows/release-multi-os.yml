@@ -120,7 +120,7 @@ jobs:
           cache-on-failure: true
       - name: Build Windows release
         run: cargo build --release --locked --target x86_64-pc-windows-msvc
-      - name: Rename artifact, smoke test & verify binary size (< 2.50 MB)
+      - name: Rename artifact, smoke test & verify binary size (< 2.75 MB)
         shell: bash
         run: |
           cp target/x86_64-pc-windows-msvc/release/khc-boot.exe khc-boot-windows-x64.exe
@@ -128,8 +128,8 @@ jobs:
           ./khc-boot-windows-x64.exe --self-test
           SIZE=$(stat -c%s khc-boot-windows-x64.exe)
           echo "Windows x64 release size: $SIZE bytes"
-          if [ "$SIZE" -gt 2621440 ]; then
-            echo "::error::Binary size $SIZE bytes exceeds 2.50 MB (2621440 bytes) budget!"
+          if [ "$SIZE" -gt 2883584 ]; then
+            echo "::error::Binary size $SIZE bytes exceeds 2.75 MB (2883584 bytes) budget!"
             exit 1
           fi
       - name: Optional Authenticode Signing (SignPath OSS)

@@ -64,6 +64,7 @@ struct AppSettings {
     pro_mode: bool,
     accent_idx: u8,
     sidebar_collapsed: bool,
+    http_proxy: String,
 }
 
 fn settings_file_path() -> std::path::PathBuf {
@@ -91,6 +92,7 @@ fn load_settings() -> Option<AppSettings> {
         pro_mode: json_get_bool(&text, "pro_mode").unwrap_or(true),
         accent_idx: modules::platform::json_get_u64(&text, "accent_idx").unwrap_or(0) as u8,
         sidebar_collapsed: json_get_bool(&text, "sidebar_collapsed").unwrap_or(false),
+        http_proxy: json_get_str(&text, "http_proxy").unwrap_or_default(),
     })
 }
 
@@ -102,7 +104,7 @@ fn save_settings(s: &AppSettings) {
     }
     use modules::platform::json_escape;
     let json = format!(
-        "{{\n  \"dark_mode\": {},\n  \"technician_name\": {},\n  \"report_dir\": {},\n  \"iso_repo_dir\": {},\n  \"auto_update\": {},\n  \"ui_zoom\": {:.2},\n  \"lang\": {},\n  \"pro_mode\": {},\n  \"accent_idx\": {},\n  \"sidebar_collapsed\": {}\n}}\n",
+        "{{\n  \"dark_mode\": {},\n  \"technician_name\": {},\n  \"report_dir\": {},\n  \"iso_repo_dir\": {},\n  \"auto_update\": {},\n  \"ui_zoom\": {:.2},\n  \"lang\": {},\n  \"pro_mode\": {},\n  \"accent_idx\": {},\n  \"sidebar_collapsed\": {},\n  \"http_proxy\": {}\n}}\n",
         s.dark_mode,
         json_escape(&s.technician_name),
         json_escape(&s.report_dir),
@@ -112,7 +114,8 @@ fn save_settings(s: &AppSettings) {
         json_escape(s.lang.code()),
         s.pro_mode,
         s.accent_idx,
-        s.sidebar_collapsed
+        s.sidebar_collapsed,
+        json_escape(&s.http_proxy)
     );
     let tmp = path.with_extension("json.tmp");
     if std::fs::write(&tmp, &json).is_ok() {
@@ -139,6 +142,7 @@ pub enum PendingDangerAction {
 pub struct KhcBootApp {
     pub active_tab: Tab,
     pub sidebar_collapsed: bool,
+    pub http_proxy: String,
     pub deploy_subtab: u8,
     pub forensics_subtab: u8,
     pub offline_subtab: u8,
@@ -227,6 +231,13 @@ impl KhcBootApp {
         let pro_mode = saved.as_ref().map(|s| s.pro_mode).unwrap_or(true);
         let accent_idx = saved.as_ref().map(|s| s.accent_idx).unwrap_or(0);
         let sidebar_collapsed = saved.as_ref().map(|s| s.sidebar_collapsed).unwrap_or(false);
+        let http_proxy = saved
+            .as_ref()
+            .map(|s| s.http_proxy.clone())
+            .unwrap_or_default();
+        if !http_proxy.is_empty() {
+            modules::platform::apply_proxy_env(&http_proxy);
+        }
         ui::theme::set_accent_idx(accent_idx);
         let auto_update = saved.as_ref().map(|s| s.auto_update).unwrap_or(true);
         let ui_zoom = saved
@@ -261,6 +272,7 @@ impl KhcBootApp {
         Self {
             active_tab: Tab::Launcher,
             sidebar_collapsed,
+            http_proxy,
             deploy_subtab: 0,
             forensics_subtab: 0,
             offline_subtab: 0,
@@ -581,7 +593,9 @@ impl KhcBootApp {
             pro_mode: self.pro_mode,
             accent_idx: self.accent_idx,
             sidebar_collapsed: self.sidebar_collapsed,
+            http_proxy: self.http_proxy.clone(),
         });
+        modules::platform::apply_proxy_env(&self.http_proxy);
     }
 }
 

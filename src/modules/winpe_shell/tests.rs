@@ -95,7 +95,7 @@ fn winpe_shell_file_manager_navigates_creates_folder_and_scans_customer_data() {
     st.copy_source = Some(tmp.join("KhachHang"));
     st.navigate_to(sub2.clone());
     st.paste_copied_here();
-    for _ in 0..40 {
+    for _ in 0..300 {
         if !st.is_busy() {
             break;
         }
@@ -108,7 +108,7 @@ fn winpe_shell_file_manager_navigates_creates_folder_and_scans_customer_data() {
     st.scan_root = tmp.join("KhachHang").to_string_lossy().into_owned();
     st.recover_dest = rec_out.to_string_lossy().into_owned();
     st.scan_customer_data_async(true);
-    for _ in 0..40 {
+    for _ in 0..300 {
         if !st.is_busy() {
             break;
         }

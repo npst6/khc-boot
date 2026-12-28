@@ -47,6 +47,7 @@ fn new_headless_app_for_test() -> KhcBootApp {
             pro_mode: true,
             accent_idx: 0,
             sidebar_collapsed: false,
+            http_proxy: String::new(),
         }),
         None,
     );
