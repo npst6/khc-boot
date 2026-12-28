@@ -32,12 +32,12 @@ jobs:
           - label: macOS
             os: macos-15
     steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           components: llvm-tools-preview
-      - uses: taiki-e/install-action@cargo-llvm-cov
-      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@a27f03a205c77964ec3ae39a50eaeb7968573dbb # cargo-llvm-cov
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           shared-key: khc-cov-${{ matrix.label }}
           cache-on-failure: true
@@ -51,11 +51,11 @@ jobs:
             export RUSTFLAGS="-C link-arg=-fuse-ld=lld"
           fi
           cargo llvm-cov --locked --lcov --output-path "lcov-${{ matrix.label }}.info" -- --test-threads=1
-          echo "## KHC Boot Coverage – ${{ matrix.label }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "## KHC Boot Coverage â€“ ${{ matrix.label }}" >> "$GITHUB_STEP_SUMMARY"
           echo '```text' >> "$GITHUB_STEP_SUMMARY"
           cargo llvm-cov report --summary-only | tee -a "$GITHUB_STEP_SUMMARY"
           echo '```' >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: lcov-${{ matrix.label }}
           path: lcov-${{ matrix.label }}.info
@@ -67,7 +67,7 @@ jobs:
     runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && 'ubuntu-22.04' || fromJSON('["self-hosted", "khc-boot"]') }}
     timeout-minutes: 5
     steps:
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           path: lcov-all
           merge-multiple: true
@@ -86,7 +86,7 @@ jobs:
           echo '```text' >> "$GITHUB_STEP_SUMMARY"
           lcov --summary lcov-merged-3os.info | tee -a "$GITHUB_STEP_SUMMARY"
           echo '```' >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: lcov-merged-3os
           path: lcov-merged-3os.info

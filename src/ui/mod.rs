@@ -1,4 +1,5 @@
 pub mod i18n;
+pub mod modals;
 pub mod shell;
 pub mod tabs_core;
 pub mod tabs_deploy;

@@ -34,10 +34,29 @@ struct SharedWmi {
     report: String,
 }
 
-pub struct HardwareProbe {
+#[derive(Default)]
+struct SharedFastRefresh {
+    in_flight: bool,
+    ready: bool,
+    cpu_threads: usize,
+    cpu_freq_mhz: u64,
+    cpu_usage_pct: f32,
+    ram_total_gb: f64,
+    ram_used_gb: f64,
+    uptime_hours: f64,
+    disks: Option<Vec<DiskSnapshot>>,
+    usb_roots: Option<Vec<std::path::PathBuf>>,
+}
+
+struct BgEngine {
     sys: System,
     disks: Disks,
     last_disk_refresh: Instant,
+}
+
+pub struct HardwareProbe {
+    engine: Arc<Mutex<BgEngine>>,
+    fast_shared: Arc<Mutex<SharedFastRefresh>>,
     pub snapshot: HardwareSnapshot,
     wmi_shared: Arc<Mutex<SharedWmi>>,
 }
@@ -53,9 +72,12 @@ impl HardwareProbe {
         let disks = Disks::new_with_refreshed_list().expect("sysinfo Disks init");
         let snapshot = build_snapshot(&sys, &disks, String::new());
         Self {
-            sys,
-            disks,
-            last_disk_refresh: Instant::now(),
+            engine: Arc::new(Mutex::new(BgEngine {
+                sys,
+                disks,
+                last_disk_refresh: Instant::now(),
+            })),
+            fast_shared: Arc::new(Mutex::new(SharedFastRefresh::default())),
             snapshot,
             wmi_shared: Arc::new(Mutex::new(SharedWmi {
                 running: false,
@@ -68,12 +90,12 @@ impl HardwareProbe {
         lock_mut(&self.wmi_shared).running
     }
 
-    /// Lightweight in-place refresh: avoids redundant OS/Registry syscalls for static strings
-    /// (`host_name`/`os_name`/`os_version`/`cpu_brand`) and only re-enumerates disks every 10s.
+    /// Synchronous refresh (used by CLI `--diag-report` & unit tests).
     pub fn refresh_fast(&mut self) {
-        self.sys.refresh_cpu_all();
-        self.sys.refresh_memory();
-        let cpus = self.sys.cpus();
+        let mut eng = lock_mut(&self.engine);
+        eng.sys.refresh_cpu_all();
+        eng.sys.refresh_memory();
+        let cpus = eng.sys.cpus();
         self.snapshot.cpu_threads = cpus.len();
         self.snapshot.cpu_freq_mhz = cpus.iter().map(|c| c.frequency()).max().unwrap_or(0);
         self.snapshot.cpu_usage_pct = if cpus.is_empty() {
@@ -81,18 +103,109 @@ impl HardwareProbe {
         } else {
             cpus.iter().map(|c| c.usage()).sum::<f32>() / (cpus.len() as f32)
         };
-        self.snapshot.ram_total_gb = bytes_to_gb(self.sys.total_memory());
-        self.snapshot.ram_used_gb = bytes_to_gb(self.sys.used_memory());
+        self.snapshot.ram_total_gb = bytes_to_gb(eng.sys.total_memory());
+        self.snapshot.ram_used_gb = bytes_to_gb(eng.sys.used_memory());
         self.snapshot.uptime_hours = (System::uptime().unwrap_or(0) as f64) / 3600.0;
-        if self.last_disk_refresh.elapsed() >= Duration::from_secs(10) {
-            self.disks.refresh(true);
-            self.last_disk_refresh = Instant::now();
-            self.snapshot.disks = collect_disks(&self.disks);
+        if eng.last_disk_refresh.elapsed() >= Duration::from_secs(10) {
+            eng.disks.refresh(true);
+            eng.last_disk_refresh = Instant::now();
+            self.snapshot.disks = collect_disks(&eng.disks);
         }
+        drop(eng);
         let wmi_g = lock_mut(&self.wmi_shared);
         if self.snapshot.deep_wmi_report != wmi_g.report {
             self.snapshot.deep_wmi_report.clone_from(&wmi_g.report);
         }
+    }
+
+    /// 100% non-blocking UI-thread refresh: applies any completed background sample via `try_lock`,
+    /// then schedules CPU/RAM/Disk/USB-root probing on a background thread (0 UI-thread OS I/O).
+    #[cfg_attr(coverage_nightly, coverage(off))]
+    pub fn poll_and_schedule_refresh_async(
+        &mut self,
+        scan_usb_roots: bool,
+    ) -> Option<Vec<std::path::PathBuf>> {
+        let mut out_usbs = None;
+        let mut should_spawn = false;
+        if let Ok(mut fg) = self.fast_shared.try_lock() {
+            if fg.ready {
+                fg.ready = false;
+                self.snapshot.cpu_threads = fg.cpu_threads;
+                self.snapshot.cpu_freq_mhz = fg.cpu_freq_mhz;
+                self.snapshot.cpu_usage_pct = fg.cpu_usage_pct;
+                self.snapshot.ram_total_gb = fg.ram_total_gb;
+                self.snapshot.ram_used_gb = fg.ram_used_gb;
+                self.snapshot.uptime_hours = fg.uptime_hours;
+                if let Some(disks) = fg.disks.take() {
+                    self.snapshot.disks = disks;
+                }
+                if let Some(usbs) = fg.usb_roots.take() {
+                    out_usbs = Some(usbs);
+                }
+            }
+            if !fg.in_flight {
+                fg.in_flight = true;
+                should_spawn = true;
+            }
+        }
+        if let Ok(wmi_g) = self.wmi_shared.try_lock() {
+            if self.snapshot.deep_wmi_report != wmi_g.report {
+                self.snapshot.deep_wmi_report.clone_from(&wmi_g.report);
+            }
+        }
+        if should_spawn {
+            let engine = Arc::clone(&self.engine);
+            let fast = Arc::clone(&self.fast_shared);
+            crate::modules::platform::spawn_bg(Box::new(move || {
+                let mut eng = lock_mut(&engine);
+                eng.sys.refresh_cpu_all();
+                eng.sys.refresh_memory();
+                let cpus = eng.sys.cpus();
+                let cpu_threads = cpus.len();
+                let cpu_freq_mhz = cpus.iter().map(|c| c.frequency()).max().unwrap_or(0);
+                let cpu_usage_pct = if cpus.is_empty() {
+                    0.0
+                } else {
+                    cpus.iter().map(|c| c.usage()).sum::<f32>() / (cpus.len() as f32)
+                };
+                let ram_total_gb = bytes_to_gb(eng.sys.total_memory());
+                let ram_used_gb = bytes_to_gb(eng.sys.used_memory());
+                let uptime_hours = (System::uptime().unwrap_or(0) as f64) / 3600.0;
+                let mut new_disks = None;
+                if eng.last_disk_refresh.elapsed() >= Duration::from_secs(10) {
+                    eng.disks.refresh(true);
+                    eng.last_disk_refresh = Instant::now();
+                    new_disks = Some(collect_disks(&eng.disks));
+                }
+                let usb_roots = if scan_usb_roots {
+                    let mounted: Vec<std::path::PathBuf> = eng
+                        .disks
+                        .iter()
+                        .map(|d| d.mount_point().to_path_buf())
+                        .collect();
+                    Some(crate::modules::updater::find_khc_boot_usb_roots(&mounted))
+                } else {
+                    None
+                };
+                drop(eng);
+                let mut fg = lock_mut(&fast);
+                fg.cpu_threads = cpu_threads;
+                fg.cpu_freq_mhz = cpu_freq_mhz;
+                fg.cpu_usage_pct = cpu_usage_pct;
+                fg.ram_total_gb = ram_total_gb;
+                fg.ram_used_gb = ram_used_gb;
+                fg.uptime_hours = uptime_hours;
+                if new_disks.is_some() {
+                    fg.disks = new_disks;
+                }
+                if usb_roots.is_some() {
+                    fg.usb_roots = usb_roots;
+                }
+                fg.ready = true;
+                fg.in_flight = false;
+            }));
+        }
+        out_usbs
     }
 
     pub fn start_deep_wmi_async(&self) {
@@ -302,7 +415,7 @@ mod tests {
         probe.refresh_fast();
         assert!(!probe.snapshot.deep_wmi_report.is_empty());
         // Exercise disk refresh interval & WMI Err branch
-        probe.last_disk_refresh = Instant::now() - Duration::from_secs(15);
+        lock_mut(&probe.engine).last_disk_refresh = Instant::now() - Duration::from_secs(15);
         probe.refresh_fast();
         set_test_cmd_mock(|_, _| Err("mock wmi err".into()));
         assert!(

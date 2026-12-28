@@ -34,11 +34,11 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           components: clippy
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           shared-key: khc-debug-win
           cache-on-failure: true
@@ -56,14 +56,14 @@ jobs:
     runs-on: [self-hosted, khc-boot]
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Ensure Cargo/Rustup in PATH (self-hosted Linux)
         run: |
           [ -d "$HOME/.cargo/bin" ] && echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
           [ -d "/home/ciadmin/.cargo/bin" ] && echo "/home/ciadmin/.cargo/bin" >> "$GITHUB_PATH"
           true
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           shared-key: khc-debug-lin-test
           cache-on-failure: true
@@ -79,16 +79,16 @@ jobs:
     runs-on: [self-hosted, khc-boot]
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Ensure Cargo/Rustup in PATH (self-hosted Linux)
         run: |
           [ -d "$HOME/.cargo/bin" ] && echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
           [ -d "/home/ciadmin/.cargo/bin" ] && echo "/home/ciadmin/.cargo/bin" >> "$GITHUB_PATH"
           true
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           components: clippy
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           shared-key: khc-debug-lin-clippy
           cache-on-failure: true
@@ -104,17 +104,17 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Ensure Cargo/Rustup in PATH (self-hosted Linux)
         if: runner.os == 'Linux'
         run: |
           [ -d "$HOME/.cargo/bin" ] && echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
           [ -d "/home/ciadmin/.cargo/bin" ] && echo "/home/ciadmin/.cargo/bin" >> "$GITHUB_PATH"
           true
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           targets: x86_64-pc-windows-msvc
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           shared-key: khc-release
           cache-on-failure: true
@@ -137,7 +137,7 @@ jobs:
           SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
           SIGNPATH_ORG_ID: ${{ secrets.SIGNPATH_ORG_ID }}
         if: env.SIGNPATH_API_TOKEN != '' && env.SIGNPATH_ORG_ID != ''
-        uses: signpath/github-action-submit-signing-request@v2
+        uses: signpath/github-action-submit-signing-request@c92b958760219087e01f8d67a1669ed57afe2627 # v2
         with:
           api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
           organization-id: ${{ secrets.SIGNPATH_ORG_ID }}
@@ -156,7 +156,7 @@ jobs:
           else
             echo "SignPath secrets not configured yet; publishing unsigned release binary."
           fi
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: khc-boot-windows-x64.exe
           path: khc-boot-windows-x64.exe
@@ -166,15 +166,15 @@ jobs:
     runs-on: windows-11-arm
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Ensure Cargo/Rustup in PATH (self-hosted Linux)
         if: runner.os == 'Linux'
         run: |
           [ -d "$HOME/.cargo/bin" ] && echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
           [ -d "/home/ciadmin/.cargo/bin" ] && echo "/home/ciadmin/.cargo/bin" >> "$GITHUB_PATH"
           true
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           shared-key: khc-release-win-arm64
           cache-on-failure: true
@@ -189,7 +189,7 @@ jobs:
         if: ${{ env.HAS_SIGNPATH == 'true' }}
         env:
           HAS_SIGNPATH: ${{ secrets.SIGNPATH_API_TOKEN != '' && secrets.SIGNPATH_ORG_ID != '' }}
-        uses: signpath/github-action-submit-signing-request@v2
+        uses: signpath/github-action-submit-signing-request@c92b958760219087e01f8d67a1669ed57afe2627 # v2
         with:
           api-token: '${{ secrets.SIGNPATH_API_TOKEN }}'
           organization-id: '${{ secrets.SIGNPATH_ORG_ID }}'
@@ -207,7 +207,7 @@ jobs:
             mv signed-arm64/khc-boot-windows-arm64.exe khc-boot-windows-arm64.exe
             echo "Authenticode signed ARM64 binary promoted."
           fi
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: khc-boot-windows-arm64.exe
           path: khc-boot-windows-arm64.exe
@@ -217,17 +217,17 @@ jobs:
     runs-on: ubuntu-22.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Ensure Cargo/Rustup in PATH (self-hosted Linux)
         if: runner.os == 'Linux'
         run: |
           [ -d "$HOME/.cargo/bin" ] && echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
           [ -d "/home/ciadmin/.cargo/bin" ] && echo "/home/ciadmin/.cargo/bin" >> "$GITHUB_PATH"
           true
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           targets: x86_64-unknown-linux-gnu
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           shared-key: khc-release
           cache-on-failure: true
@@ -239,7 +239,7 @@ jobs:
           cp target/x86_64-unknown-linux-gnu/release/khc-boot khc-boot-linux-x64
           ./khc-boot-linux-x64 --version
           ./khc-boot-linux-x64 --self-test
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: khc-boot-linux-x64
           path: khc-boot-linux-x64
@@ -249,15 +249,15 @@ jobs:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Ensure Cargo/Rustup in PATH (self-hosted Linux)
         if: runner.os == 'Linux'
         run: |
           [ -d "$HOME/.cargo/bin" ] && echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
           [ -d "/home/ciadmin/.cargo/bin" ] && echo "/home/ciadmin/.cargo/bin" >> "$GITHUB_PATH"
           true
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           shared-key: khc-release-linux-arm64
           cache-on-failure: true
@@ -269,7 +269,7 @@ jobs:
           cp target/release/khc-boot khc-boot-linux-arm64
           ./khc-boot-linux-arm64 --version
           ./khc-boot-linux-arm64 --self-test
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: khc-boot-linux-arm64
           path: khc-boot-linux-arm64
@@ -279,12 +279,12 @@ jobs:
     runs-on: macos-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           targets: aarch64-apple-darwin
           components: clippy
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           shared-key: khc-release-macos-arm64
           cache-on-failure: true
@@ -320,7 +320,7 @@ jobs:
           codesign --force --deep --sign - "$APP"
           codesign --verify --deep --strict "$APP"
           tar -czf khc-boot-macos-arm64.app.tar.gz "$APP"
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: khc-boot-macos-arm64
           path: |
@@ -332,11 +332,11 @@ jobs:
     runs-on: macos-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           targets: x86_64-apple-darwin
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           shared-key: khc-release-macos-x64
           cache-on-failure: true
@@ -368,7 +368,7 @@ jobs:
           codesign --force --deep --sign - "$APP"
           codesign --verify --deep --strict "$APP"
           tar -czf khc-boot-macos-x64.app.tar.gz "$APP"
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: khc-boot-macos-x64
           path: |
@@ -382,8 +382,8 @@ jobs:
     runs-on: [self-hosted, khc-boot]
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: khc-boot-linux-x64
           path: .
@@ -394,7 +394,7 @@ jobs:
         run: |
           chmod +x khc-boot-linux-x64 scripts/build-rescue-iso.sh
           ./scripts/build-rescue-iso.sh ./khc-boot-linux-x64 KHC-Boot-Live.iso
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: KHC-Boot-Live.iso
           path: KHC-Boot-Live.iso
@@ -406,7 +406,7 @@ jobs:
     runs-on: ubuntu-22.04
     timeout-minutes: 15
     steps:
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: KHC-Boot-Live.iso
           path: .
@@ -449,7 +449,7 @@ jobs:
     runs-on: ubuntu-22.04
     timeout-minutes: 15
     steps:
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: KHC-Boot-Live.iso
           path: .
@@ -487,8 +487,8 @@ jobs:
     if: ${{ !failure() && !cancelled() && (startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch') }}
     runs-on: [self-hosted, khc-boot]
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           path: dist
           merge-multiple: true
@@ -516,5 +516,5 @@ jobs:
           fi
           gh release create "$TAG" dist/* \
             --repo "${GITHUB_REPOSITORY}" \
-            --title "KHC Boot $TAG (Windows · Linux · macOS)" \
+            --title "KHC Boot $TAG (Windows Â· Linux Â· macOS)" \
             --generate-notes || gh release upload "$TAG" dist/* --repo "${GITHUB_REPOSITORY}" --clobber

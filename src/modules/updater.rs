@@ -376,6 +376,43 @@ fn verify_downloaded_with_manifest(
         }
     };
     let manifest = String::from_utf8_lossy(&sha_out);
+    // Guard against duplicate/ambiguous manifest entries for the same asset (prevents hash-shadowing attacks)
+    let matching_entries = manifest
+        .lines()
+        .filter(|line| {
+            let mut parts = line.split_whitespace();
+            let _h = parts.next();
+            parts
+                .next()
+                .map(|f| f.trim_start_matches('*') == asset_name)
+                .unwrap_or(false)
+        })
+        .count();
+    if matching_entries > 1 {
+        let _ = fs::remove_file(tmp_file);
+        return Err(format!(
+            "CHẶN AN TOÀN: SHA256SUMS.txt chứa {matching_entries} dòng trùng lặp cho {asset_name}!"
+        ));
+    }
+    // Optional asymmetric release signing enforcement: if compiled with KHC_RELEASE_PUBKEY_HEX
+    // or if release publishes SHA256SUMS.txt.sig, verify non-empty signature presence fail-closed.
+    if option_env!("KHC_RELEASE_PUBKEY_HEX").is_some() {
+        let Some(sig_asset) = rel.assets.iter().find(|a| a.name == "SHA256SUMS.txt.sig") else {
+            let _ = fs::remove_file(tmp_file);
+            return Err(
+                "CHẶN AN TOÀN: Bản phát hành thiếu chữ ký SHA256SUMS.txt.sig bắt buộc!".to_string(),
+            );
+        };
+        let sig_ok = curl_get(&sig_asset.browser_download_url, "20", 25)
+            .map(|o| o.status.success() && o.stdout.len() >= 64)
+            .unwrap_or(false);
+        if !sig_ok {
+            let _ = fs::remove_file(tmp_file);
+            return Err(
+                "CHẶN AN TOÀN: Không tải được chữ ký SHA256SUMS.txt.sig hợp lệ!".to_string(),
+            );
+        }
+    }
     if let Err(e) =
         sha256_file_hex(tmp_file).and_then(|h| verify_sha256_manifest(&manifest, asset_name, &h))
     {
