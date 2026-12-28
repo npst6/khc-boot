@@ -12,7 +12,8 @@ impl KhcBootApp {
         let ease = ui::theme::paint_modal_backdrop(ctx, self.dark_mode);
         let p = palette(self.dark_mode);
         let mut open = self.settings_open;
-        egui::Window::new("⚙ Cài Đặt & Nhật Ký Hệ Thống")
+        let l = self.lang;
+        egui::Window::new(l.tr("⚙ Cài Đặt & Nhật Ký Hệ Thống", "⚙ Settings & System Logs"))
             .open(&mut open)
             .collapsible(false)
             .resizable(true)
@@ -21,74 +22,105 @@ impl KhcBootApp {
             .show(ctx, |ui| {
                 // Apple System Settings Grouped Inset List
                 ui::theme::show_card(ui, self.dark_mode, &mut |ui| {
-                    ui::theme::setting_row(ui, "Tên kỹ thuật viên", true, &mut |ui| {
-                        ui.add_sized(
-                            [260.0, 28.0],
-                            egui::TextEdit::singleline(&mut self.technician_name)
-                                .vertical_align(egui::Align::Center),
-                        );
-                    });
-                    ui::theme::setting_row(ui, "Thư mục lưu biên bản", true, &mut |ui| {
-                        ui::theme::dir_input_browse(
-                            ui,
-                            "",
-                            &mut self.report_dir,
-                            230.0,
-                            "Thư mục báo cáo...",
-                        );
-                    });
-                    ui::theme::setting_row(ui, "Kho ISO mặc định", true, &mut |ui| {
-                        ui::theme::dir_input_browse(
-                            ui,
-                            "",
-                            &mut self.usb_boot.iso_repo_dir,
-                            230.0,
-                            "Thư mục ISO...",
-                        );
-                    });
-                    ui::theme::setting_row(ui, "Proxy mạng (HTTP/HTTPS)", true, &mut |ui| {
-                        ui.add_sized(
-                            [260.0, 28.0],
-                            egui::TextEdit::singleline(&mut self.http_proxy)
-                                .hint_text("VD: http://10.0.0.1:8080 (để trống = trực tiếp)")
-                                .vertical_align(egui::Align::Center),
-                        );
-                    });
                     ui::theme::setting_row(
                         ui,
-                        "Tự cập nhật âm thầm App & USB",
+                        l.tr("Tên kỹ thuật viên", "Technician Name"),
+                        true,
+                        &mut |ui| {
+                            ui.add_sized(
+                                [260.0, 28.0],
+                                egui::TextEdit::singleline(&mut self.technician_name)
+                                    .vertical_align(egui::Align::Center),
+                            );
+                        },
+                    );
+                    ui::theme::setting_row(
+                        ui,
+                        l.tr("Thư mục lưu biên bản", "Report Output Folder"),
+                        true,
+                        &mut |ui| {
+                            ui::theme::dir_input_browse(
+                                ui,
+                                "",
+                                &mut self.report_dir,
+                                230.0,
+                                l.tr("Thư mục báo cáo...", "Report folder..."),
+                            );
+                        },
+                    );
+                    ui::theme::setting_row(
+                        ui,
+                        l.tr("Kho ISO mặc định", "Default ISO Repository"),
+                        true,
+                        &mut |ui| {
+                            ui::theme::dir_input_browse(
+                                ui,
+                                "",
+                                &mut self.usb_boot.iso_repo_dir,
+                                230.0,
+                                l.tr("Thư mục ISO...", "ISO folder..."),
+                            );
+                        },
+                    );
+                    ui::theme::setting_row(
+                        ui,
+                        l.tr("Proxy mạng (HTTP/HTTPS)", "Network Proxy (HTTP/HTTPS)"),
+                        true,
+                        &mut |ui| {
+                            ui.add_sized(
+                                [260.0, 28.0],
+                                egui::TextEdit::singleline(&mut self.http_proxy)
+                                    .hint_text(l.tr(
+                                        "VD: http://10.0.0.1:8080 (để trống = trực tiếp)",
+                                        "e.g. http://10.0.0.1:8080 (empty = direct)",
+                                    ))
+                                    .vertical_align(egui::Align::Center),
+                            );
+                        },
+                    );
+                    ui::theme::setting_row(
+                        ui,
+                        l.tr(
+                            "Tự cập nhật âm thầm App & USB",
+                            "Silent Auto-Update App & USB",
+                        ),
                         true,
                         &mut |ui| {
                             ui::theme::apple_toggle(ui, &mut self.auto_update, "");
                         },
                     );
-                    ui::theme::setting_row(ui, "Giao diện (Appearance)", true, &mut |ui| {
-                        if ui::theme::appearance_thumbnail_card(
-                            ui,
-                            false,
-                            !self.dark_mode,
-                            "Sáng (Light)",
-                            p.blue,
-                        ) && self.dark_mode
-                        {
-                            self.dark_mode = false;
-                            apply_app_style(ctx, false);
-                            self.persist_settings();
-                        }
-                        ui.add_space(8.0);
-                        if ui::theme::appearance_thumbnail_card(
-                            ui,
-                            true,
-                            self.dark_mode,
-                            "Tối (Dark)",
-                            p.blue,
-                        ) && !self.dark_mode
-                        {
-                            self.dark_mode = true;
-                            apply_app_style(ctx, true);
-                            self.persist_settings();
-                        }
-                    });
+                    ui::theme::setting_row(
+                        ui,
+                        l.tr("Giao diện (Appearance)", "Appearance"),
+                        true,
+                        &mut |ui| {
+                            if ui::theme::appearance_thumbnail_card(
+                                ui,
+                                false,
+                                !self.dark_mode,
+                                l.tr("Sáng (Light)", "Light"),
+                                p.blue,
+                            ) && self.dark_mode
+                            {
+                                self.dark_mode = false;
+                                apply_app_style(ctx, false);
+                                self.persist_settings();
+                            }
+                            ui.add_space(8.0);
+                            if ui::theme::appearance_thumbnail_card(
+                                ui,
+                                true,
+                                self.dark_mode,
+                                l.tr("Tối (Dark)", "Dark"),
+                                p.blue,
+                            ) && !self.dark_mode
+                            {
+                                self.dark_mode = true;
+                                apply_app_style(ctx, true);
+                                self.persist_settings();
+                            }
+                        },
+                    );
                     ui::theme::setting_row(
                         ui,
                         "Màu nhấn giao diện (Accent Color)",
@@ -523,34 +555,14 @@ impl KhcBootApp {
                 None,
             ),
         ];
-        let fold_vn = |s: &str| -> String {
-            s.chars()
-                .map(|c| match c {
-                    'á' | 'à' | 'ả' | 'ã' | 'ạ' | 'ă' | 'ắ' | 'ằ' | 'ẳ' | 'ẵ' | 'ặ' | 'â' | 'ấ'
-                    | 'ầ' | 'ẩ' | 'ẫ' | 'ậ' | 'Á' | 'À' | 'Ả' | 'Ã' | 'Ạ' | 'Ă' | 'Ắ' | 'Ằ'
-                    | 'Ẳ' | 'Ẵ' | 'Ặ' | 'Â' | 'Ấ' | 'Ầ' | 'Ẩ' | 'Ẫ' | 'Ậ' => 'a',
-                    'đ' | 'Đ' => 'd',
-                    'é' | 'è' | 'ẻ' | 'ẽ' | 'ẹ' | 'ê' | 'ế' | 'ề' | 'ể' | 'ễ' | 'ệ' | 'É' | 'È'
-                    | 'Ẻ' | 'Ẽ' | 'Ẹ' | 'Ê' | 'Ế' | 'Ề' | 'Ể' | 'Ễ' | 'Ệ' => 'e',
-                    'í' | 'ì' | 'ỉ' | 'ĩ' | 'ị' | 'Í' | 'Ì' | 'Ỉ' | 'Ĩ' | 'Ị' => 'i',
-                    'ó' | 'ò' | 'ỏ' | 'õ' | 'ọ' | 'ô' | 'ố' | 'ồ' | 'ổ' | 'ỗ' | 'ộ' | 'ơ' | 'ớ'
-                    | 'ờ' | 'ở' | 'ỡ' | 'ợ' | 'Ó' | 'Ò' | 'Ỏ' | 'Õ' | 'Ọ' | 'Ô' | 'Ố' | 'Ồ'
-                    | 'Ổ' | 'Ỗ' | 'Ộ' | 'Ơ' | 'Ớ' | 'Ờ' | 'Ở' | 'Ỡ' | 'Ợ' => 'o',
-                    'ú' | 'ù' | 'ủ' | 'ũ' | 'ụ' | 'ư' | 'ứ' | 'ừ' | 'ử' | 'ữ' | 'ự' | 'Ú' | 'Ù'
-                    | 'Ủ' | 'Ũ' | 'Ụ' | 'Ư' | 'Ứ' | 'Ừ' | 'Ử' | 'Ữ' | 'Ự' => 'u',
-                    'ý' | 'ỳ' | 'ỷ' | 'ỹ' | 'ỵ' | 'Ý' | 'Ỳ' | 'Ỷ' | 'Ỹ' | 'Ỵ' => {
-                        'y'
-                    }
-                    other => other.to_ascii_lowercase(),
-                })
-                .collect()
-        };
-        let q = fold_vn(self.cmd_palette_query.trim());
+        let q = modules::downloader::fold_vi_ascii(self.cmd_palette_query.trim());
         let filtered: Vec<(usize, &str, Option<Tab>)> = entries
             .iter()
             .enumerate()
             .filter(|(_, (title, keys, _))| {
-                q.is_empty() || fold_vn(title).contains(&q) || keys.contains(&q)
+                q.is_empty()
+                    || modules::downloader::fold_vi_ascii(title).contains(&q)
+                    || keys.contains(&q)
             })
             .map(|(idx, (title, _, tab_opt))| (idx, *title, *tab_opt))
             .collect();

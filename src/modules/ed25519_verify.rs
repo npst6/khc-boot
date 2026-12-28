@@ -464,5 +464,29 @@ mod tests {
         let mut non_canon = sig2;
         non_canon[63] = 0xff;
         assert!(!verify(&pk2, &[0x72], &non_canon));
+
+        // Deterministic fuzzing: 200 pseudo-random malformed keys/signatures/messages never panic & never forge
+        let mut seed: u64 = 0x9e37_79b9_7f4a_7c15;
+        let mut next_byte = || -> u8 {
+            seed = seed
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            (seed >> 33) as u8
+        };
+        for _ in 0..200 {
+            let mut pk = [0u8; 32];
+            let mut sig = [0u8; 64];
+            let mut msg = [0u8; 48];
+            for b in &mut pk {
+                *b = next_byte();
+            }
+            for b in &mut sig {
+                *b = next_byte();
+            }
+            for b in &mut msg {
+                *b = next_byte();
+            }
+            assert!(!verify(&pk, &msg, &sig));
+        }
     }
 }
