@@ -1,0 +1,35 @@
+{
+  "version": "3.9.0",
+  "description": "Open-Source Pure Rust Cross-Platform PC Diagnostics, OS Deploy, Forensics & Rescue Suite",
+  "homepage": "https://github.com/npst6/khc-boot",
+  "license": "MIT",
+  "architecture": {
+    "64bit": {
+      "url": "https://github.com/npst6/khc-boot/releases/download/v3.9.0/khc-boot-windows-x64.exe#/khc-boot.exe"
+    },
+    "arm64": {
+      "url": "https://github.com/npst6/khc-boot/releases/download/v3.9.0/khc-boot-windows-arm64.exe#/khc-boot.exe"
+    }
+  },
+  "bin": "khc-boot.exe",
+  "shortcuts": [
+    [
+      "khc-boot.exe",
+      "KHC Boot"
+    ]
+  ],
+  "checkver": "github",
+  "autoupdate": {
+    "architecture": {
+      "64bit": {
+        "url": "https://github.com/npst6/khc-boot/releases/download/v$version/khc-boot-windows-x64.exe#/khc-boot.exe"
+      },
+      "arm64": {
+        "url": "https://github.com/npst6/khc-boot/releases/download/v$version/khc-boot-windows-arm64.exe#/khc-boot.exe"
+      }
+    },
+    "hash": {
+      "url": "$baseurl/SHA256SUMS.txt"
+    }
+  }
+}

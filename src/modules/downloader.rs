@@ -722,7 +722,7 @@ const DEFAULT_DOWNLOAD_ITEMS: &[DownloadItem] = &[
                 out_filename: "virtio-win.iso",
             },
             DownloadItem {
-                name: "RustDesk Portable (Điều khiển từ xa Mã Nguồn Mở — Thay AnyDesk/UltraViewer)",
+                name: "RustDesk Portable (Điều khiển từ xa Mã Nguồn Mở — 100% Open-Source)",
                 category: "Cứu hộ & Driver Chính chủ",
                 desc: "Mở trang phát hành chính thức RustDesk (chạy được trong Windows & WinPE, 100% open-source)",
                 kind: DownloadKind::OpenBrowser,
@@ -1521,19 +1521,28 @@ fn download_direct_file(dir: &std::path::Path, url: &str, filename: &str, label:
         "--connect-timeout",
         "15",
         "--max-time",
-        "1800",
+        "10800",
         url,
         "-o",
         &out_str,
     ]);
-    match crate::modules::platform::run_cmd_with_timeout(c, std::time::Duration::from_secs(1810)) {
+    match crate::modules::platform::run_cmd_with_timeout(c, std::time::Duration::from_secs(10810)) {
         Ok(o) if o.status.success() => {
             let sig_note = verify_downloaded_authenticode(&out_file);
             format!("Tải thành công: {}{sig_note}", out_file.display())
         }
         Ok(o) => {
-            let _ = std::fs::remove_file(&out_file);
-            format!("Tải thất bại (HTTP/curl lỗi {}): {}", o.status, label)
+            // Keep partial file on disk so `-C -` resumes on next attempt (delete only if empty/tiny error page)
+            if std::fs::metadata(&out_file)
+                .map(|m| m.len() < 4096)
+                .unwrap_or(false)
+            {
+                let _ = std::fs::remove_file(&out_file);
+            }
+            format!(
+                "Tải thất bại (curl lỗi {}, giữ lại phần đã tải để bấm Tải lại tiếp tục): {}",
+                o.status, label
+            )
         }
         Err(e) => format!("Lỗi chạy {curl_bin}: {e}"),
     }

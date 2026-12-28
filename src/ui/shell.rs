@@ -85,7 +85,7 @@ impl KhcBootApp {
         if (self.pro_diag.gpu_stress_active || self.pro_diag.psu_combo_active)
             && self.active_tab == Tab::ProDiag
         {
-            ctx.request_repaint();
+            ctx.request_repaint_after(Duration::from_millis(16));
         } else if any_bg_active {
             ctx.request_repaint_after(Duration::from_millis(200));
         } else if live_telemetry_tab {
@@ -131,7 +131,14 @@ impl KhcBootApp {
                         .show(ui, |ui| {
                             ui.label(egui::RichText::new(badge).size(10.0).strong().color(col));
                         });
-                    let elev_lbl = if cfg!(target_os = "windows") {
+                    let narrow_tb = ctx.screen_rect().width() < 940.0;
+                    let elev_lbl = if narrow_tb {
+                        if cfg!(target_os = "windows") {
+                            "↑ Admin"
+                        } else {
+                            "↑ Root"
+                        }
+                    } else if cfg!(target_os = "windows") {
                         "↑ Nâng quyền Admin"
                     } else {
                         "↑ Nâng quyền Root"
@@ -145,7 +152,7 @@ impl KhcBootApp {
                         if let Ok(exe) = std::env::current_exe() {
                             let exe_s = exe.to_string_lossy().into_owned();
                             #[cfg(target_os = "windows")]
-                            {
+                            let spawned = {
                                 let eq = modules::platform::ps_escape_single_quoted(&exe_s);
                                 let mut c = modules::platform::silent_cmd("powershell");
                                 c.args([
@@ -153,10 +160,10 @@ impl KhcBootApp {
                                     "-Command",
                                     &format!("Start-Process -FilePath '{eq}' -Verb RunAs"),
                                 ]);
-                                let _ = c.spawn();
-                            }
+                                c.spawn().is_ok()
+                            };
                             #[cfg(target_os = "macos")]
-                            {
+                            let spawned = {
                                 let eq = exe_s.replace('\\', "\\\\").replace('"', "\\\"");
                                 let mut c = modules::platform::silent_cmd("osascript");
                                 c.args([
@@ -165,25 +172,42 @@ impl KhcBootApp {
                                         "do shell script \"\\\"{eq}\\\" >/dev/null 2>&1 &\" with administrator privileges"
                                     ),
                                 ]);
-                                let _ = c.spawn();
-                            }
+                                c.spawn().is_ok()
+                            };
                             #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
-                            {
+                            let spawned = {
                                 let mut c = modules::platform::silent_cmd("pkexec");
+                                c.arg("env");
+                                for var in ["DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY", "XDG_RUNTIME_DIR"] {
+                                    if let Ok(v) = std::env::var(var) {
+                                        c.arg(format!("{var}={v}"));
+                                    }
+                                }
                                 c.arg(&exe_s);
-                                let _ = c.spawn();
+                                c.spawn().is_ok()
+                            };
+                            if spawned {
+                                self.toast_msg = Some((
+                                    "Đang mở phiên nâng quyền Admin/Root...".to_string(),
+                                    Instant::now(),
+                                ));
+                            } else {
+                                self.toast_msg = Some((
+                                    "Lỗi: Không thể gọi nâng quyền Admin/Root.".to_string(),
+                                    Instant::now(),
+                                ));
                             }
-                            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                         }
                     }
-                    ui.add_space(12.0);
+                    ui.add_space(if narrow_tb { 6.0 } else { 12.0 });
                     let kbd_hint = if cfg!(target_os = "macos") {
                         "⌘K"
                     } else {
                         "Ctrl+K"
                     };
+                    let search_w = if narrow_tb { 154.0 } else { 236.0 };
                     let (s_rect, s_resp) =
-                        ui.allocate_exact_size(egui::vec2(236.0, 28.0), egui::Sense::click());
+                        ui.allocate_exact_size(egui::vec2(search_w, 28.0), egui::Sense::click());
                     let s_hov = ui.ctx().animate_bool_with_time(
                         egui::Id::new("khc_tb_search_hov"),
                         s_resp.hovered(),
@@ -918,6 +942,21 @@ impl KhcBootApp {
                             .clicked()
                         {
                             self.active_tab = task_tab;
+                        }
+                        if ui
+                            .small_button(egui::RichText::new("■ Dừng").size(10.0).color(p.red))
+                            .on_hover_text("Dừng các tác vụ nền đang chạy")
+                            .clicked()
+                        {
+                            self.forensics.cancel();
+                            self.stress.stop_cpu();
+                            self.pro_diag.gpu_stress_active = false;
+                            self.pro_diag.psu_combo_active = false;
+                            self.quick_pass = QuickPassStage::Idle;
+                            self.toast_msg = Some((
+                                "Đã gửi lệnh dừng các tác vụ nền.".to_string(),
+                                Instant::now(),
+                            ));
                         }
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {

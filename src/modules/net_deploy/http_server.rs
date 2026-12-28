@@ -197,7 +197,10 @@ fn read_http_request_head(stream: &mut TcpStream) -> std::io::Result<String> {
             Ok(0) => break,
             Ok(n) => {
                 buf.extend_from_slice(&chunk[..n]);
-                if buf.windows(4).any(|w| w == b"\r\n\r\n") || buf.len() >= 8192 {
+                if buf.windows(4).any(|w| w == b"\r\n\r\n")
+                    || buf.len() >= 8192
+                    || std::time::Instant::now() >= deadline
+                {
                     break;
                 }
             }
@@ -415,7 +418,7 @@ fn handle_http_client(
             let mut remaining = send_len;
             let mut buf = vec![0u8; 64 * 1024];
             while remaining > 0 {
-                let to_read = (remaining as usize).min(buf.len());
+                let to_read = remaining.min(buf.len() as u64) as usize;
                 let n = file.read(&mut buf[..to_read])?;
                 if n == 0 {
                     break;

@@ -63,6 +63,7 @@ struct AppSettings {
     lang: ui::i18n::Lang,
     pro_mode: bool,
     accent_idx: u8,
+    sidebar_collapsed: bool,
 }
 
 fn settings_file_path() -> std::path::PathBuf {
@@ -89,6 +90,7 @@ fn load_settings() -> Option<AppSettings> {
             .unwrap_or_default(),
         pro_mode: json_get_bool(&text, "pro_mode").unwrap_or(true),
         accent_idx: modules::platform::json_get_u64(&text, "accent_idx").unwrap_or(0) as u8,
+        sidebar_collapsed: json_get_bool(&text, "sidebar_collapsed").unwrap_or(false),
     })
 }
 
@@ -100,7 +102,7 @@ fn save_settings(s: &AppSettings) {
     }
     use modules::platform::json_escape;
     let json = format!(
-        "{{\n  \"dark_mode\": {},\n  \"technician_name\": {},\n  \"report_dir\": {},\n  \"iso_repo_dir\": {},\n  \"auto_update\": {},\n  \"ui_zoom\": {:.2},\n  \"lang\": {},\n  \"pro_mode\": {},\n  \"accent_idx\": {}\n}}\n",
+        "{{\n  \"dark_mode\": {},\n  \"technician_name\": {},\n  \"report_dir\": {},\n  \"iso_repo_dir\": {},\n  \"auto_update\": {},\n  \"ui_zoom\": {:.2},\n  \"lang\": {},\n  \"pro_mode\": {},\n  \"accent_idx\": {},\n  \"sidebar_collapsed\": {}\n}}\n",
         s.dark_mode,
         json_escape(&s.technician_name),
         json_escape(&s.report_dir),
@@ -109,7 +111,8 @@ fn save_settings(s: &AppSettings) {
         s.ui_zoom,
         json_escape(s.lang.code()),
         s.pro_mode,
-        s.accent_idx
+        s.accent_idx,
+        s.sidebar_collapsed
     );
     let tmp = path.with_extension("json.tmp");
     if std::fs::write(&tmp, &json).is_ok() {
@@ -223,6 +226,7 @@ impl KhcBootApp {
         let lang = saved.as_ref().map(|s| s.lang).unwrap_or_default();
         let pro_mode = saved.as_ref().map(|s| s.pro_mode).unwrap_or(true);
         let accent_idx = saved.as_ref().map(|s| s.accent_idx).unwrap_or(0);
+        let sidebar_collapsed = saved.as_ref().map(|s| s.sidebar_collapsed).unwrap_or(false);
         ui::theme::set_accent_idx(accent_idx);
         let auto_update = saved.as_ref().map(|s| s.auto_update).unwrap_or(true);
         let ui_zoom = saved
@@ -256,7 +260,7 @@ impl KhcBootApp {
 
         Self {
             active_tab: Tab::Launcher,
-            sidebar_collapsed: false,
+            sidebar_collapsed,
             deploy_subtab: 0,
             forensics_subtab: 0,
             offline_subtab: 0,
@@ -576,6 +580,7 @@ impl KhcBootApp {
             lang: self.lang,
             pro_mode: self.pro_mode,
             accent_idx: self.accent_idx,
+            sidebar_collapsed: self.sidebar_collapsed,
         });
     }
 }
@@ -583,6 +588,8 @@ impl KhcBootApp {
 impl eframe::App for KhcBootApp {
     #[cfg_attr(coverage_nightly, coverage(off))]
     fn on_exit(&mut self, gl: Option<&eframe::glow::Context>) {
+        self.forensics.cancel();
+        self.stress.stop_cpu();
         modules::platform::cleanup_khc_temp_junk();
         self.persist_settings();
         if let (Some(gl), Some(shader)) = (gl, self.gpu_shader.take()) {
@@ -710,9 +717,18 @@ fn attach_parent_console_for_cli() {
 
 #[cfg_attr(coverage_nightly, coverage(off))]
 fn main() -> eframe::Result<()> {
-    // AUD-08: Always persist redacted crash info to ~/.khc-boot/khc-boot.log before panic = "abort"
+    // AUD-08: Always persist redacted crash info + backtrace to ~/.khc-boot/khc-boot.log before panic = "abort"
     std::panic::set_hook(Box::new(|info| {
-        modules::platform::append_app_log("PANIC", &format!("{info}"));
+        let bt = std::backtrace::Backtrace::force_capture();
+        modules::platform::append_app_log(
+            "PANIC",
+            &format!(
+                "v{} ({}/{}) | {info}\n{bt}",
+                env!("CARGO_PKG_VERSION"),
+                std::env::consts::OS,
+                std::env::consts::ARCH
+            ),
+        );
     }));
     let args: Vec<String> = std::env::args().collect();
     if args.iter().any(|a| {

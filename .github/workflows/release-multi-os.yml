@@ -44,11 +44,11 @@ jobs:
           cache-on-failure: true
       - name: Unit tests
         env:
-          CARGO_TARGET_DIR: /tmp/khc-target-verify-test-${{ github.run_id }}
+          CARGO_TARGET_DIR: target/verify-win-test
         run: cargo test --locked --no-fail-fast -- --test-threads=1
       - name: Clippy lint
         env:
-          CARGO_TARGET_DIR: /tmp/khc-target-verify-clippy-${{ github.run_id }}
+          CARGO_TARGET_DIR: target/verify-win-clippy
         run: cargo clippy --locked --all-targets -- -D warnings
 
   verify-linux-test:
@@ -120,9 +120,18 @@ jobs:
           cache-on-failure: true
       - name: Build Windows release
         run: cargo build --release --locked --target x86_64-pc-windows-msvc
-      - name: Rename artifact
+      - name: Rename artifact, smoke test & verify binary size (< 2.50 MB)
         shell: bash
-        run: cp target/x86_64-pc-windows-msvc/release/khc-boot.exe khc-boot-windows-x64.exe
+        run: |
+          cp target/x86_64-pc-windows-msvc/release/khc-boot.exe khc-boot-windows-x64.exe
+          ./khc-boot-windows-x64.exe --version
+          ./khc-boot-windows-x64.exe --self-test
+          SIZE=$(stat -c%s khc-boot-windows-x64.exe)
+          echo "Windows x64 release size: $SIZE bytes"
+          if [ "$SIZE" -gt 2621440 ]; then
+            echo "::error::Binary size $SIZE bytes exceeds 2.50 MB (2621440 bytes) budget!"
+            exit 1
+          fi
       - name: Optional Authenticode Signing (SignPath OSS)
         env:
           SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
@@ -135,7 +144,7 @@ jobs:
           project-slug: khc-boot
           signing-policy-slug: release-signing
           artifact-configuration-slug: windows-exe
-          github-artifact-id: khc-boot-windows-x64.exe
+          input-artifact-path: khc-boot-windows-x64.exe
           wait-for-completion: true
           output-artifact-directory: signed-out
       - name: Promote signed binary if produced

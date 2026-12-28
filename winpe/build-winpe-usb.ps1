@@ -280,8 +280,9 @@ try {
     }
   }
 
-  # Configure WinPE auto-launch (startnet.cmd): software OpenGL + auto-drivers + Delta Update + Rescue Menu
-  & $adkDism /Image:"$mnt" /Set-ScratchSpace:512 | Out-Null
+  # Configure WinPE auto-launch (startnet.cmd): adaptive ScratchSpace + trusted-USB-only Delta Update
+  $scratchMb = if ($UltraLiteMode) { 128 } elseif ($LiteMode) { 256 } else { 512 }
+  & $adkDism /Image:"$mnt" /Set-ScratchSpace:$scratchMb | Out-Null
   $startnet = Join-Path $mnt "Windows\System32\startnet.cmd"
   $startBody = @"
 @echo off
@@ -297,12 +298,15 @@ set "LIBGL_ALWAYS_SOFTWARE=1"
 set "KHC_BOOT_APP=X:\KHC_Boot\khc-boot.exe"
 set "KHC_WINXSHELL="
 if exist "X:\KHC_Boot\WinXShell\WinXShell.exe" set "KHC_WINXSHELL=X:\KHC_Boot\WinXShell\WinXShell.exe"
-for %%D in (C D E F G H I J K L M N O P Q R S T U V W Y Z) do (
-  if exist "%%D:\Drivers" pnputil /add-driver "%%D:\Drivers\*.inf" /subdirs /install >nul 2>&1
-  if exist "%%D:\khc-boot.exe" copy /y "%%D:\khc-boot.exe" "X:\KHC_Boot\khc-boot.exe" >nul 2>&1
-  if exist "%%D:\Portable\khc-boot.exe" copy /y "%%D:\Portable\khc-boot.exe" "X:\KHC_Boot\khc-boot.exe" >nul 2>&1
-  if exist "%%D:\Apps\WinXShell\WinXShell.exe" set "KHC_WINXSHELL=%%D:\Apps\WinXShell\WinXShell.exe"
-  if exist "%%D:\Tools\WinXShell\WinXShell.exe" set "KHC_WINXSHELL=%%D:\Tools\WinXShell\WinXShell.exe"
+REM Security: ONLY load drivers/delta binaries from verified KHC Boot USB (never arbitrary customer C:\ drive!)
+for %%D in (D E F G H I J K L M N O P Q R S T U V W Y Z) do (
+  if exist "%%D:\KHC-Boot-USB.marker" (
+    if exist "%%D:\Drivers" pnputil /add-driver "%%D:\Drivers\*.inf" /subdirs /install >nul 2>&1
+    if exist "%%D:\khc-boot.exe" copy /y "%%D:\khc-boot.exe" "X:\KHC_Boot\khc-boot.exe" >nul 2>&1
+    if exist "%%D:\Portable\khc-boot.exe" copy /y "%%D:\Portable\khc-boot.exe" "X:\KHC_Boot\khc-boot.exe" >nul 2>&1
+    if exist "%%D:\Apps\WinXShell\WinXShell.exe" set "KHC_WINXSHELL=%%D:\Apps\WinXShell\WinXShell.exe"
+    if exist "%%D:\Tools\WinXShell\WinXShell.exe" set "KHC_WINXSHELL=%%D:\Tools\WinXShell\WinXShell.exe"
+  )
 )
 if defined KHC_WINXSHELL (
   echo [OK] Khoi dong WinXShell Taskbar/Desktop: %KHC_WINXSHELL%

@@ -658,8 +658,18 @@ fn read_pipe_to_vec(mut pipe: Option<impl std::io::Read>) -> Vec<u8> {
     use std::io::Read;
     let mut buf = Vec::new();
     if let Some(ref mut p) = pipe {
-        // Cap child stdout/stderr at 4 MiB to prevent OOM on low-RAM PCs & WinPE (512 MB RAM)
-        let _ = p.take(4 * 1024 * 1024).read_to_end(&mut buf);
+        // Cap retained child stdout/stderr at 4 MiB to prevent OOM on low-RAM PCs & WinPE,
+        // then drain any excess bytes without closing the pipe (avoids SIGPIPE / ERROR_BROKEN_PIPE).
+        const MAX_CAP: u64 = 4 * 1024 * 1024;
+        let _ = p.take(MAX_CAP).read_to_end(&mut buf);
+        if buf.len() as u64 >= MAX_CAP {
+            let mut sink = [0u8; 4096];
+            while let Ok(n) = p.read(&mut sink) {
+                if n == 0 {
+                    break;
+                }
+            }
+        }
     }
     buf
 }

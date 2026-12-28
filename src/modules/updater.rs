@@ -320,6 +320,8 @@ fn curl_dl(
     run_curl_out(
         &[
             "-fsSL",
+            "-C",
+            "-",
             "--connect-timeout",
             "15",
             "--max-time",

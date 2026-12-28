@@ -1,0 +1,20 @@
+# Winget Portable Manifest Template for KHC Boot (submit to microsoft/winget-pkgs)
+PackageIdentifier: npst6.KhcBoot
+PackageVersion: 3.9.0
+PackageLocale: en-US
+Publisher: KHC Boot Contributors
+PublisherUrl: https://github.com/npst6/khc-boot
+PackageName: KHC Boot
+License: MIT
+LicenseUrl: https://github.com/npst6/khc-boot/blob/main/LICENSE
+ShortDescription: Open-Source Pure Rust Cross-Platform PC Diagnostics, OS Deploy & Rescue Suite
+InstallerType: portable
+Commands:
+  - khc-boot
+Installers:
+  - Architecture: x64
+    InstallerUrl: https://github.com/npst6/khc-boot/releases/download/v3.9.0/khc-boot-windows-x64.exe
+  - Architecture: arm64
+    InstallerUrl: https://github.com/npst6/khc-boot/releases/download/v3.9.0/khc-boot-windows-arm64.exe
+ManifestType: singleton
+ManifestVersion: 1.6.0

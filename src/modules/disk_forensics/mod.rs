@@ -604,7 +604,6 @@ impl DiskForensicsState {
     pub fn cancel(&self) {
         self.cancel.store(true, Ordering::SeqCst);
     }
-
     /// 1) Read-only Surface Bad-Block Scanner (1 MB blocks, safe on dying drives, builds live heatmap).
     pub fn start_surface_scan(&self) {
         let source = self.scan_source.trim().to_string();

@@ -441,6 +441,9 @@ impl NetDeployState {
                     cmd.arg(&tmp);
                     let res = run_cmd_with_timeout(cmd, Duration::from_secs(1800));
                     let _ = fs::remove_file(&tmp);
+                    if write_xml {
+                        let _ = fs::remove_file(&xml_path);
+                    }
                     match res {
                         Ok(o) => {
                             let out = String::from_utf8_lossy(&o.stdout).trim().to_string();
@@ -577,6 +580,9 @@ impl NetDeployState {
         crate::modules::platform::spawn_bg(Box::new(move || {
             let push_log = |msg: String| {
                 let mut g = lock_mut(&shared);
+                if g.log.len() >= 1500 {
+                    g.log.remove(0);
+                }
                 g.log.push(msg);
                 g.log_text = Arc::from(g.log.join("\n"));
             };
@@ -706,6 +712,9 @@ impl NetDeployState {
         crate::modules::platform::spawn_bg(Box::new(move || {
             let push_log = |msg: String| {
                 let mut g = lock_mut(&shared);
+                if g.log.len() >= 1500 {
+                    g.log.remove(0);
+                }
                 g.log.push(msg);
                 g.log_text = Arc::from(g.log.join("\n"));
             };
@@ -971,11 +980,18 @@ impl NetDeployState {
                 let proxy_note = match UdpSocket::bind(("0.0.0.0", 4011)) {
                     Ok(psock) => {
                         let _ = psock.set_read_timeout(Some(Duration::from_millis(300)));
+                        let _ = psock.set_broadcast(true);
                         let srv_ip = self
                             .http_bind_ip
                             .parse::<std::net::Ipv4Addr>()
                             .ok()
                             .filter(|ip| !ip.is_unspecified())
+                            .or_else(|| {
+                                detect_fast_primary_ip()
+                                    .parse::<std::net::Ipv4Addr>()
+                                    .ok()
+                                    .filter(|ip| !ip.is_unspecified() && !ip.is_loopback())
+                            })
                             .unwrap_or(std::net::Ipv4Addr::new(127, 0, 0, 1));
                         let p_run = Arc::clone(&running);
                         let p_hits = Arc::clone(&hits);

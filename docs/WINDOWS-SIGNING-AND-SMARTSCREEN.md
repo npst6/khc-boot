@@ -5,7 +5,7 @@
 2. **Windows Defender báo nhầm (False Positive):** thường gặp với file `.exe` mới build thiếu Version Info/Manifest, dùng UPX nén binary, hoặc chứa công cụ đọc mật khẩu/crack.
 
 ## 2. Những gì `KHC Boot` đã làm sẵn trong mã nguồn
-- **Nhúng đầy đủ Windows Version Info + Application Manifest (`build.rs` + `winresource`):** khai báo rõ `ProductName`, `FileDescription`, `requireAdministrator` (bản phát hành), `PerMonitorV2` DPI awareness, `supportedOS` Windows 10/11.
+- **Nhúng đầy đủ Windows Version Info + Application Manifest (`build.rs` + `winresource`):** khai báo rõ `ProductName`, `FileDescription`, `asInvoker` (kèm nút nâng quyền Admin/Root theo nhu cầu ngay trên thanh công cụ), `PerMonitorV2` DPI awareness, `supportedOS` Windows 10/11.
 - **Không dùng UPX packer, không nhúng tool crack:** 100% mã Rust mã nguồn mở sạch, giảm tối đa nguy cơ báo nhầm AV.
 - **Chạy từ USB định dạng `exFAT`:** `exFAT` không lưu `Zone.Identifier` (Mark of the Web). Trên ổ NTFS, chạy `Unblock-File .\khc-boot-windows-x64.exe` cho file chính chủ.
 

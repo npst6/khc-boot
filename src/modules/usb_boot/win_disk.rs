@@ -253,15 +253,27 @@ exit
 }}
 
 & diskpart.exe /s $dpFile | Out-Null
-if ($LASTEXITCODE -ne 0) {{ throw "diskpart thất bại (mã $LASTEXITCODE) — hãy chạy KHC Boot bằng quyền Administrator!" }}
+$dpRc = $LASTEXITCODE
+Remove-Item -Force $dpFile -ErrorAction SilentlyContinue
+if ($dpRc -ne 0) {{ throw "diskpart thất bại (mã $dpRc) — hãy chạy KHC Boot bằng quyền Administrator!" }}
 Start-Sleep -Seconds 2
 
 $mounted = Mount-DiskImage -ImagePath $isoPath -PassThru
 try {{
   $isoDrive = ($mounted | Get-Volume).DriveLetter
   if (-not $isoDrive) {{ throw "Không lấy được ký tự ổ sau khi mount ISO!" }}
-  & robocopy.exe "${{isoDrive}}:\" "${{bootLetter}}:\" /E /MT:8 /R:1 /W:1 /NFL /NDL /NJH /NJS | Out-Null
-  if ($LASTEXITCODE -ge 8) {{ throw "robocopy thất bại khi chép tệp boot từ ISO (mã $LASTEXITCODE)" }}
+  $wimPath = "${{isoDrive}}:\sources\install.wim"
+  $needSplit = (Test-Path $wimPath) -and ((Get-Item $wimPath).Length -gt 3800MB)
+  if ($needSplit) {{
+    & robocopy.exe "${{isoDrive}}:\" "${{bootLetter}}:\" /E /XF install.wim /MT:8 /R:1 /W:1 /NFL /NDL /NJH /NJS | Out-Null
+    if ($LASTEXITCODE -ge 8) {{ throw "robocopy thất bại khi chép tệp boot từ ISO (mã $LASTEXITCODE)" }}
+    New-Item -ItemType Directory -Force -Path "${{bootLetter}}:\sources" | Out-Null
+    & dism.exe /Split-Image /ImageFile:"$wimPath" /SWMFile:"${{bootLetter}}:\sources\install.swm" /FileSize:3800 | Out-Null
+    if ($LASTEXITCODE -ne 0) {{ throw "DISM Split-Image thất bại cho install.wim > 4 GB (mã $LASTEXITCODE)" }}
+  }} else {{
+    & robocopy.exe "${{isoDrive}}:\" "${{bootLetter}}:\" /E /MT:8 /R:1 /W:1 /NFL /NDL /NJH /NJS | Out-Null
+    if ($LASTEXITCODE -ge 8) {{ throw "robocopy thất bại khi chép tệp boot từ ISO (mã $LASTEXITCODE)" }}
+  }}
 }} finally {{
   Dismount-DiskImage -ImagePath $isoPath | Out-Null
 }}
@@ -286,6 +298,8 @@ if ($dualMode) {{
 }}
 
 $appDest = if ($dualMode) {{ "${{dataLetter}}:\khc-boot.exe" }} else {{ "${{bootLetter}}:\khc-boot.exe" }}
+$markerDest = if ($dualMode) {{ "${{dataLetter}}:\KHC-Boot-USB.marker" }} else {{ "${{bootLetter}}:\KHC-Boot-USB.marker" }}
+Set-Content -Path $markerDest -Value "KHC-BOOT-TRUSTED-USB" -Encoding ASCII -ErrorAction SilentlyContinue
 if ($exePath -and (Test-Path $exePath)) {{
   Copy-Item $exePath $appDest -Force -ErrorAction SilentlyContinue
 }}
@@ -298,6 +312,7 @@ remove letter=$bootLetter noerr
 exit
 "@ | Set-Content -Path $dpHide -Encoding ASCII
   & diskpart.exe /s $dpHide | Out-Null
+  Remove-Item -Force $dpHide -ErrorAction SilentlyContinue
   Write-Output "HOÀN TẤT 100%! USB Multiboot Ẩn phân vùng Boot (Data NTFS ${{dataLetter}}:\ có sẵn thư mục \ISO\ · Boot FAT32 đã ẩn chống virus) — sẵn sàng boot UEFI & Legacy!"
 }} elseif ($dualMode) {{
   Write-Output "HOÀN TẤT 100%! USB Dual-Partition (Data NTFS ${{dataLetter}}:\ + Boot FAT32 ${{bootLetter}}:\) đã sẵn sàng boot UEFI & Legacy BIOS!"

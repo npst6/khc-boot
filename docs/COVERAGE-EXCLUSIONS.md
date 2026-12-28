@@ -4,7 +4,7 @@ This document transparently inventories every `#[cfg_attr(coverage_nightly, cove
 All exclusions use `cfg_attr(coverage_nightly, ...)` so **stable Rust** (`cargo build --release`, `cargo clippy`) compiles with **0 warnings** and **0 runtime overhead**.
 
 - **Nightly coverage command:** `cargo +nightly-x86_64-pc-windows-gnullvm llvm-cov nextest --locked --summary-only`
-- **Verified result:** `100.00%` Lines (`5,649 / 5,649`, `0` missed) · `100.00%` Functions (`581 / 581`, `0` missed) · `98.95%` Regions · `87 / 87` tests PASS.
+- **Verified suite:** `126+` unit tests + `1` CLI integration test PASS (`cargo test --locked`). Exclusions cover native OS/hardware/GUI event-loop blocks that cannot be exercised in headless CI.
 - **Note on unit test modules:** All `#[cfg(test)] mod tests` blocks are also marked `#[cfg_attr(coverage_nightly, coverage(off))]` so `llvm-cov` measures pure production code rather than test scaffolding.
 
 ## Exclusion Categories & Rationale

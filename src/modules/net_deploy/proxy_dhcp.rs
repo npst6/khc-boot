@@ -127,7 +127,12 @@ pub(super) fn run_proxy_dhcp_loop(
                 if let Some(req) = parse_pxe_dhcp_request(&buf[..n]) {
                     let bootfile = select_pxe_bootfile(req.arch);
                     let reply = build_pxe_proxy_reply(&req, server_ip, bootfile);
-                    let _ = socket.send_to(&reply, peer);
+                    let dst = if peer.ip().is_unspecified() {
+                        std::net::SocketAddr::from(([255, 255, 255, 255], 68))
+                    } else {
+                        peer
+                    };
+                    let _ = socket.send_to(&reply, dst);
                     hits.fetch_add(1, Ordering::Relaxed);
                 }
             }

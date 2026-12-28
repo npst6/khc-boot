@@ -40,7 +40,7 @@ apt-get install -y --no-install-recommends linux-image-amd64/bookworm-backports 
 apt-get install -y --no-install-recommends \
   live-boot systemd-sysv dbus-x11 polkitd \
   shim-signed grub-efi-amd64-signed \
-  firmware-iwlwifi firmware-realtek firmware-atheros firmware-brcm80211 \
+  firmware-iwlwifi firmware-realtek firmware-atheros firmware-brcm80211 firmware-misc-nonfree \
   wpasupplicant network-manager iproute2 iputils-ping curl ca-certificates \
   xserver-xorg-core xserver-xorg-video-fbdev xserver-xorg-video-vesa xserver-xorg-input-all \
   xinit openbox tint2 xterm arandr x11-xserver-utils zenity alsa-utils \
@@ -62,7 +62,7 @@ rm -rf /usr/lib/modules/*/kernel/drivers/gpu/drm/amd \
        /usr/lib/modules/*/kernel/drivers/infiniband \
        /usr/lib/modules/*/kernel/drivers/isdn \
        /usr/lib/modules/*/kernel/drivers/bluetooth \
-       /usr/lib/firmware/amdgpu /usr/lib/firmware/nvidia /usr/lib/firmware/radeon /usr/lib/firmware/qcom \
+       /usr/lib/firmware/amdgpu /usr/lib/firmware/nvidia /usr/lib/firmware/radeon \
        /usr/share/icons/* 2>/dev/null || true
 # Keep software llvmpipe/virtio DRI for rescue GUI, strip unused desktop GPU DRI drivers (~35-50 MB saved)
 find /usr/lib/x86_64-linux-gnu/dri -maxdepth 1 -type f \
@@ -200,6 +200,11 @@ EOF
 
 cat > /root/.xinitrc <<'EOF'
 export LIBGL_ALWAYS_SOFTWARE=1
+# Auto-enable HiDPI scaling on 2.8K / 4K laptops
+SCREEN_W=$(xrandr 2>/dev/null | awk '/\*/{split($1,a,"x"); print a[1]; exit}')
+if [ -n "$SCREEN_W" ] && [ "$SCREEN_W" -ge 2400 ]; then
+  echo "Xft.dpi: 144" | xrdb -merge 2>/dev/null || true
+fi
 openbox &
 xsetroot -solid "#0e1426" 2>/dev/null || true
 if grep -qw "khc_ultralight=1" /proc/cmdline; then
@@ -251,7 +256,7 @@ menuentry "KHC Boot Rescue OS (Desktop + Wi-Fi 6E/7 + Partclone + TestDisk + KHC
     initrd /live/initrd
 }
 
-menuentry "KHC Boot Rescue OS - Run in RAM (toram · Rut USB van dung binh thuong, RAM >= 2GB)" {
+menuentry "KHC Boot Rescue OS - Run in RAM (toram · Rut USB van dung binh thuong, RAM >= 3GB)" {
     search --no-floppy --file --set=root /live/vmlinuz
     linux /live/vmlinuz boot=live toram quiet console=tty0 console=ttyS0,115200n8
     initrd /live/initrd

@@ -48,31 +48,29 @@ try {
     }
     Write-Host ">>> [2/3] Built khc-boot-windows-x64.exe ($sizeMb MB) SHA256=$sha" -ForegroundColor Green
 
+    Write-Host ">>> [3/3] Checking & uploading to GitHub Release $Tag..." -ForegroundColor Cyan
     $shaFile = Join-Path $stageDir "SHA256SUMS.txt"
-    $existingSha = $false
     $prevEap = $ErrorActionPreference
     $ErrorActionPreference = "Continue"
-    $tmpSha = Join-Path $stageDir "old-sha.txt"
-    gh release download $Tag -p "SHA256SUMS.txt" -O $tmpSha --clobber 2>$null | Out-Null
-    if ($LASTEXITCODE -eq 0 -and (Test-Path $tmpSha)) {
+    gh release view $Tag 2>$null | Out-Null
+    $relExists = ($LASTEXITCODE -eq 0)
+
+    if ($relExists) {
+        $tmpSha = Join-Path $stageDir "old-sha.txt"
+        gh release download $Tag -p "SHA256SUMS.txt" -O $tmpSha --clobber 2>$null | Out-Null
+        if ($LASTEXITCODE -ne 0 -or -not (Test-Path $tmpSha)) {
+            $ErrorActionPreference = $prevEap
+            throw "SAFETY ABORT: Release $Tag exists but downloading existing SHA256SUMS.txt failed (refusing to overwrite multi-OS checksums)."
+        }
         $lines = Get-Content $tmpSha | Where-Object { $_ -notmatch "khc-boot-windows-x64\.exe$" }
         $lines += "$sha  khc-boot-windows-x64.exe"
         Set-Content -Path $shaFile -Value $lines -Encoding ASCII
         Remove-Item -Force $tmpSha -ErrorAction SilentlyContinue
-        $existingSha = $true
-    }
-    if (-not $existingSha) {
-        Set-Content -Path $shaFile -Value "$sha  khc-boot-windows-x64.exe" -Encoding ASCII
-    }
-
-    Write-Host ">>> [3/3] Uploading to GitHub Release $Tag..." -ForegroundColor Cyan
-    gh release view $Tag 2>$null | Out-Null
-    $relExists = ($LASTEXITCODE -eq 0)
-    $ErrorActionPreference = $prevEap
-
-    if ($relExists) {
+        $ErrorActionPreference = $prevEap
         gh release upload $Tag $exeDst $shaFile --clobber
     } else {
+        Set-Content -Path $shaFile -Value "$sha  khc-boot-windows-x64.exe" -Encoding ASCII
+        $ErrorActionPreference = $prevEap
         gh release create $Tag $exeDst $shaFile --title "KHC Boot $Tag (Fast Release)" --generate-notes
     }
     if ($LASTEXITCODE -ne 0) { throw "gh release upload/create failed" }
