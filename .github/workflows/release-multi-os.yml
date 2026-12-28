@@ -37,8 +37,12 @@ jobs:
           shared-key: khc-debug-win
           cache-on-failure: true
       - name: Unit tests
+        env:
+          CARGO_TARGET_DIR: /tmp/khc-target-verify-test-${{ github.run_id }}
         run: cargo test --locked --no-fail-fast -- --test-threads=1
       - name: Clippy lint
+        env:
+          CARGO_TARGET_DIR: /tmp/khc-target-verify-clippy-${{ github.run_id }}
         run: cargo clippy --locked --all-targets -- -D warnings
 
   verify-linux-test:
@@ -60,6 +64,8 @@ jobs:
       - name: Install Linux GUI dev libs
         run: dpkg -s libgtk-3-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev libssl-dev >/dev/null 2>&1 || (sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends libgtk-3-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev libssl-dev)
       - name: Unit tests
+        env:
+          CARGO_TARGET_DIR: /tmp/khc-target-verify-test-${{ github.run_id }}
         run: cargo test --locked --no-fail-fast -- --test-threads=1
 
   verify-linux-clippy:
@@ -83,6 +89,8 @@ jobs:
       - name: Install Linux GUI dev libs
         run: dpkg -s libgtk-3-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev libssl-dev >/dev/null 2>&1 || (sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends libgtk-3-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev libssl-dev)
       - name: Clippy lint
+        env:
+          CARGO_TARGET_DIR: /tmp/khc-target-verify-clippy-${{ github.run_id }}
         run: cargo clippy --locked --all-targets -- -D warnings
 
   build-windows:
@@ -378,8 +386,8 @@ jobs:
   test-iso-uefi:
     name: Test ISO (QEMU UEFI + 4Kn NVMe)
     needs: build-rescue-iso
-    runs-on: [self-hosted, khc-boot]
-    timeout-minutes: 10
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
     steps:
       - uses: actions/download-artifact@v8
         with:
@@ -420,8 +428,8 @@ jobs:
   test-iso-legacy:
     name: Test ISO (QEMU Legacy BIOS)
     needs: build-rescue-iso
-    runs-on: [self-hosted, khc-boot]
-    timeout-minutes: 10
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
     steps:
       - uses: actions/download-artifact@v8
         with:
