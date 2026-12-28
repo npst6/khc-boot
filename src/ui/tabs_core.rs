@@ -471,6 +471,18 @@ impl KhcBootApp {
             let painter = ui.painter();
             painter.rect_filled(rect, 8.0, p.canvas_bg);
             painter.rect_stroke(rect, 8.0, p.card_stroke);
+            // Subtle horizontal gridlines (25% / 50% / 75%) like macOS Activity Monitor
+            let grid_col = egui::Color32::from_rgba_unmultiplied(140, 140, 155, 28);
+            for frac in [0.25_f32, 0.5_f32, 0.75_f32] {
+                let gy = rect.bottom() - frac * rect.height();
+                painter.line_segment(
+                    [
+                        egui::pos2(rect.left() + 4.0, gy),
+                        egui::pos2(rect.right() - 4.0, gy),
+                    ],
+                    egui::Stroke::new(1.0_f32, grid_col),
+                );
+            }
             let samples = &self.stress.cpu_history;
             if samples.len() >= 2 {
                 let pts: Vec<egui::Pos2> = samples
@@ -483,7 +495,40 @@ impl KhcBootApp {
                         egui::pos2(x, y)
                     })
                     .collect();
+                // Translucent area fill beneath the curve
+                let fill_col = egui::Color32::from_rgba_unmultiplied(
+                    p.green.r(),
+                    p.green.g(),
+                    p.green.b(),
+                    36,
+                );
+                for w in pts.windows(2) {
+                    let quad = vec![
+                        w[0],
+                        w[1],
+                        egui::pos2(w[1].x, rect.bottom() - 1.0),
+                        egui::pos2(w[0].x, rect.bottom() - 1.0),
+                    ];
+                    painter.add(egui::Shape::convex_polygon(
+                        quad,
+                        fill_col,
+                        egui::Stroke::NONE,
+                    ));
+                }
+                let last_pt = *pts.last().unwrap_or(&rect.left_bottom());
                 painter.add(egui::Shape::line(pts, egui::Stroke::new(2.0_f32, p.green)));
+                // Live glow dot at newest sample
+                painter.circle_filled(
+                    last_pt,
+                    5.0,
+                    egui::Color32::from_rgba_unmultiplied(
+                        p.green.r(),
+                        p.green.g(),
+                        p.green.b(),
+                        80,
+                    ),
+                );
+                painter.circle_filled(last_pt, 2.8, p.green);
             }
         });
 

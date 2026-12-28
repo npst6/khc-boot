@@ -648,6 +648,68 @@ impl KhcBootApp {
                 });
             });
 
+        // Compact VS Code / Linear style bottom status bar (24px)
+        egui::TopBottomPanel::bottom("khc_status_bar")
+            .exact_height(24.0)
+            .frame(
+                egui::Frame::none()
+                    .fill(p.sidebar_bg)
+                    .stroke(p.card_stroke)
+                    .inner_margin(egui::Margin::symmetric(12.0, 2.0)),
+            )
+            .show(ctx, |ui| {
+                ui.horizontal_centered(|ui| {
+                    let env_col = if self.is_admin { p.green } else { p.orange };
+                    let (dr, _) =
+                        ui.allocate_exact_size(egui::vec2(7.0, 7.0), egui::Sense::hover());
+                    ui.painter().circle_filled(dr.center(), 3.5, env_col);
+                    let env_lbl = if self.is_admin {
+                        "Admin"
+                    } else {
+                        self.lang.tr("Quyền thường", "Standard")
+                    };
+                    ui.label(egui::RichText::new(env_lbl).size(11.0).weak());
+                    ui.label(egui::RichText::new("·").size(11.0).weak());
+                    let usb_n = self.usb_boot.usb_drives.len();
+                    if ui
+                        .add(
+                            egui::Label::new(
+                                egui::RichText::new(format!("USB: {usb_n}"))
+                                    .size(11.0)
+                                    .color(if usb_n > 0 {
+                                        p.green
+                                    } else {
+                                        ui.visuals().weak_text_color()
+                                    }),
+                            )
+                            .sense(egui::Sense::click()),
+                        )
+                        .clicked()
+                    {
+                        self.active_tab = Tab::UsbBoot;
+                    }
+                    ui.label(egui::RichText::new("·").size(11.0).weak());
+                    ui.label(
+                        egui::RichText::new(if self.pro_mode {
+                            "PRO"
+                        } else {
+                            self.lang.tr("Cơ bản", "Basic")
+                        })
+                        .size(11.0)
+                        .color(p.blue),
+                    );
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.label(
+                            egui::RichText::new(concat!("v", env!("CARGO_PKG_VERSION")))
+                                .size(11.0)
+                                .weak(),
+                        );
+                        ui.label(egui::RichText::new("·").size(11.0).weak());
+                        ui.label(egui::RichText::new("Ctrl+K · F1").size(11.0).weak());
+                    });
+                });
+            });
+
         egui::CentralPanel::default()
             .frame(
                 egui::Frame::central_panel(&ctx.style())

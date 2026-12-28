@@ -419,11 +419,32 @@ pub fn apple_segmented_bar(ui: &mut egui::Ui, dark: bool, active: &mut u8, label
                 ui.spacing_mut().item_spacing.x = 3.0;
                 for (i, lbl) in labels.iter().enumerate() {
                     let sel = *active == i as u8;
-                    let (bg, fg) = if sel {
+                    let anim_t = ui.ctx().animate_bool_with_time(
+                        ui.id().with(("seg_pill", i, *lbl)),
+                        sel,
+                        0.14,
+                    );
+                    let (bg, fg) = if anim_t > 0.01 {
+                        let a = (anim_t * 255.0).clamp(0.0, 255.0) as u8;
                         if dark {
-                            (p.blue, egui::Color32::WHITE)
+                            (
+                                egui::Color32::from_rgba_unmultiplied(
+                                    p.blue.r(),
+                                    p.blue.g(),
+                                    p.blue.b(),
+                                    a,
+                                ),
+                                if sel {
+                                    egui::Color32::WHITE
+                                } else {
+                                    egui::Color32::from_rgb(200, 200, 210)
+                                },
+                            )
                         } else {
-                            (egui::Color32::WHITE, egui::Color32::from_rgb(18, 18, 22))
+                            (
+                                egui::Color32::from_rgba_unmultiplied(255, 255, 255, a),
+                                egui::Color32::from_rgb(18, 18, 22),
+                            )
                         }
                     } else if dark {
                         (track, egui::Color32::from_rgb(180, 180, 190))
@@ -574,6 +595,17 @@ pub fn apple_progress(ui: &mut egui::Ui, frac: f32, color: egui::Color32, label:
             );
             ui.painter()
                 .rect_filled(fill_r, egui::Rounding::same(4.0), color);
+            // Subtle top specular gleam on filled capsule
+            ui.painter().line_segment(
+                [
+                    egui::pos2(fill_r.left() + 3.0, fill_r.top() + 1.5),
+                    egui::pos2(fill_r.right() - 3.0, fill_r.top() + 1.5),
+                ],
+                egui::Stroke::new(
+                    1.0_f32,
+                    egui::Color32::from_rgba_unmultiplied(255, 255, 255, 65),
+                ),
+            );
         }
         if let Some(txt) = label {
             ui.label(egui::RichText::new(txt).size(11.5).weak());
