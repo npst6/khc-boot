@@ -446,24 +446,30 @@ impl KhcBootApp {
             });
 
         let compact_sidebar = self.sidebar_collapsed || ctx.screen_rect().width() < 960.0;
+        let sb_w = ctx.animate_value_with_time(
+            egui::Id::new("khc_sb_width"),
+            if compact_sidebar { 58.0 } else { 226.0 },
+            0.18,
+        );
+        let show_sb_labels = sb_w > 135.0;
         egui::SidePanel::left("khc_boot_sidebar")
             .resizable(false)
-            .exact_width(if compact_sidebar { 58.0 } else { 226.0 })
+            .exact_width(sb_w)
             .frame(
                 egui::Frame::side_top_panel(&ctx.style())
                     .fill(p.sidebar_bg)
                     .stroke(p.card_stroke)
                     .inner_margin(egui::Margin::symmetric(
-                        if compact_sidebar { 8.0 } else { 10.0 },
+                        if show_sb_labels { 10.0 } else { 8.0 },
                         10.0,
                     )),
             )
             .show(ctx, |ui| {
-                // Apple macOS 7-destination sidebar (zero scrolling, spacious 34px rows, collapsible icon rail)
+                // Apple macOS 7-destination sidebar (zero scrolling, spacious 34px rows, smooth sliding drawer)
                 type SidebarItem<'a> = (Tab, UiIcon, &'a str, &'a [Tab]);
                 let l = self.lang;
                 ui.horizontal(|ui| {
-                    if !compact_sidebar {
+                    if show_sb_labels {
                         ui.label(
                             egui::RichText::new(l.tr("ĐIỀU HƯỚNG", "NAVIGATION"))
                                 .size(10.0)
@@ -549,7 +555,7 @@ impl KhcBootApp {
                     for (idx, &(primary_tab, icon, label, group_tabs)) in
                         sidebar_items.iter().enumerate()
                     {
-                        if !compact_sidebar {
+                        if show_sb_labels {
                             let section_hdr = match idx {
                                 0 => Some(l.tr("TỔNG QUAN", "OVERVIEW")),
                                 1 => Some(l.tr("CÀI ĐẶT & KHỞI ĐỘNG", "DEPLOY & BOOT")),
@@ -589,7 +595,7 @@ impl KhcBootApp {
                             }
                             _ => false,
                         };
-                        let row_w = if compact_sidebar { 40.0 } else { 204.0 };
+                        let row_w = (sb_w - if show_sb_labels { 22.0 } else { 18.0 }).max(38.0);
                         let (row_r, resp) =
                             ui.allocate_exact_size(egui::vec2(row_w, 34.0), egui::Sense::click());
                         // Apple System Settings: smooth 120ms hover ease + unified selection pill + sliding left indicator
@@ -637,7 +643,7 @@ impl KhcBootApp {
                             Tab::OfflineWin => p.red,
                             _ => p.green,
                         };
-                        let ic_rect = if compact_sidebar {
+                        let ic_rect = if !show_sb_labels {
                             egui::Rect::from_center_size(row_r.center(), egui::vec2(22.0, 22.0))
                         } else {
                             egui::Rect::from_min_size(
@@ -646,7 +652,7 @@ impl KhcBootApp {
                             )
                         };
                         ui::theme::paint_squircle_badge(ui.painter(), ic_rect, icon, badge_col);
-                        if !compact_sidebar {
+                        if show_sb_labels {
                             ui.painter().text(
                                 row_r.min + egui::vec2(40.0, row_r.height() * 0.5),
                                 egui::Align2::LEFT_CENTER,
@@ -719,7 +725,7 @@ impl KhcBootApp {
                             p.green
                         }
                     };
-                    if compact_sidebar {
+                    if !show_sb_labels {
                         ui.label(
                             egui::RichText::new(format!("R {:.0}%", ram_frac * 100.0))
                                 .size(9.5)
@@ -1041,7 +1047,7 @@ impl KhcBootApp {
     #[cfg_attr(coverage_nightly, coverage(off))]
     #[inline(never)]
     fn render_settings_modal(&mut self, ctx: &egui::Context) {
-        ui::theme::paint_modal_backdrop(ctx, self.dark_mode);
+        let ease = ui::theme::paint_modal_backdrop(ctx, self.dark_mode);
         let p = palette(self.dark_mode);
         let mut open = self.settings_open;
         egui::Window::new("⚙ Cài Đặt & Nhật Ký Hệ Thống")
@@ -1049,7 +1055,7 @@ impl KhcBootApp {
             .collapsible(false)
             .resizable(true)
             .default_width(640.0)
-            .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+            .anchor(egui::Align2::CENTER_CENTER, [0.0, (1.0 - ease) * -10.0])
             .show(ctx, |ui| {
                 // Apple System Settings Grouped Inset List
                 ui::theme::show_card(ui, self.dark_mode, &mut |ui| {
@@ -1204,7 +1210,7 @@ impl KhcBootApp {
         ctx: &egui::Context,
         action: crate::PendingDangerAction,
     ) {
-        ui::theme::paint_modal_backdrop(ctx, self.dark_mode);
+        let ease = ui::theme::paint_modal_backdrop(ctx, self.dark_mode);
         let p = palette(self.dark_mode);
         let mut close = false;
         let mut confirmed = false;
@@ -1214,7 +1220,7 @@ impl KhcBootApp {
         ))
         .collapsible(false)
         .resizable(false)
-        .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
+        .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, (1.0 - ease) * -10.0))
         .default_width(440.0)
         .max_width(440.0)
         .show(ctx, |ui| {
@@ -1438,7 +1444,7 @@ impl KhcBootApp {
 
     #[cfg_attr(coverage_nightly, coverage(off))]
     fn render_command_palette(&mut self, ctx: &egui::Context) {
-        ui::theme::paint_modal_backdrop(ctx, self.dark_mode);
+        let ease = ui::theme::paint_modal_backdrop(ctx, self.dark_mode);
         let p = palette(self.dark_mode);
         let entries: &[(&str, &str, Option<Tab>)] = &[
             (
@@ -1607,7 +1613,7 @@ impl KhcBootApp {
         egui::Window::new(palette_title)
             .collapsible(false)
             .resizable(false)
-            .anchor(egui::Align2::CENTER_TOP, [0.0, 56.0])
+            .anchor(egui::Align2::CENTER_TOP, [0.0, 56.0 - (1.0 - ease) * 12.0])
             .max_width(480.0)
             .show(ctx, |ui| {
                 let resp = ui.add_sized(

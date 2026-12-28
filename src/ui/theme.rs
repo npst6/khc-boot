@@ -333,8 +333,9 @@ pub fn get_accent_idx() -> u8 {
 }
 
 /// Paints a smooth 140ms fade-in translucent macOS backdrop scrim behind floating modals.
+/// Returns the eased progress (`0.0..=1.0`) so callers can synchronize a subtle slide-in offset.
 #[cfg_attr(coverage_nightly, coverage(off))]
-pub fn paint_modal_backdrop(ctx: &egui::Context, dark: bool) {
+pub fn paint_modal_backdrop(ctx: &egui::Context, dark: bool) -> f32 {
     let rect = ctx.screen_rect();
     let scrim_id = egui::Id::new("khc_modal_scrim_anim");
     let now = ctx.input(|i| i.time);
@@ -362,6 +363,7 @@ pub fn paint_modal_backdrop(ctx: &egui::Context, dark: bool) {
         egui::Id::new("khc_modal_scrim"),
     ))
     .rect_filled(rect, 0.0, scrim);
+    ease
 }
 
 pub fn palette(dark: bool) -> ApplePalette {
@@ -570,7 +572,7 @@ pub fn apple_page_header(
     ui.add_space(12.0);
 }
 
-/// Apple macOS Sequoia `NSSegmentedControl` (elevated surface pill in Dark/Light with smooth 140ms transition).
+/// Apple macOS Sequoia `NSSegmentedControl` with true physics-gliding active pill (160ms X + width slide).
 #[inline(never)]
 pub fn apple_segmented_bar(ui: &mut egui::Ui, dark: bool, active: &mut u8, labels: &[&str]) {
     let p = palette(dark);
@@ -579,79 +581,96 @@ pub fn apple_segmented_bar(ui: &mut egui::Ui, dark: bool, active: &mut u8, label
     } else {
         egui::Color32::from_rgb(228, 228, 234)
     };
+    let bar_id = ui.make_persistent_id(("khc_seg_bar", labels.len(), labels.first().copied()));
     egui::Frame::none()
         .fill(track)
         .stroke(p.card_stroke)
         .rounding(egui::Rounding::same(9.0))
         .inner_margin(egui::Margin::same(3.0))
         .show(ui, |ui| {
+            // Reserve background painter slots so the gliding pill renders BEHIND button text
+            let pill_fill_slot = ui.painter().add(egui::Shape::Noop);
+            let pill_sheen_slot = ui.painter().add(egui::Shape::Noop);
+            let mut sel_rect: Option<egui::Rect> = None;
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing.x = 3.0;
                 for (i, lbl) in labels.iter().enumerate() {
                     let sel = *active == i as u8;
-                    let anim_t = ui.ctx().animate_bool_with_time(
-                        ui.id().with(("seg_pill", i, *lbl)),
-                        sel,
-                        0.14,
-                    );
-                    let (bg, fg) = if anim_t > 0.01 {
-                        let a = (anim_t * 255.0).clamp(0.0, 255.0) as u8;
+                    let fg = if sel {
                         if dark {
-                            (
-                                egui::Color32::from_rgba_unmultiplied(64, 64, 74, a),
-                                if sel {
-                                    egui::Color32::WHITE
-                                } else {
-                                    egui::Color32::from_rgb(200, 200, 210)
-                                },
-                            )
+                            egui::Color32::WHITE
                         } else {
-                            (
-                                egui::Color32::from_rgba_unmultiplied(255, 255, 255, a),
-                                egui::Color32::from_rgb(18, 18, 22),
-                            )
+                            egui::Color32::from_rgb(18, 18, 22)
                         }
                     } else if dark {
-                        (track, egui::Color32::from_rgb(172, 172, 184))
+                        egui::Color32::from_rgb(172, 172, 184)
                     } else {
-                        (track, egui::Color32::from_rgb(76, 76, 86))
+                        egui::Color32::from_rgb(76, 76, 86)
                     };
                     let btn =
                         egui::Button::new(egui::RichText::new(*lbl).size(12.5).strong().color(fg))
-                            .fill(bg)
-                            .stroke(if sel {
-                                egui::Stroke::new(
-                                    1.0_f32,
-                                    if dark {
-                                        egui::Color32::from_rgba_unmultiplied(255, 255, 255, 28)
-                                    } else {
-                                        egui::Color32::from_rgba_unmultiplied(0, 0, 0, 18)
-                                    },
-                                )
-                            } else {
-                                egui::Stroke::NONE
-                            })
+                            .fill(egui::Color32::TRANSPARENT)
+                            .stroke(egui::Stroke::NONE)
                             .rounding(egui::Rounding::same(7.0))
                             .min_size(egui::vec2(0.0, 26.0));
                     let resp = ui.add(btn);
-                    if sel && dark {
-                        let r = resp.rect;
-                        ui.painter().line_segment(
-                            [
-                                egui::pos2(r.left() + 6.0, r.top() + 0.8),
-                                egui::pos2(r.right() - 6.0, r.top() + 0.8),
-                            ],
-                            egui::Stroke::new(
-                                1.0_f32,
-                                egui::Color32::from_rgba_unmultiplied(255, 255, 255, 36),
-                            ),
-                        );
+                    if sel {
+                        sel_rect = Some(resp.rect);
                     }
                     if resp.clicked() {
                         *active = i as u8;
                     }
                 }
             });
+            if let Some(sr) = sel_rect {
+                let gx = ui
+                    .ctx()
+                    .animate_value_with_time(bar_id.with("gx"), sr.left(), 0.16);
+                let gy = ui
+                    .ctx()
+                    .animate_value_with_time(bar_id.with("gy"), sr.top(), 0.16);
+                let gw = ui
+                    .ctx()
+                    .animate_value_with_time(bar_id.with("gw"), sr.width(), 0.16);
+                let pr = egui::Rect::from_min_size(egui::pos2(gx, gy), egui::vec2(gw, sr.height()));
+                let pill_fill = if dark {
+                    egui::Color32::from_rgb(64, 64, 74)
+                } else {
+                    egui::Color32::from_rgb(249, 250, 252)
+                };
+                let pill_stroke = egui::Stroke::new(
+                    1.0_f32,
+                    if dark {
+                        egui::Color32::from_rgba_unmultiplied(255, 255, 255, 28)
+                    } else {
+                        egui::Color32::from_rgba_unmultiplied(15, 23, 42, 26)
+                    },
+                );
+                ui.painter().set(
+                    pill_fill_slot,
+                    egui::epaint::RectShape::new(
+                        pr,
+                        egui::Rounding::same(7.0),
+                        pill_fill,
+                        pill_stroke,
+                    ),
+                );
+                if dark {
+                    ui.painter().set(
+                        pill_sheen_slot,
+                        egui::Shape::line_segment(
+                            [
+                                egui::pos2(pr.left() + 6.0, pr.top() + 0.8),
+                                egui::pos2(pr.right() - 6.0, pr.top() + 0.8),
+                            ],
+                            egui::Stroke::new(
+                                1.0_f32,
+                                egui::Color32::from_rgba_unmultiplied(255, 255, 255, 36),
+                            ),
+                        ),
+                    );
+                }
+            }
         });
     ui.add_space(10.0);
 }
@@ -662,7 +681,7 @@ pub fn apple_button(ui: &mut egui::Ui, label: &str, fill: egui::Color32) -> egui
     apple_button_enabled(ui, true, label, fill)
 }
 
-/// Apple HIG filled action button with macOS Sequoia top specular sheen & explicit `enabled` state.
+/// Apple HIG filled action button with macOS Sequoia top sheen, 100ms hover brighten & tactile press feedback.
 #[inline(never)]
 pub fn apple_button_enabled(
     ui: &mut egui::Ui,
@@ -685,6 +704,27 @@ pub fn apple_button_enabled(
     );
     if enabled {
         let r = resp.rect;
+        let hover_t = ui
+            .ctx()
+            .animate_bool_with_time(resp.id.with("ab_hov"), resp.hovered(), 0.10);
+        if resp.is_pointer_button_down_on() {
+            ui.painter().rect_filled(
+                r,
+                egui::Rounding::same(8.0),
+                egui::Color32::from_rgba_unmultiplied(0, 0, 0, 34),
+            );
+        } else if hover_t > 0.01 {
+            ui.painter().rect_filled(
+                r,
+                egui::Rounding::same(8.0),
+                egui::Color32::from_rgba_unmultiplied(
+                    255,
+                    255,
+                    255,
+                    (26.0 * hover_t).round() as u8,
+                ),
+            );
+        }
         ui.painter().line_segment(
             [
                 egui::pos2(r.left() + 7.0, r.top() + 0.8),
