@@ -706,6 +706,11 @@ impl KhcBootApp {
                                 egui::vec2(22.0, 22.0),
                             )
                         };
+                        let ic_rect = if resp.is_pointer_button_down_on() {
+                            ic_rect.shrink(1.2)
+                        } else {
+                            ic_rect
+                        };
                         ui::theme::paint_squircle_badge(ui.painter(), ic_rect, icon, badge_col);
                         if show_sb_labels {
                             ui.painter().text(
@@ -1012,7 +1017,7 @@ impl KhcBootApp {
                         self.active_tab = new_tab;
                     }
                 }
-                // Micro-fade 100ms transition on tab switch (stops repainting immediately after 100ms)
+                // Tab Slide-Up (6px) + Micro-Fade (120ms) transition on tab switch (0% idle CPU)
                 let fade_id = egui::Id::new("khc_tab_micro_fade");
                 let now_t = ctx.input(|i| i.time);
                 let cur_tab_id = self.active_tab as u8;
@@ -1026,6 +1031,12 @@ impl KhcBootApp {
                     switched_at
                 };
                 let fade_elapsed = (now_t - switched_at) as f32;
+                let slide_top = if (0.0..0.12).contains(&fade_elapsed) {
+                    let t = 1.0 - (fade_elapsed / 0.12).clamp(0.0, 1.0);
+                    6.0 * t * t
+                } else {
+                    0.0
+                };
                 let content_rect = ui.available_rect_before_wrap();
                 egui::ScrollArea::vertical()
                     .id_salt(("khc_tab_scroll", self.active_tab as u8))
@@ -1040,7 +1051,7 @@ impl KhcBootApp {
                             .inner_margin(egui::Margin {
                                 left: side_pad,
                                 right: side_pad + 12.0,
-                                top: 0.0,
+                                top: slide_top,
                                 bottom: 18.0,
                             })
                             .show(ui, |ui| match self.active_tab {
@@ -1063,14 +1074,18 @@ impl KhcBootApp {
                         if ui.min_rect().height() > 680.0 {
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
                                 if ui::theme::small_btn(ui, true, "↑ Lên đầu trang") {
-                                    ui.scroll_to_rect(top_rect, Some(egui::Align::TOP));
+                                    ui.scroll_to_rect_animation(
+                                        top_rect,
+                                        Some(egui::Align::TOP),
+                                        egui::style::ScrollAnimation::duration(0.22),
+                                    );
                                 }
                             });
                         }
                     });
-                if (0.0..0.10).contains(&fade_elapsed) {
-                    let frac = 1.0 - (fade_elapsed / 0.10).clamp(0.0, 1.0);
-                    let veil_a = (frac * 120.0).round() as u8;
+                if (0.0..0.12).contains(&fade_elapsed) {
+                    let frac = 1.0 - (fade_elapsed / 0.12).clamp(0.0, 1.0);
+                    let veil_a = (frac * 115.0).round() as u8;
                     ui.painter().rect_filled(
                         content_rect,
                         egui::Rounding::ZERO,
@@ -1084,6 +1099,39 @@ impl KhcBootApp {
                     ctx.request_repaint();
                 }
             });
+
+        // Smooth 180ms Theme Cross-Fade veil when toggling Dark <-> Light (0% idle CPU)
+        let theme_xf_id = egui::Id::new("khc_theme_xfade");
+        let now_xf = ctx.input(|i| i.time);
+        let (prev_dark, xf_at): (bool, f64) = ctx
+            .data(|d| d.get_temp::<(bool, f64)>(theme_xf_id))
+            .unwrap_or((self.dark_mode, -1.0));
+        let (xf_from_dark, xf_at) = if prev_dark != self.dark_mode {
+            ctx.data_mut(|d| d.insert_temp(theme_xf_id, (self.dark_mode, now_xf)));
+            (prev_dark, now_xf)
+        } else {
+            (!self.dark_mode, xf_at)
+        };
+        let xf_elapsed = (now_xf - xf_at) as f32;
+        if xf_at > 0.0 && (0.0..0.18).contains(&xf_elapsed) {
+            let t = 1.0 - (xf_elapsed / 0.18).clamp(0.0, 1.0);
+            let old_bg = palette(xf_from_dark).canvas_bg;
+            ctx.layer_painter(egui::LayerId::new(
+                egui::Order::Foreground,
+                egui::Id::new("khc_theme_xfade_veil"),
+            ))
+            .rect_filled(
+                ctx.screen_rect(),
+                egui::Rounding::ZERO,
+                egui::Color32::from_rgba_unmultiplied(
+                    old_bg.r(),
+                    old_bg.g(),
+                    old_bg.b(),
+                    (t * t * 185.0).round() as u8,
+                ),
+            );
+            ctx.request_repaint();
+        }
 
         if self.cmd_palette_open {
             self.render_command_palette(ctx);

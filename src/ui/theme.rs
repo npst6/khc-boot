@@ -468,7 +468,21 @@ pub fn show_hover_card(
     let hover_t = ui
         .ctx()
         .animate_bool_with_time(hit.id.with("hover_ease"), hovered, 0.14);
-    if hover_t > 0.01 {
+    if hit.is_pointer_button_down_on() {
+        ui.painter().rect_filled(
+            r.response.rect,
+            egui::Rounding::same(12.0),
+            egui::Color32::from_rgba_unmultiplied(0, 0, 0, if dark { 28 } else { 18 }),
+        );
+        ui.painter().rect_stroke(
+            r.response.rect.shrink(0.8),
+            egui::Rounding::same(11.2),
+            egui::Stroke::new(
+                1.2_f32,
+                egui::Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 150),
+            ),
+        );
+    } else if hover_t > 0.01 {
         let tint_a = ((if dark { 10.0 } else { 8.0 }) * hover_t).round() as u8;
         let tint = if dark {
             egui::Color32::from_rgba_unmultiplied(255, 255, 255, tint_a)
@@ -555,6 +569,20 @@ pub fn apple_page_header(
 ) {
     ui.horizontal(|ui| {
         let (ic_r, _) = ui.allocate_exact_size(egui::vec2(38.0, 38.0), egui::Sense::hover());
+        // Soft macOS Sequoia / Raycast ambient radial halo behind the hero squircle icon
+        let dark = ui.visuals().dark_mode;
+        for (rad, a_d, a_l) in [(36.0_f32, 14_u8, 10_u8), (28.0, 18, 13), (22.0, 22, 16)] {
+            ui.painter().circle_filled(
+                ic_r.center(),
+                rad,
+                egui::Color32::from_rgba_unmultiplied(
+                    accent.r(),
+                    accent.g(),
+                    accent.b(),
+                    if dark { a_d } else { a_l },
+                ),
+            );
+        }
         paint_squircle_badge(ui.painter(), ic_r, icon_from_glyph(icon), accent);
         ui.add_space(6.0);
         ui.vertical(|ui| {
@@ -827,6 +855,40 @@ pub fn empty_state(ui: &mut egui::Ui, icon: UiIcon, title: &str, subtitle: &str)
         ui.label(egui::RichText::new(subtitle).size(12.0).weak());
         ui.add_space(10.0);
     });
+}
+
+/// Smooth macOS / Linear skeleton shimmer loading bars (only repaints while rendered on screen).
+#[inline(never)]
+pub fn apple_skeleton_shimmer(ui: &mut egui::Ui, rows: usize) {
+    let dark = ui.visuals().dark_mode;
+    let base = if dark {
+        egui::Color32::from_rgb(48, 48, 56)
+    } else {
+        egui::Color32::from_rgb(218, 221, 230)
+    };
+    let sheen = if dark {
+        egui::Color32::from_rgba_unmultiplied(255, 255, 255, 26)
+    } else {
+        egui::Color32::from_rgba_unmultiplied(255, 255, 255, 130)
+    };
+    let phase = ((ui.ctx().input(|i| i.time) * 1.15) % 1.0) as f32;
+    let widths = [0.92_f32, 0.78, 0.86, 0.64];
+    ui.vertical(|ui| {
+        ui.spacing_mut().item_spacing.y = 7.0;
+        let max_w = ui.available_width().max(120.0);
+        for i in 0..rows.clamp(1, 6) {
+            let w = max_w * widths[i % widths.len()];
+            let (r, _) = ui.allocate_exact_size(egui::vec2(w, 12.0), egui::Sense::hover());
+            ui.painter().rect_filled(r, egui::Rounding::same(6.0), base);
+            let sw = (w * 0.28).clamp(28.0, 96.0);
+            let sx = r.left() + (w - sw) * phase;
+            let sr = egui::Rect::from_min_size(egui::pos2(sx, r.top()), egui::vec2(sw, r.height()));
+            ui.painter()
+                .rect_filled(sr, egui::Rounding::same(6.0), sheen);
+        }
+    });
+    ui.ctx()
+        .request_repaint_after(std::time::Duration::from_millis(33));
 }
 
 /// Sleek Apple macOS rounded progress bar (`8px` pill track + smooth 220ms interpolated fill + optional right label).

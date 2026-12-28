@@ -94,6 +94,22 @@ impl KhcBootApp {
                 });
                 cols[1].vertical(|ui| {
                     ui.spacing_mut().item_spacing.y = 5.0;
+                    // Smooth 300ms animated number roll on Dashboard live CPU% & RAM GB
+                    let cpu_roll = ui.ctx().animate_value_with_time(
+                        egui::Id::new("khc_dash_cpu_roll"),
+                        snap.cpu_usage_pct,
+                        0.30,
+                    );
+                    let ram_roll = ui.ctx().animate_value_with_time(
+                        egui::Id::new("khc_dash_ram_roll"),
+                        snap.ram_used_gb as f32,
+                        0.30,
+                    );
+                    let ram_pct_roll = if snap.ram_total_gb > 0.0 {
+                        (ram_roll as f64 / snap.ram_total_gb) * 100.0
+                    } else {
+                        0.0
+                    };
                     ui.horizontal(|ui| {
                         ui.label(egui::RichText::new("CPU").size(11.5).strong().weak());
                         ui.add_space(4.0);
@@ -101,7 +117,7 @@ impl KhcBootApp {
                             ui,
                             (snap.cpu_usage_pct / 100.0).clamp(0.0, 1.0),
                             cpu_col,
-                            Some(&format!("{:.0}%", snap.cpu_usage_pct)),
+                            Some(&format!("{:.0}%", cpu_roll)),
                         );
                     });
                     ui.horizontal(|ui| {
@@ -113,7 +129,7 @@ impl KhcBootApp {
                             ram_col,
                             Some(&format!(
                                 "{:.1} / {:.0} GB ({:.0}%)",
-                                snap.ram_used_gb, snap.ram_total_gb, ram_pct
+                                ram_roll, snap.ram_total_gb, ram_pct_roll
                             )),
                         );
                     });
@@ -472,7 +488,10 @@ impl KhcBootApp {
                 self.probe.start_deep_wmi_async();
             }
         });
-        if !self.probe.snapshot.deep_wmi_report.is_empty() {
+        if self.probe.is_wmi_running() {
+            ui.add_space(6.0);
+            crate::ui::theme::apple_skeleton_shimmer(ui, 3);
+        } else if !self.probe.snapshot.deep_wmi_report.is_empty() {
             ui.add_space(6.0);
             copyable_log(ui, "wmi_log", &self.probe.snapshot.deep_wmi_report);
         }
