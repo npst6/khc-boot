@@ -128,10 +128,14 @@ fn save_settings(s: &AppSettings) {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PendingDangerAction {
     CreateBootableUsb,
+    DeletePartition,
+    FormatVolume,
+    RestoreKhcImage,
 }
 
 pub struct KhcBootApp {
     pub active_tab: Tab,
+    pub sidebar_collapsed: bool,
     pub deploy_subtab: u8,
     pub forensics_subtab: u8,
     pub offline_subtab: u8,
@@ -252,6 +256,7 @@ impl KhcBootApp {
 
         Self {
             active_tab: Tab::Launcher,
+            sidebar_collapsed: false,
             deploy_subtab: 0,
             forensics_subtab: 0,
             offline_subtab: 0,
@@ -433,10 +438,11 @@ impl KhcBootApp {
     }
 
     pub(crate) fn handle_shortcuts_and_drops(&mut self, ctx: &egui::Context) {
-        // 1) Keyboard shortcuts: Ctrl/Cmd + K opens Command Palette; F1 opens Offline Guide; Ctrl/Cmd + 1..9 switch tabs
-        let (toggle_palette, toggle_help, esc_key) = ctx.input(|i| {
+        // 1) Keyboard shortcuts: Ctrl/Cmd + K opens Command Palette; Ctrl/Cmd + B toggles compact sidebar; F1 opens Offline Guide; Ctrl/Cmd + 1..9 switch tabs
+        let (toggle_palette, toggle_sidebar, toggle_help, esc_key) = ctx.input(|i| {
             (
                 i.modifiers.command && i.key_pressed(egui::Key::K),
+                i.modifiers.command && i.key_pressed(egui::Key::B),
                 i.key_pressed(egui::Key::F1),
                 i.key_pressed(egui::Key::Escape),
             )
@@ -444,12 +450,15 @@ impl KhcBootApp {
         if toggle_palette {
             self.cmd_palette_open = !self.cmd_palette_open;
             self.cmd_palette_query.clear();
+        } else if toggle_sidebar {
+            self.sidebar_collapsed = !self.sidebar_collapsed;
         } else if toggle_help {
             self.help_guide_open = !self.help_guide_open;
         } else if esc_key {
             self.cmd_palette_open = false;
             self.help_guide_open = false;
             self.settings_open = false;
+            self.pending_danger = None;
         }
         ctx.input(|i| {
             if i.modifiers.command {

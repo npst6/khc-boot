@@ -270,7 +270,7 @@ impl KhcBootApp {
                         }
                         if apple_button_enabled(ui, w_ok, "Khôi Phục .khcimg", p.blue).clicked()
                         {
-                            self.forensics.start_restore_khc_image(false);
+                            self.pending_danger = Some(crate::PendingDangerAction::RestoreKhcImage);
                         }
                     }
                 });

@@ -423,19 +423,51 @@ impl KhcBootApp {
                 });
             });
 
+        let compact_sidebar = self.sidebar_collapsed || ctx.screen_rect().width() < 960.0;
         egui::SidePanel::left("khc_boot_sidebar")
             .resizable(false)
-            .exact_width(226.0)
+            .exact_width(if compact_sidebar { 58.0 } else { 226.0 })
             .frame(
                 egui::Frame::side_top_panel(&ctx.style())
                     .fill(p.sidebar_bg)
                     .stroke(p.card_stroke)
-                    .inner_margin(egui::Margin::symmetric(10.0, 10.0)),
+                    .inner_margin(egui::Margin::symmetric(
+                        if compact_sidebar { 8.0 } else { 10.0 },
+                        10.0,
+                    )),
             )
             .show(ctx, |ui| {
-                // Apple macOS 7-destination sidebar (zero scrolling, spacious 34px rows, grouped sub-views in top segmented bar)
+                // Apple macOS 7-destination sidebar (zero scrolling, spacious 34px rows, collapsible icon rail)
                 type SidebarItem<'a> = (Tab, UiIcon, &'a str, &'a [Tab]);
                 let l = self.lang;
+                ui.horizontal(|ui| {
+                    if !compact_sidebar {
+                        ui.label(
+                            egui::RichText::new(l.tr("ĐIỀU HƯỚNG", "NAVIGATION"))
+                                .size(10.0)
+                                .strong()
+                                .weak(),
+                        );
+                    }
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let toggle_lbl = if compact_sidebar { "»" } else { "«" };
+                        if ui
+                            .add(
+                                egui::Button::new(
+                                    egui::RichText::new(toggle_lbl).size(13.0).strong(),
+                                )
+                                .frame(false),
+                            )
+                            .on_hover_text(l.tr(
+                                "Thu gọn / Mở rộng Sidebar (Ctrl+B)",
+                                "Collapse / Expand Sidebar (Ctrl+B)",
+                            ))
+                            .clicked()
+                        {
+                            self.sidebar_collapsed = !self.sidebar_collapsed;
+                        }
+                    });
+                });
                 let sidebar_items: [SidebarItem<'_>; 7] = [
                     (
                         Tab::Launcher,
@@ -493,18 +525,24 @@ impl KhcBootApp {
                     for (idx, &(primary_tab, icon, label, group_tabs)) in
                         sidebar_items.iter().enumerate()
                     {
-                        let section_hdr = match idx {
-                            0 => Some(l.tr("TỔNG QUAN", "OVERVIEW")),
-                            1 => Some(l.tr("CÀI ĐẶT & KHỞI ĐỘNG", "DEPLOY & BOOT")),
-                            4 => Some(l.tr("CỨU HỘ & KIỂM TRA", "RESCUE & DIAGNOSTICS")),
-                            _ => None,
-                        };
-                        if let Some(hdr) = section_hdr {
-                            if idx > 0 {
-                                ui.add_space(8.0);
+                        if !compact_sidebar {
+                            let section_hdr = match idx {
+                                0 => Some(l.tr("TỔNG QUAN", "OVERVIEW")),
+                                1 => Some(l.tr("CÀI ĐẶT & KHỞI ĐỘNG", "DEPLOY & BOOT")),
+                                4 => Some(l.tr("CỨU HỘ & KIỂM TRA", "RESCUE & DIAGNOSTICS")),
+                                _ => None,
+                            };
+                            if let Some(hdr) = section_hdr {
+                                if idx > 0 {
+                                    ui.add_space(8.0);
+                                }
+                                ui.label(egui::RichText::new(hdr).size(10.0).strong().weak());
+                                ui.add_space(1.0);
                             }
-                            ui.label(egui::RichText::new(hdr).size(10.0).strong().weak());
-                            ui.add_space(1.0);
+                        } else if idx == 1 || idx == 4 {
+                            ui.add_space(4.0);
+                            ui.separator();
+                            ui.add_space(2.0);
                         }
                         let selected = group_tabs.contains(&self.active_tab);
                         let is_busy_group = match primary_tab {
@@ -527,8 +565,9 @@ impl KhcBootApp {
                             }
                             _ => false,
                         };
+                        let row_w = if compact_sidebar { 40.0 } else { 204.0 };
                         let (row_r, resp) =
-                            ui.allocate_exact_size(egui::vec2(204.0, 34.0), egui::Sense::click());
+                            ui.allocate_exact_size(egui::vec2(row_w, 34.0), egui::Sense::click());
                         let bg = if selected {
                             if self.dark_mode {
                                 egui::Color32::from_rgba_unmultiplied(
@@ -581,20 +620,30 @@ impl KhcBootApp {
                         } else {
                             p.blue
                         };
-                        let ic_rect = egui::Rect::from_min_size(
-                            row_r.min + egui::vec2(12.0, 9.0),
-                            egui::vec2(16.0, 16.0),
-                        );
+                        let ic_rect = if compact_sidebar {
+                            egui::Rect::from_center_size(row_r.center(), egui::vec2(16.0, 16.0))
+                        } else {
+                            egui::Rect::from_min_size(
+                                row_r.min + egui::vec2(12.0, 9.0),
+                                egui::vec2(16.0, 16.0),
+                            )
+                        };
                         paint_icon(ui.painter(), ic_rect, icon, icon_col);
-                        ui.painter().text(
-                            row_r.min + egui::vec2(36.0, row_r.height() * 0.5),
-                            egui::Align2::LEFT_CENTER,
-                            label,
-                            egui::FontId::proportional(13.2),
-                            fg,
-                        );
+                        if !compact_sidebar {
+                            ui.painter().text(
+                                row_r.min + egui::vec2(36.0, row_r.height() * 0.5),
+                                egui::Align2::LEFT_CENTER,
+                                label,
+                                egui::FontId::proportional(13.2),
+                                fg,
+                            );
+                        }
                         if is_busy_group {
-                            let dot_c = egui::pos2(row_r.right() - 12.0, row_r.center().y);
+                            let dot_c = if compact_sidebar {
+                                egui::pos2(row_r.right() - 6.0, row_r.top() + 7.0)
+                            } else {
+                                egui::pos2(row_r.right() - 12.0, row_r.center().y)
+                            };
                             ui.painter().circle_filled(
                                 dot_c,
                                 5.5,
@@ -607,6 +656,11 @@ impl KhcBootApp {
                             );
                             ui.painter().circle_filled(dot_c, 3.2, p.green);
                         }
+                        let resp = if compact_sidebar {
+                            resp.on_hover_text(label)
+                        } else {
+                            resp
+                        };
                         if resp.clicked() && !selected {
                             self.active_tab = primary_tab;
                         }
@@ -630,20 +684,35 @@ impl KhcBootApp {
                             p.green
                         }
                     };
-                    ui::theme::apple_progress(
-                        ui,
-                        ram_frac,
-                        meter_col(ram_frac),
-                        Some(&format!("{:.0}/{:.0}G", s.ram_used_gb, s.ram_total_gb)),
-                    );
-                    ui.label(egui::RichText::new("RAM").size(10.5).weak());
-                    ui::theme::apple_progress(
-                        ui,
-                        cpu_frac,
-                        meter_col(cpu_frac),
-                        Some(&format!("{:.0}%", s.cpu_usage_pct)),
-                    );
-                    ui.label(egui::RichText::new("CPU").size(10.5).weak());
+                    if compact_sidebar {
+                        ui.label(
+                            egui::RichText::new(format!("R {:.0}%", ram_frac * 100.0))
+                                .size(9.5)
+                                .strong()
+                                .color(meter_col(ram_frac)),
+                        );
+                        ui.label(
+                            egui::RichText::new(format!("C {:.0}%", s.cpu_usage_pct))
+                                .size(9.5)
+                                .strong()
+                                .color(meter_col(cpu_frac)),
+                        );
+                    } else {
+                        ui::theme::apple_progress(
+                            ui,
+                            ram_frac,
+                            meter_col(ram_frac),
+                            Some(&format!("{:.0}/{:.0}G", s.ram_used_gb, s.ram_total_gb)),
+                        );
+                        ui.label(egui::RichText::new("RAM").size(10.5).weak());
+                        ui::theme::apple_progress(
+                            ui,
+                            cpu_frac,
+                            meter_col(cpu_frac),
+                            Some(&format!("{:.0}%", s.cpu_usage_pct)),
+                        );
+                        ui.label(egui::RichText::new("CPU").size(10.5).weak());
+                    }
                     ui.separator();
                 });
             });
@@ -755,10 +824,13 @@ impl KhcBootApp {
                     .inner_margin(egui::Margin::symmetric(20.0, 14.0)),
             )
             .show(ctx, |ui| {
-                // Floating Apple HUD Toast pill (bottom-center, zero layout shift)
+                // Floating Apple HUD Toast pill (bottom-center, smooth slide/fade, click × to dismiss)
                 if let Some((ref msg, since)) = self.toast_msg.clone() {
-                    if since.elapsed() < Duration::from_secs(4) {
-                        ui::theme::apple_hud_toast(ctx, self.dark_mode, msg);
+                    let elapsed = since.elapsed().as_secs_f32();
+                    if elapsed < 4.0 {
+                        if ui::theme::apple_hud_toast(ctx, self.dark_mode, msg, elapsed) {
+                            self.toast_msg = None;
+                        }
                     } else {
                         self.toast_msg = None;
                     }
@@ -1052,6 +1124,27 @@ impl KhcBootApp {
                         ),
                     )
                 }
+                crate::PendingDangerAction::DeletePartition => (
+                    "XÓA PHÂN VÙNG đã chọn trên ổ đĩa?",
+                    format!(
+                        "Ổ đĩa: Disk {} · Phân vùng đang chọn sẽ bị xóa khỏi bảng phân vùng.\n\nHãy đảm bảo đã sao lưu dữ liệu quan trọng trước khi tiếp tục!",
+                        self.partition_pro.selected_disk_idx
+                    ),
+                ),
+                crate::PendingDangerAction::FormatVolume => (
+                    "ĐỊNH DẠNG NHANH (FORMAT) phân vùng đã chọn?",
+                    format!(
+                        "Ổ đĩa: Disk {} · Toàn bộ tệp tin trên phân vùng đang chọn sẽ bị xóa sạch sau khi Format!",
+                        self.partition_pro.selected_disk_idx
+                    ),
+                ),
+                crate::PendingDangerAction::RestoreKhcImage => (
+                    "KHÔI PHỤC ảnh .khcimg (GHI ĐÈ toàn bộ ổ đích)?",
+                    format!(
+                        "Tệp ảnh: {}\nĐích ghi đè: {}\n\nToàn bộ dữ liệu hiện tại trên thiết bị đích sẽ bị ghi đè hoàn toàn!",
+                        self.forensics.img_dest, self.forensics.img_restore_dest
+                    ),
+                ),
             };
             ui::theme::status_banner(ui, title, p.red);
             ui.add_space(8.0);
@@ -1078,6 +1171,15 @@ impl KhcBootApp {
                 crate::PendingDangerAction::CreateBootableUsb => {
                     self.usb_boot.creator_confirm_wipe = true;
                     self.usb_boot.create_bootable_usb_async();
+                }
+                crate::PendingDangerAction::DeletePartition => {
+                    self.partition_pro.delete_selected_partition_async();
+                }
+                crate::PendingDangerAction::FormatVolume => {
+                    self.partition_pro.format_volume_async();
+                }
+                crate::PendingDangerAction::RestoreKhcImage => {
+                    self.forensics.start_restore_khc_image(false);
                 }
             }
         }
@@ -1306,21 +1408,63 @@ impl KhcBootApp {
             ),
             (
                 "⚡ Chạy Kiểm tra 1 chạm (Quick Pass)",
-                "quick pass test all",
+                "quick pass test all kiem tra nhanh",
                 None,
             ),
             (
                 "◐ Chuyển giao diện Sáng / Tối (Dark / Light)",
-                "theme dark light",
+                "theme dark light sang toi giao dien",
+                None,
+            ),
+            (
+                "🌐 Đổi ngôn ngữ Tiếng Việt / English (VI / EN)",
+                "lang language ngon ngu tieng viet english",
+                None,
+            ),
+            (
+                "◧ Thu gọn / Mở rộng Sidebar (Ctrl+B)",
+                "sidebar compact collapse thu gon thanh ben",
+                None,
+            ),
+            (
+                "★ Bật / Tắt chế độ Chuyên gia (PRO / Cơ bản)",
+                "pro mode basic chuyen gia co ban",
+                None,
+            ),
+            (
+                "⚙ Mở Cài đặt KHC Boot (Màu nhấn · Zoom · Cập nhật)",
+                "settings cai dat mau nhan accent zoom",
                 None,
             ),
         ];
-        let q = self.cmd_palette_query.trim().to_ascii_lowercase();
+        let fold_vn = |s: &str| -> String {
+            s.chars()
+                .map(|c| match c {
+                    'á' | 'à' | 'ả' | 'ã' | 'ạ' | 'ă' | 'ắ' | 'ằ' | 'ẳ' | 'ẵ' | 'ặ' | 'â' | 'ấ'
+                    | 'ầ' | 'ẩ' | 'ẫ' | 'ậ' | 'Á' | 'À' | 'Ả' | 'Ã' | 'Ạ' | 'Ă' | 'Ắ' | 'Ằ'
+                    | 'Ẳ' | 'Ẵ' | 'Ặ' | 'Â' | 'Ấ' | 'Ầ' | 'Ẩ' | 'Ẫ' | 'Ậ' => 'a',
+                    'đ' | 'Đ' => 'd',
+                    'é' | 'è' | 'ẻ' | 'ẽ' | 'ẹ' | 'ê' | 'ế' | 'ề' | 'ể' | 'ễ' | 'ệ' | 'É' | 'È'
+                    | 'Ẻ' | 'Ẽ' | 'Ẹ' | 'Ê' | 'Ế' | 'Ề' | 'Ể' | 'Ễ' | 'Ệ' => 'e',
+                    'í' | 'ì' | 'ỉ' | 'ĩ' | 'ị' | 'Í' | 'Ì' | 'Ỉ' | 'Ĩ' | 'Ị' => 'i',
+                    'ó' | 'ò' | 'ỏ' | 'õ' | 'ọ' | 'ô' | 'ố' | 'ồ' | 'ổ' | 'ỗ' | 'ộ' | 'ơ' | 'ớ'
+                    | 'ờ' | 'ở' | 'ỡ' | 'ợ' | 'Ó' | 'Ò' | 'Ỏ' | 'Õ' | 'Ọ' | 'Ô' | 'Ố' | 'Ồ'
+                    | 'Ổ' | 'Ỗ' | 'Ộ' | 'Ơ' | 'Ớ' | 'Ờ' | 'Ở' | 'Ỡ' | 'Ợ' => 'o',
+                    'ú' | 'ù' | 'ủ' | 'ũ' | 'ụ' | 'ư' | 'ứ' | 'ừ' | 'ử' | 'ữ' | 'ự' | 'Ú' | 'Ù'
+                    | 'Ủ' | 'Ũ' | 'Ụ' | 'Ư' | 'Ứ' | 'Ừ' | 'Ử' | 'Ữ' | 'Ự' => 'u',
+                    'ý' | 'ỳ' | 'ỷ' | 'ỹ' | 'ỵ' | 'Ý' | 'Ỳ' | 'Ỷ' | 'Ỹ' | 'Ỵ' => {
+                        'y'
+                    }
+                    other => other.to_ascii_lowercase(),
+                })
+                .collect()
+        };
+        let q = fold_vn(self.cmd_palette_query.trim());
         let filtered: Vec<(usize, &str, Option<Tab>)> = entries
             .iter()
             .enumerate()
             .filter(|(_, (title, keys, _))| {
-                q.is_empty() || title.to_ascii_lowercase().contains(&q) || keys.contains(&q)
+                q.is_empty() || fold_vn(title).contains(&q) || keys.contains(&q)
             })
             .map(|(idx, (title, _, tab_opt))| (idx, *title, *tab_opt))
             .collect();
@@ -1438,19 +1582,54 @@ impl KhcBootApp {
         if let Some((idx, tab_opt)) = chosen {
             if let Some(t) = tab_opt {
                 self.active_tab = t;
-            } else if idx == entries.len() - 2 {
-                self.start_quick_pass();
             } else {
-                self.dark_mode = !self.dark_mode;
-                apply_app_style(ctx, self.dark_mode);
-                self.toast_msg = Some((
-                    if self.dark_mode {
-                        "Đã chuyển sang giao diện Tối".to_string()
-                    } else {
-                        "Đã chuyển sang giao diện Sáng".to_string()
-                    },
-                    Instant::now(),
-                ));
+                let action_offset = entries.len().saturating_sub(idx);
+                match action_offset {
+                    6 => self.start_quick_pass(),
+                    5 => {
+                        self.dark_mode = !self.dark_mode;
+                        apply_app_style(ctx, self.dark_mode);
+                        self.toast_msg = Some((
+                            if self.dark_mode {
+                                "Đã chuyển sang giao diện Tối".to_string()
+                            } else {
+                                "Đã chuyển sang giao diện Sáng".to_string()
+                            },
+                            Instant::now(),
+                        ));
+                    }
+                    4 => {
+                        self.lang = self.lang.toggle();
+                        self.persist_settings();
+                        self.toast_msg = Some((
+                            self.lang
+                                .tr(
+                                    "Đã chuyển ngôn ngữ: Tiếng Việt",
+                                    "Switched language: English",
+                                )
+                                .to_string(),
+                            Instant::now(),
+                        ));
+                    }
+                    3 => {
+                        self.sidebar_collapsed = !self.sidebar_collapsed;
+                    }
+                    2 => {
+                        self.pro_mode = !self.pro_mode;
+                        self.persist_settings();
+                        self.toast_msg = Some((
+                            if self.pro_mode {
+                                "Đã bật chế độ Chuyên gia (PRO)".to_string()
+                            } else {
+                                "Đã chuyển sang chế độ Cơ bản".to_string()
+                            },
+                            Instant::now(),
+                        ));
+                    }
+                    _ => {
+                        self.settings_open = true;
+                    }
+                }
             }
             close = true;
         }

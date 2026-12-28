@@ -383,21 +383,50 @@ impl KhcBootApp {
         });
 
         ui.add_space(10.0);
+        let p = palette(self.dark_mode);
         crate::ui::theme::strong(ui, "Danh sách ổ đĩa:");
-        egui::Grid::new("disk_grid").striped(true).show(ui, |ui| {
-            crate::ui::theme::strong(ui, "Ổ");
-            crate::ui::theme::strong(ui, "Loại");
-            crate::ui::theme::strong(ui, "FS");
-            crate::ui::theme::strong(ui, "Trống / Tổng");
-            ui.end_row();
-            for d in &s.disks {
-                ui.label(&d.mount_point);
-                ui.label(&d.kind);
-                ui.label(&d.file_system);
-                ui.label(format!("{:.1} GB / {:.1} GB", d.free_gb, d.total_gb));
+        egui::Grid::new("disk_grid")
+            .striped(true)
+            .spacing([12.0, 6.0])
+            .show(ui, |ui| {
+                crate::ui::theme::strong(ui, "Ổ");
+                crate::ui::theme::strong(ui, "Loại");
+                crate::ui::theme::strong(ui, "FS");
+                crate::ui::theme::strong(ui, "Mức sử dụng");
+                crate::ui::theme::strong(ui, "Trống / Tổng");
                 ui.end_row();
-            }
-        });
+                for d in &s.disks {
+                    ui.label(egui::RichText::new(&d.mount_point).strong());
+                    crate::ui::theme::status_pill(ui, &d.kind, p.blue);
+                    ui.label(&d.file_system);
+                    let used_frac = if d.total_gb > 0.0 {
+                        ((d.total_gb - d.free_gb) / d.total_gb).clamp(0.0, 1.0) as f32
+                    } else {
+                        0.0
+                    };
+                    let bar_col = if used_frac > 0.88 {
+                        p.red
+                    } else if used_frac > 0.72 {
+                        p.orange
+                    } else {
+                        p.green
+                    };
+                    ui.allocate_ui_with_layout(
+                        egui::vec2(140.0, 14.0),
+                        egui::Layout::left_to_right(egui::Align::Center),
+                        |ui| {
+                            apple_progress(
+                                ui,
+                                used_frac,
+                                bar_col,
+                                Some(&format!("{:.0}%", used_frac * 100.0)),
+                            );
+                        },
+                    );
+                    ui.label(format!("{:.1} GB / {:.1} GB", d.free_gb, d.total_gb));
+                    ui.end_row();
+                }
+            });
 
         ui.add_space(12.0);
         crate::ui::theme::hwrap(ui, &mut |ui| {
@@ -581,7 +610,76 @@ impl KhcBootApp {
                 }
             });
             ui.add_space(6.0);
-            ui.strong(self.disk_bench.status_msg());
+            crate::ui::theme::status_banner(ui, &self.disk_bench.status_msg(), p.blue);
+            if let Some(res) = self.disk_bench.last_result() {
+                ui.add_space(10.0);
+                let seq_max = res.seq_read_mb_s.max(res.seq_write_mb_s).max(500.0);
+                let r4k_max = res.rand4k_read_mb_s.max(res.rand4k_write_mb_s).max(50.0);
+                let tier_col = |mb_s: f64, high: f64, mid: f64| {
+                    if mb_s >= high {
+                        p.green
+                    } else if mb_s >= mid {
+                        p.blue
+                    } else if mb_s >= mid * 0.35 {
+                        p.orange
+                    } else {
+                        p.red
+                    }
+                };
+                let bars = [
+                    (
+                        "Seq Read (Tuần tự đọc)",
+                        res.seq_read_mb_s,
+                        seq_max,
+                        format!("{:.1} MB/s", res.seq_read_mb_s),
+                        tier_col(res.seq_read_mb_s, 1500.0, 400.0),
+                    ),
+                    (
+                        "Seq Write (Tuần tự ghi)",
+                        res.seq_write_mb_s,
+                        seq_max,
+                        format!("{:.1} MB/s", res.seq_write_mb_s),
+                        tier_col(res.seq_write_mb_s, 1200.0, 350.0),
+                    ),
+                    (
+                        "4K Random Read (QD8)",
+                        res.rand4k_read_mb_s,
+                        r4k_max,
+                        format!(
+                            "{:.1} MB/s  ({:.0} IOPS)",
+                            res.rand4k_read_mb_s, res.rand4k_read_iops
+                        ),
+                        tier_col(res.rand4k_read_mb_s, 150.0, 40.0),
+                    ),
+                    (
+                        "4K Random Write (QD8)",
+                        res.rand4k_write_mb_s,
+                        r4k_max,
+                        format!(
+                            "{:.1} MB/s  ({:.0} IOPS)",
+                            res.rand4k_write_mb_s, res.rand4k_write_iops
+                        ),
+                        tier_col(res.rand4k_write_mb_s, 120.0, 30.0),
+                    ),
+                ];
+                egui::Grid::new("disk_bench_bars")
+                    .num_columns(2)
+                    .spacing([12.0, 8.0])
+                    .show(ui, |ui| {
+                        for (label, val, max_v, txt, col) in bars {
+                            ui.label(egui::RichText::new(label).strong());
+                            let frac = (val / max_v).clamp(0.02, 1.0) as f32;
+                            ui.allocate_ui_with_layout(
+                                egui::vec2(320.0, 16.0),
+                                egui::Layout::left_to_right(egui::Align::Center),
+                                |ui| {
+                                    apple_progress(ui, frac, col, Some(&txt));
+                                },
+                            );
+                            ui.end_row();
+                        }
+                    });
+            }
         });
     }
 

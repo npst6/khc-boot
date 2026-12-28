@@ -633,41 +633,100 @@ pub fn setting_row(
     }
 }
 
-/// Floating Apple macOS HUD Toast pill at bottom-center (zero layout shift).
+/// Floating Apple macOS HUD Toast pill at bottom-center with smooth slide-up,
+/// fade-in/out, semantic accent icon, and quick dismiss (`×`). Returns `true` if dismissed.
 #[inline(never)]
-pub fn apple_hud_toast(ctx: &egui::Context, dark: bool, msg: &str) {
+pub fn apple_hud_toast(ctx: &egui::Context, dark: bool, msg: &str, elapsed_secs: f32) -> bool {
     let p = palette(dark);
+    let fade_in = (elapsed_secs / 0.18).clamp(0.0, 1.0);
+    let fade_out = ((4.0 - elapsed_secs) / 0.45).clamp(0.0, 1.0);
+    let alpha = (fade_in * fade_out).clamp(0.0, 1.0);
+    if alpha <= 0.01 {
+        return false;
+    }
+    if !(0.18..=3.55).contains(&elapsed_secs) {
+        ctx.request_repaint();
+    }
+    let slide_y = -24.0 + (1.0 - fade_in) * 14.0;
+    let lower = msg.to_lowercase();
+    let (accent, glyph) = if lower.contains("lỗi")
+        || lower.contains("thất bại")
+        || lower.contains("chặn")
+        || lower.contains("error")
+        || lower.contains("fail")
+    {
+        (p.red, "✕")
+    } else if lower.contains("cảnh báo") || lower.contains("warn") || lower.contains("chú ý") {
+        (p.orange, "⚠")
+    } else if lower.contains("đã ")
+        || lower.contains("xong")
+        || lower.contains("thành công")
+        || lower.contains("saved")
+        || lower.contains("hoàn tất")
+        || lower.contains("ok")
+    {
+        (p.green, "✓")
+    } else {
+        (p.blue, "ℹ")
+    };
+    let a = |base: u8| ((base as f32) * alpha).round() as u8;
     let (bg, fg) = if dark {
         (
-            egui::Color32::from_rgba_unmultiplied(44, 44, 52, 242),
-            egui::Color32::from_rgb(245, 245, 247),
+            egui::Color32::from_rgba_unmultiplied(40, 42, 50, a(244)),
+            egui::Color32::from_rgba_unmultiplied(245, 245, 247, a(255)),
         )
     } else {
         (
-            egui::Color32::from_rgba_unmultiplied(28, 28, 34, 236),
-            egui::Color32::WHITE,
+            egui::Color32::from_rgba_unmultiplied(26, 28, 34, a(238)),
+            egui::Color32::from_rgba_unmultiplied(255, 255, 255, a(255)),
         )
     };
+    let accent_a =
+        egui::Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), a(255));
+    let mut dismissed = false;
     egui::Area::new(egui::Id::new("khc_hud_toast"))
-        .anchor(egui::Align2::CENTER_BOTTOM, [0.0, -24.0])
+        .anchor(egui::Align2::CENTER_BOTTOM, [0.0, slide_y])
         .order(egui::Order::Foreground)
-        .interactable(false)
         .show(ctx, |ui| {
             egui::Frame::none()
                 .fill(bg)
-                .stroke(egui::Stroke::new(1.0_f32, p.card_stroke.color))
+                .stroke(egui::Stroke::new(
+                    1.0_f32,
+                    egui::Color32::from_rgba_unmultiplied(
+                        accent.r(),
+                        accent.g(),
+                        accent.b(),
+                        a(130),
+                    ),
+                ))
                 .rounding(egui::Rounding::same(99.0))
-                .inner_margin(egui::Margin::symmetric(16.0, 8.0))
+                .inner_margin(egui::Margin::symmetric(14.0, 8.0))
                 .show(ui, |ui| {
                     ui.horizontal(|ui| {
-                        let (dot_r, _) =
-                            ui.allocate_exact_size(egui::vec2(8.0, 8.0), egui::Sense::hover());
-                        ui.painter().circle_filled(dot_r.center(), 4.0, p.green);
-                        ui.add_space(4.0);
+                        ui.label(
+                            egui::RichText::new(glyph)
+                                .size(13.0)
+                                .strong()
+                                .color(accent_a),
+                        );
+                        ui.add_space(2.0);
                         ui.label(egui::RichText::new(msg).size(12.5).strong().color(fg));
+                        ui.add_space(6.0);
+                        if ui
+                            .add(
+                                egui::Button::new(egui::RichText::new("×").size(13.0).color(
+                                    egui::Color32::from_rgba_unmultiplied(200, 205, 215, a(210)),
+                                ))
+                                .frame(false),
+                            )
+                            .clicked()
+                        {
+                            dismissed = true;
+                        }
                     });
                 });
         });
+    dismissed
 }
 
 /// Compact labeled single-line text input (uniform 28px Apple control height).
@@ -1170,7 +1229,7 @@ mod tests {
                             "apple_toggle/apple_progress/setting_row must stay compact vertically"
                         );
                         empty_state(ui, UiIcon::Usb, "Empty", "Hint");
-                        apple_hud_toast(ctx, dark, "Saved");
+                        let _ = apple_hud_toast(ctx, dark, "Saved", 0.5);
                         copyable_log(ui, "empty_log", "   ");
                         let top = ui.cursor().min;
                         copyable_log(ui, "log1", "Line 1\nLine 2");

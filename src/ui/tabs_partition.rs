@@ -370,7 +370,7 @@ impl KhcBootApp {
                         self.partition_pro.shrink_volume_async(false);
                     }
                     if small_btn(ui, ok, "Định dạng nhanh (Format)") {
-                        self.partition_pro.format_volume_async();
+                        self.pending_danger = Some(crate::PendingDangerAction::FormatVolume);
                     }
                     if small_btn(ui, ok, "Đặt Active (MBR)") {
                         self.partition_pro.set_selected_partition_active_async();
@@ -391,7 +391,7 @@ impl KhcBootApp {
                         self.partition_pro.clean_convert_selected_disk_async(false);
                     }
                     if apple_button_enabled(ui, ok, "Xóa phân vùng chọn", p.red).clicked() {
-                        self.partition_pro.delete_selected_partition_async();
+                        self.pending_danger = Some(crate::PendingDangerAction::DeletePartition);
                     }
                 }
             });
