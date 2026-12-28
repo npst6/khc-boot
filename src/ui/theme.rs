@@ -755,6 +755,24 @@ pub fn dir_input_browse(
     false
 }
 
+/// Numbered circular stepper header (`[1] Title`) for clean multi-step workflows.
+#[inline(never)]
+pub fn step_header(ui: &mut egui::Ui, step: u8, accent: egui::Color32, title: &str) {
+    ui.horizontal(|ui| {
+        let (r, _) = ui.allocate_exact_size(egui::vec2(20.0, 20.0), egui::Sense::hover());
+        ui.painter().circle_filled(r.center(), 9.5, accent);
+        ui.painter().text(
+            r.center(),
+            egui::Align2::CENTER_CENTER,
+            format!("{step}"),
+            egui::FontId::proportional(11.5),
+            egui::Color32::WHITE,
+        );
+        ui.add_space(2.0);
+        ui.label(egui::RichText::new(title).strong().size(13.5));
+    });
+}
+
 /// Translucent macOS / Linear notification & callout banner with crisp 3.5px left accent stripe.
 #[inline(never)]
 pub fn status_banner(ui: &mut egui::Ui, text: &str, color: egui::Color32) {

@@ -2,7 +2,7 @@ use crate::modules::disk_forensics::BlockGrade;
 use crate::ui::theme::{
     apple_button, apple_button_enabled, apple_page_header, apple_progress, apple_segmented_bar,
     apple_toggle, copyable_log, dir_input_browse, file_input_browse, labeled_input,
-    labeled_input_hint, palette, show_card, small_btn, status_pill,
+    labeled_input_hint, palette, show_card, small_btn, status_banner, status_pill, step_header,
 };
 use crate::KhcBootApp;
 use eframe::egui;
@@ -44,7 +44,8 @@ impl KhcBootApp {
             ui.add_space(4.0);
             apple_progress(ui, pct / 100.0, p.blue, Some(&format!("{pct:.0}%")));
         }
-        ui.label(egui::RichText::new(self.forensics.status()).color(p.blue));
+        status_banner(ui, &self.forensics.status(), p.blue);
+        ui.add_space(4.0);
         apple_segmented_bar(
             ui,
             self.dark_mode,
@@ -59,8 +60,11 @@ impl KhcBootApp {
         // 1) Surface Bad-Block Scanner + Live Heatmap
         if self.forensics_subtab == 0 {
             show_card(ui, self.dark_mode, &mut |ui| {
-                ui.strong(
-                    "1. Quét Bề Mặt Ổ Đĩa & Bản Đồ Bad Sector (Chỉ đọc · An toàn cho HDD/SSD yếu)",
+                step_header(
+                    ui,
+                    1,
+                    p.purple,
+                    "Quét Bề Mặt Ổ Đĩa & Bản Đồ Bad Sector (Chỉ đọc · An toàn)",
                 );
                 ui.add_space(4.0);
                 crate::ui::theme::hwrap(ui, &mut |ui| {

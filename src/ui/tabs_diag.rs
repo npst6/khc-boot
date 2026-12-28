@@ -699,14 +699,27 @@ impl KhcBootApp {
                 let samples = self.pro_diag.ping_samples();
                 if !samples.is_empty() {
                     let (rect, _) = ui.allocate_exact_size(
-                        egui::vec2(ui.available_width().max(180.0), 46.0),
+                        egui::vec2(ui.available_width().max(180.0), 54.0),
                         egui::Sense::hover(),
                     );
                     let painter = ui.painter_at(rect);
-                    painter.rect_filled(rect, 6.0, ui.visuals().extreme_bg_color);
+                    painter.rect_filled(rect, 8.0, p.canvas_bg);
+                    painter.rect_stroke(rect, 8.0, p.card_stroke);
+                    let grid_col = egui::Color32::from_rgba_unmultiplied(140, 140, 155, 26);
+                    for frac in [0.33_f32, 0.66_f32] {
+                        let gy = rect.bottom() - frac * rect.height();
+                        painter.line_segment(
+                            [
+                                egui::pos2(rect.left() + 4.0, gy),
+                                egui::pos2(rect.right() - 4.0, gy),
+                            ],
+                            egui::Stroke::new(1.0_f32, grid_col),
+                        );
+                    }
                     let max_ms = samples.iter().flatten().copied().fold(20.0f32, f32::max);
                     let n = samples.len().max(1) as f32;
                     let bw = (rect.width() - 8.0) / n;
+                    let mut last_dot: Option<(egui::Pos2, egui::Color32)> = None;
                     for (i, s) in samples.iter().enumerate() {
                         let x0 = rect.left() + 4.0 + i as f32 * bw;
                         let (h, col) = match s {
@@ -719,15 +732,28 @@ impl KhcBootApp {
                                 } else {
                                     p.red
                                 };
-                                (frac * (rect.height() - 8.0), c)
+                                (frac * (rect.height() - 10.0), c)
                             }
-                            None => (rect.height() - 8.0, p.red),
+                            None => (rect.height() - 10.0, p.red),
                         };
                         let bar = egui::Rect::from_min_max(
                             egui::pos2(x0, rect.bottom() - 4.0 - h),
                             egui::pos2((x0 + bw - 2.0).max(x0 + 2.0), rect.bottom() - 4.0),
                         );
-                        painter.rect_filled(bar, 2.0, col);
+                        painter.rect_filled(
+                            bar,
+                            2.5,
+                            egui::Color32::from_rgba_unmultiplied(col.r(), col.g(), col.b(), 195),
+                        );
+                        last_dot = Some((egui::pos2(bar.center().x, bar.top()), col));
+                    }
+                    if let Some((pt, col)) = last_dot {
+                        painter.circle_filled(
+                            pt,
+                            4.5,
+                            egui::Color32::from_rgba_unmultiplied(col.r(), col.g(), col.b(), 80),
+                        );
+                        painter.circle_filled(pt, 2.5, col);
                     }
                 }
                 copyable_log(ui, "battery_log", &self.pro_diag.battery_report());

@@ -698,6 +698,44 @@ impl KhcBootApp {
                         .size(11.0)
                         .color(p.blue),
                     );
+                    // Global background task indicator (visible across all tabs)
+                    let active_bg: Option<(&str, Tab)> = if self.net_deploy.is_deploy_running() {
+                        Some(("Đang cài Windows...", Tab::NetDeploy))
+                    } else if self.usb_boot.is_running() {
+                        Some(("Đang xử lý USB Boot...", Tab::UsbBoot))
+                    } else if self.downloader.is_running() {
+                        Some(("Đang tải/cài phần mềm...", Tab::Downloader))
+                    } else if self.forensics.is_busy() {
+                        Some(("Đang quét/cứu dữ liệu...", Tab::Forensics))
+                    } else if self.partition_pro.is_busy() {
+                        Some(("Đang xử lý phân vùng...", Tab::Partition))
+                    } else if self.disk_bench.is_running() {
+                        Some(("Đang đo tốc độ SSD...", Tab::Disk))
+                    } else if self.stress.is_running() || self.stress.is_ram_running() {
+                        Some(("Đang Stress CPU/RAM...", Tab::Stress))
+                    } else if self.offline_win.is_busy() {
+                        Some(("Đang sửa lỗi Windows...", Tab::OfflineWin))
+                    } else {
+                        None
+                    };
+                    if let Some((task_lbl, task_tab)) = active_bg {
+                        ui.label(egui::RichText::new("·").size(11.0).weak());
+                        ui.spinner();
+                        if ui
+                            .add(
+                                egui::Label::new(
+                                    egui::RichText::new(task_lbl)
+                                        .size(11.0)
+                                        .strong()
+                                        .color(p.green),
+                                )
+                                .sense(egui::Sense::click()),
+                            )
+                            .clicked()
+                        {
+                            self.active_tab = task_tab;
+                        }
+                    }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         ui.label(
                             egui::RichText::new(concat!("v", env!("CARGO_PKG_VERSION")))
