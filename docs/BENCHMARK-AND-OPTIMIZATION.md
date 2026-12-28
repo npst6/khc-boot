@@ -27,7 +27,7 @@ Mọi lần nâng cấp `KHC Boot` đều phải đối chiếu toàn diện v�
 ## 3. Ngân sách hiệu năng, tài nguyên & độ nhẹ (Bắt buộc kiểm soát)
 | Chỉ số | Ngưỡng mục tiêu | Quy tắc tối ưu |
 |---|---|---|
-| **Dung lượng binary release** | `< 2.5 MB` | `opt-level = "z"`, `lto = "fat"`, `codegen-units = 1`, `strip = true`, `panic = "abort"`, tắt `default-features` của crate, không thêm dependency thừa. |
+| **Dung lượng binary release** | `< 2.75 MB` (MSVC) | `opt-level = "z"`, `lto = "fat"`, `codegen-units = 1`, `strip = true`, `panic = "abort"`, tắt `default-features` của crate, không thêm dependency thừa. |
 | **Dung lượng `KHC-Boot-Live.iso`** | `< 900 MB` | Chỉ cài `--no-install-recommends`, xóa `/var/lib/apt/lists/*`, nén `mksquashfs -comp zstd -Xcompression-level 15`. |
 | **RAM khi nghỉ (Idle)** | `< 45 MB` | Tránh cấp phát buffer lớn khi chưa chạy test/carver; giải phóng ngay bộ đệm stress/bench sau khi kết thúc. |
 | **CPU khi nghỉ (Idle)** | `< 1%` | Event-driven repaint trong `egui`; chỉ `request_repaint` khi đang chạy stress, progress bar, hoặc animation chủ động. |

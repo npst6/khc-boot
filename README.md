@@ -5,7 +5,7 @@
 Chạy mượt trên **cả máy đời cũ cấu hình yếu**, dùng được trên **Windows 10/11, USB cứu hộ, Linux và macOS** — không quảng cáo, không báo nhầm virus, tải về mở lên dùng ngay.
 
 <!-- AUTO:META:START -->
-**Version:** `v3.9.0` · **Binary:** `~2.0 MB` · **Tests:** `127` unit tests · **Modules:** `23` Rust modules
+**Version:** `v3.9.0` · **Binary:** `2.83 MB` · **Tests:** `127` unit tests · **Modules:** `24` Rust modules
 <!-- AUTO:META:END -->
 
 > 🌐 **Trang giới thiệu & hướng dẫn có hình:** https://npst6.github.io/khc-boot/  
@@ -64,9 +64,9 @@ khc-boot/
 |       |-- crypto_vault.rs      # Pure-Rust ChaCha20-Poly1305 AEAD (RFC 8439) + PBKDF2-SHA256 .khcenc File Vault
 |       |-- disk_bench.rs        # Unbuffered Direct I/O SSD Bench (Sequential + Multi-Thread 4K QD8)
 |       |-- disk_forensics/      # Surface Bad-Block Heatmap, Deleted File Carver (6 formats) & SHA-256 Disk Imaging
+|       |-- downloader.rs        # Official OS & Cross-Platform KHC Boot Downloader
 |       |-- downloader_catalog.rs # KHC Boot module
 |       |-- downloader_pkg.rs    # KHC Boot module
-|       |-- downloader.rs        # Official OS & Cross-Platform KHC Boot Downloader
 |       |-- ed25519_verify.rs    # KHC Boot module
 |       |-- gpu_shader.rs        # GLSL 330 Hardware GPU Stress Engine (Raymarching + Incremental VRAM)
 |       |-- launcher.rs          # Cross-Platform Tools/ Folder Scanner (.exe / .app / .sh / exec)
@@ -74,14 +74,15 @@ khc-boot/
 |       |-- offline_win/         # BitLocker 48-Digit Unlock, BCD Backup/Restore, WIM Partition Backup & Driver Harvester
 |       |-- partition_pro/       # Visual Disk Utility Map, Non-Destructive NTFS Resize & 1-Click Windows OS Migration
 |       |-- peripherals.rs       # Screen 6-color, 104-key, Mouse Hz/Sensor Pad/Double-click, Audio
-|       |-- platform_os.rs       # KHC Boot module
 |       |-- platform.rs          # Cross-Platform OS Layer (ShellExecuteW, PlaySoundW, silent_cmd, power)
+|       |-- platform_os.rs       # KHC Boot module
 |       |-- pro_diag/            # MAIN/Driver Code 43, SMART, CPU/RAM Bench, Multi-GPU Telemetry, Net
 |       |-- report.rs            # Hardware Inspection Report (HTML PDF + JSON) & Auto Pass/Fail
 |       |-- rescue.rs            # Customer Data Backup, Locale-Safe Key/Wi-Fi, Offline DISM/SFC, MBR2GPT
 |       |-- stress.rs            # Multi-thread CPU Stress + Physical-Locked (VirtualLock/mlock) RAM Test
 |       |-- sysinfo_probe.rs     # Cross-Platform Hardware Probe (Windows / Linux / macOS)
 |       |-- updater.rs           # Pure Rust Self-Updater (GitHub Releases API + Pure-Rust SHA-256 Verify)
+|       |-- updater_tests.rs     # KHC Boot module
 |       |-- usb_boot/            # Cross-Platform USB Boot Scanner (Win/Linux/macOS) & Fast ISO Copy
 |       \-- winpe_shell/         # WinPE Desktop Shell, Multi-OS Wi-Fi GUI, Async File Manager & Recovery
 |-- scripts/update-readme.ps1    # Auto-sync version, tests & module tree into README.md

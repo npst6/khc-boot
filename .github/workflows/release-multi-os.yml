@@ -25,6 +25,7 @@ permissions:
 env:
   CARGO_INCREMENTAL: 0
   CARGO_TERM_COLOR: always
+  KHC_RELEASE_PUBKEY_HEX: ${{ secrets.KHC_RELEASE_PUBKEY_HEX }}
 
 jobs:
   # Stage 1 (ALL parallel across dedicated runners): Verify + OS Builds fan out simultaneously!
@@ -507,6 +508,21 @@ jobs:
           sha256sum khc-boot-* $( [ -s KHC-Boot-Live.iso ] && echo KHC-Boot-Live.iso ) HUONG-DAN-SU-DUNG.md > SHA256SUMS.txt
           sha256sum -c SHA256SUMS.txt
           cat SHA256SUMS.txt
+      - name: Optional Ed25519 Manifest Signing (SHA256SUMS.txt.sig)
+        working-directory: dist
+        env:
+          KHC_RELEASE_ED25519_PEM: ${{ secrets.KHC_RELEASE_ED25519_PEM }}
+        run: |
+          if [ -n "${KHC_RELEASE_ED25519_PEM:-}" ]; then
+            umask 077
+            printf '%s\n' "$KHC_RELEASE_ED25519_PEM" > /tmp/khc-ed25519.pem
+            trap 'rm -f /tmp/khc-ed25519.pem' EXIT
+            openssl pkeyutl -sign -inkey /tmp/khc-ed25519.pem -rawin -in SHA256SUMS.txt -out SHA256SUMS.txt.sig
+            test "$(wc -c < SHA256SUMS.txt.sig)" -eq 64 || { echo "::error::Invalid Ed25519 signature size"; exit 1; }
+            echo "Signed SHA256SUMS.txt -> SHA256SUMS.txt.sig (64 bytes RFC 8032 Ed25519)"
+          else
+            echo "KHC_RELEASE_ED25519_PEM secret not configured; skipping SHA256SUMS.txt.sig."
+          fi
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}

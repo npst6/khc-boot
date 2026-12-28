@@ -222,10 +222,10 @@ impl KhcBootApp {
             self.dark_mode,
             &mut self.deploy_subtab,
             &[
-                "Cài Win 1 Nút",
-                "WinTune & SlimISO",
-                "Cài Win Tùy Biến",
-                "LAN HTTP & PXE",
+                self.lang.tr("Cài Win 1 Nút", "1-Click Windows"),
+                self.lang.tr("WinTune & SlimISO", "WinTune & SlimISO"),
+                self.lang.tr("Cài Win Tùy Biến", "Custom Win Deploy"),
+                self.lang.tr("LAN HTTP & PXE", "LAN HTTP & PXE"),
             ],
         );
 

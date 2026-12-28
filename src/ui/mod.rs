@@ -9,4 +9,5 @@ pub mod tabs_net_rescue;
 pub mod tabs_offline_win;
 pub mod tabs_partition;
 pub mod theme;
+pub mod theme_forms;
 pub mod theme_icons;

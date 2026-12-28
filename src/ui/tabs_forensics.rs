@@ -57,9 +57,10 @@ impl KhcBootApp {
             self.dark_mode,
             &mut self.forensics_subtab,
             &[
-                "Quét Bad & Cứu File",
-                "Ảnh Đĩa & Soi Hex",
-                "Linux/macOS/RAID & Vault",
+                self.lang.tr("Quét Bad & Cứu File", "Bad Scan & Recovery"),
+                self.lang.tr("Ảnh Đĩa & Soi Hex", "Disk Image & Hex"),
+                self.lang
+                    .tr("Linux/macOS/RAID & Vault", "Linux/macOS/RAID & Vault"),
             ],
         );
 
@@ -70,7 +71,10 @@ impl KhcBootApp {
                     ui,
                     1,
                     p.purple,
-                    "Quét Bề Mặt Ổ Đĩa & Bản Đồ Bad Sector (Chỉ đọc · An toàn)",
+                    self.lang.tr(
+                        "Quét Bề Mặt Ổ Đĩa & Bản Đồ Bad Sector (Chỉ đọc · An toàn)",
+                        "Surface Bad-Block Scanner & Live Heatmap (Read-Only · Safe)",
+                    ),
                 );
                 ui.add_space(4.0);
                 crate::ui::theme::hwrap(ui, &mut |ui| {

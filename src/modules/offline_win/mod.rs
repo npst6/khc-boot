@@ -1,4 +1,5 @@
 mod commands;
+mod commands_repair;
 mod uefi_boot;
 
 #[cfg(test)]

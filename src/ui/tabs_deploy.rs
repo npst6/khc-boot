@@ -663,7 +663,15 @@ impl KhcBootApp {
 
         ui.add_space(8.0);
         show_card(ui, self.dark_mode, &mut |ui| {
-            step_header(ui, 1, p.blue, "Ổ USB đang cắm trên máy (quản lý file ISO)");
+            step_header(
+                ui,
+                1,
+                p.blue,
+                self.lang.tr(
+                    "Ổ USB đang cắm trên máy (quản lý file ISO)",
+                    "Connected USB Drives (ISO Manager)",
+                ),
+            );
             if self.usb_boot.usb_drives.is_empty() {
                 empty_state(
                     ui,
@@ -718,7 +726,15 @@ impl KhcBootApp {
 
         ui.add_space(8.0);
         show_card(ui, self.dark_mode, &mut |ui| {
-            step_header(ui, 2, p.blue, "File ISO hiện đang có trên USB");
+            step_header(
+                ui,
+                2,
+                p.blue,
+                self.lang.tr(
+                    "File ISO hiện đang có trên USB",
+                    "ISO Files Currently on USB",
+                ),
+            );
             let mut confirm_del_idx: Option<usize> = None;
             let mut ask_del_idx: Option<usize> = None;
             let mut cancel_del = false;
@@ -755,7 +771,12 @@ impl KhcBootApp {
         ui.add_space(8.0);
         show_card(ui, self.dark_mode, &mut |ui| {
             crate::ui::theme::hwrap(ui, &mut |ui| {
-                step_header(ui, 3, p.teal, "Kho ISO trên máy");
+                step_header(
+                    ui,
+                    3,
+                    p.teal,
+                    self.lang.tr("Kho ISO trên máy", "Local ISO Library"),
+                );
                 if dir_input_browse(
                     ui,
                     "",

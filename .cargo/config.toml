@@ -6,6 +6,14 @@ rustflags = [
   "-C", "link-arg=/FILEALIGN:512",
 ]
 
+[target.aarch64-pc-windows-msvc]
+rustflags = [
+  "-C", "link-arg=/OPT:REF",
+  "-C", "link-arg=/OPT:ICF=10",
+  "-C", "link-arg=/DEBUG:NONE",
+  "-C", "link-arg=/FILEALIGN:512",
+]
+
 [target.x86_64-unknown-linux-gnu]
 rustflags = ["-C", "link-arg=-Wl,--gc-sections"]
 

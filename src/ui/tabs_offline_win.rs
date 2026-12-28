@@ -36,9 +36,9 @@ impl KhcBootApp {
             self.dark_mode,
             &mut self.offline_subtab,
             &[
-                "BitLocker & Boot/BCD",
-                "WIM/ESD & Driver",
-                "Live OS & Offline",
+                self.lang.tr("BitLocker & Boot/BCD", "BitLocker & Boot/BCD"),
+                self.lang.tr("WIM/ESD & Driver", "WIM/ESD & Drivers"),
+                self.lang.tr("Live OS & Offline", "Live OS & Offline"),
             ],
         );
 
