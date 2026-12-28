@@ -323,7 +323,7 @@ jobs:
 
   build-macos-x64:
     name: Build macOS Intel x64
-    runs-on: macos-14
+    runs-on: macos-15-intel
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -515,7 +515,70 @@ jobs:
           if [[ "$TAG" != v* ]]; then
             TAG="v$(grep -m1 '^version' Cargo.toml | sed -E 's/.*"([^"]+)".*/\1/')"
           fi
-          gh release create "$TAG" dist/* \
-            --repo "${GITHUB_REPOSITORY}" \
-            --title "KHC Boot $TAG (Windows · Linux · macOS)" \
-            --generate-notes || gh release upload "$TAG" dist/* --repo "${GITHUB_REPOSITORY}" --clobber
+          if command -v gh >/dev/null 2>&1; then
+            gh release create "$TAG" dist/* \
+              --repo "${GITHUB_REPOSITORY}" \
+              --title "KHC Boot $TAG (Windows · Linux · macOS)" \
+              --generate-notes || gh release upload "$TAG" dist/* --repo "${GITHUB_REPOSITORY}" --clobber
+          else
+            echo "gh CLI not installed on runner; publishing via GitHub REST API (curl + python3)..."
+            export TAG
+            python3 - <<'PY'
+          import glob, json, os, subprocess, sys, urllib.error, urllib.parse, urllib.request
+
+          repo = os.environ["GITHUB_REPOSITORY"]
+          tag = os.environ["TAG"]
+          token = os.environ["GH_TOKEN"]
+          headers = {
+              "Authorization": f"Bearer {token}",
+              "Accept": "application/vnd.github+json",
+              "X-GitHub-Api-Version": "2022-11-28",
+              "User-Agent": "khc-boot-release-ci",
+          }
+
+          def api(method, url, body=None):
+              data = json.dumps(body).encode() if body is not None else None
+              req = urllib.request.Request(url, data=data, headers=headers, method=method)
+              if data is not None:
+                  req.add_header("Content-Type", "application/json")
+              with urllib.request.urlopen(req, timeout=60) as resp:
+                  return json.loads(resp.read().decode())
+
+          try:
+              rel = api("GET", f"https://api.github.com/repos/{repo}/releases/tags/{urllib.parse.quote(tag)}")
+          except urllib.error.HTTPError as e:
+              if e.code != 404:
+                  raise
+              rel = api("POST", f"https://api.github.com/repos/{repo}/releases", {
+                  "tag_name": tag,
+                  "name": f"KHC Boot {tag} (Windows · Linux · macOS)",
+                  "generate_release_notes": True,
+              })
+
+          existing = {a["name"]: a["id"] for a in rel.get("assets", [])}
+          upload_base = rel["upload_url"].split("{")[0]
+          for path in sorted(glob.glob("dist/*")):
+              if not os.path.isfile(path):
+                  continue
+              name = os.path.basename(path)
+              if name in existing:
+                  req = urllib.request.Request(
+                      f"https://api.github.com/repos/{repo}/releases/assets/{existing[name]}",
+                      headers=headers,
+                      method="DELETE",
+                  )
+                  urllib.request.urlopen(req, timeout=60).read()
+              url = f"{upload_base}?name={urllib.parse.quote(name)}"
+              print(f"Uploading {name} ({os.path.getsize(path)} bytes)...")
+              subprocess.run([
+                  "curl", "-fsSL", "--retry", "3", "--retry-delay", "3",
+                  "-X", "POST",
+                  "-H", f"Authorization: Bearer {token}",
+                  "-H", "Accept: application/vnd.github+json",
+                  "-H", "Content-Type: application/octet-stream",
+                  "--data-binary", f"@{path}",
+                  url,
+              ], check=True, stdout=subprocess.DEVNULL)
+          print(f"Published {tag} successfully!")
+          PY
+          fi
