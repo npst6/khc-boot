@@ -261,7 +261,7 @@ jobs:
 
   build-macos-arm64:
     name: Build macOS ARM64 + Verify
-    runs-on: macos-15
+    runs-on: macos-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
@@ -314,7 +314,7 @@ jobs:
 
   build-macos-x64:
     name: Build macOS Intel x64
-    runs-on: macos-15
+    runs-on: macos-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
@@ -399,7 +399,7 @@ jobs:
         run: |
           OVMF_FW="/usr/share/OVMF/OVMF_CODE.fd"
           [ -f "$OVMF_FW" ] || OVMF_FW="/usr/share/OVMF/OVMF_CODE_4M.fd"
-          qemu-img create -f raw disk4k.img 64M
+          truncate -s 64M disk4k.img
           KVM_ARGS=""
           QEMU_TIMEOUT=300
           POLL_SECS=290
