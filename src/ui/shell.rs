@@ -542,6 +542,8 @@ impl KhcBootApp {
                 ];
 
                 ui.add_space(2.0);
+                let mut active_row_rect: Option<egui::Rect> = None;
+                let pulse_t = ((ctx.input(|i| i.time) * 3.2).sin() * 0.5 + 0.5) as f32;
                 ui.vertical(|ui| {
                     ui.spacing_mut().item_spacing.y = 3.0;
                     for (idx, &(primary_tab, icon, label, group_tabs)) in
@@ -590,30 +592,32 @@ impl KhcBootApp {
                         let row_w = if compact_sidebar { 40.0 } else { 204.0 };
                         let (row_r, resp) =
                             ui.allocate_exact_size(egui::vec2(row_w, 34.0), egui::Sense::click());
-                        // Apple System Settings: calm unified selection pill + signature colored squircle icon
-                        let bg = if selected {
-                            egui::Color32::from_rgba_unmultiplied(
+                        // Apple System Settings: smooth 120ms hover ease + unified selection pill + sliding left indicator
+                        let hover_t = ui.ctx().animate_bool_with_time(
+                            resp.id.with("sb_hov"),
+                            resp.hovered(),
+                            0.12,
+                        );
+                        if selected {
+                            active_row_rect = Some(row_r);
+                            let sel_bg = egui::Color32::from_rgba_unmultiplied(
                                 p.blue.r(),
                                 p.blue.g(),
                                 p.blue.b(),
                                 if self.dark_mode { 44 } else { 28 },
-                            )
-                        } else if resp.hovered() {
-                            ui.visuals().widgets.hovered.weak_bg_fill
-                        } else {
-                            egui::Color32::TRANSPARENT
-                        };
-                        if bg != egui::Color32::TRANSPARENT {
-                            ui.painter()
-                                .rect_filled(row_r, egui::Rounding::same(8.0), bg);
-                        }
-                        if selected {
-                            let ind = egui::Rect::from_min_max(
-                                egui::pos2(row_r.left() + 2.0, row_r.top() + 8.0),
-                                egui::pos2(row_r.left() + 4.5, row_r.bottom() - 8.0),
                             );
                             ui.painter()
-                                .rect_filled(ind, egui::Rounding::same(2.0), p.blue);
+                                .rect_filled(row_r, egui::Rounding::same(8.0), sel_bg);
+                        } else if hover_t > 0.01 {
+                            let h_col = ui.visuals().widgets.hovered.weak_bg_fill;
+                            let bg = egui::Color32::from_rgba_unmultiplied(
+                                h_col.r(),
+                                h_col.g(),
+                                h_col.b(),
+                                ((h_col.a() as f32) * hover_t).round() as u8,
+                            );
+                            ui.painter()
+                                .rect_filled(row_r, egui::Rounding::same(8.0), bg);
                         }
                         let fg = if selected {
                             if self.dark_mode {
@@ -657,17 +661,20 @@ impl KhcBootApp {
                             } else {
                                 egui::pos2(row_r.right() - 12.0, row_r.center().y)
                             };
+                            let halo_r = 4.6 + pulse_t * 3.0;
+                            let halo_a = (95.0 - pulse_t * 58.0).round() as u8;
                             ui.painter().circle_filled(
                                 dot_c,
-                                5.5,
+                                halo_r,
                                 egui::Color32::from_rgba_unmultiplied(
                                     p.green.r(),
                                     p.green.g(),
                                     p.green.b(),
-                                    70,
+                                    halo_a,
                                 ),
                             );
                             ui.painter().circle_filled(dot_c, 3.2, p.green);
+                            ctx.request_repaint_after(Duration::from_millis(33));
                         }
                         let resp = if compact_sidebar {
                             resp.on_hover_text(label)
@@ -679,6 +686,21 @@ impl KhcBootApp {
                         }
                     }
                 });
+                // Sliding vertical active indicator pill (160ms smooth spring travel between sidebar rows)
+                if let Some(ar) = active_row_rect {
+                    let ind_top = ctx.animate_value_with_time(
+                        egui::Id::new("khc_sb_ind_top"),
+                        ar.top() + 8.0,
+                        0.16,
+                    );
+                    let ind_bot = ind_top + (ar.height() - 16.0);
+                    let ind = egui::Rect::from_min_max(
+                        egui::pos2(ar.left() + 2.0, ind_top),
+                        egui::pos2(ar.left() + 4.5, ind_bot),
+                    );
+                    ui.painter()
+                        .rect_filled(ind, egui::Rounding::same(2.0), p.blue);
+                }
 
                 ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT), |ui| {
                     let s = &self.probe.snapshot;
@@ -802,7 +824,21 @@ impl KhcBootApp {
                     };
                     if let Some((task_lbl, task_tab)) = active_bg {
                         ui.label(egui::RichText::new("·").size(11.0).weak());
-                        ui.spinner();
+                        let (dr, _) =
+                            ui.allocate_exact_size(egui::vec2(12.0, 12.0), egui::Sense::hover());
+                        let p_t = ((ctx.input(|i| i.time) * 3.2).sin() * 0.5 + 0.5) as f32;
+                        ui.painter().circle_filled(
+                            dr.center(),
+                            3.8 + p_t * 2.4,
+                            egui::Color32::from_rgba_unmultiplied(
+                                p.green.r(),
+                                p.green.g(),
+                                p.green.b(),
+                                (90.0 - p_t * 55.0).round() as u8,
+                            ),
+                        );
+                        ui.painter().circle_filled(dr.center(), 2.8, p.green);
+                        ctx.request_repaint_after(Duration::from_millis(33));
                         if ui
                             .add(
                                 egui::Label::new(

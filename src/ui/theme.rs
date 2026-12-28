@@ -332,14 +332,30 @@ pub fn get_accent_idx() -> u8 {
     ACCENT_IDX.load(Ordering::Relaxed)
 }
 
-/// Paints a smooth translucent macOS backdrop scrim behind floating modals (`Ctrl+K`, Settings, Help).
+/// Paints a smooth 140ms fade-in translucent macOS backdrop scrim behind floating modals.
 #[cfg_attr(coverage_nightly, coverage(off))]
 pub fn paint_modal_backdrop(ctx: &egui::Context, dark: bool) {
     let rect = ctx.screen_rect();
-    let scrim = if dark {
-        egui::Color32::from_rgba_unmultiplied(0, 0, 0, 125)
+    let scrim_id = egui::Id::new("khc_modal_scrim_anim");
+    let now = ctx.input(|i| i.time);
+    let (opened_at, last_seen): (f64, f64) = ctx
+        .data(|d| d.get_temp::<(f64, f64)>(scrim_id))
+        .unwrap_or((now, -1.0));
+    let opened_at = if last_seen < 0.0 || (now - last_seen) > 0.25 {
+        now
     } else {
-        egui::Color32::from_rgba_unmultiplied(15, 23, 42, 65)
+        opened_at
+    };
+    ctx.data_mut(|d| d.insert_temp(scrim_id, (opened_at, now)));
+    let t = ((now - opened_at) / 0.14).clamp(0.0, 1.0) as f32;
+    if t < 1.0 {
+        ctx.request_repaint();
+    }
+    let ease = 1.0 - (1.0 - t) * (1.0 - t);
+    let scrim = if dark {
+        egui::Color32::from_rgba_unmultiplied(0, 0, 0, (128.0 * ease).round() as u8)
+    } else {
+        egui::Color32::from_rgba_unmultiplied(15, 23, 42, (68.0 * ease).round() as u8)
     };
     ctx.layer_painter(egui::LayerId::new(
         egui::Order::Middle,
@@ -431,7 +447,7 @@ pub fn show_card(ui: &mut egui::Ui, dark: bool, add_contents: &mut dyn FnMut(&mu
     }
 }
 
-/// Apple macOS elevated card with calm, restrained hover elevation (no harsh neon glow).
+/// Apple macOS elevated card with smooth 140ms hover ease (zero idle repaint).
 /// Returns `true` if any part of the card was clicked.
 #[inline(never)]
 pub fn show_hover_card(
@@ -446,15 +462,22 @@ pub fn show_hover_card(
         ui.make_persistent_id(("khc_hcard", r.response.id)),
         egui::Sense::click(),
     );
-    if r.response.hovered() || hit.hovered() {
+    let hovered = r.response.hovered() || hit.hovered();
+    let hover_t = ui
+        .ctx()
+        .animate_bool_with_time(hit.id.with("hover_ease"), hovered, 0.14);
+    if hover_t > 0.01 {
+        let tint_a = ((if dark { 10.0 } else { 8.0 }) * hover_t).round() as u8;
         let tint = if dark {
-            egui::Color32::from_rgba_unmultiplied(255, 255, 255, 8)
+            egui::Color32::from_rgba_unmultiplied(255, 255, 255, tint_a)
         } else {
-            egui::Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 7)
+            egui::Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), tint_a)
         };
         ui.painter()
             .rect_filled(r.response.rect, egui::Rounding::same(12.0), tint);
-        let col = egui::Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 105);
+        let stroke_a = (110.0 * hover_t).round() as u8;
+        let col =
+            egui::Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), stroke_a);
         ui.painter().rect_stroke(
             r.response.rect,
             egui::Rounding::same(12.0),
@@ -754,10 +777,12 @@ pub fn empty_state(ui: &mut egui::Ui, icon: UiIcon, title: &str, subtitle: &str)
     });
 }
 
-/// Sleek Apple macOS rounded progress bar (`6px` pill track + accent fill + optional right label).
+/// Sleek Apple macOS rounded progress bar (`8px` pill track + smooth 220ms interpolated fill + optional right label).
 #[inline(never)]
 pub fn apple_progress(ui: &mut egui::Ui, frac: f32, color: egui::Color32, label: Option<&str>) {
     let f = frac.clamp(0.0, 1.0);
+    let anim_id = ui.next_auto_id().with("khc_prog");
+    let f_anim = ui.ctx().animate_value_with_time(anim_id, f, 0.22);
     ui.horizontal(|ui| {
         let lbl_w = if label.is_some() { 52.0 } else { 0.0 };
         let bar_w = (ui.available_width() - lbl_w).max(80.0);
@@ -765,14 +790,14 @@ pub fn apple_progress(ui: &mut egui::Ui, frac: f32, color: egui::Color32, label:
         let track = if ui.visuals().dark_mode {
             egui::Color32::from_rgb(52, 52, 60)
         } else {
-            egui::Color32::from_rgb(220, 220, 228)
+            egui::Color32::from_rgb(212, 215, 224)
         };
         ui.painter()
             .rect_filled(rect, egui::Rounding::same(4.0), track);
-        if f > 0.005 {
+        if f_anim > 0.005 {
             let fill_r = egui::Rect::from_min_size(
                 rect.min,
-                egui::vec2((rect.width() * f).max(8.0), rect.height()),
+                egui::vec2((rect.width() * f_anim).max(8.0), rect.height()),
             );
             ui.painter()
                 .rect_filled(fill_r, egui::Rounding::same(4.0), color);
