@@ -517,7 +517,7 @@ fn icon_from_glyph(glyph: &str) -> UiIcon {
     }
 }
 
-/// Apple macOS Sequoia hero page header with crisp vector squircle icon badge, title, subtitle & optional pill.
+/// Apple macOS Sequoia hero page header with solid elevated squircle icon badge, title, subtitle & optional pill.
 #[inline(never)]
 pub fn apple_page_header(
     ui: &mut egui::Ui,
@@ -528,7 +528,8 @@ pub fn apple_page_header(
     pill: Option<(&str, egui::Color32)>,
 ) {
     ui.horizontal(|ui| {
-        vector_icon_badge(ui, icon_from_glyph(icon), accent, 38.0);
+        let (ic_r, _) = ui.allocate_exact_size(egui::vec2(38.0, 38.0), egui::Sense::hover());
+        paint_squircle_badge(ui.painter(), ic_r, icon_from_glyph(icon), accent);
         ui.add_space(6.0);
         ui.vertical(|ui| {
             ui.spacing_mut().item_spacing.y = 2.0;
@@ -545,12 +546,12 @@ pub fn apple_page_header(
     ui.add_space(12.0);
 }
 
-/// Apple macOS Segmented Tab Bar (reusable across Deploy, Forensics, Settings).
+/// Apple macOS Sequoia `NSSegmentedControl` (elevated surface pill in Dark/Light with smooth 140ms transition).
 #[inline(never)]
 pub fn apple_segmented_bar(ui: &mut egui::Ui, dark: bool, active: &mut u8, labels: &[&str]) {
     let p = palette(dark);
     let track = if dark {
-        egui::Color32::from_rgb(32, 32, 37)
+        egui::Color32::from_rgb(31, 31, 36)
     } else {
         egui::Color32::from_rgb(228, 228, 234)
     };
@@ -573,12 +574,7 @@ pub fn apple_segmented_bar(ui: &mut egui::Ui, dark: bool, active: &mut u8, label
                         let a = (anim_t * 255.0).clamp(0.0, 255.0) as u8;
                         if dark {
                             (
-                                egui::Color32::from_rgba_unmultiplied(
-                                    p.blue.r(),
-                                    p.blue.g(),
-                                    p.blue.b(),
-                                    a,
-                                ),
+                                egui::Color32::from_rgba_unmultiplied(64, 64, 74, a),
                                 if sel {
                                     egui::Color32::WHITE
                                 } else {
@@ -592,17 +588,42 @@ pub fn apple_segmented_bar(ui: &mut egui::Ui, dark: bool, active: &mut u8, label
                             )
                         }
                     } else if dark {
-                        (track, egui::Color32::from_rgb(180, 180, 190))
+                        (track, egui::Color32::from_rgb(172, 172, 184))
                     } else {
-                        (track, egui::Color32::from_rgb(72, 72, 82))
+                        (track, egui::Color32::from_rgb(76, 76, 86))
                     };
                     let btn =
                         egui::Button::new(egui::RichText::new(*lbl).size(12.5).strong().color(fg))
                             .fill(bg)
-                            .stroke(egui::Stroke::NONE)
+                            .stroke(if sel {
+                                egui::Stroke::new(
+                                    1.0_f32,
+                                    if dark {
+                                        egui::Color32::from_rgba_unmultiplied(255, 255, 255, 28)
+                                    } else {
+                                        egui::Color32::from_rgba_unmultiplied(0, 0, 0, 18)
+                                    },
+                                )
+                            } else {
+                                egui::Stroke::NONE
+                            })
                             .rounding(egui::Rounding::same(7.0))
                             .min_size(egui::vec2(0.0, 26.0));
-                    if ui.add(btn).clicked() {
+                    let resp = ui.add(btn);
+                    if sel && dark {
+                        let r = resp.rect;
+                        ui.painter().line_segment(
+                            [
+                                egui::pos2(r.left() + 6.0, r.top() + 0.8),
+                                egui::pos2(r.right() - 6.0, r.top() + 0.8),
+                            ],
+                            egui::Stroke::new(
+                                1.0_f32,
+                                egui::Color32::from_rgba_unmultiplied(255, 255, 255, 36),
+                            ),
+                        );
+                    }
+                    if resp.clicked() {
                         *active = i as u8;
                     }
                 }
@@ -617,7 +638,7 @@ pub fn apple_button(ui: &mut egui::Ui, label: &str, fill: egui::Color32) -> egui
     apple_button_enabled(ui, true, label, fill)
 }
 
-/// Apple HIG filled action button with explicit `enabled` state (reusable across all tabs).
+/// Apple HIG filled action button with macOS Sequoia top specular sheen & explicit `enabled` state.
 #[inline(never)]
 pub fn apple_button_enabled(
     ui: &mut egui::Ui,
@@ -625,7 +646,7 @@ pub fn apple_button_enabled(
     label: &str,
     fill: egui::Color32,
 ) -> egui::Response {
-    ui.add_enabled(
+    let resp = ui.add_enabled(
         enabled,
         egui::Button::new(
             egui::RichText::new(label)
@@ -637,7 +658,21 @@ pub fn apple_button_enabled(
         .stroke(egui::Stroke::NONE)
         .rounding(egui::Rounding::same(8.0))
         .min_size(egui::vec2(0.0, 28.0)),
-    )
+    );
+    if enabled {
+        let r = resp.rect;
+        ui.painter().line_segment(
+            [
+                egui::pos2(r.left() + 7.0, r.top() + 0.8),
+                egui::pos2(r.right() - 7.0, r.top() + 0.8),
+            ],
+            egui::Stroke::new(
+                1.0_f32,
+                egui::Color32::from_rgba_unmultiplied(255, 255, 255, 58),
+            ),
+        );
+    }
+    resp
 }
 
 /// Non-generic plain label helper (eliminates 50+ inline `WidgetText::from` + `Label::new` copies).
