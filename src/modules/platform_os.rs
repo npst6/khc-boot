@@ -1,6 +1,6 @@
 #[cfg(test)]
 use super::platform::mock_store;
-#[cfg(not(target_os = "windows"))]
+#[cfg(all(not(target_os = "windows"), not(test)))]
 use super::platform::run_cmd_with_timeout;
 use super::platform::{fmt_err, silent_cmd};
 #[cfg(unix)]
