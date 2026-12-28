@@ -394,22 +394,43 @@ fn verify_downloaded_with_manifest(
             "CHẶN AN TOÀN: SHA256SUMS.txt chứa {matching_entries} dòng trùng lặp cho {asset_name}!"
         ));
     }
-    // Optional asymmetric release signing enforcement: if compiled with KHC_RELEASE_PUBKEY_HEX
-    // or if release publishes SHA256SUMS.txt.sig, verify non-empty signature presence fail-closed.
-    if option_env!("KHC_RELEASE_PUBKEY_HEX").is_some() {
+    // Cryptographic RFC 8032 Ed25519 release signing enforcement when compiled with KHC_RELEASE_PUBKEY_HEX
+    if let Some(pk_hex) = option_env!("KHC_RELEASE_PUBKEY_HEX") {
+        let Some(pk) = crate::modules::ed25519_verify::decode_hex_fixed::<32>(pk_hex) else {
+            let _ = fs::remove_file(tmp_file);
+            return Err("CHẶN AN TOÀN: KHC_RELEASE_PUBKEY_HEX không hợp lệ!".to_string());
+        };
         let Some(sig_asset) = rel.assets.iter().find(|a| a.name == "SHA256SUMS.txt.sig") else {
             let _ = fs::remove_file(tmp_file);
             return Err(
-                "CHẶN AN TOÀN: Bản phát hành thiếu chữ ký SHA256SUMS.txt.sig bắt buộc!".to_string(),
+                "CHẶN AN TOÀN: Bản phát hành thiếu chữ ký Ed25519 SHA256SUMS.txt.sig bắt buộc!"
+                    .to_string(),
             );
         };
-        let sig_ok = curl_get(&sig_asset.browser_download_url, "20", 25)
-            .map(|o| o.status.success() && o.stdout.len() >= 64)
-            .unwrap_or(false);
-        if !sig_ok {
+        let sig_raw = match curl_get(&sig_asset.browser_download_url, "20", 25) {
+            Ok(o) if o.status.success() => o.stdout,
+            _ => {
+                let _ = fs::remove_file(tmp_file);
+                return Err(
+                    "CHẶN AN TOÀN: Không tải được chữ ký Ed25519 SHA256SUMS.txt.sig!".to_string(),
+                );
+            }
+        };
+        let sig: Option<[u8; 64]> = if sig_raw.len() == 64 {
+            sig_raw.as_slice().try_into().ok()
+        } else {
+            crate::modules::ed25519_verify::decode_hex_fixed::<64>(&String::from_utf8_lossy(
+                &sig_raw,
+            ))
+        };
+        if !sig
+            .map(|s| crate::modules::ed25519_verify::verify(&pk, &sha_out, &s))
+            .unwrap_or(false)
+        {
             let _ = fs::remove_file(tmp_file);
             return Err(
-                "CHẶN AN TOÀN: Không tải được chữ ký SHA256SUMS.txt.sig hợp lệ!".to_string(),
+                "CHẶN AN TOÀN: Chữ ký mật mã Ed25519 của SHA256SUMS.txt KHÔNG HỢP LỆ — đã hủy cập nhật!"
+                    .to_string(),
             );
         }
     }
