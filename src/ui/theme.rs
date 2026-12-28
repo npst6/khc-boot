@@ -158,6 +158,44 @@ pub fn paint_icon(painter: &egui::Painter, rect: egui::Rect, icon: UiIcon, color
     }
 }
 
+/// Renders an Apple macOS System Settings solid-colored squircle icon badge (`22×22` or larger)
+/// with a crisp white SF-Symbols-style vector icon inside.
+#[inline(never)]
+pub fn paint_squircle_badge(
+    painter: &egui::Painter,
+    rect: egui::Rect,
+    icon: UiIcon,
+    bg_color: egui::Color32,
+) {
+    let rnd = egui::Rounding::same(rect.width().min(rect.height()) * 0.27);
+    painter.rect_filled(rect, rnd, bg_color);
+    // Subtle top specular highlight inside the squircle (macOS Sequoia icon sheen)
+    painter.line_segment(
+        [
+            egui::pos2(rect.left() + 4.0, rect.top() + 0.8),
+            egui::pos2(rect.right() - 4.0, rect.top() + 0.8),
+        ],
+        egui::Stroke::new(
+            1.0_f32,
+            egui::Color32::from_rgba_unmultiplied(255, 255, 255, 65),
+        ),
+    );
+    paint_icon(
+        painter,
+        rect.shrink(rect.width() * 0.21),
+        icon,
+        egui::Color32::WHITE,
+    );
+}
+
+/// Renders an Apple macOS System Settings outside-card section title (`12px` Semibold secondary label).
+#[inline(never)]
+pub fn apple_section_title(ui: &mut egui::Ui, title: &str) {
+    ui.add_space(4.0);
+    ui.label(egui::RichText::new(title).size(12.0).strong().weak());
+    ui.add_space(4.0);
+}
+
 /// Renders an Apple macOS tinted squircle icon badge with a crisp vector icon inside.
 #[inline(never)]
 pub fn vector_icon_badge(ui: &mut egui::Ui, icon: UiIcon, accent: egui::Color32, box_sz: f32) {
@@ -236,11 +274,14 @@ pub fn palette(dark: bool) -> ApplePalette {
             orange: egui::Color32::from_rgb(255, 159, 10), // #FF9F0A
             red: egui::Color32::from_rgb(255, 69, 58),   // #FF453A
             purple: egui::Color32::from_rgb(191, 90, 242), // #BF5AF2
-            card_bg: egui::Color32::from_rgb(36, 36, 41), // #242429 macOS Sequoia Surface
-            card_stroke: egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(52, 52, 58)),
-            sidebar_bg: egui::Color32::from_rgb(28, 28, 32), // #1C1C20 macOS Sidebar
-            canvas_bg: egui::Color32::from_rgb(22, 22, 25),  // #161619 macOS Window Canvas
-            key_idle: egui::Color32::from_rgb(46, 46, 52),
+            card_bg: egui::Color32::from_rgb(40, 40, 46), // #28282E macOS Sequoia Surface
+            card_stroke: egui::Stroke::new(
+                1.0_f32,
+                egui::Color32::from_rgba_unmultiplied(255, 255, 255, 22),
+            ),
+            sidebar_bg: egui::Color32::from_rgb(33, 33, 38), // #212126 macOS Vibrancy Sidebar
+            canvas_bg: egui::Color32::from_rgb(27, 27, 31),  // #1B1B1F macOS Window Canvas
+            key_idle: egui::Color32::from_rgb(48, 48, 54),
         }
     } else {
         ApplePalette {
@@ -252,7 +293,10 @@ pub fn palette(dark: bool) -> ApplePalette {
             red: egui::Color32::from_rgb(224, 43, 36),
             purple: egui::Color32::from_rgb(154, 62, 204),
             card_bg: egui::Color32::WHITE,
-            card_stroke: egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(228, 228, 234)),
+            card_stroke: egui::Stroke::new(
+                1.0_f32,
+                egui::Color32::from_rgba_unmultiplied(0, 0, 0, 18),
+            ),
             sidebar_bg: egui::Color32::from_rgb(236, 236, 240), // #ECECF0 macOS Sidebar
             canvas_bg: egui::Color32::from_rgb(245, 245, 247),  // #F5F5F7 macOS Canvas
             key_idle: egui::Color32::from_rgb(218, 218, 224),
@@ -262,11 +306,20 @@ pub fn palette(dark: bool) -> ApplePalette {
 
 pub fn apple_card(dark: bool) -> egui::Frame {
     let p = palette(dark);
-    egui::Frame::none()
+    let mut frame = egui::Frame::none()
         .fill(p.card_bg)
         .stroke(p.card_stroke)
         .rounding(egui::Rounding::same(12.0))
-        .inner_margin(egui::Margin::symmetric(16.0, 12.0))
+        .inner_margin(egui::Margin::symmetric(16.0, 13.0));
+    if !dark {
+        frame = frame.shadow(egui::Shadow {
+            offset: egui::vec2(0.0, 1.0),
+            blur: 6.0,
+            spread: 0.0,
+            color: egui::Color32::from_rgba_unmultiplied(0, 0, 0, 14),
+        });
+    }
+    frame
 }
 
 fn paint_top_specular(ui: &egui::Ui, rect: egui::Rect) {
@@ -291,7 +344,7 @@ pub fn show_card(ui: &mut egui::Ui, dark: bool, add_contents: &mut dyn FnMut(&mu
     }
 }
 
-/// Apple macOS elevated card with crisp `1.5px` accent border + subtle tinted glow on hover.
+/// Apple macOS elevated card with calm, restrained hover elevation (no harsh neon glow).
 #[inline(never)]
 pub fn show_hover_card(
     ui: &mut egui::Ui,
@@ -301,19 +354,18 @@ pub fn show_hover_card(
 ) {
     let r = apple_card(dark).show(ui, |ui| add_contents(ui));
     if r.response.hovered() {
-        let tint = egui::Color32::from_rgba_unmultiplied(
-            accent.r(),
-            accent.g(),
-            accent.b(),
-            if dark { 18 } else { 10 },
-        );
+        let tint = if dark {
+            egui::Color32::from_rgba_unmultiplied(255, 255, 255, 8)
+        } else {
+            egui::Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 7)
+        };
         ui.painter()
             .rect_filled(r.response.rect, egui::Rounding::same(12.0), tint);
-        let col = egui::Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 155);
+        let col = egui::Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 105);
         ui.painter().rect_stroke(
             r.response.rect,
             egui::Rounding::same(12.0),
-            egui::Stroke::new(1.5_f32, col),
+            egui::Stroke::new(1.0_f32, col),
         );
     } else if dark {
         paint_top_specular(ui, r.response.rect);

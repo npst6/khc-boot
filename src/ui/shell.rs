@@ -568,17 +568,14 @@ impl KhcBootApp {
                         let row_w = if compact_sidebar { 40.0 } else { 204.0 };
                         let (row_r, resp) =
                             ui.allocate_exact_size(egui::vec2(row_w, 34.0), egui::Sense::click());
+                        // Apple System Settings: calm unified selection pill + signature colored squircle icon
                         let bg = if selected {
-                            if self.dark_mode {
-                                egui::Color32::from_rgba_unmultiplied(
-                                    p.blue.r(),
-                                    p.blue.g(),
-                                    p.blue.b(),
-                                    48,
-                                )
-                            } else {
-                                p.blue
-                            }
+                            egui::Color32::from_rgba_unmultiplied(
+                                p.blue.r(),
+                                p.blue.g(),
+                                p.blue.b(),
+                                if self.dark_mode { 44 } else { 28 },
+                            )
                         } else if resp.hovered() {
                             ui.visuals().widgets.hovered.weak_bg_fill
                         } else {
@@ -588,53 +585,47 @@ impl KhcBootApp {
                             ui.painter()
                                 .rect_filled(row_r, egui::Rounding::same(8.0), bg);
                         }
-                        if selected && self.dark_mode {
-                            // Subtle accent border + 3px left vertical pill indicator (Linear/macOS style)
-                            ui.painter().rect_stroke(
-                                row_r,
-                                egui::Rounding::same(8.0),
-                                egui::Stroke::new(
-                                    1.0_f32,
-                                    egui::Color32::from_rgba_unmultiplied(
-                                        p.blue.r(),
-                                        p.blue.g(),
-                                        p.blue.b(),
-                                        110,
-                                    ),
-                                ),
-                            );
+                        if selected {
                             let ind = egui::Rect::from_min_max(
-                                egui::pos2(row_r.left() + 2.0, row_r.top() + 7.0),
-                                egui::pos2(row_r.left() + 5.0, row_r.bottom() - 7.0),
+                                egui::pos2(row_r.left() + 2.0, row_r.top() + 8.0),
+                                egui::pos2(row_r.left() + 4.5, row_r.bottom() - 8.0),
                             );
                             ui.painter()
                                 .rect_filled(ind, egui::Rounding::same(2.0), p.blue);
                         }
                         let fg = if selected {
-                            egui::Color32::WHITE
+                            if self.dark_mode {
+                                egui::Color32::WHITE
+                            } else {
+                                p.blue
+                            }
                         } else {
                             ui.visuals().text_color()
                         };
-                        let icon_col = if selected && !self.dark_mode {
-                            egui::Color32::WHITE
-                        } else {
-                            p.blue
+                        let badge_col = match primary_tab {
+                            Tab::Launcher => p.blue,
+                            Tab::NetDeploy => egui::Color32::from_rgb(10, 132, 255),
+                            Tab::Downloader => p.teal,
+                            Tab::UsbBoot => p.orange,
+                            Tab::Forensics => p.purple,
+                            Tab::OfflineWin => p.red,
+                            _ => p.green,
                         };
                         let ic_rect = if compact_sidebar {
-                            egui::Rect::from_center_size(row_r.center(), egui::vec2(16.0, 16.0))
+                            egui::Rect::from_center_size(row_r.center(), egui::vec2(22.0, 22.0))
                         } else {
                             egui::Rect::from_min_size(
-                                row_r.min + egui::vec2(12.0, 9.0),
-                                egui::vec2(16.0, 16.0),
+                                row_r.min + egui::vec2(10.0, 6.0),
+                                egui::vec2(22.0, 22.0),
                             )
                         };
-                        paint_icon(ui.painter(), ic_rect, icon, icon_col);
+                        ui::theme::paint_squircle_badge(ui.painter(), ic_rect, icon, badge_col);
                         if !compact_sidebar {
                             ui.painter().text(
-                                row_r.min + egui::vec2(36.0, row_r.height() * 0.5),
+                                row_r.min + egui::vec2(40.0, row_r.height() * 0.5),
                                 egui::Align2::LEFT_CENTER,
                                 label,
-                                egui::FontId::proportional(13.2),
+                                egui::FontId::proportional(13.0),
                                 fg,
                             );
                         }
@@ -923,10 +914,13 @@ impl KhcBootApp {
                     .show(ui, |ui| {
                         let top_rect =
                             egui::Rect::from_min_size(ui.cursor().min, egui::vec2(1.0, 1.0));
+                        // Apple System Settings centered reading canvas (max 1120px on wide 2K/4K displays)
+                        let avail_w = ui.available_width();
+                        let side_pad = ((avail_w - 1120.0) * 0.5).max(0.0);
                         egui::Frame::none()
                             .inner_margin(egui::Margin {
-                                left: 0.0,
-                                right: 12.0,
+                                left: side_pad,
+                                right: side_pad + 12.0,
                                 top: 0.0,
                                 bottom: 18.0,
                             })

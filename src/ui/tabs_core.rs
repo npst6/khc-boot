@@ -38,7 +38,7 @@ impl KhcBootApp {
             });
         });
 
-        // About This Mac — 4 compact mini metric cards with status dots
+        // Unified "About This Mac" Hero Card (Apple System Settings style — 90% neutral, 1 clean surface)
         let snap = self.probe.snapshot.clone();
         let cpu_col = if snap.cpu_usage_pct > 80.0 {
             p.red
@@ -59,62 +59,82 @@ impl KhcBootApp {
         } else {
             p.blue
         };
-        let metrics = [
-            (
-                "CPU",
-                format!("{:.0}%", snap.cpu_usage_pct),
-                format!("{} luồng · {} MHz", snap.cpu_threads, snap.cpu_freq_mhz),
-                cpu_col,
-            ),
-            (
-                "RAM",
-                format!("{:.1} / {:.0} GB", snap.ram_used_gb, snap.ram_total_gb),
-                format!("Đang dùng {:.0}%", ram_pct),
-                ram_col,
-            ),
-            (
-                "Ổ đĩa",
-                format!("{} ổ vật lý", snap.disks.len()),
-                format!("{} USB cắm sẵn", self.usb_boot.usb_drives.len()),
-                p.purple,
-            ),
-            (
-                "Hệ điều hành",
-                snap.os_name.clone(),
-                format!("Uptime {:.1} giờ", snap.uptime_hours),
-                p.teal,
-            ),
-        ];
-        ui.columns(4, |cols| {
-            for (i, (k, val, sub, dot_col)) in metrics.iter().enumerate() {
-                show_hover_card(&mut cols[i], self.dark_mode, *dot_col, &mut |ui| {
-                    ui.horizontal(|ui| {
-                        let (dr, _) =
-                            ui.allocate_exact_size(egui::vec2(8.0, 8.0), egui::Sense::hover());
-                        ui.painter().circle_filled(dr.center(), 4.0, *dot_col);
-                        ui.label(egui::RichText::new(*k).size(11.5).weak());
+        show_card(ui, self.dark_mode, &mut |ui| {
+            ui.columns(2, |cols| {
+                cols[0].horizontal(|ui| {
+                    let (icon_r, _) =
+                        ui.allocate_exact_size(egui::vec2(44.0, 44.0), egui::Sense::hover());
+                    crate::ui::theme::paint_squircle_badge(
+                        ui.painter(),
+                        icon_r,
+                        UiIcon::Home,
+                        p.blue,
+                    );
+                    ui.add_space(6.0);
+                    ui.vertical(|ui| {
+                        ui.spacing_mut().item_spacing.y = 2.0;
+                        ui.label(egui::RichText::new(&snap.host_name).strong().size(16.0));
+                        ui.label(
+                            egui::RichText::new(format!(
+                                "{} {}  ·  Uptime {:.1}h",
+                                snap.os_name, snap.os_version, snap.uptime_hours
+                            ))
+                            .size(12.0)
+                            .weak(),
+                        );
+                        ui.label(
+                            egui::RichText::new(format!(
+                                "{}  ({}T · {} MHz)",
+                                snap.cpu_brand, snap.cpu_threads, snap.cpu_freq_mhz
+                            ))
+                            .size(11.5)
+                            .weak(),
+                        );
                     });
-                    ui.label(egui::RichText::new(val).strong().size(15.5));
-                    ui.label(egui::RichText::new(sub).size(11.0).weak());
-                    if i == 0 {
+                });
+                cols[1].vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 5.0;
+                    ui.horizontal(|ui| {
+                        ui.label(egui::RichText::new("CPU").size(11.5).strong().weak());
                         ui.add_space(4.0);
                         apple_progress(
                             ui,
                             (snap.cpu_usage_pct / 100.0).clamp(0.0, 1.0),
-                            *dot_col,
-                            None,
+                            cpu_col,
+                            Some(&format!("{:.0}%", snap.cpu_usage_pct)),
                         );
-                    } else if i == 1 {
-                        ui.add_space(4.0);
+                    });
+                    ui.horizontal(|ui| {
+                        ui.label(egui::RichText::new("RAM").size(11.5).strong().weak());
+                        ui.add_space(2.0);
                         apple_progress(
                             ui,
                             (ram_pct as f32 / 100.0).clamp(0.0, 1.0),
-                            *dot_col,
-                            None,
+                            ram_col,
+                            Some(&format!(
+                                "{:.1} / {:.0} GB ({:.0}%)",
+                                snap.ram_used_gb, snap.ram_total_gb, ram_pct
+                            )),
                         );
-                    }
+                    });
+                    ui.horizontal(|ui| {
+                        crate::ui::theme::status_pill(
+                            ui,
+                            &format!("{} ổ đĩa", snap.disks.len()),
+                            p.blue,
+                        );
+                        crate::ui::theme::status_pill(
+                            ui,
+                            &format!("{} USB", self.usb_boot.usb_drives.len()),
+                            if self.usb_boot.usb_drives.is_empty() {
+                                p.teal
+                            } else {
+                                p.green
+                            },
+                        );
+                    });
                 });
-            }
+            });
         });
         if !self.is_admin {
             ui.add_space(8.0);
@@ -127,15 +147,10 @@ impl KhcBootApp {
                 p.orange,
             );
         }
-        ui.add_space(12.0);
+        ui.add_space(10.0);
 
         // 6-Tile Hero Quick Actions (Apple System Settings / SF-Symbols vector cards)
-        ui.label(
-            egui::RichText::new(self.lang.tr("Chọn việc bạn muốn làm", "Quick Actions"))
-                .strong()
-                .size(15.5),
-        );
-        ui.add_space(8.0);
+        crate::ui::theme::apple_section_title(ui, self.lang.tr("TÁC VỤ NHANH", "QUICK ACTIONS"));
         let mut quick_nav: Option<Tab> = None;
         let quick_actions = [
             (
@@ -198,18 +213,18 @@ impl KhcBootApp {
                     ui.add_space(8.0);
                     ui.horizontal(|ui| {
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            // Apple Color Restraint: unified subtle accent pill instead of 6 competing colors
                             let pill_bg = egui::Color32::from_rgba_unmultiplied(
-                                accent.r(),
-                                accent.g(),
-                                accent.b(),
-                                if self.dark_mode { 42 } else { 28 },
+                                p.blue.r(),
+                                p.blue.g(),
+                                p.blue.b(),
+                                if self.dark_mode { 36 } else { 22 },
                             );
-                            let pill_fg = *accent;
                             let btn = egui::Button::new(
                                 egui::RichText::new(self.lang.tr("Mở  ›", "Open  ›"))
                                     .size(12.0)
                                     .strong()
-                                    .color(pill_fg),
+                                    .color(p.blue),
                             )
                             .fill(pill_bg)
                             .stroke(egui::Stroke::NONE)
@@ -229,10 +244,10 @@ impl KhcBootApp {
         }
         ui.add_space(6.0);
 
-        ui.label(
-            egui::RichText::new("Tất cả công cụ tích hợp")
-                .strong()
-                .size(15.0),
+        crate::ui::theme::apple_section_title(
+            ui,
+            self.lang
+                .tr("TẤT CẢ CÔNG CỤ TÍCH HỢP", "ALL BUILT-IN TOOLS"),
         );
         ui.add_space(6.0);
 
