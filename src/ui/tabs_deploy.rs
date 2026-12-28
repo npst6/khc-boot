@@ -707,7 +707,7 @@ impl KhcBootApp {
 
         ui.add_space(8.0);
         show_card(ui, self.dark_mode, &mut |ui| {
-            crate::ui::theme::strong(ui, "2. File ISO hiện đang có trên USB:");
+            step_header(ui, 2, p.blue, "File ISO hiện đang có trên USB");
             let mut confirm_del_idx: Option<usize> = None;
             let mut ask_del_idx: Option<usize> = None;
             let mut cancel_del = false;
@@ -744,7 +744,7 @@ impl KhcBootApp {
         ui.add_space(8.0);
         show_card(ui, self.dark_mode, &mut |ui| {
             crate::ui::theme::hwrap(ui, &mut |ui| {
-                crate::ui::theme::strong(ui, "3. Kho ISO trên máy:");
+                step_header(ui, 3, p.teal, "Kho ISO trên máy");
                 if dir_input_browse(
                     ui,
                     "",
@@ -908,7 +908,12 @@ impl KhcBootApp {
         ui.add_space(8.0);
 
         show_card(ui, self.dark_mode, &mut |ui| {
-            crate::ui::theme::strong(ui, "4. Tối ưu 1 chạm sau cài Win & Lối tắt quản trị");
+            step_header(
+                ui,
+                4,
+                p.purple,
+                "Tối ưu 1 chạm sau cài Win & Lối tắt quản trị",
+            );
             crate::ui::theme::hwrap(ui, &mut |ui| {
                 if !self.rescue.is_running()
                     && apple_button(ui, "Tối ưu Windows sau cài (1 chạm)", p.green).clicked()

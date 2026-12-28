@@ -133,6 +133,24 @@ impl KhcBootApp {
                             }
                         }
                         ui.painter().rect_filled(seg_rect, 6.0, col);
+                        // Apple Disk Utility Storage Bar top sheen + hover brighten + rich tooltip
+                        ui.painter().line_segment(
+                            [
+                                egui::pos2(seg_rect.left() + 4.0, seg_rect.top() + 1.0),
+                                egui::pos2(seg_rect.right() - 4.0, seg_rect.top() + 1.0),
+                            ],
+                            egui::Stroke::new(
+                                1.0_f32,
+                                egui::Color32::from_rgba_unmultiplied(255, 255, 255, 70),
+                            ),
+                        );
+                        if resp.hovered() && !is_sel {
+                            ui.painter().rect_filled(
+                                seg_rect,
+                                6.0,
+                                egui::Color32::from_rgba_unmultiplied(255, 255, 255, 32),
+                            );
+                        }
                         if is_sel {
                             ui.painter().rect_stroke(
                                 seg_rect,
@@ -140,6 +158,28 @@ impl KhcBootApp {
                                 egui::Stroke::new(2.0_f32, egui::Color32::WHITE),
                             );
                         }
+                        let role_lbl = match part.role {
+                            PartRole::Os => "Hệ điều hành (OS)",
+                            PartRole::Data => "Dữ liệu (Data)",
+                            PartRole::Efi => "Phân vùng EFI",
+                            PartRole::Recovery => "Phục hồi (Recovery)",
+                            PartRole::Unallocated => "Vùng trống (Unallocated)",
+                        };
+                        let _ = resp.on_hover_text(format!(
+                            "{}\nỔ: {}  ·  FS: {}  ·  {:.1} GB",
+                            role_lbl,
+                            if part.drive_letter.is_empty() {
+                                "—"
+                            } else {
+                                &part.drive_letter
+                            },
+                            if part.file_system.is_empty() {
+                                "—"
+                            } else {
+                                &part.file_system
+                            },
+                            part.size_gb
+                        ));
                         if seg_w >= 54.0 {
                             let tag = if !part.drive_letter.is_empty() {
                                 format!("{}: {:.0}G", part.drive_letter, part.size_gb)
@@ -158,6 +198,23 @@ impl KhcBootApp {
                         }
                         cur_x += seg_w;
                     }
+                    // macOS Disk Utility Color Legend row
+                    ui.add_space(4.0);
+                    crate::ui::theme::hwrap(ui, &mut |ui| {
+                        for (lbl, c) in [
+                            ("OS", p.blue),
+                            ("Data", p.green),
+                            ("EFI", p.purple),
+                            ("Recovery", p.orange),
+                            ("Trống", egui::Color32::from_rgb(108, 108, 112)),
+                        ] {
+                            let (dr, _) =
+                                ui.allocate_exact_size(egui::vec2(8.0, 8.0), egui::Sense::hover());
+                            ui.painter().circle_filled(dr.center(), 4.0, c);
+                            ui.label(egui::RichText::new(lbl).size(11.0).weak());
+                            ui.add_space(4.0);
+                        }
+                    });
                 });
                 ui.add_space(6.0);
             }
@@ -167,8 +224,11 @@ impl KhcBootApp {
 
         // 2) Non-Destructive Resize & Create Partition in Free Space
         show_card(ui, self.dark_mode, &mut |ui| {
-            ui.strong(
-                "2. Co Giãn Phân Vùng Không Mất Dữ Liệu (Resize) & Tạo Phân Vùng Từ Vùng Trống",
+            crate::ui::theme::step_header(
+                ui,
+                2,
+                p.blue,
+                "Co Giãn Phân Vùng Không Mất Dữ Liệu (Resize) & Tạo Phân Vùng Từ Vùng Trống",
             );
             ui.add_space(4.0);
             if let Some(disk) = disks.get(self.partition_pro.selected_disk_idx) {
@@ -251,7 +311,12 @@ impl KhcBootApp {
 
         // 3) 1-Click OS Migration (Clone Windows -> New SSD + Auto UEFI Boot)
         show_card(ui, self.dark_mode, &mut |ui| {
-            crate::ui::theme::strong(ui, "3. Chuyển Windows Sang SSD Mới 1 Chạm (OS Migration · Tự Nạp Boot UEFI · Hỗ Trợ SSD Nhỏ Hơn)");
+            crate::ui::theme::step_header(
+                ui,
+                3,
+                p.blue,
+                "Chuyển Windows Sang SSD Mới 1 Chạm (OS Migration · Tự Nạp Boot UEFI · Hỗ Trợ SSD Nhỏ Hơn)",
+            );
             ui.add_space(4.0);
             crate::ui::theme::hwrap(ui, &mut |ui| {
                 labeled_input(
@@ -297,7 +362,12 @@ impl KhcBootApp {
         ui.add_space(8.0);
         // 5) Lossless MBR -> GPT Conversion (mbr2gpt)
         show_card(ui, self.dark_mode, &mut |ui| {
-            crate::ui::theme::strong(ui, "5. Chuyển Đổi MBR → GPT Không Mất Dữ Liệu (Chuẩn Microsoft mbr2gpt · Hỗ Trợ Lên Windows 11 UEFI)");
+            crate::ui::theme::step_header(
+                ui,
+                5,
+                p.orange,
+                "Chuyển Đổi MBR → GPT Không Mất Dữ Liệu (Chuẩn Microsoft mbr2gpt · Hỗ Trợ Lên Windows 11 UEFI)",
+            );
             ui.add_space(4.0);
             crate::ui::theme::hwrap(ui, &mut |ui| {
                 if !self.partition_pro.is_busy() {
@@ -400,7 +470,12 @@ impl KhcBootApp {
         ui.add_space(8.0);
         // 4) Smart Block-Aware Partition Backup (Partclone + zstd + SHA-256 on Rescue OS)
         show_card(ui, self.dark_mode, &mut |ui| {
-            crate::ui::theme::strong(ui, "4. Sao Lưu Phân Vùng Nén Thông Minh (Partclone + zstd + SHA-256 · Chỉ Chép Block Có Dữ Liệu)");
+            crate::ui::theme::step_header(
+                ui,
+                4,
+                p.purple,
+                "Sao Lưu Phân Vùng Nén Thông Minh (Partclone + zstd + SHA-256 · Chỉ Chép Block Có Dữ Liệu)",
+            );
             ui.add_space(4.0);
             crate::ui::theme::hwrap(ui, &mut |ui| {
                 labeled_input(

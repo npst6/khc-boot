@@ -201,7 +201,12 @@ impl KhcBootApp {
         // 3) WinDeploy (.WIM/.ESD Installer) & DISM System Partition Backup (WinNTSetup / DISM++ replacement)
         if self.offline_subtab == 1 {
             show_card(ui, self.dark_mode, &mut |ui| {
-                crate::ui::theme::strong(ui, "3. Cài Windows Trực Tiếp (.WIM/.ESD) & Sao Lưu Hệ Thống (Thay WinNTSetup · DISM++)");
+                step_header(
+                    ui,
+                    3,
+                    p.blue,
+                    "Cài Windows Trực Tiếp (.WIM/.ESD) & Sao Lưu Hệ Thống",
+                );
                 ui.add_space(4.0);
                 crate::ui::theme::hwrap(ui, &mut |ui| {
                     labeled_input(
@@ -320,7 +325,12 @@ impl KhcBootApp {
         // 5) 1-Click Rescue OS GUI Wrappers (chntpw, dislocker, ddrescue — zero CLI typing!)
         if self.offline_subtab == 2 {
             show_card(ui, self.dark_mode, &mut |ui| {
-                crate::ui::theme::strong(ui, "5. Cứu Hộ 1 Chạm Trong KHC Boot Live OS (Không Cần Gõ Lệnh: Auto-Mount · Phá Pass Win · BitLocker Linux · ddrescue)");
+                step_header(
+                    ui,
+                    5,
+                    p.green,
+                    "Cứu Hộ 1 Chạm Trong KHC Boot Live OS (Auto-Mount · Phá Pass Win · BitLocker Linux · ddrescue)",
+                );
                 ui.add_space(4.0);
                 crate::ui::theme::hwrap(ui, &mut |ui| {
                     if !self.offline_win.is_busy() {

@@ -24,9 +24,11 @@ impl KhcBootApp {
         ui.add_space(6.0);
 
         show_card(ui, self.dark_mode, &mut |ui| {
-            crate::ui::theme::strong(
+            crate::ui::theme::step_header(
                 ui,
-                "1. Thanh tác vụ nhanh WinPE (Thay thế Start Menu & Taskbar)",
+                1,
+                p.blue,
+                "Thanh tác vụ nhanh WinPE (Thay thế Start Menu & Taskbar)",
             );
             crate::ui::theme::hwrap(ui, &mut |ui| {
                 if !self.winpe_shell.is_busy()
@@ -82,9 +84,11 @@ impl KhcBootApp {
         ui.add_space(8.0);
 
         show_card(ui, self.dark_mode, &mut |ui| {
-            crate::ui::theme::strong(
+            crate::ui::theme::step_header(
                 ui,
-                "2. Kết nối Wi-Fi trực quan (Windows · WinPE · Linux · macOS)",
+                2,
+                p.teal,
+                "Kết nối Wi-Fi trực quan (Windows · WinPE · Linux · macOS)",
             );
             crate::ui::theme::hwrap(ui, &mut |ui| {
                 if self.winpe_shell.is_busy() {
@@ -159,7 +163,12 @@ impl KhcBootApp {
         ui.add_space(8.0);
 
         show_card(ui, self.dark_mode, &mut |ui| {
-            crate::ui::theme::strong(ui, "3. Quét & Cứu nhanh Tài liệu / Ảnh khách hàng (.docx · .xlsx · .pdf · .jpg · .mp4)");
+            crate::ui::theme::step_header(
+                ui,
+                3,
+                p.green,
+                "Quét & Cứu nhanh Tài liệu / Ảnh khách hàng (.docx · .xlsx · .pdf · .jpg · .mp4)",
+            );
             crate::ui::theme::hwrap(ui, &mut |ui| {
                 dir_input_browse(
                     ui,
@@ -205,10 +214,66 @@ impl KhcBootApp {
         ui.add_space(8.0);
 
         show_card(ui, self.dark_mode, &mut |ui| {
-            crate::ui::theme::strong(
+            crate::ui::theme::step_header(
                 ui,
-                "4. Trình quản lý Tệp (Thuần Rust – Chép/Dán chạy nền không treo UI)",
+                4,
+                p.blue,
+                "Trình quản lý Tệp (Thuần Rust – Chép/Dán chạy nền không treo UI)",
             );
+            // Apple Finder-style clickable Breadcrumb Path Bar
+            let cur_path_str = self.winpe_shell.current_dir.clone();
+            let mut nav_target: Option<std::path::PathBuf> = None;
+            if !cur_path_str.trim().is_empty() {
+                crate::ui::theme::hwrap(ui, &mut |ui| {
+                    let sep = if cur_path_str.contains('\\') {
+                        '\\'
+                    } else {
+                        '/'
+                    };
+                    let mut acc = String::new();
+                    let parts: Vec<&str> = cur_path_str
+                        .split(['\\', '/'])
+                        .filter(|s| !s.is_empty())
+                        .collect();
+                    if cur_path_str.starts_with('/') {
+                        if ui
+                            .add(
+                                egui::Button::new(egui::RichText::new("/").size(11.5)).frame(false),
+                            )
+                            .clicked()
+                        {
+                            nav_target = Some(std::path::PathBuf::from("/"));
+                        }
+                        acc.push('/');
+                    }
+                    for (idx, seg) in parts.iter().enumerate() {
+                        if idx > 0 || cur_path_str.starts_with('/') {
+                            ui.label(egui::RichText::new("›").size(12.0).weak());
+                        }
+                        if idx == 0 && seg.ends_with(':') {
+                            acc.push_str(seg);
+                            acc.push('\\');
+                        } else {
+                            if !acc.is_empty() && !acc.ends_with(['\\', '/']) {
+                                acc.push(sep);
+                            }
+                            acc.push_str(seg);
+                        }
+                        let target_now = acc.clone();
+                        let is_last = idx + 1 == parts.len();
+                        let mut rt = egui::RichText::new(*seg).size(11.5);
+                        if is_last {
+                            rt = rt.strong().color(p.blue);
+                        }
+                        if ui.add(egui::Button::new(rt).frame(false)).clicked() {
+                            nav_target = Some(std::path::PathBuf::from(target_now));
+                        }
+                    }
+                });
+            }
+            if let Some(p_nav) = nav_target {
+                self.winpe_shell.navigate_to(p_nav);
+            }
             crate::ui::theme::hwrap(ui, &mut |ui| {
                 let quick_roots: Vec<String> = if cfg!(target_os = "windows") {
                     let mut roots: Vec<String> = self
@@ -327,7 +392,12 @@ impl KhcBootApp {
         ui.add_space(8.0);
         show_card(ui, self.dark_mode, &mut |ui| {
             use crate::modules::winpe_shell::rust_tools::fmt_bytes_short;
-            crate::ui::theme::strong(ui, "5. Phân Tích Dung Lượng (NTFS $MFT Siêu tốc kiểu WizTree / dust) & Tìm File Trùng SHA-256 (czkawka)");
+            crate::ui::theme::step_header(
+                ui,
+                5,
+                p.purple,
+                "Phân Tích Dung Lượng (NTFS $MFT Siêu tốc) & Tìm File Trùng SHA-256",
+            );
             crate::ui::theme::hwrap(ui, &mut |ui| {
                 if !self.winpe_shell.is_busy() {
                     if apple_button(ui, "Quét Dung Lượng Thư Mục Hiện Tại", p.blue).clicked()
@@ -389,7 +459,7 @@ impl KhcBootApp {
         });
 
         ui.add_space(6.0);
-        ui.label(self.winpe_shell.status());
+        crate::ui::theme::status_banner(ui, &self.winpe_shell.status(), p.teal);
     }
 
     pub fn ui_pro_diag(&mut self, _ctx: &egui::Context, ui: &mut egui::Ui) {
@@ -409,9 +479,11 @@ impl KhcBootApp {
         ui.add_space(8.0);
 
         show_card(ui, self.dark_mode, &mut |ui| {
-            crate::ui::theme::strong(
+            crate::ui::theme::step_header(
                 ui,
-                "1. Test Nguồn (PSU) & Tản Nhiệt Tổng Lực (CPU 100% + VGA 3D + RAM)",
+                1,
+                p.orange,
+                "Test Nguồn (PSU) & Tản Nhiệt Tổng Lực (CPU 100% + VGA 3D + RAM)",
             );
             let th = self.pro_diag.thermal_snapshot();
             crate::ui::theme::hwrap(ui, &mut |ui| {
@@ -449,7 +521,29 @@ impl KhcBootApp {
                         self.stress.start_cpu();
                     }
                 }
-                ui.label(format!("Nhiệt độ hệ thống: {}", th.note));
+                if let Some(temp_c) = th.current_c {
+                    let t_col = if temp_c > 82.0 {
+                        p.red
+                    } else if temp_c > 65.0 {
+                        p.orange
+                    } else {
+                        p.green
+                    };
+                    ui.allocate_ui_with_layout(
+                        egui::vec2(220.0, 16.0),
+                        egui::Layout::left_to_right(egui::Align::Center),
+                        |ui| {
+                            apple_progress(
+                                ui,
+                                (temp_c / 100.0).clamp(0.05, 1.0),
+                                t_col,
+                                Some(&format!("{:.0}°C (Peak {:.0}°C)", temp_c, th.peak_c)),
+                            );
+                        },
+                    );
+                } else {
+                    ui.label(format!("Nhiệt độ hệ thống: {}", th.note));
+                }
             });
             ui.label(
                 egui::RichText::new(
@@ -602,13 +696,18 @@ impl KhcBootApp {
                         .start_cpu_ram_bench(self.probe.snapshot.cpu_threads);
                 }
             });
-            ui.label(self.pro_diag.bench_status());
+            crate::ui::theme::status_banner(ui, &self.pro_diag.bench_status(), p.blue);
         });
 
         ui.add_space(8.0);
 
         show_card(ui, self.dark_mode, &mut |ui| {
-            crate::ui::theme::strong(ui, "4. Kiểm tra MAIN · BIOS · TPM 2.0 · Secure Boot · Lỗi Driver (Code 43/28) · USB · Camera/Mic");
+            crate::ui::theme::step_header(
+                ui,
+                4,
+                p.blue,
+                "Kiểm tra MAIN · BIOS · TPM 2.0 · Secure Boot · Lỗi Driver (Code 43/28) · USB · Camera/Mic",
+            );
             crate::ui::theme::hwrap(ui, &mut |ui| {
                 if self.pro_diag.is_scanning_main() {
                     ui.spinner();
@@ -626,7 +725,7 @@ impl KhcBootApp {
                     self.pro_diag.start_auto_install_drivers();
                 }
             });
-            ui.label(self.pro_diag.driver_install_status());
+            crate::ui::theme::status_banner(ui, &self.pro_diag.driver_install_status(), p.teal);
             copyable_log(ui, "main_log", &self.pro_diag.main_report());
         });
 
