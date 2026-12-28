@@ -96,16 +96,24 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
+      - name: Ensure Cargo/Rustup in PATH (self-hosted Linux)
+        run: |
+          [ -d "$HOME/.cargo/bin" ] && echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          [ -d "/home/ciadmin/.cargo/bin" ] && echo "/home/ciadmin/.cargo/bin" >> "$GITHUB_PATH"
+          true
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
       - uses: Swatinem/rust-cache@v2
         with:
-          shared-key: khc-linux-debug
+          shared-key: khc-linux-clippy
           cache-on-failure: true
-      - name: Install Linux GUI dev libs
-        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends libgtk-3-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev libssl-dev
-      - run: cargo clippy --locked --all-targets -- -D warnings
+      - name: Ensure Linux GUI dev libs
+        run: dpkg -s libgtk-3-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev libssl-dev >/dev/null 2>&1 || (sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends libgtk-3-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev libssl-dev)
+      - name: Clippy (-D warnings)
+        env:
+          CARGO_TARGET_DIR: /tmp/khc-ci-clippy-${{ github.run_id }}
+        run: cargo clippy --locked --all-targets -- -D warnings
 
   linux-test:
     name: "2. Linux Test & Smoke"
@@ -114,20 +122,27 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
+      - name: Ensure Cargo/Rustup in PATH (self-hosted Linux)
+        run: |
+          [ -d "$HOME/.cargo/bin" ] && echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          [ -d "/home/ciadmin/.cargo/bin" ] && echo "/home/ciadmin/.cargo/bin" >> "$GITHUB_PATH"
+          true
       - uses: dtolnay/rust-toolchain@stable
       - uses: taiki-e/install-action@nextest
       - uses: Swatinem/rust-cache@v2
         with:
-          shared-key: khc-linux-debug
+          shared-key: khc-linux-test
           cache-on-failure: true
-      - name: Install Linux GUI dev libs & lld
-        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends lld libgtk-3-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev libssl-dev
+      - name: Ensure Linux GUI dev libs & lld
+        run: dpkg -s lld libgtk-3-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev libssl-dev >/dev/null 2>&1 || (sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends lld libgtk-3-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev libssl-dev)
       - name: Unit tests (nextest isolated parallel processes)
         env:
+          CARGO_TARGET_DIR: /tmp/khc-ci-test-${{ github.run_id }}
           RUSTFLAGS: "-C link-arg=-fuse-ld=lld"
         run: cargo nextest run --locked --no-fail-fast --status-level fail
       - name: Headless CLI smoke test
         env:
+          CARGO_TARGET_DIR: /tmp/khc-ci-test-${{ github.run_id }}
           RUSTFLAGS: "-C link-arg=-fuse-ld=lld"
         run: cargo run --locked -- --self-test
 
@@ -165,10 +180,10 @@ jobs:
       - name: Headless CLI smoke test
         run: cargo run --locked -- --self-test
 
-  macos-check:
-    name: "2. macOS Test · Clippy · Smoke"
+  macos-lint:
+    name: "2. macOS Clippy"
     needs: [fast-gate]
-    runs-on: macos-15
+    runs-on: macos-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
@@ -177,12 +192,25 @@ jobs:
           components: clippy
       - uses: Swatinem/rust-cache@v2
         with:
-          shared-key: khc-macos-debug
+          shared-key: khc-macos-clippy
+          cache-on-failure: true
+      - name: Clippy (-D warnings)
+        run: cargo clippy --locked --all-targets -- -D warnings
+
+  macos-test:
+    name: "2. macOS Test & Smoke"
+    needs: [fast-gate]
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: khc-macos-test
           cache-on-failure: true
       - name: Unit tests
         run: cargo test --locked --no-fail-fast -- --test-threads=1
-      - name: Clippy (-D warnings)
-        run: cargo clippy --locked --all-targets -- -D warnings
       - name: Headless CLI smoke test
         run: cargo run --locked -- --self-test
 
