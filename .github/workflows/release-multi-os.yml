@@ -71,7 +71,7 @@ jobs:
         run: dpkg -s libgtk-3-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev libssl-dev >/dev/null 2>&1 || (sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends libgtk-3-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev libssl-dev)
       - name: Unit tests
         env:
-          CARGO_TARGET_DIR: /tmp/khc-target-verify-test-${{ github.run_id }}
+          CARGO_TARGET_DIR: ${{ runner.temp }}/khc-verify-test
         run: cargo test --locked --no-fail-fast -- --test-threads=1
 
   verify-linux-clippy:
@@ -96,7 +96,7 @@ jobs:
         run: dpkg -s libgtk-3-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev libssl-dev >/dev/null 2>&1 || (sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends libgtk-3-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev libssl-dev)
       - name: Clippy lint
         env:
-          CARGO_TARGET_DIR: /tmp/khc-target-verify-clippy-${{ github.run_id }}
+          CARGO_TARGET_DIR: ${{ runner.temp }}/khc-verify-clippy
         run: cargo clippy --locked --all-targets -- -D warnings
 
   build-windows:

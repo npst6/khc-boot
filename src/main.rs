@@ -717,13 +717,17 @@ fn attach_parent_console_for_cli() {
 
 #[cfg_attr(coverage_nightly, coverage(off))]
 fn main() -> eframe::Result<()> {
-    // AUD-08: Always persist redacted crash info + backtrace to ~/.khc-boot/khc-boot.log before panic = "abort"
+    // AUD-08: Always persist redacted crash info to ~/.khc-boot/khc-boot.log before panic = "abort"
+    // (capture full Backtrace only in debug builds so release binary stays < 2.50 MB without symbolizer bloat)
     std::panic::set_hook(Box::new(|info| {
-        let bt = std::backtrace::Backtrace::force_capture();
+        #[cfg(debug_assertions)]
+        let extra = format!("\n{}", std::backtrace::Backtrace::force_capture());
+        #[cfg(not(debug_assertions))]
+        let extra = "";
         modules::platform::append_app_log(
             "PANIC",
             &format!(
-                "v{} ({}/{}) | {info}\n{bt}",
+                "v{} ({}/{}) | {info}{extra}",
                 env!("CARGO_PKG_VERSION"),
                 std::env::consts::OS,
                 std::env::consts::ARCH
