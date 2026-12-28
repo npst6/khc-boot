@@ -1,6 +1,6 @@
 use crate::ui::theme::{
     apple_button, apple_button_enabled, apple_page_header, apple_segmented_bar, apple_toggle,
-    copyable_log, labeled_input, labeled_input_hint, palette, show_card, small_btn,
+    copyable_log, labeled_input, labeled_input_hint, palette, show_card, small_btn, step_header,
 };
 use crate::KhcBootApp;
 use eframe::egui;
@@ -39,7 +39,12 @@ impl KhcBootApp {
         // 1) BitLocker / FileVault / LUKS Inspector & 48-Digit Unlocker
         if self.offline_subtab == 0 {
             show_card(ui, self.dark_mode, &mut |ui| {
-                crate::ui::theme::strong(ui, "1. Kiểm tra Mã hóa Ổ đĩa (BitLocker / FileVault / LUKS) & Mở khóa Recovery Key 48 số");
+                step_header(
+                    ui,
+                    1,
+                    p.teal,
+                    "Kiểm tra Mã hóa Ổ đĩa (BitLocker / FileVault / LUKS) & Mở khóa 48 số",
+                );
                 ui.add_space(4.0);
                 crate::ui::theme::hwrap(ui, &mut |ui| {
                     if !self.offline_win.is_busy()

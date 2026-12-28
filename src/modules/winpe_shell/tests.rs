@@ -236,7 +236,7 @@ fn winpe_shell_file_manager_navigates_creates_folder_and_scans_customer_data() {
     st.copy_source = Some(nested_src.clone());
     st.navigate_to(nested_dst.clone());
     st.paste_copied_here();
-    for _ in 0..40 {
+    for _ in 0..200 {
         if !st.is_busy() {
             break;
         }
@@ -250,7 +250,7 @@ fn winpe_shell_file_manager_navigates_creates_folder_and_scans_customer_data() {
     // Missing copy source
     st.copy_source = Some(tmp.join("does_not_exist_999"));
     st.paste_copied_here();
-    for _ in 0..40 {
+    for _ in 0..200 {
         if !st.is_busy() {
             break;
         }

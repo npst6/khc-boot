@@ -873,6 +873,9 @@ impl KhcBootApp {
         if self.cmd_palette_open {
             self.render_command_palette(ctx);
         }
+        if let Some(action) = self.pending_danger {
+            self.render_danger_confirm_modal(ctx, action);
+        }
         if self.help_guide_open {
             self.render_help_guide_modal(ctx);
         }
@@ -1010,6 +1013,77 @@ impl KhcBootApp {
                 });
             });
         self.settings_open = open;
+    }
+
+    #[cfg_attr(coverage_nightly, coverage(off))]
+    #[inline(never)]
+    fn render_danger_confirm_modal(
+        &mut self,
+        ctx: &egui::Context,
+        action: crate::PendingDangerAction,
+    ) {
+        ui::theme::paint_modal_backdrop(ctx, self.dark_mode);
+        let p = palette(self.dark_mode);
+        let mut close = false;
+        let mut confirmed = false;
+        egui::Window::new(self.lang.tr(
+            "CẢNH BÁO XÓA DỮ LIỆU",
+            "DESTRUCTIVE OPERATION WARNING",
+        ))
+        .collapsible(false)
+        .resizable(false)
+        .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
+        .default_width(440.0)
+        .max_width(440.0)
+        .show(ctx, |ui| {
+            let (title, detail) = match action {
+                crate::PendingDangerAction::CreateBootableUsb => {
+                    let disk_desc = self
+                        .usb_boot
+                        .physical_usbs
+                        .get(self.usb_boot.selected_phys_idx)
+                        .map(|d| format!("Disk {} — {} ({:.1} GB)", d.disk_number, d.name, d.size_gb))
+                        .unwrap_or_else(|| "(Chưa chọn ổ USB)".to_string());
+                    (
+                        "XÓA SẠCH ổ USB đã chọn để tạo USB Boot?",
+                        format!(
+                            "Ổ đích: {disk_desc}\nẢnh ISO: {}\n\nToàn bộ dữ liệu hiện có trên ổ USB này sẽ bị xóa vĩnh viễn!",
+                            self.usb_boot.creator_iso_path
+                        ),
+                    )
+                }
+            };
+            ui::theme::status_banner(ui, title, p.red);
+            ui.add_space(8.0);
+            ui.label(detail);
+            ui.add_space(12.0);
+            ui.horizontal(|ui| {
+                if ui::theme::apple_button(
+                    ui,
+                    self.lang.tr("Tôi hiểu — Xóa & Thực thi", "Confirm Wipe & Run"),
+                    p.red,
+                )
+                .clicked()
+                {
+                    confirmed = true;
+                    close = true;
+                }
+                if ui::theme::small_btn(ui, true, self.lang.tr("Hủy bỏ", "Cancel")) {
+                    close = true;
+                }
+            });
+        });
+        if confirmed {
+            match action {
+                crate::PendingDangerAction::CreateBootableUsb => {
+                    self.usb_boot.creator_confirm_wipe = true;
+                    self.usb_boot.create_bootable_usb_async();
+                }
+            }
+        }
+        if close {
+            self.pending_danger = None;
+        }
     }
 
     #[cfg_attr(coverage_nightly, coverage(off))]

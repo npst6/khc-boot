@@ -4,7 +4,7 @@ use crate::ui::theme::{
     apple_button, apple_button_enabled, apple_page_header, apple_progress, apple_segmented_bar,
     apple_toggle, copyable_log, dir_input_browse, empty_state, file_input_browse, labeled_input,
     labeled_input_hint, palette, setting_row, show_card, show_hover_card, small_btn, status_banner,
-    vector_icon_badge, UiIcon,
+    step_header, vector_icon_badge, UiIcon,
 };
 use crate::KhcBootApp;
 use eframe::egui;
@@ -629,7 +629,7 @@ impl KhcBootApp {
                     && self.usb_boot.creator_confirm_wipe
                     && !self.usb_boot.creator_iso_path.trim().is_empty();
                 if apple_button_enabled(ui, can_create, "Tạo USB Boot ngay", p.green).clicked() {
-                    self.usb_boot.create_bootable_usb_async();
+                    self.pending_danger = Some(crate::PendingDangerAction::CreateBootableUsb);
                 }
                 let has_phys =
                     !self.usb_boot.is_running() && !self.usb_boot.physical_usbs.is_empty();
@@ -652,7 +652,7 @@ impl KhcBootApp {
 
         ui.add_space(8.0);
         show_card(ui, self.dark_mode, &mut |ui| {
-            crate::ui::theme::strong(ui, "1. Ổ USB đang cắm trên máy (quản lý file ISO):");
+            step_header(ui, 1, p.blue, "Ổ USB đang cắm trên máy (quản lý file ISO)");
             if self.usb_boot.usb_drives.is_empty() {
                 empty_state(
                     ui,

@@ -125,6 +125,11 @@ fn save_settings(s: &AppSettings) {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PendingDangerAction {
+    CreateBootableUsb,
+}
+
 pub struct KhcBootApp {
     pub active_tab: Tab,
     pub deploy_subtab: u8,
@@ -145,6 +150,7 @@ pub struct KhcBootApp {
     pub cmd_palette_open: bool,
     pub help_guide_open: bool,
     pub settings_open: bool,
+    pub pending_danger: Option<PendingDangerAction>,
     pub settings_log_cache: String,
     pub cmd_palette_query: String,
     pub(crate) cmd_palette_idx: usize,
@@ -265,6 +271,7 @@ impl KhcBootApp {
             cmd_palette_open: false,
             help_guide_open: false,
             settings_open: false,
+            pending_danger: None,
             settings_log_cache: String::new(),
             cmd_palette_query: String::new(),
             cmd_palette_idx: 0,

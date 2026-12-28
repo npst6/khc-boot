@@ -1,7 +1,7 @@
 use crate::modules::partition_pro::PartRole;
 use crate::ui::theme::{
     apple_button, apple_button_enabled, apple_page_header, apple_toggle, copyable_log, empty_state,
-    labeled_input, palette, show_card, small_btn, status_pill, UiIcon,
+    labeled_input, palette, show_card, small_btn, status_banner, status_pill, UiIcon,
 };
 use crate::KhcBootApp;
 use eframe::egui;
@@ -36,8 +36,9 @@ impl KhcBootApp {
             {
                 self.partition_pro.scan_disks_async();
             }
-            ui.label(egui::RichText::new(self.partition_pro.status()).color(p.blue));
         });
+        ui.add_space(4.0);
+        status_banner(ui, &self.partition_pro.status(), p.blue);
         ui.add_space(8.0);
 
         // Legend pills
