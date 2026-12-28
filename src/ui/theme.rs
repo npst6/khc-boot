@@ -657,23 +657,35 @@ pub fn dir_input_browse(
     false
 }
 
-/// Translucent macOS notification / status banner.
+/// Translucent macOS / Linear notification & callout banner with crisp 3.5px left accent stripe.
 #[inline(never)]
 pub fn status_banner(ui: &mut egui::Ui, text: &str, color: egui::Color32) {
     if text.trim().is_empty() {
         return;
     }
-    let bg = egui::Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), 28);
-    let border = egui::Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), 80);
-    egui::Frame::none()
+    let bg = egui::Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), 24);
+    let border = egui::Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), 72);
+    let resp = egui::Frame::none()
         .fill(bg)
         .stroke(egui::Stroke::new(1.0_f32, border))
         .rounding(egui::Rounding::same(10.0))
-        .inner_margin(egui::Margin::symmetric(12.0, 8.0))
+        .inner_margin(egui::Margin {
+            left: 15.0,
+            right: 12.0,
+            top: 8.0,
+            bottom: 8.0,
+        })
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.label(egui::RichText::new(text).size(12.5).color(color));
         });
+    let r = resp.response.rect;
+    let bar = egui::Rect::from_min_max(
+        egui::pos2(r.left() + 1.5, r.top() + 5.0),
+        egui::pos2(r.left() + 5.0, r.bottom() - 5.0),
+    );
+    ui.painter()
+        .rect_filled(bar, egui::Rounding::same(2.0), color);
 }
 
 /// Renders a monospace diagnostic block with a 1-click Copy button and 2-second "Đã sao chép ✓" toast.

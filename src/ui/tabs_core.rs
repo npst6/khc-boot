@@ -87,23 +87,51 @@ impl KhcBootApp {
         ];
         ui.columns(4, |cols| {
             for (i, (k, val, sub, dot_col)) in metrics.iter().enumerate() {
-                show_card(&mut cols[i], self.dark_mode, &mut |ui| {
+                show_hover_card(&mut cols[i], self.dark_mode, *dot_col, &mut |ui| {
                     ui.horizontal(|ui| {
                         let (dr, _) =
                             ui.allocate_exact_size(egui::vec2(8.0, 8.0), egui::Sense::hover());
                         ui.painter().circle_filled(dr.center(), 4.0, *dot_col);
                         ui.label(egui::RichText::new(*k).size(11.5).weak());
                     });
-                    ui.label(egui::RichText::new(val).strong().size(15.0));
+                    ui.label(egui::RichText::new(val).strong().size(15.5));
                     ui.label(egui::RichText::new(sub).size(11.0).weak());
+                    if i == 0 {
+                        ui.add_space(4.0);
+                        apple_progress(
+                            ui,
+                            (snap.cpu_usage_pct / 100.0).clamp(0.0, 1.0),
+                            *dot_col,
+                            None,
+                        );
+                    } else if i == 1 {
+                        ui.add_space(4.0);
+                        apple_progress(
+                            ui,
+                            (ram_pct as f32 / 100.0).clamp(0.0, 1.0),
+                            *dot_col,
+                            None,
+                        );
+                    }
                 });
             }
         });
-        ui.add_space(14.0);
+        if !self.is_admin {
+            ui.add_space(8.0);
+            crate::ui::theme::status_banner(
+                ui,
+                self.lang.tr(
+                    "Mẹo: App đang chạy quyền thường. Bấm nút cam '↑ Nâng quyền Admin' trên thanh công cụ khi cần cài Windows, sửa Boot hoặc ghi USB.",
+                    "Tip: Running as standard user. Click '↑ Elevate Admin' in the top bar for OS deploy, boot repair, or USB flashing.",
+                ),
+                p.orange,
+            );
+        }
+        ui.add_space(12.0);
 
         // 6-Tile Hero Quick Actions (Apple System Settings / SF-Symbols vector cards)
         ui.label(
-            egui::RichText::new("Chọn việc bạn muốn làm")
+            egui::RichText::new(self.lang.tr("Chọn việc bạn muốn làm", "Quick Actions"))
                 .strong()
                 .size(15.5),
         );

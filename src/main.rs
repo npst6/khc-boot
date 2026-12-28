@@ -61,6 +61,7 @@ struct AppSettings {
     auto_update: bool,
     ui_zoom: f32,
     lang: ui::i18n::Lang,
+    pro_mode: bool,
 }
 
 fn settings_file_path() -> std::path::PathBuf {
@@ -85,6 +86,7 @@ fn load_settings() -> Option<AppSettings> {
         lang: json_get_str(&text, "lang")
             .map(|s| ui::i18n::Lang::from_code(&s))
             .unwrap_or_default(),
+        pro_mode: json_get_bool(&text, "pro_mode").unwrap_or(true),
     })
 }
 
@@ -96,14 +98,15 @@ fn save_settings(s: &AppSettings) {
     }
     use modules::platform::json_escape;
     let json = format!(
-        "{{\n  \"dark_mode\": {},\n  \"technician_name\": {},\n  \"report_dir\": {},\n  \"iso_repo_dir\": {},\n  \"auto_update\": {},\n  \"ui_zoom\": {:.2},\n  \"lang\": {}\n}}\n",
+        "{{\n  \"dark_mode\": {},\n  \"technician_name\": {},\n  \"report_dir\": {},\n  \"iso_repo_dir\": {},\n  \"auto_update\": {},\n  \"ui_zoom\": {:.2},\n  \"lang\": {},\n  \"pro_mode\": {}\n}}\n",
         s.dark_mode,
         json_escape(&s.technician_name),
         json_escape(&s.report_dir),
         json_escape(&s.iso_repo_dir),
         s.auto_update,
         s.ui_zoom,
-        json_escape(s.lang.code())
+        json_escape(s.lang.code()),
+        s.pro_mode
     );
     let tmp = path.with_extension("json.tmp");
     if std::fs::write(&tmp, &json).is_ok() {
@@ -130,6 +133,7 @@ pub struct KhcBootApp {
     pub(crate) dwm_sync_frames: u8,
     pub dark_mode: bool,
     pub lang: ui::i18n::Lang,
+    pub pro_mode: bool,
     pub low_spec_mode: bool,
     pub ui_zoom: f32,
     pub is_admin: bool,
@@ -203,6 +207,7 @@ impl KhcBootApp {
     ) -> Self {
         let dark_mode = saved.as_ref().map(|s| s.dark_mode).unwrap_or(true);
         let lang = saved.as_ref().map(|s| s.lang).unwrap_or_default();
+        let pro_mode = saved.as_ref().map(|s| s.pro_mode).unwrap_or(true);
         let auto_update = saved.as_ref().map(|s| s.auto_update).unwrap_or(false);
         let ui_zoom = saved
             .as_ref()
@@ -244,6 +249,7 @@ impl KhcBootApp {
             dwm_sync_frames: 3,
             dark_mode,
             lang,
+            pro_mode,
             low_spec_mode,
             ui_zoom,
             is_admin: is_elevated(),
@@ -545,6 +551,7 @@ impl KhcBootApp {
             auto_update: self.auto_update,
             ui_zoom: self.ui_zoom,
             lang: self.lang,
+            pro_mode: self.pro_mode,
         });
     }
 }

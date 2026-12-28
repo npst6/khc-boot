@@ -254,6 +254,53 @@ impl KhcBootApp {
 
                         if ui
                             .add_sized(
+                                [46.0, 26.0],
+                                egui::Button::new(
+                                    egui::RichText::new(if self.pro_mode {
+                                        "PRO"
+                                    } else {
+                                        self.lang.tr("Cơ bản", "Basic")
+                                    })
+                                    .size(11.0)
+                                    .strong()
+                                    .color(if self.pro_mode {
+                                        p.blue
+                                    } else {
+                                        ui.visuals().text_color()
+                                    }),
+                                )
+                                .rounding(egui::Rounding::same(7.0)),
+                            )
+                            .on_hover_text(self.lang.tr(
+                                "Chuyển chế độ Cơ bản (gọn cho người mới) ↔ Chế độ Pro (đầy đủ cho kỹ thuật viên)",
+                                "Toggle Basic Mode (clean) ↔ Pro Mode (all technician tools)",
+                            ))
+                            .clicked()
+                        {
+                            self.pro_mode = !self.pro_mode;
+                            self.persist_settings();
+                            self.toast_msg = Some((
+                                if self.pro_mode {
+                                    self.lang
+                                        .tr(
+                                            "Đã bật chế độ Kỹ thuật viên (Pro — đầy đủ công cụ)",
+                                            "Switched to Technician Mode (Pro)",
+                                        )
+                                        .to_string()
+                                } else {
+                                    self.lang
+                                        .tr(
+                                            "Đã bật chế độ Cơ bản (giao diện gọn cho người mới)",
+                                            "Switched to Basic Mode (simplified UI)",
+                                        )
+                                        .to_string()
+                                },
+                                Instant::now(),
+                            ));
+                        }
+
+                        if ui
+                            .add_sized(
                                 [30.0, 26.0],
                                 egui::Button::new(
                                     egui::RichText::new(self.lang.code().to_ascii_uppercase())
@@ -460,10 +507,39 @@ impl KhcBootApp {
                             ui.add_space(1.0);
                         }
                         let selected = group_tabs.contains(&self.active_tab);
+                        let is_busy_group = match primary_tab {
+                            Tab::NetDeploy => self.net_deploy.is_deploy_running(),
+                            Tab::Downloader => self.downloader.is_running(),
+                            Tab::UsbBoot => self.usb_boot.is_running(),
+                            Tab::Forensics => {
+                                self.forensics.is_busy()
+                                    || self.partition_pro.is_busy()
+                                    || self.disk_bench.is_running()
+                            }
+                            Tab::OfflineWin => {
+                                self.offline_win.is_busy() || self.winpe_shell.is_busy()
+                            }
+                            Tab::ProDiag => {
+                                self.stress.is_running()
+                                    || self.stress.is_ram_running()
+                                    || self.pro_diag.gpu_stress_active
+                                    || self.quick_pass == QuickPassStage::RunningAll
+                            }
+                            _ => false,
+                        };
                         let (row_r, resp) =
                             ui.allocate_exact_size(egui::vec2(204.0, 34.0), egui::Sense::click());
                         let bg = if selected {
-                            p.blue
+                            if self.dark_mode {
+                                egui::Color32::from_rgba_unmultiplied(
+                                    p.blue.r(),
+                                    p.blue.g(),
+                                    p.blue.b(),
+                                    48,
+                                )
+                            } else {
+                                p.blue
+                            }
                         } else if resp.hovered() {
                             ui.visuals().widgets.hovered.weak_bg_fill
                         } else {
@@ -473,28 +549,64 @@ impl KhcBootApp {
                             ui.painter()
                                 .rect_filled(row_r, egui::Rounding::same(8.0), bg);
                         }
+                        if selected && self.dark_mode {
+                            // Subtle accent border + 3px left vertical pill indicator (Linear/macOS style)
+                            ui.painter().rect_stroke(
+                                row_r,
+                                egui::Rounding::same(8.0),
+                                egui::Stroke::new(
+                                    1.0_f32,
+                                    egui::Color32::from_rgba_unmultiplied(
+                                        p.blue.r(),
+                                        p.blue.g(),
+                                        p.blue.b(),
+                                        110,
+                                    ),
+                                ),
+                            );
+                            let ind = egui::Rect::from_min_max(
+                                egui::pos2(row_r.left() + 2.0, row_r.top() + 7.0),
+                                egui::pos2(row_r.left() + 5.0, row_r.bottom() - 7.0),
+                            );
+                            ui.painter()
+                                .rect_filled(ind, egui::Rounding::same(2.0), p.blue);
+                        }
                         let fg = if selected {
                             egui::Color32::WHITE
                         } else {
                             ui.visuals().text_color()
                         };
-                        let icon_col = if selected {
+                        let icon_col = if selected && !self.dark_mode {
                             egui::Color32::WHITE
                         } else {
                             p.blue
                         };
                         let ic_rect = egui::Rect::from_min_size(
-                            row_r.min + egui::vec2(10.0, 9.0),
+                            row_r.min + egui::vec2(12.0, 9.0),
                             egui::vec2(16.0, 16.0),
                         );
                         paint_icon(ui.painter(), ic_rect, icon, icon_col);
                         ui.painter().text(
-                            row_r.min + egui::vec2(34.0, row_r.height() * 0.5),
+                            row_r.min + egui::vec2(36.0, row_r.height() * 0.5),
                             egui::Align2::LEFT_CENTER,
                             label,
                             egui::FontId::proportional(13.2),
                             fg,
                         );
+                        if is_busy_group {
+                            let dot_c = egui::pos2(row_r.right() - 12.0, row_r.center().y);
+                            ui.painter().circle_filled(
+                                dot_c,
+                                5.5,
+                                egui::Color32::from_rgba_unmultiplied(
+                                    p.green.r(),
+                                    p.green.g(),
+                                    p.green.b(),
+                                    70,
+                                ),
+                            );
+                            ui.painter().circle_filled(dot_c, 3.2, p.green);
+                        }
                         if resp.clicked() && !selected {
                             self.active_tab = primary_tab;
                         }
