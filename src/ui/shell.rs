@@ -184,15 +184,40 @@ impl KhcBootApp {
                     };
                     let (s_rect, s_resp) =
                         ui.allocate_exact_size(egui::vec2(236.0, 28.0), egui::Sense::click());
-                    let s_bg = if s_resp.hovered() {
-                        ui.visuals().widgets.hovered.bg_fill
+                    let s_hov = ui.ctx().animate_bool_with_time(
+                        egui::Id::new("khc_tb_search_hov"),
+                        s_resp.hovered(),
+                        0.10,
+                    );
+                    ui.painter()
+                        .rect_filled(s_rect, egui::Rounding::same(99.0), p.card_bg);
+                    if s_hov > 0.01 {
+                        ui.painter().rect_filled(
+                            s_rect,
+                            egui::Rounding::same(99.0),
+                            egui::Color32::from_rgba_unmultiplied(
+                                p.blue.r(),
+                                p.blue.g(),
+                                p.blue.b(),
+                                (16.0 * s_hov).round() as u8,
+                            ),
+                        );
+                    }
+                    let s_stroke = if s_hov > 0.01 {
+                        egui::Stroke::new(
+                            1.0_f32,
+                            egui::Color32::from_rgba_unmultiplied(
+                                p.blue.r(),
+                                p.blue.g(),
+                                p.blue.b(),
+                                (135.0 * s_hov).round().max(p.card_stroke.color.a() as f32) as u8,
+                            ),
+                        )
                     } else {
-                        p.card_bg
+                        p.card_stroke
                     };
                     ui.painter()
-                        .rect_filled(s_rect, egui::Rounding::same(99.0), s_bg);
-                    ui.painter()
-                        .rect_stroke(s_rect, egui::Rounding::same(99.0), p.card_stroke);
+                        .rect_stroke(s_rect, egui::Rounding::same(99.0), s_stroke);
                     paint_icon(
                         ui.painter(),
                         egui::Rect::from_min_size(
@@ -233,16 +258,31 @@ impl KhcBootApp {
                     }
 
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        // Compact circular Apple toolbar icons (Settings + Help) with crisp vector strokes
+                        // Compact circular Apple toolbar icons (Settings + Help) with smooth 100ms hover ease
                         let (g_rect, g_resp) =
                             ui.allocate_exact_size(egui::vec2(28.0, 28.0), egui::Sense::click());
-                        let g_bg = if g_resp.hovered() || self.settings_open {
-                            ui.visuals().widgets.hovered.bg_fill
-                        } else {
-                            ui.visuals().widgets.inactive.weak_bg_fill
-                        };
-                        ui.painter()
-                            .rect_filled(g_rect, egui::Rounding::same(8.0), g_bg);
+                        let g_hov = ui.ctx().animate_bool_with_time(
+                            egui::Id::new("khc_tb_gear_hov"),
+                            g_resp.hovered() || self.settings_open,
+                            0.10,
+                        );
+                        ui.painter().rect_filled(
+                            g_rect,
+                            egui::Rounding::same(8.0),
+                            ui.visuals().widgets.inactive.weak_bg_fill,
+                        );
+                        if g_hov > 0.01 {
+                            ui.painter().rect_filled(
+                                g_rect,
+                                egui::Rounding::same(8.0),
+                                egui::Color32::from_rgba_unmultiplied(
+                                    p.blue.r(),
+                                    p.blue.g(),
+                                    p.blue.b(),
+                                    (42.0 * g_hov).round() as u8,
+                                ),
+                            );
+                        }
                         paint_icon(
                             ui.painter(),
                             g_rect.shrink(6.0),
@@ -262,13 +302,28 @@ impl KhcBootApp {
 
                         let (h_rect, h_resp) =
                             ui.allocate_exact_size(egui::vec2(28.0, 28.0), egui::Sense::click());
-                        let h_bg = if h_resp.hovered() || self.help_guide_open {
-                            ui.visuals().widgets.hovered.bg_fill
-                        } else {
-                            ui.visuals().widgets.inactive.weak_bg_fill
-                        };
-                        ui.painter()
-                            .rect_filled(h_rect, egui::Rounding::same(8.0), h_bg);
+                        let h_hov = ui.ctx().animate_bool_with_time(
+                            egui::Id::new("khc_tb_help_hov"),
+                            h_resp.hovered() || self.help_guide_open,
+                            0.10,
+                        );
+                        ui.painter().rect_filled(
+                            h_rect,
+                            egui::Rounding::same(8.0),
+                            ui.visuals().widgets.inactive.weak_bg_fill,
+                        );
+                        if h_hov > 0.01 {
+                            ui.painter().rect_filled(
+                                h_rect,
+                                egui::Rounding::same(8.0),
+                                egui::Color32::from_rgba_unmultiplied(
+                                    p.blue.r(),
+                                    p.blue.g(),
+                                    p.blue.b(),
+                                    (42.0 * h_hov).round() as u8,
+                                ),
+                            );
+                        }
                         paint_icon(ui.painter(), h_rect.shrink(6.0), UiIcon::Help, p.blue);
                         if h_resp.on_hover_text(self.lang.tr("Hướng dẫn nhanh", "Quick Guide")).clicked() {
                             self.help_guide_open = !self.help_guide_open;
@@ -1624,19 +1679,21 @@ impl KhcBootApp {
                 resp.request_focus();
                 ui.add_space(6.0);
                 ui::theme::vscroll(ui, "khc_cmd_scroll", 320.0, &mut |ui| {
+                    // Raycast / macOS Spotlight 110ms vertical sliding selection pill behind rows
+                    let sel_slot = ui.painter().add(egui::Shape::Noop);
+                    let mut sel_row_r: Option<egui::Rect> = None;
                     for (pos, &(idx, title, tab_opt)) in filtered.iter().enumerate() {
                         let is_sel = pos == self.cmd_palette_idx;
                         let (r, resp) =
                             ui.allocate_exact_size(egui::vec2(448.0, 30.0), egui::Sense::click());
-                        let bg = if is_sel {
-                            p.blue
+                        if is_sel {
+                            sel_row_r = Some(r);
                         } else if resp.hovered() {
-                            ui.visuals().widgets.hovered.weak_bg_fill
-                        } else {
-                            egui::Color32::TRANSPARENT
-                        };
-                        if bg != egui::Color32::TRANSPARENT {
-                            ui.painter().rect_filled(r, egui::Rounding::same(8.0), bg);
+                            ui.painter().rect_filled(
+                                r,
+                                egui::Rounding::same(8.0),
+                                ui.visuals().widgets.hovered.weak_bg_fill,
+                            );
                         }
                         let ic = match tab_opt {
                             Some(Tab::Launcher) => UiIcon::Home,
@@ -1679,6 +1736,18 @@ impl KhcBootApp {
                         if resp.clicked() {
                             chosen = Some((idx, tab_opt));
                         }
+                    }
+                    if let Some(sr) = sel_row_r {
+                        let sy = ui.ctx().animate_value_with_time(
+                            egui::Id::new("khc_cmd_sel_y"),
+                            sr.top(),
+                            0.11,
+                        );
+                        let pr = egui::Rect::from_min_size(egui::pos2(sr.left(), sy), sr.size());
+                        ui.painter().set(
+                            sel_slot,
+                            egui::Shape::rect_filled(pr, egui::Rounding::same(8.0), p.blue),
+                        );
                     }
                 });
                 ui.add_space(4.0);

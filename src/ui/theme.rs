@@ -786,12 +786,24 @@ pub fn apple_toggle(ui: &mut egui::Ui, on: &mut bool, label: &str) -> bool {
         let off_bg = if dark {
             egui::Color32::from_rgb(62, 62, 70)
         } else {
-            egui::Color32::from_rgb(206, 206, 214)
+            egui::Color32::from_rgb(200, 203, 212)
         };
-        let track_bg = if *on { p.green } else { off_bg };
+        let lerp_u8 =
+            |a: u8, b: u8| ((a as f32) + ((b as f32) - (a as f32)) * how_on).round() as u8;
+        let track_bg = egui::Color32::from_rgb(
+            lerp_u8(off_bg.r(), p.green.r()),
+            lerp_u8(off_bg.g(), p.green.g()),
+            lerp_u8(off_bg.b(), p.green.b()),
+        );
         ui.painter()
             .rect_filled(rect, egui::Rounding::same(10.0), track_bg);
         let cx = egui::lerp((rect.left() + 10.0)..=(rect.right() - 10.0), how_on);
+        // Subtle macOS knob drop shadow
+        ui.painter().circle_filled(
+            egui::pos2(cx, rect.center().y + 1.0),
+            8.2,
+            egui::Color32::from_rgba_unmultiplied(0, 0, 0, 36),
+        );
         ui.painter()
             .circle_filled(egui::pos2(cx, rect.center().y), 8.0, egui::Color32::WHITE);
         if !label.is_empty() && ui.label(egui::RichText::new(label).size(13.0)).clicked() {
@@ -852,6 +864,21 @@ pub fn apple_progress(ui: &mut egui::Ui, frac: f32, color: egui::Color32, label:
                     egui::Color32::from_rgba_unmultiplied(255, 255, 255, 65),
                 ),
             );
+            // Active shimmer highlight sweep (ONLY while value is actively animating — 0% idle CPU)
+            if (f_anim - f).abs() > 0.002 && fill_r.width() > 24.0 {
+                let phase = ((ui.ctx().input(|i| i.time) * 1.6) % 1.0) as f32;
+                let sw = (fill_r.width() * 0.28).clamp(14.0, 42.0);
+                let sx = fill_r.left() + (fill_r.width() - sw) * phase;
+                let shim = egui::Rect::from_min_size(
+                    egui::pos2(sx, fill_r.top()),
+                    egui::vec2(sw, fill_r.height()),
+                );
+                ui.painter().rect_filled(
+                    shim,
+                    egui::Rounding::same(4.0),
+                    egui::Color32::from_rgba_unmultiplied(255, 255, 255, 52),
+                );
+            }
         }
         if let Some(txt) = label {
             ui.label(egui::RichText::new(txt).size(11.5).weak());
