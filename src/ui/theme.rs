@@ -372,20 +372,21 @@ pub fn palette(dark: bool) -> ApplePalette {
     } else {
         ApplePalette {
             blue: accent_light,
-            teal: egui::Color32::from_rgb(24, 148, 174),
-            green: egui::Color32::from_rgb(30, 168, 66),
-            yellow: egui::Color32::from_rgb(196, 142, 0),
-            orange: egui::Color32::from_rgb(224, 122, 0),
-            red: egui::Color32::from_rgb(224, 43, 36),
-            purple: egui::Color32::from_rgb(154, 62, 204),
-            card_bg: egui::Color32::WHITE,
+            teal: egui::Color32::from_rgb(16, 134, 160),
+            green: egui::Color32::from_rgb(26, 154, 58),
+            yellow: egui::Color32::from_rgb(184, 130, 0),
+            orange: egui::Color32::from_rgb(212, 112, 0),
+            red: egui::Color32::from_rgb(214, 38, 32),
+            purple: egui::Color32::from_rgb(142, 54, 192),
+            // Anti-glare macOS Light Mode: soft porcelain cards on calm stone canvas (no blinding #FFFFFF blowout)
+            card_bg: egui::Color32::from_rgb(247, 248, 250), // #F7F8FA soft porcelain
             card_stroke: egui::Stroke::new(
                 1.0_f32,
-                egui::Color32::from_rgba_unmultiplied(0, 0, 0, 18),
+                egui::Color32::from_rgba_unmultiplied(15, 23, 42, 36),
             ),
-            sidebar_bg: egui::Color32::from_rgb(236, 236, 240), // #ECECF0 macOS Sidebar
-            canvas_bg: egui::Color32::from_rgb(245, 245, 247),  // #F5F5F7 macOS Canvas
-            key_idle: egui::Color32::from_rgb(218, 218, 224),
+            sidebar_bg: egui::Color32::from_rgb(223, 225, 232), // #DFE1E8 frosted stone sidebar
+            canvas_bg: egui::Color32::from_rgb(234, 235, 240),  // #EAEBF0 calm anti-glare canvas
+            key_idle: egui::Color32::from_rgb(214, 216, 224),
         }
     }
 }
@@ -1363,23 +1364,23 @@ pub fn apply_app_style(ctx: &egui::Context, dark: bool) {
         visuals.widgets.active.fg_stroke = egui::Stroke::new(1.0_f32, egui::Color32::WHITE);
     } else {
         visuals.panel_fill = p.canvas_bg;
-        visuals.window_fill = egui::Color32::WHITE;
-        visuals.extreme_bg_color = egui::Color32::WHITE;
-        visuals.faint_bg_color = egui::Color32::from_rgb(238, 238, 243);
-        visuals.override_text_color = Some(egui::Color32::from_rgb(18, 18, 22)); // Pure crisp ink (>17:1)
+        visuals.window_fill = egui::Color32::from_rgb(244, 245, 248);
+        visuals.extreme_bg_color = egui::Color32::from_rgb(252, 252, 254);
+        visuals.faint_bg_color = egui::Color32::from_rgb(228, 230, 236);
+        visuals.override_text_color = Some(egui::Color32::from_rgb(28, 30, 38)); // Deep slate ink (>14:1, zero glare)
         visuals.widgets.noninteractive.bg_fill = p.card_bg;
         visuals.widgets.noninteractive.bg_stroke = p.card_stroke;
         visuals.widgets.noninteractive.fg_stroke =
-            egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(78, 78, 88));
-        visuals.widgets.inactive.bg_fill = egui::Color32::WHITE;
-        visuals.widgets.inactive.weak_bg_fill = egui::Color32::from_rgb(240, 240, 245);
+            egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(76, 80, 92));
+        visuals.widgets.inactive.bg_fill = egui::Color32::from_rgb(236, 238, 243);
+        visuals.widgets.inactive.weak_bg_fill = egui::Color32::from_rgb(230, 232, 239);
         visuals.widgets.inactive.bg_stroke =
-            egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(210, 210, 220));
-        visuals.widgets.hovered.bg_fill = egui::Color32::from_rgb(238, 242, 248);
-        visuals.widgets.hovered.weak_bg_fill = egui::Color32::from_rgb(234, 238, 246);
+            egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(196, 200, 212));
+        visuals.widgets.hovered.bg_fill = egui::Color32::from_rgb(224, 229, 238);
+        visuals.widgets.hovered.weak_bg_fill = egui::Color32::from_rgb(220, 226, 236);
         visuals.widgets.hovered.bg_stroke =
-            egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(176, 182, 196));
-        visuals.widgets.active.bg_fill = egui::Color32::from_rgb(220, 232, 248);
+            egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(156, 164, 182));
+        visuals.widgets.active.bg_fill = egui::Color32::from_rgb(210, 224, 244);
         visuals.widgets.active.bg_stroke = egui::Stroke::new(1.0_f32, p.blue);
     }
     ctx.set_visuals(visuals);
