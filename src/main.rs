@@ -82,7 +82,7 @@ fn load_settings() -> Option<AppSettings> {
         report_dir: json_get_str(&text, "report_dir")
             .unwrap_or_else(|| default_user_dir("KHC-Boot-Reports")),
         iso_repo_dir: json_get_str(&text, "iso_repo_dir").unwrap_or_default(),
-        auto_update: json_get_bool(&text, "auto_update").unwrap_or(false),
+        auto_update: json_get_bool(&text, "auto_update").unwrap_or(true),
         ui_zoom: json_get_f32(&text, "ui_zoom").unwrap_or(1.0),
         lang: json_get_str(&text, "lang")
             .map(|s| ui::i18n::Lang::from_code(&s))
@@ -214,7 +214,7 @@ impl KhcBootApp {
         let pro_mode = saved.as_ref().map(|s| s.pro_mode).unwrap_or(true);
         let accent_idx = saved.as_ref().map(|s| s.accent_idx).unwrap_or(0);
         ui::theme::set_accent_idx(accent_idx);
-        let auto_update = saved.as_ref().map(|s| s.auto_update).unwrap_or(false);
+        let auto_update = saved.as_ref().map(|s| s.auto_update).unwrap_or(true);
         let ui_zoom = saved
             .as_ref()
             .map(|s| s.ui_zoom.clamp(0.75, 1.75))
