@@ -5,7 +5,7 @@
 Chạy mượt trên **cả máy đời cũ cấu hình yếu**, dùng được trên **Windows 10/11, USB cứu hộ, Linux và macOS** — không quảng cáo, không báo nhầm virus, tải về mở lên dùng ngay.
 
 <!-- AUTO:META:START -->
-**Version:** `v3.9.0` · **Binary:** `~2.0 MB` · **Tests:** `126` unit tests · **Modules:** `19` Rust modules
+**Version:** `v3.9.0` · **Binary:** `~2.0 MB` · **Tests:** `127` unit tests · **Modules:** `20` Rust modules
 <!-- AUTO:META:END -->
 
 > 🌐 **Trang giới thiệu & hướng dẫn có hình:** https://npst6.github.io/khc-boot/  
@@ -65,6 +65,7 @@ khc-boot/
 |       |-- disk_bench.rs        # Unbuffered Direct I/O SSD Bench (Sequential + Multi-Thread 4K QD8)
 |       |-- disk_forensics/      # Surface Bad-Block Heatmap, Deleted File Carver (6 formats) & SHA-256 Disk Imaging
 |       |-- downloader.rs        # Official OS & Cross-Platform KHC Boot Downloader
+|       |-- ed25519_verify.rs    # KHC Boot module
 |       |-- gpu_shader.rs        # GLSL 330 Hardware GPU Stress Engine (Raymarching + Incremental VRAM)
 |       |-- launcher.rs          # Cross-Platform Tools/ Folder Scanner (.exe / .app / .sh / exec)
 |       |-- net_deploy/          # Online OS Deploy (GPT/DISM/Unattend) + HTTP Range & PXE TFTP RFC 2348
