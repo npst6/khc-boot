@@ -27,8 +27,14 @@ impl KhcBootApp {
             ui,
             "⛨",
             p.purple,
-            "Cứu Dữ Liệu Tầng Sâu · Bad Sector · Sao Ảnh SHA-256",
-            "Quét bề mặt ổ đĩa theo độ trễ block, khôi phục tệp đã xóa/ổ RAW (Carving) & tạo ảnh .img có SHA-256.",
+            self.lang.tr(
+                "Cứu Dữ Liệu Tầng Sâu · Bad Sector · Sao Ảnh SHA-256",
+                "Deep Data Forensics · Bad Sectors · SHA-256 Imaging",
+            ),
+            self.lang.tr(
+                "Quét bề mặt ổ đĩa theo độ trễ block, khôi phục tệp đã xóa/ổ RAW (Carving) & tạo ảnh .img có SHA-256.",
+                "Block-latency surface scan, deleted/RAW file carving & verified SHA-256 .img disk imaging.",
+            ),
             pill,
         );
 

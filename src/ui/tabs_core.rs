@@ -17,8 +17,11 @@ impl KhcBootApp {
                 ui,
                 "⊞",
                 p.blue,
-                "Bảng điều khiển KHC Boot",
-                "Chẩn đoán phần cứng · Cứu dữ liệu tầng sâu · Cài OS Online · Cứu hộ đa nền tảng thuần Rust",
+                self.lang.tr("Bảng điều khiển KHC Boot", "KHC Boot Dashboard"),
+                self.lang.tr(
+                    "Chẩn đoán phần cứng · Cứu dữ liệu tầng sâu · Cài OS Online · Cứu hộ đa nền tảng thuần Rust",
+                    "Hardware diagnostics · Deep data recovery · Online OS deploy · Pure-Rust cross-platform rescue",
+                ),
                 Some((concat!("v", env!("CARGO_PKG_VERSION")), p.green)),
             );
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -417,8 +420,12 @@ impl KhcBootApp {
             ui,
             "⚡",
             p.blue,
-            "Thông số Phần cứng Realtime",
-            "CPU · RAM · Ổ đĩa · Mainboard · Serial · GPU · Độ chai Pin · BitLocker",
+            self.lang
+                .tr("Thông số Phần cứng Realtime", "Realtime Hardware Info"),
+            self.lang.tr(
+                "CPU · RAM · Ổ đĩa · Mainboard · Serial · GPU · Độ chai Pin · BitLocker",
+                "CPU · RAM · Storage · Mainboard · Serial · GPU · Battery Health · BitLocker",
+            ),
             Some((&s.os_name, p.blue)),
         );
         ui.add_space(6.0);
@@ -517,10 +524,16 @@ impl KhcBootApp {
             ui,
             "⚡",
             p.orange,
-            "Stress Test CPU & Kiểm tra RAM",
-            "Tải đa luồng CPU thật + quét lỗi RAM 3 vòng trên luồng nền (0 treo UI)",
+            self.lang.tr(
+                "Stress Test CPU & Kiểm tra RAM",
+                "CPU Stress & RAM Diagnostics",
+            ),
+            self.lang.tr(
+                "Tải đa luồng CPU thật + quét lỗi RAM 3 vòng trên luồng nền (0 treo UI)",
+                "Multi-threaded CPU burn + 3-pass background RAM verification (zero UI freeze)",
+            ),
             if self.stress.is_running() || self.stress.is_ram_running() {
-                Some(("ĐANG CHẠY", p.orange))
+                Some((self.lang.tr("ĐANG CHẠY", "RUNNING"), p.orange))
             } else {
                 Some(("SẴN SÀNG", p.green))
             },
@@ -666,10 +679,13 @@ impl KhcBootApp {
             ui,
             "💾",
             p.teal,
-            "Đo Tốc Độ Ổ Đĩa Thật (Direct I/O)",
-            "Unbuffered Sequential Read/Write · Random 4K QD8 · Kiểm tra USB/SSD giả dung lượng",
+            self.lang.tr("Đo Tốc Độ Ổ Đĩa Thật (Direct I/O)", "Direct I/O Disk Benchmark"),
+            self.lang.tr(
+                "Unbuffered Sequential Read/Write · Random 4K QD8 · Kiểm tra USB/SSD giả dung lượng",
+                "Unbuffered Sequential Read/Write · Random 4K QD8 · Fake USB/SSD capacity probe",
+            ),
             if self.disk_bench.is_running() {
-                Some(("ĐANG ĐO", p.blue))
+                Some((self.lang.tr("ĐANG ĐO", "TESTING"), p.blue))
             } else {
                 None
             },
@@ -776,8 +792,14 @@ impl KhcBootApp {
             ui,
             "🖥",
             p.purple,
-            "Test Màn Hình · Bàn Phím · Chuột · Loa · Mic",
-            "Kiểm tra điểm chết, hở sáng, liệt phím, double-click chuột, âm thanh & webcam 100% Offline",
+            self.lang.tr(
+                "Test Màn Hình · Bàn Phím · Chuột · Loa · Mic",
+                "Display · Keyboard · Mouse · Audio · Mic Test",
+            ),
+            self.lang.tr(
+                "Kiểm tra điểm chết, hở sáng, liệt phím, double-click chuột, âm thanh & webcam 100% Offline",
+                "Check dead pixels, backlight bleed, stuck keys, mouse double-click, audio & webcam 100% offline",
+            ),
             None,
         );
         ui.add_space(8.0);
@@ -1104,10 +1126,16 @@ impl KhcBootApp {
             ui,
             "📄",
             p.blue,
-            "Xuất Biên Bản Kiểm Tra Phần Cứng",
-            "Tạo biên bản bàn giao máy chuyên nghiệp định dạng HTML (in PDF A4) + JSON lưu trữ",
+            self.lang.tr(
+                "Xuất Biên Bản Kiểm Tra Phần Cứng",
+                "Export Hardware Diagnostic Report",
+            ),
+            self.lang.tr(
+                "Tạo biên bản bàn giao máy chuyên nghiệp định dạng HTML (in PDF A4) + JSON lưu trữ",
+                "Generate professional handover reports in HTML (A4 PDF printable) + archived JSON",
+            ),
             if self.last_report_html.is_some() {
-                Some(("ĐÃ XUẤT ✓", p.green))
+                Some((self.lang.tr("ĐÃ XUẤT ✓", "EXPORTED ✓"), p.green))
             } else {
                 None
             },

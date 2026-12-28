@@ -17,8 +17,11 @@ impl KhcBootApp {
             ui,
             "🌐",
             p.teal,
-            "WinPE Shell · Wi-Fi · Quản Lý Tệp",
-            "Kết nối Wi-Fi, quản lý tệp trực quan, phân tích dung lượng $MFT & tìm file trùng SHA-256",
+            self.lang.tr("WinPE Shell · Wi-Fi · Quản Lý Tệp", "WinPE Shell · Wi-Fi · File Manager"),
+            self.lang.tr(
+                "Kết nối Wi-Fi, quản lý tệp trực quan, phân tích dung lượng $MFT & tìm file trùng SHA-256",
+                "Connect Wi-Fi, visual file manager, $MFT disk usage analyzer & SHA-256 duplicate finder",
+            ),
             None,
         );
         ui.add_space(6.0);
@@ -468,10 +471,16 @@ impl KhcBootApp {
             ui,
             "⚡",
             p.blue,
-            "Phòng Lab Chẩn Đoán Chuyên Sâu",
-            "MAIN · CPU · VGA 3D · RAM · SSD SMART · Nguồn PSU · Nhiệt độ · Mạng gping",
+            self.lang.tr(
+                "Phòng Lab Chẩn Đoán Chuyên Sâu",
+                "Pro Hardware Diagnostics Lab",
+            ),
+            self.lang.tr(
+                "MAIN · CPU · VGA 3D · RAM · SSD SMART · Nguồn PSU · Nhiệt độ · Mạng gping",
+                "MAIN · CPU · 3D GPU · RAM · SSD SMART · PSU Load · Thermals · Network gping",
+            ),
             if self.pro_diag.psu_combo_active || self.pro_diag.gpu_stress_active {
-                Some(("ĐANG TẢI", p.orange))
+                Some((self.lang.tr("ĐANG TẢI", "LOADING"), p.orange))
             } else {
                 Some(("OFFLINE LAB", p.green))
             },

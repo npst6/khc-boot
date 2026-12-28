@@ -20,8 +20,14 @@ impl KhcBootApp {
             ui,
             "⚙",
             p.teal,
-            "Windows Offline · BitLocker · BCD · WIM Backup · Driver",
-            "Mở khóa BitLocker bằng Recovery Key, sao lưu/khôi phục BCD & ảnh hệ thống .WIM, trích xuất kho Driver chính chủ.",
+            self.lang.tr(
+                "Windows Offline · BitLocker · BCD · WIM Backup · Driver",
+                "Offline Windows · BitLocker · BCD · WIM Backup · Drivers",
+            ),
+            self.lang.tr(
+                "Mở khóa BitLocker bằng Recovery Key, sao lưu/khôi phục BCD & ảnh hệ thống .WIM, trích xuất kho Driver chính chủ.",
+                "Unlock BitLocker via Recovery Key, backup/restore BCD & .WIM system images, export signed driver store.",
+            ),
             pill,
         );
 

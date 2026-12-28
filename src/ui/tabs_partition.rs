@@ -24,8 +24,14 @@ impl KhcBootApp {
             ui,
             "◫",
             p.blue,
-            "Phân Vùng Trực Quan · Resize 0 Mất Dữ Liệu · Clone OS",
-            "Sơ đồ phân vùng trực quan, co giãn NTFS an toàn theo dung lượng cho phép & chuyển Windows sang SSD mới 1 chạm.",
+            self.lang.tr(
+                "Phân Vùng Trực Quan · Resize 0 Mất Dữ Liệu · Clone OS",
+                "Visual Partitions · Lossless Resize · OS Migration",
+            ),
+            self.lang.tr(
+                "Sơ đồ phân vùng trực quan, co giãn NTFS an toàn theo dung lượng cho phép & chuyển Windows sang SSD mới 1 chạm.",
+                "Visual partition map, safe lossless NTFS shrink/extend & 1-click Windows migration to a new SSD.",
+            ),
             pill,
         );
 
