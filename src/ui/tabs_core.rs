@@ -168,48 +168,67 @@ impl KhcBootApp {
         // 6-Tile Hero Quick Actions (Apple System Settings / SF-Symbols vector cards)
         crate::ui::theme::apple_section_title(ui, self.lang.tr("TÁC VỤ NHANH", "QUICK ACTIONS"));
         let mut quick_nav: Option<Tab> = None;
+        let l = self.lang;
         let quick_actions = [
             (
                 Tab::NetDeploy,
                 UiIcon::Window,
                 p.blue,
-                "Cài Windows 1 Nút",
-                "Tự bỏ OOBE · Tắt BitLocker · Cài 0-USB",
+                l.tr("Cài Windows 1 Nút", "1-Click Install Windows"),
+                l.tr(
+                    "Tự bỏ OOBE · Tắt BitLocker · Cài 0-USB",
+                    "Skip OOBE · Disable BitLocker · 0-USB",
+                ),
             ),
             (
                 Tab::Downloader,
                 UiIcon::Download,
                 p.green,
-                "Cài Phần Mềm & ISO",
-                "Tìm mọi app · Gói Máy Khách · Kế toán VN",
+                l.tr("Cài Phần Mềm & ISO", "Apps & Official ISOs"),
+                l.tr(
+                    "Tìm mọi app · Gói Máy Khách · Kế toán VN",
+                    "Search apps · Client presets · Official ISOs",
+                ),
             ),
             (
                 Tab::UsbBoot,
                 UiIcon::Usb,
                 p.purple,
-                "Tạo WinPE ISO & USB",
-                "Xuất ISO cho Ventoy · Tạo USB UEFI/Legacy",
+                l.tr("Tạo WinPE ISO & USB", "Build WinPE ISO & USB"),
+                l.tr(
+                    "Xuất ISO cho Ventoy · Tạo USB UEFI/Legacy",
+                    "Export Ventoy ISO · UEFI/Legacy USB",
+                ),
             ),
             (
                 Tab::Forensics,
                 UiIcon::Search,
                 p.orange,
-                "Cứu Dữ Liệu & Ổ Đĩa",
-                "Khôi phục file xóa nhầm · Sao ảnh · Bad Sector",
+                l.tr("Cứu Dữ Liệu & Ổ Đĩa", "Data Recovery & Disks"),
+                l.tr(
+                    "Khôi phục file xóa nhầm · Sao ảnh · Bad Sector",
+                    "Undelete files · Disk Imaging · Bad Sectors",
+                ),
             ),
             (
                 Tab::OfflineWin,
                 UiIcon::Lock,
                 p.teal,
-                "Sửa Lỗi Win & Pass",
-                "Sửa Boot · Xóa Pass SAM · Mở BitLocker",
+                l.tr("Sửa Lỗi Win & Pass", "Win Repair & Password"),
+                l.tr(
+                    "Sửa Boot · Xóa Pass SAM · Mở BitLocker",
+                    "Boot Repair · Reset SAM Pass · BitLocker",
+                ),
             ),
             (
                 Tab::ProDiag,
                 UiIcon::Pulse,
                 p.red,
-                "Kiểm Tra Phần Cứng",
-                "CPU · RAM · VGA · SSD · Màn hình · Pin",
+                l.tr("Kiểm Tra Phần Cứng", "Hardware Diagnostics"),
+                l.tr(
+                    "CPU · RAM · VGA · SSD · Màn hình · Pin",
+                    "CPU · RAM · GPU · SSD · Display · Battery",
+                ),
             ),
         ];
         ui.columns(3, |cols| {

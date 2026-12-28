@@ -2,6 +2,7 @@ pub mod crypto_vault;
 pub mod disk_bench;
 pub mod disk_forensics;
 pub mod downloader;
+pub mod downloader_catalog;
 pub mod ed25519_verify;
 pub mod gpu_shader;
 pub mod launcher;
