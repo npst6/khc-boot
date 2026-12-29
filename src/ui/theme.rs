@@ -1109,6 +1109,15 @@ mod tests {
                         show_danger_zone(ui, dark, "Danger op", &mut |ui| {
                             let _ = small_btn(ui, true, "Wipe");
                         });
+                        // Regression guard (Lesson #41): apple_progress with long label must not overflow narrow container
+                        let resp_prog = ui.allocate_ui(egui::vec2(360.0, 24.0), |ui| {
+                            apple_progress(ui, 0.67, p.teal, Some("317/476 GB (159 GB trống)"));
+                        });
+                        assert!(
+                            resp_prog.response.rect.width() <= 380.0,
+                            "apple_progress overflowed 360px container: width={}",
+                            resp_prog.response.rect.width()
+                        );
                         let _ = apple_hud_toast(ctx, dark, "Saved", 0.5);
                         copyable_log(ui, "empty_log", "   ");
                         let top = ui.cursor().min;

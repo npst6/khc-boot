@@ -264,6 +264,28 @@ fn headless_egui_renders_all_15_tabs_in_dark_and_light_modes_without_panic() {
         });
     }
 
+    // Regression guard (Lesson #40/#41): verify responsive narrow viewport (720x540) across key tabs
+    let narrow_input = egui::RawInput {
+        screen_rect: Some(egui::Rect::from_min_size(
+            egui::Pos2::ZERO,
+            egui::vec2(720.0, 540.0),
+        )),
+        ..Default::default()
+    };
+    for tab in [
+        Tab::Launcher,
+        Tab::NetDeploy,
+        Tab::UsbBoot,
+        Tab::Forensics,
+        Tab::Partition,
+        Tab::OfflineWin,
+    ] {
+        app.active_tab = tab;
+        let _ = ctx.run(narrow_input.clone(), |ctx| {
+            app.render_app_frame(ctx);
+        });
+    }
+
     // Exercise Command Palette Ctrl+K open & Esc close
     let mut cmd_k = raw_input.clone();
     cmd_k.modifiers = egui::Modifiers {

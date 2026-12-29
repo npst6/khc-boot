@@ -87,3 +87,35 @@ jobs:
             exit 1
           fi
           echo "OK: Updater fail-closed, 4Kn pad, single release workflow & GitHub Actions versions clean"
+
+      - name: Guard against UI/HiDPI/Icon/Overflow & CI runner regressions (Lessons #27-#41)
+        run: |
+          if grep -rn 'FontDefinitions::empty()' src/ui/; then
+            echo "::error::Must use FontDefinitions::default() so egui symbol/emoji fallback fonts never break into tofu boxes (Lesson #41)!"
+            exit 1
+          fi
+          if grep -rn 'set_pixels_per_point(' src/; then
+            echo "::error::Never override OS DPI with set_pixels_per_point(); use set_zoom_factor() (Lesson #30)!"
+            exit 1
+          fi
+          if grep -rn 'feathering_size_in_pixels = 0\.75' src/ui/; then
+            echo "::error::Keep feathering_size_in_pixels = 1.0 for smooth anti-aliased vector icons & rings (Lesson #40)!"
+            exit 1
+          fi
+          if grep -q 'if label\.is_some() { 52\.0 }' src/ui/theme.rs; then
+            echo "::error::apple_progress must measure label width dynamically instead of hardcoding 52.0px (Lesson #41)!"
+            exit 1
+          fi
+          if grep -q 'option_env!("KHC_RELEASE_PUBKEY_HEX") {' src/modules/updater.rs; then
+            echo "::error::KHC_RELEASE_PUBKEY_HEX must filter empty strings with .filter(|s| !s.trim().is_empty()) (Lesson #39)!"
+            exit 1
+          fi
+          if grep -qE '^  (linux-lint|macos-lint):' .github/workflows/ci.yml; then
+            echo "::error::Keep Linux & macOS CI merged into single linux-ci / macos-ci jobs to prevent rustup race & runner queue starvation (Lesson #39/#41)!"
+            exit 1
+          fi
+          grep -q 'actions/checkout@' .github/workflows/release-multi-os.yml || {
+            echo "::error::release-multi-os.yml must checkout repo before copying docs/HUONG-DAN-SU-DUNG.md (Lesson #27)!"
+            exit 1
+          }
+          echo "OK: All UI/HiDPI/Icon/Overflow & CI runner regression guards passed"
