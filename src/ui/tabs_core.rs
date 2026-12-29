@@ -12,26 +12,57 @@ use eframe::egui;
 impl KhcBootApp {
     pub fn ui_launcher(&mut self, ui: &mut egui::Ui) {
         let p = palette(self.dark_mode);
-        ui.horizontal(|ui| {
+        let avail_w = ui.available_width();
+        if avail_w >= 720.0 {
+            ui.horizontal(|ui| {
+                apple_page_header(
+                    ui,
+                    "⊞",
+                    p.blue,
+                    self.lang.tr("Bảng điều khiển KHC Boot", "KHC Boot Dashboard"),
+                    self.lang.tr(
+                        "Chẩn đoán phần cứng · Cứu dữ liệu tầng sâu · Cài OS Online · Cứu hộ đa nền tảng thuần Rust",
+                        "Hardware diagnostics · Deep data recovery · Online OS deploy · Pure-Rust cross-platform rescue",
+                    ),
+                    Some((concat!("v", env!("CARGO_PKG_VERSION")), p.green)),
+                );
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if small_btn(ui, true, self.lang.tr("Quét lại Tools", "Rescan Tools")) {
+                        self.launcher = ToolLauncher::discover();
+                    }
+                    if !self.usb_boot.usb_drives.is_empty()
+                        && apple_button(
+                            ui,
+                            &format!("{} USB → USB Boot", self.usb_boot.usb_drives.len()),
+                            p.green,
+                        )
+                        .clicked()
+                    {
+                        self.active_tab = Tab::UsbBoot;
+                    }
+                });
+            });
+        } else {
             apple_page_header(
                 ui,
                 "⊞",
                 p.blue,
-                self.lang.tr("Bảng điều khiển KHC Boot", "KHC Boot Dashboard"),
+                self.lang
+                    .tr("Bảng điều khiển KHC Boot", "KHC Boot Dashboard"),
                 self.lang.tr(
-                    "Chẩn đoán phần cứng · Cứu dữ liệu tầng sâu · Cài OS Online · Cứu hộ đa nền tảng thuần Rust",
-                    "Hardware diagnostics · Deep data recovery · Online OS deploy · Pure-Rust cross-platform rescue",
+                    "Chẩn đoán phần cứng · Cứu dữ liệu · Cài OS Online",
+                    "Hardware diagnostics · Data recovery · Online OS deploy",
                 ),
                 Some((concat!("v", env!("CARGO_PKG_VERSION")), p.green)),
             );
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if small_btn(ui, true, "Quét lại Tools") {
+            crate::ui::theme::hwrap(ui, &mut |ui| {
+                if small_btn(ui, true, self.lang.tr("Quét lại Tools", "Rescan Tools")) {
                     self.launcher = ToolLauncher::discover();
                 }
                 if !self.usb_boot.usb_drives.is_empty()
                     && apple_button(
                         ui,
-                        &format!("⚡ Đã cắm {} USB → USB Boot", self.usb_boot.usb_drives.len()),
+                        &format!("{} USB → USB Boot", self.usb_boot.usb_drives.len()),
                         p.green,
                     )
                     .clicked()
@@ -39,7 +70,8 @@ impl KhcBootApp {
                     self.active_tab = Tab::UsbBoot;
                 }
             });
-        });
+            ui.add_space(4.0);
+        }
 
         // Unified "About This Mac" Hero Card (Apple System Settings style — 90% neutral, 1 clean surface)
         let snap = self.probe.snapshot.clone();
@@ -63,8 +95,9 @@ impl KhcBootApp {
             p.blue
         };
         show_card(ui, self.dark_mode, &mut |ui| {
-            ui.columns(2, |cols| {
-                cols[0].horizontal(|ui| {
+            let hero_w = ui.available_width();
+            let draw_host = |ui: &mut egui::Ui| {
+                ui.horizontal(|ui| {
                     let (icon_r, _) =
                         ui.allocate_exact_size(egui::vec2(44.0, 44.0), egui::Sense::hover());
                     crate::ui::theme::paint_squircle_badge(
@@ -76,28 +109,90 @@ impl KhcBootApp {
                     ui.add_space(6.0);
                     ui.vertical(|ui| {
                         ui.spacing_mut().item_spacing.y = 2.0;
-                        ui.label(egui::RichText::new(&snap.host_name).strong().size(16.0));
-                        ui.label(
-                            egui::RichText::new(format!(
-                                "{} {}  ·  Uptime {:.1}h",
-                                snap.os_name, snap.os_version, snap.uptime_hours
-                            ))
-                            .size(12.0)
-                            .weak(),
+                        ui.add(
+                            egui::Label::new(
+                                egui::RichText::new(&snap.host_name).strong().size(16.0),
+                            )
+                            .wrap(),
                         );
-                        ui.label(
-                            egui::RichText::new(format!(
-                                "{}  ({}T · {} MHz)",
-                                snap.cpu_brand, snap.cpu_threads, snap.cpu_freq_mhz
-                            ))
-                            .size(11.5)
-                            .weak(),
+                        ui.add(
+                            egui::Label::new(
+                                egui::RichText::new(format!(
+                                    "{} {}  ·  Uptime {:.1}h",
+                                    snap.os_name, snap.os_version, snap.uptime_hours
+                                ))
+                                .size(12.0)
+                                .weak(),
+                            )
+                            .wrap(),
                         );
+                        ui.add(
+                            egui::Label::new(
+                                egui::RichText::new(format!(
+                                    "{}  ({}T · {} MHz)",
+                                    snap.cpu_brand, snap.cpu_threads, snap.cpu_freq_mhz
+                                ))
+                                .size(11.5)
+                                .weak(),
+                            )
+                            .wrap(),
+                        );
+                        if self.stress.cpu_history.len() >= 2 {
+                            ui.add_space(4.0);
+                            let sp_w = ui.available_width().clamp(120.0, 240.0);
+                            let (sr, _) = ui
+                                .allocate_exact_size(egui::vec2(sp_w, 22.0), egui::Sense::hover());
+                            ui.painter().rect_filled(
+                                sr,
+                                egui::Rounding::same(5.0),
+                                if self.dark_mode {
+                                    egui::Color32::from_rgba_unmultiplied(255, 255, 255, 10)
+                                } else {
+                                    egui::Color32::from_rgba_unmultiplied(15, 23, 42, 10)
+                                },
+                            );
+                            let hist = &self.stress.cpu_history;
+                            let take_n = hist.len().min(28);
+                            let start = hist.len() - take_n;
+                            let pts: Vec<egui::Pos2> = (0..take_n)
+                                .map(|i| {
+                                    let x = sr.left()
+                                        + 3.0
+                                        + (sr.width() - 6.0)
+                                            * (i as f32 / (take_n - 1).max(1) as f32);
+                                    let v = (hist[start + i] / 100.0).clamp(0.0, 1.0);
+                                    let y = sr.bottom() - 2.0 - (sr.height() - 4.0) * v;
+                                    egui::pos2(x, y)
+                                })
+                                .collect();
+                            let fill_col = egui::Color32::from_rgba_unmultiplied(
+                                cpu_col.r(),
+                                cpu_col.g(),
+                                cpu_col.b(),
+                                if self.dark_mode { 46 } else { 36 },
+                            );
+                            for w in pts.windows(2) {
+                                let quad = vec![
+                                    w[0],
+                                    w[1],
+                                    egui::pos2(w[1].x, sr.bottom() - 1.5),
+                                    egui::pos2(w[0].x, sr.bottom() - 1.5),
+                                ];
+                                ui.painter().add(egui::Shape::convex_polygon(
+                                    quad,
+                                    fill_col,
+                                    egui::Stroke::NONE,
+                                ));
+                            }
+                            ui.painter()
+                                .add(egui::Shape::line(pts, egui::Stroke::new(1.5_f32, cpu_col)));
+                        }
                     });
                 });
-                cols[1].vertical(|ui| {
+            };
+            let draw_gauges = |ui: &mut egui::Ui| {
+                ui.vertical(|ui| {
                     ui.spacing_mut().item_spacing.y = 6.0;
-                    // Smooth 300ms animated number roll on Dashboard live CPU% & RAM GB
                     let cpu_roll = ui.ctx().animate_value_with_time(
                         egui::Id::new("khc_dash_cpu_roll"),
                         snap.cpu_usage_pct,
@@ -113,19 +208,20 @@ impl KhcBootApp {
                     } else {
                         0.0
                     };
-                    ui.columns(2, |gcols| {
+                    crate::ui::theme::hwrap(ui, &mut |ui| {
                         crate::ui::theme::apple_ring_gauge(
-                            &mut gcols[0],
-                            50.0,
+                            ui,
+                            54.0,
                             (snap.cpu_usage_pct / 100.0).clamp(0.0, 1.0),
                             cpu_col,
                             &format!("{:.0}%", cpu_roll),
                             "CPU",
                             &format!("{} MHz", snap.cpu_freq_mhz),
                         );
+                        ui.add_space(12.0);
                         crate::ui::theme::apple_ring_gauge(
-                            &mut gcols[1],
-                            50.0,
+                            ui,
+                            54.0,
                             (ram_pct as f32 / 100.0).clamp(0.0, 1.0),
                             ram_col,
                             &format!("{:.0}%", ram_pct_roll),
@@ -133,7 +229,6 @@ impl KhcBootApp {
                             &format!("{:.1}/{:.0} GB", ram_roll, snap.ram_total_gb),
                         );
                     });
-                    // Compact macOS Storage Overview bar for primary OS drive
                     if let Some(sys_disk) = snap
                         .disks
                         .iter()
@@ -190,7 +285,19 @@ impl KhcBootApp {
                         );
                     });
                 });
-            });
+            };
+            if hero_w >= 760.0 {
+                ui.columns(2, |cols| {
+                    draw_host(&mut cols[0]);
+                    draw_gauges(&mut cols[1]);
+                });
+            } else {
+                draw_host(ui);
+                ui.add_space(8.0);
+                ui.separator();
+                ui.add_space(6.0);
+                draw_gauges(ui);
+            }
         });
         if !self.is_admin {
             ui.add_space(8.0);
@@ -271,9 +378,16 @@ impl KhcBootApp {
                 ),
             ),
         ];
-        ui.columns(3, |cols| {
+        let qa_cols = if avail_w >= 860.0 {
+            3
+        } else if avail_w >= 520.0 {
+            2
+        } else {
+            1
+        };
+        ui.columns(qa_cols, |cols| {
             for (idx, (tab, icon, accent, title, sub)) in quick_actions.iter().enumerate() {
-                let col = &mut cols[idx % 3];
+                let col = &mut cols[idx % qa_cols];
                 if show_hover_card(col, self.dark_mode, *accent, &mut |ui| {
                     ui.set_min_height(74.0);
                     let card_hov = ui.rect_contains_pointer(ui.max_rect());
@@ -288,40 +402,50 @@ impl KhcBootApp {
                         crate::ui::theme::paint_squircle_badge(ui.painter(), ic_r, *icon, *accent);
                         ui.add_space(6.0);
                         ui.vertical(|ui| {
-                            ui.spacing_mut().item_spacing.y = 2.0;
-                            ui.label(egui::RichText::new(*title).strong().size(13.5));
-                            ui.label(egui::RichText::new(*sub).size(11.5).weak());
-                        });
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            ui.vertical(|ui| {
-                                ui.spacing_mut().item_spacing.y = 4.0;
-                                egui::Frame::none()
-                                    .fill(ui.visuals().widgets.inactive.weak_bg_fill)
-                                    .rounding(egui::Rounding::same(5.0))
-                                    .inner_margin(egui::Margin::symmetric(4.5, 1.0))
-                                    .show(ui, |ui| {
-                                        ui.label(
-                                            egui::RichText::new(format!("Alt+{}", idx + 1))
-                                                .size(9.5)
-                                                .weak(),
-                                        );
-                                    });
-                                let (cr, _) = ui.allocate_exact_size(
-                                    egui::vec2(14.0, 16.0),
-                                    egui::Sense::hover(),
+                            ui.spacing_mut().item_spacing.y = 3.0;
+                            ui.horizontal(|ui| {
+                                ui.add(
+                                    egui::Label::new(
+                                        egui::RichText::new(*title).strong().size(13.5),
+                                    )
+                                    .wrap(),
                                 );
-                                ui.painter().text(
-                                    cr.center() + egui::vec2(chev_shift, 0.0),
-                                    egui::Align2::CENTER_CENTER,
-                                    "›",
-                                    egui::FontId::proportional(18.0),
-                                    if card_hov {
-                                        *accent
-                                    } else {
-                                        ui.visuals().weak_text_color()
+                                ui.with_layout(
+                                    egui::Layout::right_to_left(egui::Align::Center),
+                                    |ui| {
+                                        let (cr, _) = ui.allocate_exact_size(
+                                            egui::vec2(12.0, 14.0),
+                                            egui::Sense::hover(),
+                                        );
+                                        ui.painter().text(
+                                            cr.center() + egui::vec2(chev_shift, 0.0),
+                                            egui::Align2::CENTER_CENTER,
+                                            "›",
+                                            egui::FontId::proportional(17.0),
+                                            if card_hov {
+                                                *accent
+                                            } else {
+                                                ui.visuals().weak_text_color()
+                                            },
+                                        );
+                                        egui::Frame::none()
+                                            .fill(ui.visuals().widgets.inactive.weak_bg_fill)
+                                            .rounding(egui::Rounding::same(5.0))
+                                            .inner_margin(egui::Margin::symmetric(4.5, 1.0))
+                                            .show(ui, |ui| {
+                                                ui.label(
+                                                    egui::RichText::new(format!("Alt+{}", idx + 1))
+                                                        .size(9.5)
+                                                        .weak(),
+                                                );
+                                            });
                                     },
                                 );
                             });
+                            ui.add(
+                                egui::Label::new(egui::RichText::new(*sub).size(11.5).weak())
+                                    .wrap(),
+                            );
                         });
                     });
                 }) {
@@ -340,7 +464,21 @@ impl KhcBootApp {
             self.lang
                 .tr("TẤT CẢ CÔNG CỤ TÍCH HỢP", "ALL BUILT-IN TOOLS"),
         );
-        ui.add_space(6.0);
+        let cat_id = egui::Id::new("khc_dash_tool_cat");
+        let mut tool_cat: u8 = ui.ctx().data(|d| d.get_temp(cat_id)).unwrap_or(0);
+        crate::ui::theme::apple_segmented_bar(
+            ui,
+            self.dark_mode,
+            &mut tool_cat,
+            &[
+                self.lang.tr("Tất cả", "All"),
+                self.lang.tr("Cài đặt & USB", "Deploy & USB"),
+                self.lang.tr("Cứu hộ & Dữ liệu", "Rescue & Data"),
+                self.lang.tr("Phần cứng", "Hardware"),
+            ],
+        );
+        ui.ctx().data_mut(|d| d.insert_temp(cat_id, tool_cat));
+        ui.add_space(4.0);
 
         let builtin_cards = [
             (
@@ -402,8 +540,33 @@ impl KhcBootApp {
                 p.blue.b(),
                 if self.dark_mode { 36 } else { 22 },
             );
-            for (i, (tab, icon, ic_col, title, desc)) in builtin_cards.iter().enumerate() {
-                if i > 0 {
+            let mut shown = 0usize;
+            for (tab, icon, ic_col, title, desc) in &builtin_cards {
+                let matches_cat = match tool_cat {
+                    1 => matches!(tab, Tab::NetDeploy | Tab::Downloader | Tab::UsbBoot),
+                    2 => matches!(
+                        tab,
+                        Tab::Forensics
+                            | Tab::Partition
+                            | Tab::OfflineWin
+                            | Tab::Rescue
+                            | Tab::WinPeShell
+                    ),
+                    3 => matches!(
+                        tab,
+                        Tab::ProDiag
+                            | Tab::Hardware
+                            | Tab::Stress
+                            | Tab::Disk
+                            | Tab::Peripherals
+                            | Tab::Report
+                    ),
+                    _ => true,
+                };
+                if !matches_cat {
+                    continue;
+                }
+                if shown > 0 {
                     // Apple iOS/macOS inset separator starting after the 26px squircle icon
                     let (sep_r, _) = ui.allocate_exact_size(
                         egui::vec2(ui.available_width(), 6.0),
@@ -417,6 +580,7 @@ impl KhcBootApp {
                         p.card_stroke,
                     );
                 }
+                shown += 1;
                 ui.horizontal(|ui| {
                     let (ic_r, _) =
                         ui.allocate_exact_size(egui::vec2(26.0, 26.0), egui::Sense::hover());

@@ -445,9 +445,6 @@ impl KhcBootApp {
                     if small_btn(ui, ok, "Thu nhỏ Volume (Shrink)") {
                         self.partition_pro.shrink_volume_async(false);
                     }
-                    if small_btn(ui, ok, "Định dạng nhanh (Format)") {
-                        self.pending_danger = Some(crate::PendingDangerAction::FormatVolume);
-                    }
                     if small_btn(ui, ok, "Đặt Active (MBR)") {
                         self.partition_pro.set_selected_partition_active_async();
                     }
@@ -460,17 +457,39 @@ impl KhcBootApp {
                     if crate::ui::theme::btn(ui, "Kiểm tra 4K SSD") {
                         self.partition_pro.audit_selected_disk_4k();
                     }
-                    if small_btn(ui, ok, "Khởi tạo GPT") {
-                        self.partition_pro.clean_convert_selected_disk_async(true);
-                    }
-                    if small_btn(ui, ok, "Khởi tạo MBR") {
-                        self.partition_pro.clean_convert_selected_disk_async(false);
-                    }
-                    if apple_button_enabled(ui, ok, "Xóa phân vùng chọn", p.red).clicked() {
-                        self.pending_danger = Some(crate::PendingDangerAction::DeletePartition);
-                    }
                 }
             });
+            if !self.partition_pro.is_busy() {
+                ui.add_space(6.0);
+                let ok = self.partition_pro.confirm_destructive;
+                crate::ui::theme::show_danger_zone(
+                    ui,
+                    self.dark_mode,
+                    self.lang.tr(
+                        "Thao tác xóa dữ liệu phân vùng / khởi tạo lại bảng GPT·MBR",
+                        "Destructive ops: Format / Delete Partition / Re-init GPT·MBR",
+                    ),
+                    &mut |ui| {
+                        crate::ui::theme::hwrap(ui, &mut |ui| {
+                            if small_btn(ui, ok, "Định dạng nhanh (Format)") {
+                                self.pending_danger =
+                                    Some(crate::PendingDangerAction::FormatVolume);
+                            }
+                            if small_btn(ui, ok, "Khởi tạo GPT") {
+                                self.partition_pro.clean_convert_selected_disk_async(true);
+                            }
+                            if small_btn(ui, ok, "Khởi tạo MBR") {
+                                self.partition_pro.clean_convert_selected_disk_async(false);
+                            }
+                            if apple_button_enabled(ui, ok, "Xóa phân vùng chọn", p.red).clicked()
+                            {
+                                self.pending_danger =
+                                    Some(crate::PendingDangerAction::DeletePartition);
+                            }
+                        });
+                    },
+                );
+            }
         });
 
         ui.add_space(8.0);

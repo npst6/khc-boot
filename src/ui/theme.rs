@@ -743,8 +743,8 @@ pub fn apple_ring_gauge(
     ui.horizontal(|ui| {
         let (r, _) = ui.allocate_exact_size(egui::vec2(size, size), egui::Sense::hover());
         let center = r.center();
-        let stroke_w = (size * 0.115).clamp(4.5, 7.0);
-        let radius = (size * 0.5) - stroke_w * 0.75;
+        let stroke_w = (size * 0.105).clamp(4.2, 6.2);
+        let radius = (size * 0.5) - stroke_w * 0.85;
         let track_col = if dark {
             egui::Color32::from_rgba_unmultiplied(255, 255, 255, 22)
         } else {
@@ -752,7 +752,7 @@ pub fn apple_ring_gauge(
         };
         ui.painter()
             .circle_stroke(center, radius, egui::Stroke::new(stroke_w, track_col));
-        let segs = ((anim * 40.0).ceil() as usize).max(2);
+        let segs = ((anim * 64.0).ceil() as usize).max(4);
         if anim > 0.005 {
             let start = -std::f32::consts::FRAC_PI_2;
             let sweep = std::f32::consts::TAU * anim;
@@ -762,12 +762,11 @@ pub fn apple_ring_gauge(
                     egui::pos2(center.x + radius * a.cos(), center.y + radius * a.sin())
                 })
                 .collect();
-            // Soft outer glow halo behind active arc
             ui.painter().add(egui::Shape::line(
                 pts.clone(),
                 egui::Stroke::new(
-                    stroke_w + 3.0,
-                    egui::Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), 36),
+                    stroke_w + 2.5,
+                    egui::Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), 30),
                 ),
             ));
             ui.painter()
@@ -777,7 +776,7 @@ pub fn apple_ring_gauge(
             center,
             egui::Align2::CENTER_CENTER,
             center_val,
-            egui::FontId::proportional((size * 0.25).clamp(11.0, 15.0)),
+            egui::FontId::proportional((size * 0.215).clamp(10.5, 13.0)),
             ui.visuals().text_color(),
         );
         ui.add_space(4.0);
@@ -987,7 +986,7 @@ pub fn apple_hud_toast(ctx: &egui::Context, dark: bool, msg: &str, elapsed_secs:
         .anchor(egui::Align2::CENTER_BOTTOM, [0.0, slide_y])
         .order(egui::Order::Foreground)
         .show(ctx, |ui| {
-            egui::Frame::none()
+            let fr = egui::Frame::none()
                 .fill(bg)
                 .stroke(egui::Stroke::new(
                     1.0_f32,
@@ -1024,6 +1023,32 @@ pub fn apple_hud_toast(ctx: &egui::Context, dark: bool, msg: &str, elapsed_secs:
                         }
                     });
                 });
+            // Sleek 2px Sonner-style countdown bar along bottom edge + click-to-dismiss
+            let remain = (1.0 - elapsed_secs / 4.0).clamp(0.0, 1.0);
+            if remain > 0.01 {
+                let inset = 16.0;
+                let bar_w = ((fr.response.rect.width() - inset * 2.0) * remain).max(0.0);
+                let bar_r = egui::Rect::from_min_size(
+                    egui::pos2(
+                        fr.response.rect.left() + inset,
+                        fr.response.rect.bottom() - 2.5,
+                    ),
+                    egui::vec2(bar_w, 2.0),
+                );
+                ui.painter()
+                    .rect_filled(bar_r, egui::Rounding::same(1.0), accent_a);
+                ctx.request_repaint_after(std::time::Duration::from_millis(50));
+            }
+            if ui
+                .interact(
+                    fr.response.rect,
+                    ui.id().with("khc_toast_click"),
+                    egui::Sense::click(),
+                )
+                .clicked()
+            {
+                dismissed = true;
+            }
         });
     dismissed
 }

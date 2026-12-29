@@ -13,6 +13,8 @@ pub enum UiIcon {
     Shield,
     Gear,
     Help,
+    Sun,
+    Moon,
 }
 
 /// Renders crisp SF-Symbols-style vector icons via `egui::Painter` (zero broken Unicode emojis).
@@ -139,6 +141,23 @@ pub fn paint_icon(painter: &egui::Painter, rect: egui::Rect, icon: UiIcon, color
                 ],
                 st,
             );
+        }
+        UiIcon::Sun => {
+            painter.circle_stroke(c, r * 0.44, st);
+            for i in 0..8 {
+                let a = (i as f32) * std::f32::consts::TAU / 8.0;
+                let dir = egui::vec2(a.cos(), a.sin());
+                painter.line_segment([c + dir * (r * 0.68), c + dir * (r * 0.96)], st);
+            }
+        }
+        UiIcon::Moon => {
+            // Crisp crescent moon drawn via smooth vector arc
+            let mut pts = Vec::with_capacity(17);
+            for i in 0..=16 {
+                let a = -0.35 + (i as f32 / 16.0) * (std::f32::consts::PI * 1.45);
+                pts.push(c + egui::vec2(a.cos(), a.sin()) * (r * 0.82));
+            }
+            painter.add(egui::Shape::line(pts, st));
         }
     }
 }

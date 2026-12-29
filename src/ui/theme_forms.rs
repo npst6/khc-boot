@@ -423,10 +423,10 @@ pub fn apply_app_style(ctx: &egui::Context, dark: bool) {
     }
     ctx.set_visuals(visuals);
 
-    // Pixel-aligned crisp rendering for sharp Retina/HiDPI edges and text
+    // Standard sub-pixel anti-aliasing for smooth vector icons, rings, and crisp HiDPI text
     ctx.tessellation_options_mut(|o| {
         o.feathering = true;
-        o.feathering_size_in_pixels = 0.75;
+        o.feathering_size_in_pixels = 1.0;
         o.round_text_to_pixels = true;
     });
 

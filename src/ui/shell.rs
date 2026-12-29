@@ -125,8 +125,9 @@ impl KhcBootApp {
                         .show(ui, |ui| {
                             ui.label(egui::RichText::new(badge).size(10.0).strong().color(col));
                         });
-                    let narrow_tb = ctx.screen_rect().width() < 940.0;
-                    if !narrow_tb && self.active_tab != Tab::Launcher {
+                    let screen_w = ctx.screen_rect().width();
+                    let narrow_tb = screen_w < 960.0;
+                    if screen_w >= 1060.0 && self.active_tab != Tab::Launcher {
                         let tab_crumb = match self.active_tab {
                             Tab::NetDeploy => self.lang.tr("Cài Windows", "Install Windows"),
                             Tab::Downloader => self.lang.tr("Kho App & ISO", "Apps & ISOs"),
@@ -220,7 +221,13 @@ impl KhcBootApp {
                     } else {
                         "Ctrl+K"
                     };
-                    let search_w = if narrow_tb { 154.0 } else { 236.0 };
+                    let search_w = if screen_w < 780.0 {
+                        116.0
+                    } else if narrow_tb {
+                        152.0
+                    } else {
+                        216.0
+                    };
                     let (s_rect, s_resp) =
                         ui.allocate_exact_size(egui::vec2(search_w, 28.0), egui::Sense::click());
                     let s_hov = ui.ctx().animate_bool_with_time(
@@ -337,6 +344,96 @@ impl KhcBootApp {
                                 self.settings_log_cache =
                                     modules::platform::read_recent_app_log(80);
                             }
+                        }
+
+                        // 1-click Dark / Light appearance toggle pill
+                        let (th_rect, th_resp) =
+                            ui.allocate_exact_size(egui::vec2(28.0, 28.0), egui::Sense::click());
+                        let th_hov = ui.ctx().animate_bool_with_time(
+                            egui::Id::new("khc_tb_theme_hov"),
+                            th_resp.hovered(),
+                            0.10,
+                        );
+                        ui.painter().rect_filled(
+                            th_rect,
+                            egui::Rounding::same(8.0),
+                            ui.visuals().widgets.inactive.weak_bg_fill,
+                        );
+                        if th_hov > 0.01 {
+                            ui.painter().rect_filled(
+                                th_rect,
+                                egui::Rounding::same(8.0),
+                                egui::Color32::from_rgba_unmultiplied(
+                                    p.blue.r(),
+                                    p.blue.g(),
+                                    p.blue.b(),
+                                    (42.0 * th_hov).round() as u8,
+                                ),
+                            );
+                        }
+                        paint_icon(
+                            ui.painter(),
+                            th_rect.shrink(6.0),
+                            if self.dark_mode {
+                                UiIcon::Sun
+                            } else {
+                                UiIcon::Moon
+                            },
+                            if self.dark_mode { p.yellow } else { p.blue },
+                        );
+                        if th_resp
+                            .on_hover_text(self.lang.tr(
+                                "Đổi giao diện Sáng / Tối",
+                                "Toggle Light / Dark mode",
+                            ))
+                            .clicked()
+                        {
+                            self.dark_mode = !self.dark_mode;
+                            apply_app_style(ctx, self.dark_mode);
+                            self.persist_settings();
+                        }
+
+                        // 1-click VI / EN language toggle pill
+                        let (ln_rect, ln_resp) =
+                            ui.allocate_exact_size(egui::vec2(30.0, 28.0), egui::Sense::click());
+                        let ln_hov = ui.ctx().animate_bool_with_time(
+                            egui::Id::new("khc_tb_lang_hov"),
+                            ln_resp.hovered(),
+                            0.10,
+                        );
+                        ui.painter().rect_filled(
+                            ln_rect,
+                            egui::Rounding::same(8.0),
+                            ui.visuals().widgets.inactive.weak_bg_fill,
+                        );
+                        if ln_hov > 0.01 {
+                            ui.painter().rect_filled(
+                                ln_rect,
+                                egui::Rounding::same(8.0),
+                                egui::Color32::from_rgba_unmultiplied(
+                                    p.blue.r(),
+                                    p.blue.g(),
+                                    p.blue.b(),
+                                    (42.0 * ln_hov).round() as u8,
+                                ),
+                            );
+                        }
+                        ui.painter().text(
+                            ln_rect.center(),
+                            egui::Align2::CENTER_CENTER,
+                            self.lang.code().to_uppercase(),
+                            egui::FontId::proportional(11.0),
+                            ui.visuals().text_color(),
+                        );
+                        if ln_resp
+                            .on_hover_text(
+                                self.lang
+                                    .tr("Đổi ngôn ngữ (VI / EN)", "Switch language (VI / EN)"),
+                            )
+                            .clicked()
+                        {
+                            self.lang = self.lang.toggle();
+                            self.persist_settings();
                         }
 
                         let (h_rect, h_resp) =
@@ -898,15 +995,29 @@ impl KhcBootApp {
                         self.active_tab = Tab::UsbBoot;
                     }
                     ui.label(egui::RichText::new("·").size(11.0).weak());
-                    ui.label(
-                        egui::RichText::new(if self.pro_mode {
-                            "PRO"
-                        } else {
-                            self.lang.tr("Cơ bản", "Basic")
-                        })
-                        .size(11.0)
-                        .color(p.blue),
-                    );
+                    if ui
+                        .add(
+                            egui::Label::new(
+                                egui::RichText::new(if self.pro_mode {
+                                    "PRO"
+                                } else {
+                                    self.lang.tr("Cơ bản", "Basic")
+                                })
+                                .size(11.0)
+                                .strong()
+                                .color(p.blue),
+                            )
+                            .sense(egui::Sense::click()),
+                        )
+                        .on_hover_text(self.lang.tr(
+                            "Bấm để chuyển chế độ PRO / Cơ bản",
+                            "Click to toggle PRO / Basic mode",
+                        ))
+                        .clicked()
+                    {
+                        self.pro_mode = !self.pro_mode;
+                        self.persist_settings();
+                    }
                     // Global background task indicator (visible across all tabs)
                     let active_bg: Option<(&str, Tab)> = if self.net_deploy.is_deploy_running() {
                         Some(("Đang cài Windows...", Tab::NetDeploy))

@@ -450,22 +450,37 @@ impl KhcBootApp {
                         &mut self.offline_win.offline_sam_user,
                         125.0,
                     );
-                    if !self.offline_win.is_busy() {
-                        if crate::ui::theme::btn(ui, "Quét User SAM") {
-                            self.offline_win.list_offline_sam_users_async();
-                        }
-                        if apple_button_enabled(ui, ok, "Xóa Pass SAM", p.red).clicked() {
-                            self.offline_win.blank_offline_sam_password_async();
-                        }
-                        if apple_button_enabled(ui, ok, "Gỡ khóa PIN / Hello", p.orange).clicked()
-                        {
-                            self.offline_win.disable_hello_pin_offline_async();
-                        }
-                        if apple_button_enabled(ui, ok, "Bật Admin Ẩn", p.blue).clicked() {
-                            self.offline_win.enable_builtin_admin_sam_async();
-                        }
+                    if !self.offline_win.is_busy() && crate::ui::theme::btn(ui, "Quét User SAM") {
+                        self.offline_win.list_offline_sam_users_async();
                     }
                 });
+                if !self.offline_win.is_busy() {
+                    ui.add_space(6.0);
+                    crate::ui::theme::show_danger_zone(
+                        ui,
+                        self.dark_mode,
+                        self.lang.tr(
+                            "Ghi trực tiếp tệp SAM / Registry Windows Offline",
+                            "Direct write to Offline Windows SAM / Registry",
+                        ),
+                        &mut |ui| {
+                            crate::ui::theme::hwrap(ui, &mut |ui| {
+                                if apple_button_enabled(ui, ok, "Xóa Pass SAM", p.red).clicked() {
+                                    self.offline_win.blank_offline_sam_password_async();
+                                }
+                                if apple_button_enabled(ui, ok, "Gỡ khóa PIN / Hello", p.orange)
+                                    .clicked()
+                                {
+                                    self.offline_win.disable_hello_pin_offline_async();
+                                }
+                                if apple_button_enabled(ui, ok, "Bật Admin Ẩn", p.blue).clicked()
+                                {
+                                    self.offline_win.enable_builtin_admin_sam_async();
+                                }
+                            });
+                        },
+                    );
+                }
                 ui.add_space(4.0);
                 crate::ui::theme::hwrap(ui, &mut |ui| {
                     labeled_input_hint(
