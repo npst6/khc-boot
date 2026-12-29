@@ -171,7 +171,14 @@ impl KhcBootApp {
                 ui.add_space(8.0);
                 ui.separator();
                 ui.add_space(6.0);
-                let cols = 3usize;
+                let avail_w = ui.available_width();
+                let cols = if avail_w >= 760.0 {
+                    3usize
+                } else if avail_w >= 480.0 {
+                    2usize
+                } else {
+                    1usize
+                };
                 let per_col = POST_INSTALL_APPS.len().div_ceil(cols);
                 ui.columns(cols, |columns| {
                     for (c, col_ui) in columns.iter_mut().enumerate() {

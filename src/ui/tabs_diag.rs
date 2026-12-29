@@ -735,17 +735,18 @@ impl KhcBootApp {
 
         ui.add_space(8.0);
 
-        ui.columns(2, |cols| {
-            apple_card(self.dark_mode).show(&mut cols[0], |ui| {
+        let dark_mode = self.dark_mode;
+        let draw_smart = |ui: &mut egui::Ui, pro_diag: &crate::modules::pro_diag::ProDiagState| {
+            apple_card(dark_mode).show(ui, |ui| {
                 ui.strong(
                     "5. Sức khỏe SMART SSD/HDD Pro (HD Sentinel Style: % Sức khỏe · Nhiệt · Mòn)",
                 );
-                if self.pro_diag.is_scanning_smart() {
+                if pro_diag.is_scanning_smart() {
                     ui.spinner();
                 } else if crate::ui::theme::btn(ui, "Quét SMART SSD/HDD") {
-                    self.pro_diag.start_smart_scan();
+                    pro_diag.start_smart_scan();
                 }
-                for card in self.pro_diag.smart_cards() {
+                for card in pro_diag.smart_cards() {
                     let h_col = if card.health_pct >= 80 {
                         p.green
                     } else if card.health_pct >= 50 {
@@ -785,95 +786,118 @@ impl KhcBootApp {
                         .weak(),
                     );
                 }
-                copyable_log(ui, "smart_log", &self.pro_diag.smart_report());
+                copyable_log(ui, "smart_log", &pro_diag.smart_report());
             });
-            apple_card(self.dark_mode).show(&mut cols[1], |ui| {
-                crate::ui::theme::strong(
-                    ui,
-                    "6. Test Mạng LAN / Wi-Fi & Sức khỏe Pin Laptop (Độ chai · Chu kỳ sạc)",
-                );
-                crate::ui::theme::hwrap(ui, &mut |ui| {
-                    if self.pro_diag.is_scanning_net() {
-                        ui.spinner();
-                    } else {
-                        if crate::ui::theme::btn(ui, "Kiểm tra Mạng LAN/Wi-Fi") {
-                            self.pro_diag.start_network_test();
-                        }
-                        if crate::ui::theme::btn(ui, "Biểu đồ Ping (gping)") {
-                            self.pro_diag.start_gping_sweep_async();
-                        }
-                    }
-                    labeled_input(ui, "Host:", &mut self.pro_diag.ping_target, 96.0);
-                    if self.pro_diag.is_scanning_battery() {
-                        ui.spinner();
-                    } else if crate::ui::theme::btn(ui, "Kiểm tra Pin Laptop") {
-                        self.pro_diag.start_battery_scan();
-                    }
-                });
-                let samples = self.pro_diag.ping_samples();
-                if !samples.is_empty() {
-                    let (rect, _) = ui.allocate_exact_size(
-                        egui::vec2(ui.available_width().max(180.0), 54.0),
-                        egui::Sense::hover(),
+        };
+        let draw_net_bat =
+            |ui: &mut egui::Ui, pro_diag: &mut crate::modules::pro_diag::ProDiagState| {
+                apple_card(dark_mode).show(ui, |ui| {
+                    crate::ui::theme::strong(
+                        ui,
+                        "6. Test Mạng LAN / Wi-Fi & Sức khỏe Pin Laptop (Độ chai · Chu kỳ sạc)",
                     );
-                    let painter = ui.painter_at(rect);
-                    painter.rect_filled(rect, 8.0, p.canvas_bg);
-                    painter.rect_stroke(rect, 8.0, p.card_stroke);
-                    let grid_col = egui::Color32::from_rgba_unmultiplied(140, 140, 155, 26);
-                    for frac in [0.33_f32, 0.66_f32] {
-                        let gy = rect.bottom() - frac * rect.height();
-                        painter.line_segment(
-                            [
-                                egui::pos2(rect.left() + 4.0, gy),
-                                egui::pos2(rect.right() - 4.0, gy),
-                            ],
-                            egui::Stroke::new(1.0_f32, grid_col),
-                        );
-                    }
-                    let max_ms = samples.iter().flatten().copied().fold(20.0f32, f32::max);
-                    let n = samples.len().max(1) as f32;
-                    let bw = (rect.width() - 8.0) / n;
-                    let mut last_dot: Option<(egui::Pos2, egui::Color32)> = None;
-                    for (i, s) in samples.iter().enumerate() {
-                        let x0 = rect.left() + 4.0 + i as f32 * bw;
-                        let (h, col) = match s {
-                            Some(ms) => {
-                                let frac = (*ms / max_ms).clamp(0.08, 1.0);
-                                let c = if *ms <= 40.0 {
-                                    p.green
-                                } else if *ms <= 120.0 {
-                                    p.orange
-                                } else {
-                                    p.red
-                                };
-                                (frac * (rect.height() - 10.0), c)
+                    crate::ui::theme::hwrap(ui, &mut |ui| {
+                        if pro_diag.is_scanning_net() {
+                            ui.spinner();
+                        } else {
+                            if crate::ui::theme::btn(ui, "Kiểm tra Mạng LAN/Wi-Fi") {
+                                pro_diag.start_network_test();
                             }
-                            None => (rect.height() - 10.0, p.red),
-                        };
-                        let bar = egui::Rect::from_min_max(
-                            egui::pos2(x0, rect.bottom() - 4.0 - h),
-                            egui::pos2((x0 + bw - 2.0).max(x0 + 2.0), rect.bottom() - 4.0),
+                            if crate::ui::theme::btn(ui, "Biểu đồ Ping (gping)") {
+                                pro_diag.start_gping_sweep_async();
+                            }
+                        }
+                        labeled_input(ui, "Host:", &mut pro_diag.ping_target, 96.0);
+                        if pro_diag.is_scanning_battery() {
+                            ui.spinner();
+                        } else if crate::ui::theme::btn(ui, "Kiểm tra Pin Laptop") {
+                            pro_diag.start_battery_scan();
+                        }
+                    });
+                    let samples = pro_diag.ping_samples();
+                    if !samples.is_empty() {
+                        let (rect, _) = ui.allocate_exact_size(
+                            egui::vec2(ui.available_width().max(180.0), 54.0),
+                            egui::Sense::hover(),
                         );
-                        painter.rect_filled(
-                            bar,
-                            2.5,
-                            egui::Color32::from_rgba_unmultiplied(col.r(), col.g(), col.b(), 195),
-                        );
-                        last_dot = Some((egui::pos2(bar.center().x, bar.top()), col));
+                        let painter = ui.painter_at(rect);
+                        painter.rect_filled(rect, 8.0, p.canvas_bg);
+                        painter.rect_stroke(rect, 8.0, p.card_stroke);
+                        let grid_col = egui::Color32::from_rgba_unmultiplied(140, 140, 155, 26);
+                        for frac in [0.33_f32, 0.66_f32] {
+                            let gy = rect.bottom() - frac * rect.height();
+                            painter.line_segment(
+                                [
+                                    egui::pos2(rect.left() + 4.0, gy),
+                                    egui::pos2(rect.right() - 4.0, gy),
+                                ],
+                                egui::Stroke::new(1.0_f32, grid_col),
+                            );
+                        }
+                        let max_ms = samples.iter().flatten().copied().fold(20.0f32, f32::max);
+                        let n = samples.len().max(1) as f32;
+                        let bw = (rect.width() - 8.0) / n;
+                        let mut last_dot: Option<(egui::Pos2, egui::Color32)> = None;
+                        for (i, s) in samples.iter().enumerate() {
+                            let x0 = rect.left() + 4.0 + i as f32 * bw;
+                            let (h, col) = match s {
+                                Some(ms) => {
+                                    let frac = (*ms / max_ms).clamp(0.08, 1.0);
+                                    let c = if *ms <= 40.0 {
+                                        p.green
+                                    } else if *ms <= 120.0 {
+                                        p.orange
+                                    } else {
+                                        p.red
+                                    };
+                                    (frac * (rect.height() - 10.0), c)
+                                }
+                                None => (rect.height() - 10.0, p.red),
+                            };
+                            let bar = egui::Rect::from_min_max(
+                                egui::pos2(x0, rect.bottom() - 4.0 - h),
+                                egui::pos2((x0 + bw - 2.0).max(x0 + 2.0), rect.bottom() - 4.0),
+                            );
+                            painter.rect_filled(
+                                bar,
+                                2.5,
+                                egui::Color32::from_rgba_unmultiplied(
+                                    col.r(),
+                                    col.g(),
+                                    col.b(),
+                                    195,
+                                ),
+                            );
+                            last_dot = Some((egui::pos2(bar.center().x, bar.top()), col));
+                        }
+                        if let Some((pt, col)) = last_dot {
+                            painter.circle_filled(
+                                pt,
+                                4.5,
+                                egui::Color32::from_rgba_unmultiplied(
+                                    col.r(),
+                                    col.g(),
+                                    col.b(),
+                                    80,
+                                ),
+                            );
+                            painter.circle_filled(pt, 2.5, col);
+                        }
                     }
-                    if let Some((pt, col)) = last_dot {
-                        painter.circle_filled(
-                            pt,
-                            4.5,
-                            egui::Color32::from_rgba_unmultiplied(col.r(), col.g(), col.b(), 80),
-                        );
-                        painter.circle_filled(pt, 2.5, col);
-                    }
-                }
-                copyable_log(ui, "battery_log", &self.pro_diag.battery_report());
-                copyable_log(ui, "net_log", &self.pro_diag.net_report());
+                    copyable_log(ui, "battery_log", &pro_diag.battery_report());
+                    copyable_log(ui, "net_log", &pro_diag.net_report());
+                });
+            };
+        if ui.available_width() >= 740.0 {
+            ui.columns(2, |cols| {
+                draw_smart(&mut cols[0], &self.pro_diag);
+                draw_net_bat(&mut cols[1], &mut self.pro_diag);
             });
-        });
+        } else {
+            draw_smart(ui, &self.pro_diag);
+            ui.add_space(8.0);
+            draw_net_bat(ui, &mut self.pro_diag);
+        }
 
         ui.add_space(8.0);
         // 7) Repair-Shop Screen Dead-Pixel (RGBW Fullscreen) & Interactive Keyboard Tester
