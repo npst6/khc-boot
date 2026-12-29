@@ -273,31 +273,38 @@ impl KhcBootApp {
                         UiIcon::Search,
                         ui.visuals().weak_text_color(),
                     );
+                    let placeholder = if search_w < 165.0 {
+                        self.lang.tr("Tìm...", "Search...")
+                    } else {
+                        self.lang.tr("Tìm công cụ...", "Search tools...")
+                    };
                     ui.painter().text(
                         s_rect.min + egui::vec2(30.0, s_rect.height() * 0.5),
                         egui::Align2::LEFT_CENTER,
-                        self.lang.tr("Tìm công cụ...", "Search tools..."),
+                        placeholder,
                         egui::FontId::proportional(12.0),
                         ui.visuals().weak_text_color(),
                     );
-                    // Spotlight-style keycap badge at right end of search pill
-                    let cap_w = if cfg!(target_os = "macos") { 26.0 } else { 42.0 };
-                    let cap_r = egui::Rect::from_min_size(
-                        egui::pos2(s_rect.right() - cap_w - 6.0, s_rect.center().y - 9.0),
-                        egui::vec2(cap_w, 18.0),
-                    );
-                    ui.painter().rect_filled(
-                        cap_r,
-                        egui::Rounding::same(5.0),
-                        ui.visuals().widgets.inactive.weak_bg_fill,
-                    );
-                    ui.painter().text(
-                        cap_r.center(),
-                        egui::Align2::CENTER_CENTER,
-                        kbd_hint,
-                        egui::FontId::proportional(10.0),
-                        ui.visuals().weak_text_color(),
-                    );
+                    // Spotlight-style keycap badge at right end of search pill (hide only if ultra-narrow)
+                    if search_w >= 130.0 {
+                        let cap_w = if cfg!(target_os = "macos") { 26.0 } else { 42.0 };
+                        let cap_r = egui::Rect::from_min_size(
+                            egui::pos2(s_rect.right() - cap_w - 6.0, s_rect.center().y - 9.0),
+                            egui::vec2(cap_w, 18.0),
+                        );
+                        ui.painter().rect_filled(
+                            cap_r,
+                            egui::Rounding::same(5.0),
+                            ui.visuals().widgets.inactive.weak_bg_fill,
+                        );
+                        ui.painter().text(
+                            cap_r.center(),
+                            egui::Align2::CENTER_CENTER,
+                            kbd_hint,
+                            egui::FontId::proportional(10.0),
+                            ui.visuals().weak_text_color(),
+                        );
+                    }
                     if s_resp.clicked() {
                         self.cmd_palette_open = true;
                         self.cmd_palette_query.clear();
@@ -1127,9 +1134,10 @@ impl KhcBootApp {
                     .show(ui, |ui| {
                         let top_rect =
                             egui::Rect::from_min_size(ui.cursor().min, egui::vec2(1.0, 1.0));
-                        // Apple System Settings centered reading canvas (max 1120px on wide 2K/4K displays)
-                        let avail_w = ui.available_width();
+                        // Apple System Settings centered reading canvas (max 1120px on wide 2K/4K displays, strictly clamped so nothing clips off-screen)
+                        let avail_w = content_rect.width();
                         let side_pad = ((avail_w - 1120.0) * 0.5).max(0.0);
+                        let inner_w = (avail_w - side_pad * 2.0 - 14.0).max(320.0);
                         egui::Frame::none()
                             .inner_margin(egui::Margin {
                                 left: side_pad,
@@ -1137,22 +1145,25 @@ impl KhcBootApp {
                                 top: slide_top,
                                 bottom: 18.0,
                             })
-                            .show(ui, |ui| match self.active_tab {
-                                Tab::Launcher => self.ui_launcher(ui),
-                                Tab::WinPeShell => self.ui_winpe_shell(ui),
-                                Tab::ProDiag => self.ui_pro_diag(ctx, ui),
-                                Tab::Downloader => self.ui_downloader(ui),
-                                Tab::UsbBoot => self.ui_usb_boot(ui),
-                                Tab::NetDeploy => self.ui_net_deploy(ui),
-                                Tab::Hardware => self.ui_hardware(ui),
-                                Tab::Stress => self.ui_stress(ui),
-                                Tab::Disk => self.ui_disk(ui),
-                                Tab::Peripherals => self.ui_peripherals(ctx, ui),
-                                Tab::Report => self.ui_report(ui),
-                                Tab::Rescue => self.ui_rescue(ui),
-                                Tab::Forensics => self.ui_forensics(ui),
-                                Tab::OfflineWin => self.ui_offline_win(ui),
-                                Tab::Partition => self.ui_partition(ui),
+                            .show(ui, |ui| {
+                                ui.set_max_width(inner_w);
+                                match self.active_tab {
+                                    Tab::Launcher => self.ui_launcher(ui),
+                                    Tab::WinPeShell => self.ui_winpe_shell(ui),
+                                    Tab::ProDiag => self.ui_pro_diag(ctx, ui),
+                                    Tab::Downloader => self.ui_downloader(ui),
+                                    Tab::UsbBoot => self.ui_usb_boot(ui),
+                                    Tab::NetDeploy => self.ui_net_deploy(ui),
+                                    Tab::Hardware => self.ui_hardware(ui),
+                                    Tab::Stress => self.ui_stress(ui),
+                                    Tab::Disk => self.ui_disk(ui),
+                                    Tab::Peripherals => self.ui_peripherals(ctx, ui),
+                                    Tab::Report => self.ui_report(ui),
+                                    Tab::Rescue => self.ui_rescue(ui),
+                                    Tab::Forensics => self.ui_forensics(ui),
+                                    Tab::OfflineWin => self.ui_offline_win(ui),
+                                    Tab::Partition => self.ui_partition(ui),
+                                }
                             });
                         if ui.min_rect().height() > 680.0 {
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {

@@ -208,7 +208,7 @@ impl KhcBootApp {
                     } else {
                         0.0
                     };
-                    crate::ui::theme::hwrap(ui, &mut |ui| {
+                    ui.horizontal_top(|ui| {
                         crate::ui::theme::apple_ring_gauge(
                             ui,
                             54.0,
@@ -218,7 +218,7 @@ impl KhcBootApp {
                             "CPU",
                             &format!("{} MHz", snap.cpu_freq_mhz),
                         );
-                        ui.add_space(12.0);
+                        ui.add_space(16.0);
                         crate::ui::theme::apple_ring_gauge(
                             ui,
                             54.0,
@@ -378,9 +378,9 @@ impl KhcBootApp {
                 ),
             ),
         ];
-        let qa_cols = if avail_w >= 860.0 {
+        let qa_cols = if avail_w >= 920.0 {
             3
-        } else if avail_w >= 520.0 {
+        } else if avail_w >= 540.0 {
             2
         } else {
             1

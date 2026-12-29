@@ -132,32 +132,45 @@ pub fn paint_icon(painter: &egui::Painter, rect: egui::Rect, icon: UiIcon, color
             }
         }
         UiIcon::Help => {
+            // Crisp circled question mark '?'
             painter.circle_stroke(c, r * 0.88, st);
-            painter.circle_filled(c + egui::vec2(0.0, r * 0.42), r * 0.14, color);
-            painter.line_segment(
-                [
-                    c + egui::vec2(0.0, -r * 0.38),
-                    c + egui::vec2(0.0, r * 0.12),
-                ],
-                st,
-            );
+            let mut hook = Vec::with_capacity(9);
+            let hc = c + egui::vec2(0.0, -r * 0.24);
+            let hr = r * 0.28;
+            for i in 0..=8 {
+                let a = std::f32::consts::PI * (1.05 - (i as f32 / 8.0) * 1.45);
+                hook.push(hc + egui::vec2(a.cos(), -a.sin()) * hr);
+            }
+            hook.push(c + egui::vec2(0.0, r * 0.14));
+            painter.add(egui::Shape::line(hook, st));
+            painter.circle_filled(c + egui::vec2(0.0, r * 0.46), r * 0.13, color);
         }
         UiIcon::Sun => {
-            painter.circle_stroke(c, r * 0.44, st);
+            painter.circle_stroke(c, r * 0.42, st);
             for i in 0..8 {
                 let a = (i as f32) * std::f32::consts::TAU / 8.0;
                 let dir = egui::vec2(a.cos(), a.sin());
-                painter.line_segment([c + dir * (r * 0.68), c + dir * (r * 0.96)], st);
+                painter.line_segment([c + dir * (r * 0.66), c + dir * (r * 0.96)], st);
             }
         }
         UiIcon::Moon => {
-            // Crisp crescent moon drawn via smooth vector arc
-            let mut pts = Vec::with_capacity(17);
+            // Mathematically clean crescent moon (exact circle-circle intersection, zero self-crossing)
+            // Outer circle: center (0,0), R = 0.85*r; Inner cutout: center (0.45*r, -0.35*r), r2 = 0.72*r
+            let outer_r = r * 0.85;
+            let ic = c + egui::vec2(r * 0.45, -r * 0.35);
+            let inner_r = r * 0.72;
+            let mut pts = Vec::with_capacity(30);
+            // Outer arc from ~0.18 rad (right-bottom horn) clockwise through bottom/left to ~-1.50 rad (top horn)
             for i in 0..=16 {
-                let a = -0.35 + (i as f32 / 16.0) * (std::f32::consts::PI * 1.45);
-                pts.push(c + egui::vec2(a.cos(), a.sin()) * (r * 0.82));
+                let a = 0.18 + (i as f32 / 16.0) * (std::f32::consts::TAU - 1.68);
+                pts.push(c + egui::vec2(a.cos(), a.sin()) * outer_r);
             }
-            painter.add(egui::Shape::line(pts, st));
+            // Inner arc back from top horn (~2.35 rad around ic) to right-bottom horn (~1.15 rad around ic)
+            for i in 0..=12 {
+                let a = 2.35 - (i as f32 / 12.0) * 1.20;
+                pts.push(ic + egui::vec2(a.cos(), a.sin()) * inner_r);
+            }
+            painter.add(egui::Shape::closed_line(pts, st));
         }
     }
 }

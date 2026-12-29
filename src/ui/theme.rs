@@ -847,8 +847,12 @@ pub fn apple_progress(ui: &mut egui::Ui, frac: f32, color: egui::Color32, label:
     let anim_id = ui.next_auto_id().with("khc_prog");
     let f_anim = ui.ctx().animate_value_with_time(anim_id, f, 0.22);
     ui.horizontal(|ui| {
-        let lbl_w = if label.is_some() { 52.0 } else { 0.0 };
-        let bar_w = (ui.available_width() - lbl_w).max(80.0);
+        let lbl_w = label
+            .map(|t| {
+                ((t.chars().count() as f32) * 6.6 + 14.0).clamp(42.0, ui.available_width() * 0.55)
+            })
+            .unwrap_or(0.0);
+        let bar_w = (ui.available_width() - lbl_w - 8.0).max(52.0);
         let (rect, _) = ui.allocate_exact_size(egui::vec2(bar_w, 8.0), egui::Sense::hover());
         let track = if ui.visuals().dark_mode {
             egui::Color32::from_rgb(52, 52, 60)
