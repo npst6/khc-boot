@@ -308,9 +308,23 @@ pub fn show_hover_card(
         };
         ui.painter()
             .rect_filled(r.response.rect, egui::Rounding::same(12.0), tint);
-        let stroke_a = (110.0 * hover_t).round() as u8;
+        let stroke_a = (130.0 * hover_t).round() as u8;
         let col =
             egui::Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), stroke_a);
+        // Subtle macOS Sequoia top-edge accent sheen on hover
+        let top_sheen = egui::Color32::from_rgba_unmultiplied(
+            accent.r(),
+            accent.g(),
+            accent.b(),
+            ((if dark { 110.0 } else { 75.0 }) * hover_t).round() as u8,
+        );
+        ui.painter().line_segment(
+            [
+                egui::pos2(r.response.rect.left() + 14.0, r.response.rect.top() + 1.0),
+                egui::pos2(r.response.rect.right() - 14.0, r.response.rect.top() + 1.0),
+            ],
+            egui::Stroke::new(1.5_f32, top_sheen),
+        );
         ui.painter().rect_stroke(
             r.response.rect,
             egui::Rounding::same(12.0),
@@ -675,19 +689,136 @@ pub fn apple_toggle(ui: &mut egui::Ui, on: &mut bool, label: &str) -> bool {
     changed
 }
 
-/// Calm Apple-style centered empty state with muted vector icon and guidance text.
+/// Calm Apple-style centered empty state with circular vector icon badge and guidance text.
 #[inline(never)]
 pub fn empty_state(ui: &mut egui::Ui, icon: UiIcon, title: &str, subtitle: &str) {
-    ui.vertical_centered(|ui| {
-        ui.add_space(10.0);
-        let muted = ui.visuals().weak_text_color();
-        let (r, _) = ui.allocate_exact_size(egui::vec2(32.0, 32.0), egui::Sense::hover());
-        paint_icon(ui.painter(), r, icon, muted);
+    let dark = ui.visuals().dark_mode;
+    let p = palette(dark);
+    egui::Frame::none()
+        .fill(if dark {
+            egui::Color32::from_rgba_unmultiplied(255, 255, 255, 6)
+        } else {
+            egui::Color32::from_rgba_unmultiplied(15, 23, 42, 6)
+        })
+        .stroke(p.card_stroke)
+        .rounding(egui::Rounding::same(10.0))
+        .inner_margin(egui::Margin::symmetric(16.0, 14.0))
+        .show(ui, |ui| {
+            ui.vertical_centered(|ui| {
+                let (r, _) = ui.allocate_exact_size(egui::vec2(44.0, 44.0), egui::Sense::hover());
+                ui.painter().circle_filled(
+                    r.center(),
+                    22.0,
+                    egui::Color32::from_rgba_unmultiplied(
+                        p.blue.r(),
+                        p.blue.g(),
+                        p.blue.b(),
+                        if dark { 24 } else { 18 },
+                    ),
+                );
+                paint_icon(ui.painter(), r.shrink(11.0), icon, p.blue);
+                ui.add_space(6.0);
+                ui.label(egui::RichText::new(title).strong().size(13.5));
+                ui.label(egui::RichText::new(subtitle).size(12.0).weak());
+            });
+        });
+}
+
+/// Vector circular Ring Gauge (Apple Watch / iStat Menus style) with smooth anti-aliased arc.
+#[inline(never)]
+pub fn apple_ring_gauge(
+    ui: &mut egui::Ui,
+    size: f32,
+    frac: f32,
+    color: egui::Color32,
+    center_val: &str,
+    title: &str,
+    sub: &str,
+) {
+    let dark = ui.visuals().dark_mode;
+    let frac = frac.clamp(0.0, 1.0);
+    let anim = ui
+        .ctx()
+        .animate_value_with_time(ui.id().with(("ring", title)), frac, 0.28);
+    ui.horizontal(|ui| {
+        let (r, _) = ui.allocate_exact_size(egui::vec2(size, size), egui::Sense::hover());
+        let center = r.center();
+        let stroke_w = (size * 0.115).clamp(4.5, 7.0);
+        let radius = (size * 0.5) - stroke_w * 0.75;
+        let track_col = if dark {
+            egui::Color32::from_rgba_unmultiplied(255, 255, 255, 22)
+        } else {
+            egui::Color32::from_rgba_unmultiplied(15, 23, 42, 22)
+        };
+        ui.painter()
+            .circle_stroke(center, radius, egui::Stroke::new(stroke_w, track_col));
+        let segs = ((anim * 40.0).ceil() as usize).max(2);
+        if anim > 0.005 {
+            let start = -std::f32::consts::FRAC_PI_2;
+            let sweep = std::f32::consts::TAU * anim;
+            let pts: Vec<egui::Pos2> = (0..=segs)
+                .map(|i| {
+                    let a = start + sweep * (i as f32 / segs as f32);
+                    egui::pos2(center.x + radius * a.cos(), center.y + radius * a.sin())
+                })
+                .collect();
+            // Soft outer glow halo behind active arc
+            ui.painter().add(egui::Shape::line(
+                pts.clone(),
+                egui::Stroke::new(
+                    stroke_w + 3.0,
+                    egui::Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), 36),
+                ),
+            ));
+            ui.painter()
+                .add(egui::Shape::line(pts, egui::Stroke::new(stroke_w, color)));
+        }
+        ui.painter().text(
+            center,
+            egui::Align2::CENTER_CENTER,
+            center_val,
+            egui::FontId::proportional((size * 0.25).clamp(11.0, 15.0)),
+            ui.visuals().text_color(),
+        );
         ui.add_space(4.0);
-        ui.label(egui::RichText::new(title).strong().size(13.5));
-        ui.label(egui::RichText::new(subtitle).size(12.0).weak());
-        ui.add_space(10.0);
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = 1.5;
+            ui.label(egui::RichText::new(title).strong().size(12.5));
+            ui.label(egui::RichText::new(sub).size(11.0).weak());
+        });
     });
+}
+
+/// Visually isolated Danger Zone container (soft 6% red surface + red stroke) for destructive actions.
+#[inline(never)]
+pub fn show_danger_zone(
+    ui: &mut egui::Ui,
+    dark: bool,
+    title: &str,
+    add_contents: &mut dyn FnMut(&mut egui::Ui),
+) {
+    let p = palette(dark);
+    egui::Frame::none()
+        .fill(egui::Color32::from_rgba_unmultiplied(
+            p.red.r(),
+            p.red.g(),
+            p.red.b(),
+            if dark { 18 } else { 14 },
+        ))
+        .stroke(egui::Stroke::new(
+            1.0_f32,
+            egui::Color32::from_rgba_unmultiplied(p.red.r(), p.red.g(), p.red.b(), 88),
+        ))
+        .rounding(egui::Rounding::same(10.0))
+        .inner_margin(egui::Margin::symmetric(12.0, 10.0))
+        .show(ui, |ui| {
+            ui.horizontal(|ui| {
+                status_pill(ui, "DANGER ZONE", p.red);
+                ui.label(egui::RichText::new(title).strong().size(12.0).color(p.red));
+            });
+            ui.add_space(6.0);
+            add_contents(ui);
+        });
 }
 
 /// Smooth macOS / Linear skeleton shimmer loading bars (only repaints while rendered on screen).
@@ -959,6 +1090,10 @@ mod tests {
                             "apple_toggle/apple_progress/setting_row must stay compact vertically"
                         );
                         empty_state(ui, UiIcon::Usb, "Empty", "Hint");
+                        apple_ring_gauge(ui, 48.0, 0.42, p.green, "42%", "CPU", "3200 MHz");
+                        show_danger_zone(ui, dark, "Danger op", &mut |ui| {
+                            let _ = small_btn(ui, true, "Wipe");
+                        });
                         let _ = apple_hud_toast(ctx, dark, "Saved", 0.5);
                         copyable_log(ui, "empty_log", "   ");
                         let top = ui.cursor().min;

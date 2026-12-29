@@ -96,7 +96,7 @@ impl KhcBootApp {
                     });
                 });
                 cols[1].vertical(|ui| {
-                    ui.spacing_mut().item_spacing.y = 5.0;
+                    ui.spacing_mut().item_spacing.y = 6.0;
                     // Smooth 300ms animated number roll on Dashboard live CPU% & RAM GB
                     let cpu_roll = ui.ctx().animate_value_with_time(
                         egui::Id::new("khc_dash_cpu_roll"),
@@ -113,29 +113,66 @@ impl KhcBootApp {
                     } else {
                         0.0
                     };
-                    ui.horizontal(|ui| {
-                        ui.label(egui::RichText::new("CPU").size(11.5).strong().weak());
-                        ui.add_space(4.0);
-                        apple_progress(
-                            ui,
+                    ui.columns(2, |gcols| {
+                        crate::ui::theme::apple_ring_gauge(
+                            &mut gcols[0],
+                            50.0,
                             (snap.cpu_usage_pct / 100.0).clamp(0.0, 1.0),
                             cpu_col,
-                            Some(&format!("{:.0}%", cpu_roll)),
+                            &format!("{:.0}%", cpu_roll),
+                            "CPU",
+                            &format!("{} MHz", snap.cpu_freq_mhz),
                         );
-                    });
-                    ui.horizontal(|ui| {
-                        ui.label(egui::RichText::new("RAM").size(11.5).strong().weak());
-                        ui.add_space(2.0);
-                        apple_progress(
-                            ui,
+                        crate::ui::theme::apple_ring_gauge(
+                            &mut gcols[1],
+                            50.0,
                             (ram_pct as f32 / 100.0).clamp(0.0, 1.0),
                             ram_col,
-                            Some(&format!(
-                                "{:.1} / {:.0} GB ({:.0}%)",
-                                ram_roll, snap.ram_total_gb, ram_pct_roll
-                            )),
+                            &format!("{:.0}%", ram_pct_roll),
+                            "RAM",
+                            &format!("{:.1}/{:.0} GB", ram_roll, snap.ram_total_gb),
                         );
                     });
+                    // Compact macOS Storage Overview bar for primary OS drive
+                    if let Some(sys_disk) = snap
+                        .disks
+                        .iter()
+                        .find(|d| {
+                            d.mount_point.eq_ignore_ascii_case("C:\\") || d.mount_point == "/"
+                        })
+                        .or_else(|| snap.disks.first())
+                    {
+                        let used_gb = (sys_disk.total_gb - sys_disk.free_gb).max(0.0);
+                        let d_frac = if sys_disk.total_gb > 0.0 {
+                            (used_gb / sys_disk.total_gb) as f32
+                        } else {
+                            0.0
+                        };
+                        let d_col = if d_frac > 0.90 {
+                            p.red
+                        } else if d_frac > 0.78 {
+                            p.orange
+                        } else {
+                            p.teal
+                        };
+                        ui.horizontal(|ui| {
+                            ui.label(
+                                egui::RichText::new(&sys_disk.mount_point)
+                                    .size(11.0)
+                                    .strong()
+                                    .weak(),
+                            );
+                            apple_progress(
+                                ui,
+                                d_frac,
+                                d_col,
+                                Some(&format!(
+                                    "{:.0}/{:.0} GB ({:.0} GB trống)",
+                                    used_gb, sys_disk.total_gb, sys_disk.free_gb
+                                )),
+                            );
+                        });
+                    }
                     ui.horizontal(|ui| {
                         crate::ui::theme::status_pill(
                             ui,
@@ -239,6 +276,12 @@ impl KhcBootApp {
                 let col = &mut cols[idx % 3];
                 if show_hover_card(col, self.dark_mode, *accent, &mut |ui| {
                     ui.set_min_height(74.0);
+                    let card_hov = ui.rect_contains_pointer(ui.max_rect());
+                    let chev_shift = ui.ctx().animate_bool_with_time(
+                        ui.id().with(("qa_chev", idx)),
+                        card_hov,
+                        0.12,
+                    ) * 3.0;
                     ui.horizontal(|ui| {
                         let (ic_r, _) =
                             ui.allocate_exact_size(egui::vec2(34.0, 34.0), egui::Sense::hover());
@@ -250,11 +293,35 @@ impl KhcBootApp {
                             ui.label(egui::RichText::new(*sub).size(11.5).weak());
                         });
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            ui.label(
-                                egui::RichText::new("›")
-                                    .size(18.0)
-                                    .color(ui.visuals().weak_text_color()),
-                            );
+                            ui.vertical(|ui| {
+                                ui.spacing_mut().item_spacing.y = 4.0;
+                                egui::Frame::none()
+                                    .fill(ui.visuals().widgets.inactive.weak_bg_fill)
+                                    .rounding(egui::Rounding::same(5.0))
+                                    .inner_margin(egui::Margin::symmetric(4.5, 1.0))
+                                    .show(ui, |ui| {
+                                        ui.label(
+                                            egui::RichText::new(format!("Alt+{}", idx + 1))
+                                                .size(9.5)
+                                                .weak(),
+                                        );
+                                    });
+                                let (cr, _) = ui.allocate_exact_size(
+                                    egui::vec2(14.0, 16.0),
+                                    egui::Sense::hover(),
+                                );
+                                ui.painter().text(
+                                    cr.center() + egui::vec2(chev_shift, 0.0),
+                                    egui::Align2::CENTER_CENTER,
+                                    "›",
+                                    egui::FontId::proportional(18.0),
+                                    if card_hov {
+                                        *accent
+                                    } else {
+                                        ui.visuals().weak_text_color()
+                                    },
+                                );
+                            });
                         });
                     });
                 }) {

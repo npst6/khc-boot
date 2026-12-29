@@ -554,6 +554,26 @@ impl KhcBootApp {
                 "settings cai dat mau nhan accent zoom",
                 None,
             ),
+            (
+                "🔑 Nhảy thẳng: Xóa Pass Windows / SAM / PIN Hello",
+                "xoa pass mat khau sam pin hello quen mat khau",
+                None,
+            ),
+            (
+                "💿 Nhảy thẳng: Tạo WinPE ISO Zero-ADK (Ventoy)",
+                "winpe zero adk tao iso ventoy",
+                None,
+            ),
+            (
+                "🚀 Nhảy thẳng: WinTune & SlimISO (Tối ưu Windows)",
+                "wintune slimiso toi uu nhe may debloat",
+                None,
+            ),
+            (
+                "🌐 Nhảy thẳng: LAN HTTP & PXE ProxyDHCP Boot",
+                "pxe lan http boot mang",
+                None,
+            ),
         ];
         let q = modules::downloader::fold_vi_ascii(self.cmd_palette_query.trim());
         let filtered: Vec<(usize, &str, Option<Tab>)> = entries
@@ -697,8 +717,8 @@ impl KhcBootApp {
             } else {
                 let action_offset = entries.len().saturating_sub(idx);
                 match action_offset {
-                    6 => self.start_quick_pass(),
-                    5 => {
+                    10 => self.start_quick_pass(),
+                    9 => {
                         self.dark_mode = !self.dark_mode;
                         apply_app_style(ctx, self.dark_mode);
                         self.toast_msg = Some((
@@ -710,7 +730,7 @@ impl KhcBootApp {
                             Instant::now(),
                         ));
                     }
-                    4 => {
+                    8 => {
                         self.lang = self.lang.toggle();
                         self.persist_settings();
                         self.toast_msg = Some((
@@ -723,10 +743,10 @@ impl KhcBootApp {
                             Instant::now(),
                         ));
                     }
-                    3 => {
+                    7 => {
                         self.sidebar_collapsed = !self.sidebar_collapsed;
                     }
-                    2 => {
+                    6 => {
                         self.pro_mode = !self.pro_mode;
                         self.persist_settings();
                         self.toast_msg = Some((
@@ -738,8 +758,24 @@ impl KhcBootApp {
                             Instant::now(),
                         ));
                     }
-                    _ => {
+                    5 => {
                         self.settings_open = true;
+                    }
+                    4 => {
+                        self.active_tab = Tab::OfflineWin;
+                        self.offline_subtab = 2;
+                    }
+                    3 => {
+                        self.active_tab = Tab::UsbBoot;
+                        self.usb_subtab = 0;
+                    }
+                    2 => {
+                        self.active_tab = Tab::NetDeploy;
+                        self.deploy_subtab = 1;
+                    }
+                    _ => {
+                        self.active_tab = Tab::NetDeploy;
+                        self.deploy_subtab = 3;
                     }
                 }
             }

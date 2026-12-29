@@ -126,6 +126,27 @@ impl KhcBootApp {
                             ui.label(egui::RichText::new(badge).size(10.0).strong().color(col));
                         });
                     let narrow_tb = ctx.screen_rect().width() < 940.0;
+                    if !narrow_tb && self.active_tab != Tab::Launcher {
+                        let tab_crumb = match self.active_tab {
+                            Tab::NetDeploy => self.lang.tr("Cài Windows", "Install Windows"),
+                            Tab::Downloader => self.lang.tr("Kho App & ISO", "Apps & ISOs"),
+                            Tab::UsbBoot => self.lang.tr("Tạo USB Boot", "USB Boot"),
+                            Tab::Forensics => self.lang.tr("Cứu Dữ Liệu", "Data Recovery"),
+                            Tab::Partition => self.lang.tr("Phân Vùng", "Partitions"),
+                            Tab::Disk => self.lang.tr("Đo Tốc Độ SSD", "Disk Bench"),
+                            Tab::OfflineWin => self.lang.tr("Sửa Lỗi Win", "Win Repair"),
+                            Tab::Rescue => self.lang.tr("Cứu Hộ & Key", "Rescue & Key"),
+                            Tab::WinPeShell => self.lang.tr("File & Wi-Fi", "Files & Wi-Fi"),
+                            Tab::ProDiag => self.lang.tr("Chẩn Đoán Pro", "Pro Diagnostics"),
+                            Tab::Hardware => self.lang.tr("Phần Cứng", "Hardware"),
+                            Tab::Stress => self.lang.tr("Stress CPU/RAM", "Stress Test"),
+                            Tab::Peripherals => self.lang.tr("Ngoại Vi", "Peripherals"),
+                            Tab::Report => self.lang.tr("Biên Bản", "Report"),
+                            Tab::Launcher => "",
+                        };
+                        ui.label(egui::RichText::new("›").size(14.0).weak());
+                        ui.label(egui::RichText::new(tab_crumb).size(12.5).strong());
+                    }
                     let elev_lbl = if narrow_tb {
                         if cfg!(target_os = "windows") {
                             "↑ Admin"

@@ -629,19 +629,43 @@ impl KhcBootApp {
                     "Raw DD (UEFI + Legacy BIOS 100%)",
                 );
             });
+            crate::ui::theme::show_danger_zone(
+                ui,
+                self.dark_mode,
+                self.lang.tr(
+                    "Thao tác định dạng & xóa trắng toàn bộ dữ liệu USB",
+                    "Destructive operation: formats & erases entire USB drive",
+                ),
+                &mut |ui| {
+                    crate::ui::theme::hwrap(ui, &mut |ui| {
+                        apple_toggle(
+                            ui,
+                            &mut self.usb_boot.creator_confirm_wipe,
+                            self.lang.tr(
+                                "Xác nhận XÓA SẠCH ổ USB đã chọn",
+                                "Confirm WIPE selected USB drive",
+                            ),
+                        );
+                        let can_create = !self.usb_boot.is_running()
+                            && !self.usb_boot.physical_usbs.is_empty()
+                            && self.usb_boot.creator_confirm_wipe
+                            && !self.usb_boot.creator_iso_path.trim().is_empty();
+                        if apple_button_enabled(
+                            ui,
+                            can_create,
+                            self.lang.tr("Tạo USB Boot ngay", "Create Bootable USB Now"),
+                            p.red,
+                        )
+                        .clicked()
+                        {
+                            self.pending_danger =
+                                Some(crate::PendingDangerAction::CreateBootableUsb);
+                        }
+                    });
+                },
+            );
+            ui.add_space(6.0);
             crate::ui::theme::hwrap(ui, &mut |ui| {
-                apple_toggle(
-                    ui,
-                    &mut self.usb_boot.creator_confirm_wipe,
-                    "Xác nhận XÓA SẠCH ổ USB đã chọn",
-                );
-                let can_create = !self.usb_boot.is_running()
-                    && !self.usb_boot.physical_usbs.is_empty()
-                    && self.usb_boot.creator_confirm_wipe
-                    && !self.usb_boot.creator_iso_path.trim().is_empty();
-                if apple_button_enabled(ui, can_create, "Tạo USB Boot ngay", p.green).clicked() {
-                    self.pending_danger = Some(crate::PendingDangerAction::CreateBootableUsb);
-                }
                 let has_phys =
                     !self.usb_boot.is_running() && !self.usb_boot.physical_usbs.is_empty();
                 let can_upd_boot = has_phys && !self.usb_boot.creator_iso_path.trim().is_empty();

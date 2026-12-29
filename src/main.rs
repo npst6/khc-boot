@@ -494,6 +494,20 @@ impl KhcBootApp {
                         self.active_tab = tab;
                     }
                 }
+            } else if i.modifiers.alt {
+                let qa_map = [
+                    (egui::Key::Num1, Tab::NetDeploy),
+                    (egui::Key::Num2, Tab::Downloader),
+                    (egui::Key::Num3, Tab::UsbBoot),
+                    (egui::Key::Num4, Tab::Forensics),
+                    (egui::Key::Num5, Tab::OfflineWin),
+                    (egui::Key::Num6, Tab::ProDiag),
+                ];
+                for (k, tab) in qa_map {
+                    if i.key_pressed(k) {
+                        self.active_tab = tab;
+                    }
+                }
             }
         });
 

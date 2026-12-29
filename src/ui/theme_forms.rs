@@ -372,10 +372,10 @@ pub fn apply_app_style(ctx: &egui::Context, dark: bool) {
     };
     visuals.window_rounding = egui::Rounding::same(14.0);
     visuals.widgets.noninteractive.rounding = egui::Rounding::same(12.0);
-    visuals.widgets.inactive.rounding = egui::Rounding::same(9.0);
-    visuals.widgets.hovered.rounding = egui::Rounding::same(9.0);
-    visuals.widgets.active.rounding = egui::Rounding::same(9.0);
-    visuals.widgets.open.rounding = egui::Rounding::same(9.0);
+    visuals.widgets.inactive.rounding = egui::Rounding::same(8.0);
+    visuals.widgets.hovered.rounding = egui::Rounding::same(8.0);
+    visuals.widgets.active.rounding = egui::Rounding::same(8.0);
+    visuals.widgets.open.rounding = egui::Rounding::same(8.0);
 
     visuals.selection.bg_fill = p.blue;
     visuals.selection.stroke = egui::Stroke::new(1.5_f32, p.blue);
@@ -389,7 +389,7 @@ pub fn apply_app_style(ctx: &egui::Context, dark: bool) {
         visuals.widgets.noninteractive.bg_fill = p.card_bg;
         visuals.widgets.noninteractive.bg_stroke = p.card_stroke;
         visuals.widgets.noninteractive.fg_stroke =
-            egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(235, 235, 240));
+            egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(228, 230, 238));
         visuals.widgets.inactive.bg_fill = egui::Color32::from_rgb(42, 42, 48);
         visuals.widgets.inactive.weak_bg_fill = egui::Color32::from_rgb(38, 38, 44);
         visuals.widgets.inactive.bg_stroke =
@@ -453,7 +453,7 @@ pub fn apply_app_style(ctx: &egui::Context, dark: bool) {
         style.text_styles.insert(k, egui::FontId::new(sz, fam));
     }
     style.spacing.interact_size = egui::vec2(40.0, 28.0);
-    style.spacing.item_spacing = egui::vec2(8.0, 9.0);
+    style.spacing.item_spacing = egui::vec2(8.0, 8.0);
     style.spacing.button_padding = egui::vec2(12.0, 5.5);
     style.spacing.window_margin = egui::Margin::same(16.0);
     style.spacing.scroll = egui::style::ScrollStyle::floating();
