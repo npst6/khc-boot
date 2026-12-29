@@ -861,7 +861,7 @@ fn main() -> eframe::Result<()> {
         } else {
             [1160.0, 750.0]
         })
-        .with_min_inner_size([780.0, 540.0])
+        .with_min_inner_size([680.0, 480.0])
         .with_icon(Arc::new(build_app_window_icon()));
     if is_winpe_env {
         viewport = viewport.with_maximized(true);

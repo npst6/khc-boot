@@ -346,7 +346,7 @@ impl KhcBootApp {
                             }
                         }
 
-                        // 1-click Dark / Light appearance toggle pill
+                        // 1-click Dark / Light vector icon toggle (syncs Windows DWM titlebar + persists)
                         let (th_rect, th_resp) =
                             ui.allocate_exact_size(egui::vec2(28.0, 28.0), egui::Sense::click());
                         let th_hov = ui.ctx().animate_bool_with_time(
@@ -389,50 +389,16 @@ impl KhcBootApp {
                             .clicked()
                         {
                             self.dark_mode = !self.dark_mode;
+                            self.dwm_sync_frames = 3;
                             apply_app_style(ctx, self.dark_mode);
-                            self.persist_settings();
-                        }
-
-                        // 1-click VI / EN language toggle pill
-                        let (ln_rect, ln_resp) =
-                            ui.allocate_exact_size(egui::vec2(30.0, 28.0), egui::Sense::click());
-                        let ln_hov = ui.ctx().animate_bool_with_time(
-                            egui::Id::new("khc_tb_lang_hov"),
-                            ln_resp.hovered(),
-                            0.10,
-                        );
-                        ui.painter().rect_filled(
-                            ln_rect,
-                            egui::Rounding::same(8.0),
-                            ui.visuals().widgets.inactive.weak_bg_fill,
-                        );
-                        if ln_hov > 0.01 {
-                            ui.painter().rect_filled(
-                                ln_rect,
-                                egui::Rounding::same(8.0),
-                                egui::Color32::from_rgba_unmultiplied(
-                                    p.blue.r(),
-                                    p.blue.g(),
-                                    p.blue.b(),
-                                    (42.0 * ln_hov).round() as u8,
-                                ),
-                            );
-                        }
-                        ui.painter().text(
-                            ln_rect.center(),
-                            egui::Align2::CENTER_CENTER,
-                            self.lang.code().to_uppercase(),
-                            egui::FontId::proportional(11.0),
-                            ui.visuals().text_color(),
-                        );
-                        if ln_resp
-                            .on_hover_text(
-                                self.lang
-                                    .tr("Đổi ngôn ngữ (VI / EN)", "Switch language (VI / EN)"),
-                            )
-                            .clicked()
-                        {
-                            self.lang = self.lang.toggle();
+                            ctx.send_viewport_cmd(egui::ViewportCommand::SetTheme(
+                                if self.dark_mode {
+                                    egui::SystemTheme::Dark
+                                } else {
+                                    egui::SystemTheme::Light
+                                },
+                            ));
+                            modules::platform::sync_windows_titlebar_theme(self.dark_mode);
                             self.persist_settings();
                         }
 
@@ -461,34 +427,38 @@ impl KhcBootApp {
                             );
                         }
                         paint_icon(ui.painter(), h_rect.shrink(6.0), UiIcon::Help, p.blue);
-                        if h_resp.on_hover_text(self.lang.tr("Hướng dẫn nhanh", "Quick Guide")).clicked() {
+                        if h_resp
+                            .on_hover_text(self.lang.tr("Hướng dẫn nhanh", "Quick Guide"))
+                            .clicked()
+                        {
                             self.help_guide_open = !self.help_guide_open;
                         }
 
-                        if ui
-                            .add_sized(
-                                [46.0, 26.0],
-                                egui::Button::new(
-                                    egui::RichText::new(if self.pro_mode {
-                                        "PRO"
-                                    } else {
-                                        self.lang.tr("Cơ bản", "Basic")
-                                    })
-                                    .size(11.0)
-                                    .strong()
-                                    .color(if self.pro_mode {
-                                        p.blue
-                                    } else {
-                                        ui.visuals().text_color()
-                                    }),
+                        if screen_w >= 860.0
+                            && ui
+                                .add_sized(
+                                    [46.0, 26.0],
+                                    egui::Button::new(
+                                        egui::RichText::new(if self.pro_mode {
+                                            "PRO"
+                                        } else {
+                                            self.lang.tr("Cơ bản", "Basic")
+                                        })
+                                        .size(11.0)
+                                        .strong()
+                                        .color(if self.pro_mode {
+                                            p.blue
+                                        } else {
+                                            ui.visuals().text_color()
+                                        }),
+                                    )
+                                    .rounding(egui::Rounding::same(7.0)),
                                 )
-                                .rounding(egui::Rounding::same(7.0)),
-                            )
-                            .on_hover_text(self.lang.tr(
-                                "Chuyển chế độ Cơ bản (gọn cho người mới) ↔ Chế độ Pro (đầy đủ cho kỹ thuật viên)",
-                                "Toggle Basic Mode (clean) ↔ Pro Mode (all technician tools)",
-                            ))
-                            .clicked()
+                                .on_hover_text(self.lang.tr(
+                                    "Chuyển chế độ Cơ bản ↔ Pro",
+                                    "Toggle Basic ↔ Pro Mode",
+                                ))
+                                .clicked()
                         {
                             self.pro_mode = !self.pro_mode;
                             self.persist_settings();
@@ -496,15 +466,15 @@ impl KhcBootApp {
                                 if self.pro_mode {
                                     self.lang
                                         .tr(
-                                            "Đã bật chế độ Kỹ thuật viên (Pro — đầy đủ công cụ)",
+                                            "Đã bật chế độ Kỹ thuật viên (Pro)",
                                             "Switched to Technician Mode (Pro)",
                                         )
                                         .to_string()
                                 } else {
                                     self.lang
                                         .tr(
-                                            "Đã bật chế độ Cơ bản (giao diện gọn cho người mới)",
-                                            "Switched to Basic Mode (simplified UI)",
+                                            "Đã bật chế độ Cơ bản",
+                                            "Switched to Basic Mode",
                                         )
                                         .to_string()
                                 },
@@ -538,99 +508,32 @@ impl KhcBootApp {
                             ));
                         }
 
-                        // Apple Segmented Control (Sáng | Tối)
-                        let seg_track = if self.dark_mode {
-                            egui::Color32::from_rgb(36, 36, 42)
-                        } else {
-                            egui::Color32::from_rgb(218, 218, 226)
-                        };
-                        egui::Frame::none()
-                            .fill(seg_track)
-                            .rounding(egui::Rounding::same(99.0))
-                            .inner_margin(egui::Margin::same(2.0))
-                            .show(ui, |ui| {
-                                ui.horizontal(|ui| {
-                                    ui.spacing_mut().item_spacing.x = 2.0;
-                                    let (d_bg, d_fg) = if self.dark_mode {
-                                        (p.blue, egui::Color32::WHITE)
-                                    } else {
-                                        (seg_track, egui::Color32::from_rgb(76, 76, 86))
-                                    };
-                                    if ui
-                                        .add(
-                                            egui::Button::new(
-                                                egui::RichText::new("☾ Tối")
-                                                    .size(11.5)
-                                                    .strong()
-                                                    .color(d_fg),
-                                            )
-                                            .rounding(egui::Rounding::same(99.0))
-                                            .stroke(egui::Stroke::NONE)
-                                            .fill(d_bg)
-                                            .min_size(egui::vec2(54.0, 22.0)),
-                                        )
-                                        .clicked()
-                                        && !self.dark_mode
-                                    {
-                                        self.dark_mode = true;
-                                        self.dwm_sync_frames = 3;
-                                        apply_app_style(ctx, true);
-                                        ctx.send_viewport_cmd(egui::ViewportCommand::SetTheme(
-                                            egui::SystemTheme::Dark,
-                                        ));
-                                        modules::platform::sync_windows_titlebar_theme(true);
-                                    }
-                                    let (l_bg, l_fg) = if !self.dark_mode {
-                                        (egui::Color32::WHITE, egui::Color32::from_rgb(20, 20, 24))
-                                    } else {
-                                        (seg_track, egui::Color32::from_rgb(165, 165, 176))
-                                    };
-                                    if ui
-                                        .add(
-                                            egui::Button::new(
-                                                egui::RichText::new("☀ Sáng")
-                                                    .size(11.5)
-                                                    .strong()
-                                                    .color(l_fg),
-                                            )
-                                            .rounding(egui::Rounding::same(99.0))
-                                            .stroke(egui::Stroke::NONE)
-                                            .fill(l_bg)
-                                            .min_size(egui::vec2(58.0, 22.0)),
-                                        )
-                                        .clicked()
-                                        && self.dark_mode
-                                    {
-                                        self.dark_mode = false;
-                                        self.dwm_sync_frames = 3;
-                                        apply_app_style(ctx, false);
-                                        ctx.send_viewport_cmd(egui::ViewportCommand::SetTheme(
-                                            egui::SystemTheme::Light,
-                                        ));
-                                        modules::platform::sync_windows_titlebar_theme(false);
-                                    }
-                                });
-                            });
-
-                        // 1-Click Quick Pass CTA pill
+                        // 1-Click Quick Pass CTA pill (adapts label width cleanly on narrow windows)
                         if self.quick_pass == QuickPassStage::RunningAll {
                             ui.spinner();
-                        } else if ui
-                            .add(
-                                egui::Button::new(
-                                    egui::RichText::new("⚡ Kiểm tra 1 chạm")
-                                        .size(12.0)
-                                        .strong()
-                                        .color(egui::Color32::WHITE),
+                        } else {
+                            let qp_lbl = if screen_w < 1020.0 {
+                                self.lang.tr("1 chạm", "Quick")
+                            } else {
+                                self.lang.tr("Kiểm tra 1 chạm", "Quick Pass")
+                            };
+                            if ui
+                                .add(
+                                    egui::Button::new(
+                                        egui::RichText::new(qp_lbl)
+                                            .size(12.0)
+                                            .strong()
+                                            .color(egui::Color32::WHITE),
+                                    )
+                                    .fill(p.blue)
+                                    .stroke(egui::Stroke::NONE)
+                                    .rounding(egui::Rounding::same(8.0))
+                                    .min_size(egui::vec2(0.0, 28.0)),
                                 )
-                                .fill(p.blue)
-                                .stroke(egui::Stroke::NONE)
-                                .rounding(egui::Rounding::same(8.0))
-                                .min_size(egui::vec2(0.0, 28.0)),
-                            )
-                            .clicked()
-                        {
-                            self.start_quick_pass();
+                                .clicked()
+                            {
+                                self.start_quick_pass();
+                            }
                         }
                     });
                 });

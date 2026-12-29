@@ -416,20 +416,6 @@ pub fn apple_page_header(
 ) {
     ui.horizontal(|ui| {
         let (ic_r, _) = ui.allocate_exact_size(egui::vec2(38.0, 38.0), egui::Sense::hover());
-        // Soft macOS Sequoia / Raycast ambient radial halo behind the hero squircle icon
-        let dark = ui.visuals().dark_mode;
-        for (rad, a_d, a_l) in [(36.0_f32, 14_u8, 10_u8), (28.0, 18, 13), (22.0, 22, 16)] {
-            ui.painter().circle_filled(
-                ic_r.center(),
-                rad,
-                egui::Color32::from_rgba_unmultiplied(
-                    accent.r(),
-                    accent.g(),
-                    accent.b(),
-                    if dark { a_d } else { a_l },
-                ),
-            );
-        }
         paint_squircle_badge(ui.painter(), ic_r, icon_from_glyph(icon), accent);
         ui.add_space(6.0);
         ui.vertical(|ui| {

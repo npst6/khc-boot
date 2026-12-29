@@ -287,7 +287,8 @@ pub(super) fn load_fonts_from_candidates(
     mono_candidates: &[&str],
     symbol_candidates: &[&str],
 ) {
-    let mut fonts = egui::FontDefinitions::empty();
+    // Keep egui's built-in emoji/symbol fallback fonts at the tail so Unicode symbols never render as broken tofu boxes
+    let mut fonts = egui::FontDefinitions::default();
 
     let mut loaded_prop = false;
     for path in prop_candidates {
@@ -299,7 +300,7 @@ pub(super) fn load_fonts_from_candidates(
                 .families
                 .entry(egui::FontFamily::Proportional)
                 .or_default()
-                .push("khc_prop".to_owned());
+                .insert(0, "khc_prop".to_owned());
             loaded_prop = true;
             break;
         }
@@ -315,7 +316,7 @@ pub(super) fn load_fonts_from_candidates(
                 .families
                 .entry(egui::FontFamily::Monospace)
                 .or_default()
-                .push("khc_mono".to_owned());
+                .insert(0, "khc_mono".to_owned());
             loaded_mono = true;
             break;
         }
@@ -327,24 +328,21 @@ pub(super) fn load_fonts_from_candidates(
                 fonts
                     .font_data
                     .insert("khc_sym".to_owned(), egui::FontData::from_owned(bytes));
-                fonts
+                let prop_fam = fonts
                     .families
                     .entry(egui::FontFamily::Proportional)
-                    .or_default()
-                    .push("khc_sym".to_owned());
-                fonts
+                    .or_default();
+                let pos = prop_fam.len().min(1);
+                prop_fam.insert(pos, "khc_sym".to_owned());
+                let mono_fam = fonts
                     .families
                     .entry(egui::FontFamily::Monospace)
-                    .or_default()
-                    .push("khc_sym".to_owned());
+                    .or_default();
+                let mpos = mono_fam.len().min(1);
+                mono_fam.insert(mpos, "khc_sym".to_owned());
                 break;
             }
         }
-        fonts
-            .families
-            .entry(egui::FontFamily::Monospace)
-            .or_default()
-            .push("khc_prop".to_owned());
         if !loaded_mono {
             fonts
                 .families
